@@ -318,7 +318,7 @@ describe('message ids, report fences and fixtures', () => {
       'line 3: message= names no message id, or an empty one (`message=other,`)',
       expect.stringMatching(/does not name \(debugger\)/),
     ]);
-    // On a rule page the empty list no longer passes for "names its message ids".
+    // On a rule page an empty list does not count as naming the message ids.
     expect(check(`${LIST}\n\n${doc(fence('ts bad message=', 'debugger;'), GOOD)}`)).toContain(
       'line 8: message= names no message id, or an empty one (`message=`)',
     );
