@@ -28,6 +28,9 @@ ruleTester.run('no-deprecated-clock', noDeprecatedClockRule, {
     { code: "import * as THREE from 'three';\nimport { Clock } from './clock';\nconst clock = new Clock();", options: R183 },
     { code: "import * as THREE from 'three';\nclass Clock {}\nconst clock = new Clock();", options: R183 },
     { code: "import * as THREE from 'three';\nconst clock = new Other.Clock();", options: R183 },
+    // A local class that shadows the import where it is constructed.
+    { code: "import { Clock } from 'three';\nfunction f() { class Clock {} return new Clock(); }", options: R183 },
+    { code: "import * as THREE from 'three';\nfunction f(THREE) { return new THREE.Clock(); }", options: R183 },
     // A type-only use constructs nothing.
     { code: "import type { Clock } from 'three';\nimport { Scene } from 'three';\nfunction tick(clock: Clock) { return clock.getDelta(); }", options: R183 },
     // The declared range decides when the option is unset, and its lowest version counts.
@@ -45,6 +48,12 @@ ruleTester.run('no-deprecated-clock', noDeprecatedClockRule, {
   invalid: [
     { code: NAMED, options: R183, errors: [{ messageId: 'deprecatedClock', data: { revision: '183' } }] },
     { code: NAMESPACE, options: [{ threeVersion: 187 }], errors: [{ messageId: 'deprecatedClock', data: { revision: '187' } }] },
+    {
+      // A local class that shadows the import somewhere else does not hide the import here.
+      code: "import { Clock } from 'three';\nfunction f() { class Clock {} return new Clock(); }\nconst clock = new Clock();",
+      options: R183,
+      errors: [{ messageId: 'deprecatedClock', line: 3 }],
+    },
     {
       // A renamed import, and the WebGPU entry point.
       code: "import { Clock as ThreeClock } from 'three/webgpu';\nfunction start() { return new ThreeClock(false); }",
