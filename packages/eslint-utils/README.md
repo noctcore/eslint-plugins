@@ -69,8 +69,12 @@ Path containment:
   `path` functions, the separator, the resolved value, a fixed base and guard calls.
 - Its parts: `isGuardedByBranchBefore`, `isGuardedByLogicalBefore`, `isAssertedBefore`,
   `containmentGuard`, `failsOutside`, `holdsInside`, `isStartsWithBase`, `endsInSeparator`,
-  `isBroadBase` (`'/'`, `''`, `'.'`, `path.sep`, `process.cwd()` and `path.resolve()` are not
-  bases), `isProcessCwd` and `singleInitializer`.
+  `isBroadBase` (`'/'`, `''`, `'.'`, `path.sep`, `process.cwd()`, `path.resolve()`, `path.join()`
+  and anything built only from such parts are not bases), `isProcessCwd` and `singleInitializer`.
+  Inline `path.relative(base, full)` refusals pair up only when the call cannot differ from one
+  evaluation to the next: no member read, call or write in its arguments, no name that may be
+  written in between (also through the global object), and no converted name that is not known
+  to hold a primitive.
 - `isContainmentTestedResult(call, context)`: true when the result of a call is kept in a `const`
   and a containment test of that binding decides a later read of it or exits the function
   (`const real = fs.realpathSync(full); if (!real.startsWith(base + sep)) throw ...`). Such a
