@@ -18,7 +18,9 @@ import {
   fixtureNameProblem,
   isStrictlyInside,
   parseDocExamples,
+  realPathOfDeepestExisting,
   resolveFixtureDir,
+  resolveFixtureFile,
 } from '../src';
 
 /** Reports every `debugger`, except in files under `scripts/` or when `allow` is set. */
@@ -401,6 +403,64 @@ describe('message ids, report fences and fixtures', () => {
     for (const filename of ['../good/src/a.ts', '../../a.ts', 'src/../../a.ts', '/etc/a.ts', 'C:\\a.ts', '..\\a.ts']) {
       const problems = check(doc(fence(`ts bad fixture=bad filename=${filename}`, 'export {};'), good));
       expect(problems, filename).toContainEqual(expect.stringMatching(/is outside the fixture folder/));
+    }
+  });
+
+  it('keeps the linted file inside its fixture by real path, through a link in the filename', () => {
+    const outside = mkdtempSync(join(tmpdir(), 'fixture-outside-'));
+    const fixture = join(root, 'linked');
+    try {
+      mkdirSync(join(outside, 'deep', 'er'), { recursive: true });
+      writeFileSync(join(outside, 'secret.ts'), 'export {};');
+      mkdirSync(join(fixture, 'a', 'b'), { recursive: true });
+      mkdirSync(join(fixture, 'real', 'src'), { recursive: true });
+      // `junction` lets Windows link a folder without extra rights; other systems ignore it.
+      symlinkSync(outside, join(fixture, 'sub'), 'junction');
+      symlinkSync(outside, join(fixture, 'a', 'b', 'out'), 'junction');
+      symlinkSync(join(fixture, 'real'), join(fixture, 'alias'), 'junction');
+      symlinkSync(join(outside, 'gone'), join(fixture, 'dangling'), 'junction');
+
+      const refused = [
+        // A folder link, with a leaf that does not exist behind it.
+        'sub/x.ts',
+        // The same link, to a file and to a folder that do exist behind it.
+        'sub/secret.ts',
+        'sub/deep/er/x.ts',
+        // A leaf several folders below a link that does not exist behind it.
+        'sub/not/there/yet/x.ts',
+        // A link several segments down the name.
+        'a/b/out/x.ts',
+        'a/b/out/deep/x.ts',
+        // A link with no target says nothing about where it leads.
+        'dangling/x.ts',
+      ];
+      // A link to a file needs a right Windows does not always grant; the folder links cover that system.
+      try {
+        symlinkSync(join(outside, 'secret.ts'), join(fixture, 'real', 'linked.ts'), 'file');
+        refused.push('real/linked.ts');
+      } catch (error) {
+        expect((error as NodeJS.ErrnoException).code).toBe('EPERM');
+      }
+      for (const filename of refused) {
+        expect(() => resolveFixtureFile(fixture, filename), filename).toThrow(/is outside the fixture folder/);
+        const problems = check(doc(fence(`ts bad fixture=linked filename=${filename}`, 'export {};'), fence('ts good fixture=good', 'export {};')));
+        expect(problems, filename).toContainEqual(expect.stringMatching(/ESLint rejected the example: filename=.* is outside the fixture folder/));
+      }
+
+      // Inside by real path: a plain file, a missing file in a missing folder, and a link that stays in the fixture.
+      for (const filename of ['x.ts', 'real/src/x.ts', 'new/folder/x.ts', 'alias/src/x.ts', 'a/b/x.ts']) {
+        expect(resolveFixtureFile(fixture, filename), filename).toBe(join(fixture, filename));
+      }
+      // The fixture folder itself is not a file inside it, through a link either.
+      symlinkSync(fixture, join(fixture, 'self'), 'junction');
+      expect(() => resolveFixtureFile(fixture, 'self')).toThrow(/is outside the fixture folder/);
+      expect(resolveFixtureFile(fixture, 'self/x.ts')).toBe(join(fixture, 'self', 'x.ts'));
+
+      expect(realPathOfDeepestExisting(join(fixture, 'sub', 'not', 'there.ts'))).toBe(
+        join(realPathOfDeepestExisting(outside), 'not', 'there.ts'),
+      );
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
     }
   });
 
