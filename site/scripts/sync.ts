@@ -358,7 +358,6 @@ export function renderRuleDoc(
   return [...frontmatter, ...body].join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
-/** One generated message as HTML: code spans kept, `{{name}}` placeholders as `<var>`. */
 /**
  * The options an example lints with, on a rule page: a labelled line right
  * above its code frame, so the code itself starts with the line that matters.
@@ -389,6 +388,7 @@ export function snippetTitle(firstLine: string): string {
   return /^\s*('noctcore-|export default|\/\/ eslint\.config)/.test(firstLine) ? 'eslint.config.js' : 'Rule options';
 }
 
+/** One generated message as HTML: code spans kept, `{{name}}` placeholders as `<var>`. */
 export function messageHtml(text: string): string {
   return text
     .split(/(`[^`]*`)/)

@@ -103,9 +103,10 @@ and each package's `recommended` preset:
   `lint-meta-rules` gets a table of rule id, factory, entry point and category instead;
 - a one-line status header in every `docs/rules/<rule>.md`, right after the title and blockquote
   summary, between `<!-- begin generated rule header -->` and `<!-- end generated rule header -->`.
-  The site page drops it and shows the same facts as its own facts strip, built by `factsStrip` in
-  `site/scripts/sync.ts` (an ESLint rule: package, preset, autofix, suggestions, options, type
-  information; a lint-meta rule: its package, factory, entry point and category).
+  The site page drops it and shows the same facts in its own facts panel, built by `factsPanel` in
+  `site/src/lib/facts.ts` and rendered by `site/src/components/RuleFacts.astro` (an ESLint rule:
+  package, preset, severity, autofix, suggestions, options, type information; a lint-meta rule: its
+  package, what runs it, factory, entry point, category and whether it fails CI by default).
 
 Never edit between the markers by hand. Run the command after adding a rule, changing a
 description, or moving a rule in or out of the preset, and commit what it writes. Running it twice
@@ -209,7 +210,12 @@ What the checks enforce, and where:
 A rule that reads the disk (a sibling file, a folder listing) runs its examples against a real
 folder: `fixture=<dir>` lints the example as `packages/<pkg>/tests/fixtures/<dir>/<filename>`, with
 that folder as the working directory. Put the fixture folders under `tests/fixtures/docs/`, one
-per state the page describes (a bad folder and a fixed folder), and keep them minimal.
+per state the page describes (a bad folder and a fixed folder), and keep them minimal. A fixture is
+a folder strictly below `tests/fixtures`, and the example's file sits strictly inside the fixture.
+Both are checked as written and by real path, so each of these fails the doc test: `..`, an
+absolute path, an empty or `.` segment, an empty `fixture=`, the fixtures root itself, and a link
+anywhere in `fixture=` or `filename=` that resolves outside (for a file that is not on disk, the
+real path of its deepest existing folder decides). An empty `message=` fails it too.
 
 Keep every true fact a page had when you move it to the template: restructure, do not drop. A
 `prose` fence with a reason stays the exception for what genuinely cannot run.

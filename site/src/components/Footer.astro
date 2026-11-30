@@ -3,7 +3,9 @@
  * Starlight's footer (edit link, previous and next), then the site footer:
  * how the docs are made and where to report a rule. It also carries the one
  * copy handler for every `[data-copy-text]` and `[data-copy-target]` button,
- * since the footer is on every page.
+ * since the footer is on every page, and sets the ARIA only the browser can
+ * decide (src/lib/aria.ts): the label of a code frame that scrolls, and the
+ * roles of an options table that restacks on a phone.
  */
 import Default from '@astrojs/starlight/components/Footer.astro';
 
@@ -22,7 +24,24 @@ const REPO = 'https://github.com/noctcore/eslint-plugins';
 </div>
 
 <script>
+  import { REGION_LABEL_ATTRIBUTE, restoreTableRoles, syncRegionLabel } from '../lib/aria';
+
   const RESET_MS = 1600;
+
+  // Expressive Code decides after layout, and again on every resize, which
+  // frames scroll: follow the role instead of guessing when it has settled.
+  const frames = document.querySelectorAll<HTMLElement>(`pre[${REGION_LABEL_ATTRIBUTE}]`);
+  if (frames.length > 0) {
+    const roles = new MutationObserver((records) => {
+      for (const record of records) syncRegionLabel(record.target as HTMLElement);
+    });
+    for (const pre of frames) {
+      syncRegionLabel(pre);
+      roles.observe(pre, { attributes: true, attributeFilter: ['role'] });
+    }
+  }
+
+  document.querySelectorAll<HTMLTableElement>('.rule-options table').forEach(restoreTableRoles);
 
   function textOf(button: HTMLElement): string | null {
     if (button.dataset.copyText) return button.dataset.copyText;

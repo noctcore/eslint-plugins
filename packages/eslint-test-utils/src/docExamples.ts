@@ -31,7 +31,13 @@
  *   `tests/fixtures/<fixture>/` of the package, so a rule that reads sibling
  *   files from disk runs against a real folder. The pairing of good and bad
  *   examples still compares the `filename` as written: a different fixture is
- *   the fix on disk, not a move.
+ *   the fix on disk, not a move. The fixture is a folder strictly below
+ *   `tests/fixtures` and the example's file sits strictly inside the fixture,
+ *   both as written and by real path: `..`, an absolute path, an empty or `.`
+ *   segment, the fixtures root itself, and a link anywhere along the fixture or
+ *   the filename that resolves outside are problems, not places to lint. The
+ *   real path of a file that does not exist is that of its deepest existing
+ *   folder plus the rest of the name.
  * - A ` ```text report ` fence right after a bad example holds what ESLint
  *   prints for it: its reports' messages, in order, a blank line between two.
  *
@@ -40,9 +46,9 @@
  * example there must say `message=`, and between them they must draw every
  * message the list names, each as the kind (report or suggestion) it is listed as.
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, join } from 'node:path';
+import nodePath, { basename, dirname, join } from 'node:path';
 
 import * as parser from '@typescript-eslint/parser';
 import type { Linter } from 'eslint';
@@ -252,8 +258,21 @@ export function parseDocExamples(markdown: string): ParsedDoc {
           runnable &&= parsed !== undefined;
           options = [parsed];
         }
-        else if (key === 'message') messageIds = value.split(',').filter((id) => id !== '');
-        else if (key === 'fixture') fixture = value;
+        else if (key === 'message') {
+          messageIds = value.split(',');
+          // An empty list reads as "no message= at all" and would switch the check off unnoticed.
+          if (messageIds.includes('')) {
+            problems.push(`${at}: message= names no message id, or an empty one (\`${token}\`)`);
+            messageIds = messageIds.filter((id) => id !== '');
+          }
+        } else if (key === 'fixture') {
+          fixture = value;
+          const problem = fixtureNameProblem(value);
+          if (problem !== undefined) {
+            problems.push(`${at}: ${problem}`);
+            runnable = false;
+          }
+        }
         else if (key === 'reports') {
           reports = Number(value);
           if (!Number.isInteger(reports) || reports < 1) {
@@ -284,7 +303,7 @@ export function parseDocExamples(markdown: string): ParsedDoc {
     if (kind !== 'good' && flags.size > 0) {
       problems.push(`${at}: ${[...flags].join(', ')} only belongs on a good example`);
     }
-    // Running with options the doc failed to state would test something else.
+    // Running with options the doc failed to state, or in a folder that is not a fixture, would test something else.
     if (!runnable) continue;
     const block: DocBlock = {
       kind,
@@ -368,6 +387,106 @@ export function fixturesDirOf(docPath: string): string {
   return join(dirname(docPath), '..', '..', 'tests', 'fixtures');
 }
 
+/** The two flavours of `node:path`, so containment is decided the same way for either separator. */
+type PathFlavour = Pick<typeof nodePath, 'relative' | 'isAbsolute' | 'sep'>;
+
+/**
+ * Why `fixture` cannot name a folder below `tests/fixtures`, or `undefined`.
+ *
+ * Read as text, with `/` and `\` both as separators whatever the platform: a
+ * doc is linted on every operating system, and `a\..\..` climbs on Windows.
+ */
+export function fixtureNameProblem(fixture: string): string | undefined {
+  if (fixture === '') return 'fixture= names no folder';
+  const reject = (why: string): string =>
+    `fixture=${fixture} ${why}; a fixture is a folder below the package's tests/fixtures`;
+  if (/^[\\/]/.test(fixture) || /^[A-Za-z]:/.test(fixture)) return reject('is an absolute path');
+  const segments = fixture.split(/[\\/]/);
+  if (segments.includes('..')) return reject('climbs out with `..`');
+  if (segments.includes('.') || segments.includes('')) return reject('has an empty or `.` segment');
+  return undefined;
+}
+
+/** True when `target` is strictly below `root`: not the root itself, not above it, not on another drive. */
+export function isStrictlyInside(root: string, target: string, path: PathFlavour = nodePath): boolean {
+  const relative = path.relative(root, target);
+  return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+/**
+ * The folder a `fixture=` example lints in. Throws when the name is not a
+ * plain path below `fixturesDir`, when the folder is missing, or when it only
+ * looks inside: a link that resolves outside the fixtures directory.
+ */
+export function resolveFixtureDir(fixturesDir: string, fixture: string): string {
+  const problem = fixtureNameProblem(fixture);
+  if (problem !== undefined) throw new Error(problem);
+  const folder = join(fixturesDir, fixture);
+  if (!isStrictlyInside(fixturesDir, folder)) throw new Error(`fixture folder ${folder} is outside ${fixturesDir}`);
+  if (!existsSync(folder)) throw new Error(`fixture folder ${folder} does not exist`);
+  if (!statSync(folder).isDirectory()) throw new Error(`fixture ${folder} is not a folder`);
+  // The names can stay inside while a link along the way leads out.
+  if (!isStrictlyInside(realpathSync(fixturesDir), realpathSync(folder))) {
+    throw new Error(`fixture folder ${folder} resolves outside ${fixturesDir}`);
+  }
+  return folder;
+}
+
+/** True when something is at `path`, a link whose target is missing included. */
+function entryExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Where `path` really is: the real path of its deepest existing ancestor, plus
+ * the segments that do not exist yet. An example's file is usually not on
+ * disk, but a folder above it can be a link. Throws on a link with no target,
+ * since nothing says where that leads.
+ */
+export function realPathOfDeepestExisting(path: string): string {
+  const missing: string[] = [];
+  let current = path;
+  while (!entryExists(current)) {
+    const parent = dirname(current);
+    if (parent === current) return path;
+    missing.unshift(basename(current));
+    current = parent;
+  }
+  return join(realpathSync(current), ...missing);
+}
+
+/**
+ * The file a `fixture=` example is linted as. Throws unless it is strictly
+ * inside the fixture folder `cwd`, as written and by real path: a rule that
+ * reads beside the linted file would otherwise read beside the fixture, or
+ * through a link in the name, in a folder that is not a fixture at all.
+ */
+export function resolveFixtureFile(cwd: string, filename: string): string {
+  const file = join(cwd, filename);
+  const outside = (): Error => new Error(`filename=${filename} is outside the fixture folder ${cwd}`);
+  if (
+    /^[\\/]/.test(filename) ||
+    /^[A-Za-z]:/.test(filename) ||
+    filename.split(/[\\/]/).includes('..') ||
+    !isStrictlyInside(cwd, file)
+  ) {
+    throw outside();
+  }
+  let real: string;
+  try {
+    real = realPathOfDeepestExisting(file);
+  } catch {
+    throw outside();
+  }
+  if (!isStrictlyInside(realpathSync(cwd), real)) throw outside();
+  return file;
+}
+
 /** Lints one example with only the documented rule enabled. */
 export function lintDocBlock(plugin: DocPlugin, ruleName: string, block: DocBlock, context: DocContext = {}): DocMessage[] {
   const jsx = block.lang === 'tsx' || block.lang === 'jsx';
@@ -385,9 +504,8 @@ export function lintDocBlock(plugin: DocPlugin, ruleName: string, block: DocBloc
   let filename = block.filename;
   if (block.fixture !== undefined) {
     if (context.fixturesDir === undefined) throw new Error('fixture= needs the package fixtures directory');
-    cwd = join(context.fixturesDir, block.fixture);
-    if (!existsSync(cwd)) throw new Error(`fixture folder ${cwd} does not exist`);
-    filename = join(cwd, block.filename);
+    cwd = resolveFixtureDir(context.fixturesDir, block.fixture);
+    filename = resolveFixtureFile(cwd, block.filename);
   }
   return linterFor(cwd)
     .verify(block.code, [config], { filename })

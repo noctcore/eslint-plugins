@@ -3,9 +3,9 @@
  * feeds a small doc to a toy rule and asserts the exact problem, so a check
  * that quietly stops firing fails here rather than letting every doc pass.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import path, { basename, dirname, join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -15,7 +15,12 @@ import {
   docLinterVersion,
   eslintVersion,
   expectedEslintMajor,
+  fixtureNameProblem,
+  isStrictlyInside,
   parseDocExamples,
+  realPathOfDeepestExisting,
+  resolveFixtureDir,
+  resolveFixtureFile,
 } from '../src';
 
 /** Reports every `debugger`, except in files under `scripts/` or when `allow` is set. */
@@ -301,6 +306,182 @@ describe('message ids, report fences and fixtures', () => {
     const good = fence('ts good fixture=good', 'export {};');
     expect(check(doc(bad, good))).toEqual([]);
     expect(check(doc(fence('ts bad fixture=missing', 'export {};'), good))[0]).toMatch(/fixture folder .* does not exist/);
+  });
+
+  it('rejects an empty message=, which would switch the message check off', () => {
+    expect(check(doc(fence('ts bad message=', 'debugger;'), GOOD))).toEqual([
+      'line 3: message= names no message id, or an empty one (`message=`)',
+    ]);
+    expect(check(doc(fence('ts bad message=,', 'debugger;'), GOOD))).toEqual([
+      'line 3: message= names no message id, or an empty one (`message=,`)',
+    ]);
+    // One real id beside an empty one is still a problem, and the real id is still checked.
+    expect(check(doc(fence('ts bad message=other,', 'debugger;'), GOOD))).toEqual([
+      'line 3: message= names no message id, or an empty one (`message=other,`)',
+      expect.stringMatching(/does not name \(debugger\)/),
+    ]);
+    // On a rule page an empty list does not count as naming the message ids.
+    expect(check(`${LIST}\n\n${doc(fence('ts bad message=', 'debugger;'), GOOD)}`)).toContain(
+      'line 8: message= names no message id, or an empty one (`message=`)',
+    );
+  });
+
+  it('rejects an empty fixture=, which would lint at the root of the fixtures', () => {
+    const problems = check(doc(fence('ts bad fixture= message=noReadme', 'export {};'), fence('ts good fixture=good', 'export {};')));
+    expect(problems[0]).toBe('line 3: fixture= names no folder');
+    expect(parseDocExamples(fence('ts bad fixture=', 'export {};')).blocks).toEqual([]);
+  });
+
+  it.each([
+    ['..', 'climbs out with `..`'],
+    ['../..', 'climbs out with `..`'],
+    ['../../../../..', 'climbs out with `..`'],
+    ['good/../..', 'climbs out with `..`'],
+    ['good/..', 'climbs out with `..`'],
+    ['..\\..', 'climbs out with `..`'],
+    ['good\\..\\..\\..', 'climbs out with `..`'],
+    ['good/..\\..', 'climbs out with `..`'],
+    ['/etc', 'is an absolute path'],
+    ['\\etc', 'is an absolute path'],
+    ['\\\\server\\share', 'is an absolute path'],
+    ['C:\\Windows', 'is an absolute path'],
+    ['C:/Windows', 'is an absolute path'],
+    ['c:relative', 'is an absolute path'],
+    ['.', 'has an empty or `.` segment'],
+    ['./good', 'has an empty or `.` segment'],
+    ['good/', 'has an empty or `.` segment'],
+    ['good//src', 'has an empty or `.` segment'],
+  ])('rejects fixture=%s: it %s', (fixture, why) => {
+    expect(fixtureNameProblem(fixture)).toBe(
+      `fixture=${fixture} ${why}; a fixture is a folder below the package's tests/fixtures`,
+    );
+    // The doc gets the problem, and the example is not linted anywhere.
+    const parsed = parseDocExamples(fence(`ts bad fixture=${fixture}`, 'export {};'));
+    expect(parsed.problems).toEqual([`line 1: ${fixtureNameProblem(fixture)}`]);
+    expect(parsed.blocks).toEqual([]);
+    // Called directly, the resolver refuses as well.
+    expect(() => resolveFixtureDir(root, fixture)).toThrow(why);
+  });
+
+  it('accepts a plain folder name, nested or with dots in a name', () => {
+    expect(fixtureNameProblem('good')).toBeUndefined();
+    expect(fixtureNameProblem('docs/component-folder/missing')).toBeUndefined();
+    expect(fixtureNameProblem('..hidden/v1.2')).toBeUndefined();
+    expect(resolveFixtureDir(root, 'good/src')).toBe(join(root, 'good', 'src'));
+  });
+
+  it('rejects a fixture that is a file, and a link that leads out of the fixtures', () => {
+    expect(() => resolveFixtureDir(root, 'good/src/README.md')).toThrow(/is not a folder/);
+    const outside = mkdtempSync(join(tmpdir(), 'fixture-outside-'));
+    try {
+      mkdirSync(join(outside, 'src'));
+      // `junction` lets Windows create the link without extra rights; other systems ignore it.
+      symlinkSync(outside, join(root, 'escape'), 'junction');
+      symlinkSync(join(root, 'good'), join(root, 'alias'), 'junction');
+      mkdirSync(join(root, 'nested'));
+      symlinkSync(outside, join(root, 'nested', 'deep'), 'junction');
+      symlinkSync(root, join(root, 'loop'), 'junction');
+
+      expect(() => resolveFixtureDir(root, 'escape')).toThrow(/resolves outside/);
+      expect(() => resolveFixtureDir(root, 'escape/src')).toThrow(/resolves outside/);
+      expect(() => resolveFixtureDir(root, 'nested/deep')).toThrow(/resolves outside/);
+      // A link back to the fixtures root is the root, not a fixture.
+      expect(() => resolveFixtureDir(root, 'loop')).toThrow(/resolves outside/);
+      // A link that stays inside is a fixture like any other.
+      expect(resolveFixtureDir(root, 'alias')).toBe(join(root, 'alias'));
+      expect(resolveFixtureDir(root, 'loop/good')).toBe(join(root, 'loop', 'good'));
+
+      const viaLink = check(doc(fence('ts bad fixture=escape message=noReadme', 'export {};'), fence('ts good fixture=good', 'export {};')));
+      expect(viaLink).toEqual([expect.stringMatching(/ESLint rejected the example: fixture folder .* resolves outside/)]);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the linted file inside its fixture folder', () => {
+    const good = fence('ts good fixture=good', 'export {};');
+    for (const filename of ['../good/src/a.ts', '../../a.ts', 'src/../../a.ts', '/etc/a.ts', 'C:\\a.ts', '..\\a.ts']) {
+      const problems = check(doc(fence(`ts bad fixture=bad filename=${filename}`, 'export {};'), good));
+      expect(problems, filename).toContainEqual(expect.stringMatching(/is outside the fixture folder/));
+    }
+  });
+
+  it('keeps the linted file inside its fixture by real path, through a link in the filename', () => {
+    const outside = mkdtempSync(join(tmpdir(), 'fixture-outside-'));
+    const fixture = join(root, 'linked');
+    try {
+      mkdirSync(join(outside, 'deep', 'er'), { recursive: true });
+      writeFileSync(join(outside, 'secret.ts'), 'export {};');
+      mkdirSync(join(fixture, 'a', 'b'), { recursive: true });
+      mkdirSync(join(fixture, 'real', 'src'), { recursive: true });
+      // `junction` lets Windows link a folder without extra rights; other systems ignore it.
+      symlinkSync(outside, join(fixture, 'sub'), 'junction');
+      symlinkSync(outside, join(fixture, 'a', 'b', 'out'), 'junction');
+      symlinkSync(join(fixture, 'real'), join(fixture, 'alias'), 'junction');
+      symlinkSync(join(outside, 'gone'), join(fixture, 'dangling'), 'junction');
+
+      const refused = [
+        // A folder link, with a leaf that does not exist behind it.
+        'sub/x.ts',
+        // The same link, to a file and to a folder that do exist behind it.
+        'sub/secret.ts',
+        'sub/deep/er/x.ts',
+        // A leaf several folders below a link that does not exist behind it.
+        'sub/not/there/yet/x.ts',
+        // A link several segments down the name.
+        'a/b/out/x.ts',
+        'a/b/out/deep/x.ts',
+        // A link with no target says nothing about where it leads.
+        'dangling/x.ts',
+      ];
+      // A link to a file needs a right Windows does not always grant; the folder links cover that system.
+      try {
+        symlinkSync(join(outside, 'secret.ts'), join(fixture, 'real', 'linked.ts'), 'file');
+        refused.push('real/linked.ts');
+      } catch (error) {
+        expect((error as NodeJS.ErrnoException).code).toBe('EPERM');
+      }
+      for (const filename of refused) {
+        expect(() => resolveFixtureFile(fixture, filename), filename).toThrow(/is outside the fixture folder/);
+        const problems = check(doc(fence(`ts bad fixture=linked filename=${filename}`, 'export {};'), fence('ts good fixture=good', 'export {};')));
+        expect(problems, filename).toContainEqual(expect.stringMatching(/ESLint rejected the example: filename=.* is outside the fixture folder/));
+      }
+
+      // Inside by real path: a plain file, a missing file in a missing folder, and a link that stays in the fixture.
+      for (const filename of ['x.ts', 'real/src/x.ts', 'new/folder/x.ts', 'alias/src/x.ts', 'a/b/x.ts']) {
+        expect(resolveFixtureFile(fixture, filename), filename).toBe(join(fixture, filename));
+      }
+      // The fixture folder itself is not a file inside it, through a link either.
+      symlinkSync(fixture, join(fixture, 'self'), 'junction');
+      expect(() => resolveFixtureFile(fixture, 'self')).toThrow(/is outside the fixture folder/);
+      expect(resolveFixtureFile(fixture, 'self/x.ts')).toBe(join(fixture, 'self', 'x.ts'));
+
+      expect(realPathOfDeepestExisting(join(fixture, 'sub', 'not', 'there.ts'))).toBe(
+        join(realPathOfDeepestExisting(outside), 'not', 'there.ts'),
+      );
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('decides containment the same way for both separators', () => {
+    for (const [flavour, root, inside, sibling, parent, elsewhere] of [
+      [path.posix, '/repo/tests/fixtures', '/repo/tests/fixtures/docs/a', '/repo/tests/fixtures-other/a', '/repo/tests', '/etc'],
+      [path.win32, 'C:\\repo\\tests\\fixtures', 'C:\\repo\\tests\\fixtures\\docs\\a', 'C:\\repo\\tests\\fixtures-other\\a', 'C:\\repo\\tests', 'D:\\repo\\tests\\fixtures\\docs'],
+    ] as const) {
+      expect(isStrictlyInside(root, inside, flavour)).toBe(true);
+      // A folder whose name only starts with `..` is a folder, not a way up.
+      expect(isStrictlyInside(root, flavour.join(root, '..hidden'), flavour)).toBe(true);
+      expect(isStrictlyInside(root, root, flavour)).toBe(false);
+      expect(isStrictlyInside(root, sibling, flavour)).toBe(false);
+      expect(isStrictlyInside(root, parent, flavour)).toBe(false);
+      expect(isStrictlyInside(root, elsewhere, flavour)).toBe(false);
+      expect(isStrictlyInside(root, flavour.join(root, 'docs', '..', '..', 'x'), flavour)).toBe(false);
+    }
+    // Windows compares drive letters and names without case, and takes either separator.
+    expect(isStrictlyInside('C:\\Repo\\Fixtures', 'c:/repo/fixtures/docs', path.win32)).toBe(true);
+    expect(isStrictlyInside('C:\\repo\\fixtures', 'C:\\repo\\fixtures\\a\\..\\..\\..\\x', path.win32)).toBe(false);
+    expect(isStrictlyInside('\\\\server\\share\\fixtures', '\\\\server\\other\\fixtures\\a', path.win32)).toBe(false);
   });
 
   it('on a rule page, needs message= on every bad example and every listed message drawn as its kind', () => {

@@ -13,6 +13,11 @@ import type { ESLint, Linter } from 'eslint';
  * base id, which `originalUriBaseIds` resolves to the working directory as an
  * absolute file URI. A file outside the working directory, or every file when
  * `absoluteUris` is set, gets an absolute file URI instead.
+ *
+ * Every result names a rule (SARIF 2.1.0 section 3.27.5: a direct producer
+ * emits `ruleId` or `rule.id`). ESLint reports some problems with no rule,
+ * such as an unused `eslint-disable` comment, so those get one of the two
+ * `CORE_RULES` ids, each described in `driver.rules` like any other rule.
  */
 
 export const SARIF_SCHEMA_URI =
@@ -33,6 +38,30 @@ interface RuleDocs {
   readonly cwe?: readonly string[];
   readonly owasp?: readonly string[];
   readonly securitySeverity?: unknown;
+}
+
+/** The rule an unused `eslint-disable` or `eslint-enable` comment is reported under. */
+export const UNUSED_DIRECTIVE_RULE_ID = 'eslint/unused-disable-directive';
+/** The rule every other problem ESLint reports outside a rule is reported under. */
+export const CORE_RULE_ID = 'eslint/core';
+
+/** Descriptors for the problems ESLint reports with no rule id of its own. */
+const CORE_RULES: ReadonlyMap<string, Omit<ReportingDescriptor, 'id'>> = new Map([
+  [
+    UNUSED_DIRECTIVE_RULE_ID,
+    {
+      shortDescription: { text: 'An eslint-disable or eslint-enable comment that silences nothing.' },
+      helpUri: 'https://eslint.org/docs/latest/use/configure/rules#report-unused-eslint-disable-comments',
+    },
+  ],
+  [CORE_RULE_ID, { shortDescription: { text: 'A problem ESLint reports itself, outside any rule.' } }],
+]);
+
+/** The id a message with no rule is filed under. */
+function coreRuleId(message: Linter.LintMessage): string {
+  return /^Unused eslint-(?:disable|enable) directive\b/u.test(message.message)
+    ? UNUSED_DIRECTIVE_RULE_ID
+    : CORE_RULE_ID;
 }
 
 type RulesMeta = Readonly<Record<string, { readonly docs?: unknown } | undefined>>;
@@ -67,8 +96,8 @@ interface Suppression {
 }
 
 interface Result {
-  ruleId?: string;
-  ruleIndex?: number;
+  ruleId: string;
+  ruleIndex: number;
   level: 'error' | 'warning';
   message: { text: string };
   locations: Location[];
@@ -124,9 +153,17 @@ export function securitySeverity(docs: unknown): string | undefined {
   return score.toFixed(1);
 }
 
-/** Forward slashes, no trailing slash (a root keeps its slash). */
+/**
+ * Forward slashes, no trailing slash (a root keeps its slash), and no Windows
+ * extended-length prefix: `\\?\C:\repo` is `C:/repo` and
+ * `\\?\UNC\server\share` is `//server/share`. Left in, the `?` would be
+ * written as the host of the file URI.
+ */
 function normalisePath(path: string): string {
-  const forward = path.replace(/\\/gu, '/');
+  const forward = path
+    .replace(/\\/gu, '/')
+    .replace(/^\/\/\?\/UNC\//iu, '//')
+    .replace(/^\/\/\?\/(?=[A-Za-z]:(?:\/|$))/u, '');
   return forward.length > 1 && forward.endsWith('/') && !/^[A-Za-z]:\/$/u.test(forward)
     ? forward.slice(0, -1)
     : forward;
@@ -136,11 +173,9 @@ function isWindowsPath(path: string): boolean {
   return /^[A-Za-z]:\//u.test(path) || path.startsWith('//');
 }
 
+/** Percent-encode every segment, colons included: `c:` in a relative reference would read as a scheme. */
 function encodeSegments(path: string): string {
-  return path
-    .split('/')
-    .map((segment) => (/^[A-Za-z]:$/u.test(segment) ? segment : encodeURIComponent(segment)))
-    .join('/');
+  return path.split('/').map(encodeURIComponent).join('/');
 }
 
 /** An absolute path (POSIX, `C:\...` or a UNC `\\server\share`) as a file URI. */
@@ -151,9 +186,42 @@ export function toFileUri(path: string, directory = false): string {
     return `file:${encodeSegments(withSlash)}`;
   }
   if (/^[A-Za-z]:\//u.test(withSlash)) {
-    return `file:///${encodeSegments(withSlash)}`;
+    // The drive letter keeps its colon: it is the first segment of an absolute path, nowhere else.
+    return `file:///${withSlash.slice(0, 2)}${encodeSegments(withSlash.slice(2))}`;
   }
   return `file://${encodeSegments(withSlash)}`;
+}
+
+/** `text` with its ASCII letters in upper case and every other unit as it is. */
+function foldAscii(text: string): string {
+  return text.replace(/[a-z]/gu, (letter) => letter.toUpperCase());
+}
+
+/**
+ * The part of `file` below the directory `root`, in the file's own casing, or
+ * null when the file is not inside it. Both are normalised paths.
+ *
+ * Compared segment by segment, so nothing is ever sliced at an offset taken
+ * from another string. Windows paths compare without case for ASCII letters
+ * only. The file system folds other letters with its own table, which is not
+ * the one JavaScript has (`ı` upper-cases to `I` here and is a different name
+ * on disk), so any other difference counts as a different folder. A file that
+ * is really inside then gets an absolute URI, which still points at it; a
+ * relative URI for a file that is not inside would point at another file.
+ */
+function pathBelow(file: string, root: string): string | null {
+  const rootSegments = (root.endsWith('/') ? root.slice(0, -1) : root).split('/');
+  const fileSegments = file.split('/');
+  if (fileSegments.length <= rootSegments.length) {
+    return null;
+  }
+  const fold = isWindowsPath(root) ? foldAscii : (segment: string): string => segment;
+  for (const [index, segment] of rootSegments.entries()) {
+    if (fold(segment) !== fold(fileSegments[index] as string)) {
+      return null;
+    }
+  }
+  return fileSegments.slice(rootSegments.length).join('/');
 }
 
 /**
@@ -163,12 +231,9 @@ export function toFileUri(path: string, directory = false): string {
 export function artifactLocation(filePath: string, cwd: string, absoluteUris: boolean): ArtifactLocation {
   const file = normalisePath(filePath);
   if (!absoluteUris) {
-    const root = normalisePath(cwd);
-    // Windows paths compare without case, as the file system does.
-    const fold = (value: string): string => (isWindowsPath(root) ? value.toLowerCase() : value);
-    const prefix = root.endsWith('/') ? root : `${root}/`;
-    if (fold(file).startsWith(fold(prefix))) {
-      return { uri: encodeSegments(file.slice(prefix.length)), uriBaseId: SRCROOT };
+    const below = pathBelow(file, normalisePath(cwd));
+    if (below !== null && below.length > 0) {
+      return { uri: encodeSegments(below), uriBaseId: SRCROOT };
     }
     if (!file.startsWith('/') && !isWindowsPath(file) && !file.startsWith('<')) {
       // Already relative (`lintText` without a path keeps `<text>`).
@@ -233,7 +298,16 @@ export function buildSarifLog(
     if (known !== undefined) {
       return known;
     }
-    const docs = rulesMeta[id]?.docs as RuleDocs | undefined;
+    // Own keys only: a rule id such as `constructor` names nothing on a plain object.
+    const meta = Object.hasOwn(rulesMeta, id) ? rulesMeta[id] : undefined;
+    // A real rule that happens to carry one of these ids keeps its own meta.
+    const core = meta === undefined ? CORE_RULES.get(id) : undefined;
+    if (core !== undefined) {
+      rules.push({ id, ...core });
+      ruleIndex.set(id, rules.length - 1);
+      return rules.length - 1;
+    }
+    const docs = meta?.docs as RuleDocs | undefined;
     const descriptor: ReportingDescriptor = { id };
     if (typeof docs?.description === 'string' && docs.description.length > 0) {
       descriptor.shortDescription = { text: docs.description };
@@ -279,16 +353,15 @@ export function buildSarifLog(
   };
 
   const toResult = (filePath: string, message: Linter.LintMessage): Result => {
-    const result: Result = {
+    const ruleId =
+      typeof message.ruleId === 'string' && message.ruleId.length > 0 ? message.ruleId : coreRuleId(message);
+    return {
+      ruleId,
+      ruleIndex: indexRule(ruleId),
       level: message.severity === 2 ? 'error' : 'warning',
       message: { text: message.message },
       locations: [locate(filePath, message)],
     };
-    if (typeof message.ruleId === 'string' && message.ruleId.length > 0) {
-      result.ruleId = message.ruleId;
-      result.ruleIndex = indexRule(message.ruleId);
-    }
-    return result;
   };
 
   for (const lintResult of results) {

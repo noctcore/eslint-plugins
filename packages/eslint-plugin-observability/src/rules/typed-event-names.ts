@@ -4,9 +4,10 @@ import path from 'node:path';
 import { createFileCache } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
-import ts from 'typescript';
+import type ts from 'typescript';
 
 import { createRule } from '../createRule';
+import { loadTypescript } from '../typescript';
 import {
   DEFAULT_EVENT_FIELD,
   DEFAULT_LOG_METHODS,
@@ -101,19 +102,23 @@ type CatalogResult =
   | { readonly ok: false; readonly reason: string };
 
 function scriptKind(file: string): ts.ScriptKind {
+  const ts = loadTypescript();
   if (file.endsWith('.tsx')) return ts.ScriptKind.TSX;
   if (file.endsWith('.jsx')) return ts.ScriptKind.JSX;
   if (/\.[cm]?js$/u.test(file)) return ts.ScriptKind.JS;
   return ts.ScriptKind.TS;
 }
 
-// Module path -> parsed source, re-parsed when the mtime moves.
-const moduleCache = createFileCache(
-  (text, file) => ({
+// Module path -> parsed source, re-parsed when the mtime moves. The parse is
+// the first thing that needs the compiler, so a config that never reaches it
+// (the rule is off, or no logger call carries an event field) never loads it.
+const moduleCache = createFileCache((text, file) => {
+  const ts = loadTypescript();
+  return {
     source: ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file)),
     catalogs: new Map<string, CatalogResult>(),
-  }),
-);
+  };
+});
 
 function isFile(file: string): boolean {
   try {
@@ -142,6 +147,7 @@ function resolveModule(spec: string, cwd: string, filename: string): string | nu
 }
 
 function isExported(statement: ts.Statement): boolean {
+  const ts = loadTypescript();
   return (
     ts.canHaveModifiers(statement) &&
     (ts.getModifiers(statement) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
@@ -153,6 +159,7 @@ function findConst(
   source: ts.SourceFile,
   name: string,
 ): { declaration: ts.VariableDeclaration; isConst: boolean; exported: boolean } | null {
+  const ts = loadTypescript();
   for (const statement of source.statements) {
     if (!ts.isVariableStatement(statement)) {
       continue;
@@ -172,6 +179,7 @@ function findConst(
 
 /** The local name an `export { local as exportName }` list gives `exportName`, or null. */
 function localNameOfExport(source: ts.SourceFile, exportName: string): string | null {
+  const ts = loadTypescript();
   for (const statement of source.statements) {
     if (
       ts.isExportDeclaration(statement) &&
@@ -191,6 +199,7 @@ function localNameOfExport(source: ts.SourceFile, exportName: string): string | 
 
 /** Strip `as const`, `satisfies`, parentheses and `Object.freeze(...)`. */
 function unwrapInitializer(node: ts.Expression): ts.Expression {
+  const ts = loadTypescript();
   let current = node;
   for (;;) {
     if (
@@ -219,6 +228,7 @@ function unwrapInitializer(node: ts.Expression): ts.Expression {
 
 /** Read a declared value, or a reason string when part of it is not a plain string, tuple or object. */
 function readTree(node: ts.Expression): EventTree | string {
+  const ts = loadTypescript();
   const value = unwrapInitializer(node);
   if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) {
     return { kind: 'name', value: value.text };
