@@ -112,7 +112,10 @@ keeps the array.
   after a lone `/` (`/${text}` with `text = '/evil.com'`, also `/` then a tab, or `/\`), after only
   spaces, or after relative text it can finish into a scheme that leaves the origin, runs script or
   opens an operating system protocol handler (`h${text}` with `text = 'ttps://evil.com'`, `ms-${text}`
-  with `text = 'msdt:...'`).
+  with `text = 'msdt:...'`, `stea${text}` with `text = 'm://run/...'`). The handler list holds
+  Windows `ms-*` handlers (every scheme that starts with `ms-` counts), `search-ms`, `vscode`,
+  application handlers such as `steam`, `zoommtg`, `jnlp`, `microsoft-edge`, `slack`, `mailto`,
+  `tel`, `ssh` or `vnc`, and the like; it is a list, so a handler it does not name is not seen.
 - The path arguments of `fs` functions (`readFile`, `writeFile`, `unlink`, `rm`, `rename`, ...),
   from `fs`, `fs.promises` or `fs/promises`.
 
