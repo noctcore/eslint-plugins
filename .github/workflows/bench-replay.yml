@@ -40,8 +40,11 @@ jobs:
       - run: bun run build
       # Fetch on the runner, then `docker run --network none --read-only` with the
       # repository and the fetched files mounted read-only (bench/src/replay/cli.ts).
-      # Fails on a regression against the committed replay baseline, or when the
-      # baseline is out of date.
+      # Fails on a regression against the committed replay baseline, on anything
+      # the run could not lint (a file that does not parse, more than two advisories
+      # whose download failed after its retries, an unfetched advisory with no
+      # recorded outcome), on a manifest edit that drops a recorded outcome or
+      # moves a case out of scope, or when the baseline is out of date.
       - run: bun run bench:replay --check
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
