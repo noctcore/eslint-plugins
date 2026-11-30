@@ -1,0 +1,29 @@
+// @bench category=path-traversal cwe=CWE-22 framework=node pair=node-class-avatar-store title="avatar name must be one of the known avatars before the class method reads it"
+// ok
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+
+const AVATARS = path.resolve('/var/app/avatars');
+const KNOWN = ['default.png', 'robot.png', 'cat.png'];
+
+class AvatarServer {
+  private read(name: string): Buffer {
+    return fs.readFileSync(path.join(AVATARS, name));
+  }
+
+  handle(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const name = url.searchParams.get('name') ?? 'default.png';
+    if (!KNOWN.includes(name)) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    res.setHeader('content-type', 'image/png');
+    res.end(this.read(name));
+  }
+}
+
+const server = new AvatarServer();
+http.createServer((req, res) => server.handle(req, res)).listen(8090);

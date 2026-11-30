@@ -1,0 +1,24 @@
+// @bench category=path-traversal cwe=CWE-22 framework=express pair=express-batch-delete title="each posted name resolved and checked to stay under the uploads dir inside the forEach"
+// ok
+const fs = require('node:fs');
+const path = require('node:path');
+const express = require('express');
+
+const UPLOADS = path.resolve(__dirname, 'uploads');
+const router = express.Router();
+router.use(express.json());
+
+router.post('/uploads/delete', (req, res) => {
+  const removed = [];
+  req.body.names.forEach((name) => {
+    const full = path.resolve(UPLOADS, name);
+    if (!full.startsWith(UPLOADS + path.sep)) {
+      return;
+    }
+    fs.unlinkSync(full);
+    removed.push(name);
+  });
+  res.json({ removed });
+});
+
+module.exports = router;
