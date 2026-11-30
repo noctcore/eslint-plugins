@@ -72,6 +72,20 @@ Path containment:
   `isBroadBase` (`'/'`, `''`, `'.'`, `path.sep`, `process.cwd()` and `path.resolve()` are not
   bases), `isProcessCwd` and `singleInitializer`.
 
+Filesystem sinks:
+
+- `fsPathSink(name)`: the row of the fs table for a function name (`readFile`, `rmSync`), or null
+  when the function takes no path. A row (`FsPathSink`) has the indexes of the path arguments
+  (`paths`: `[0]`, or `[0, 1]` for `copyFile`, `cp`, `link`, `rename` and `symlink`), whether the
+  call acts on a directory as well as a file (`directory`: `rm`, `rmdir`, `readdir`, `opendir`,
+  `cp`, `rename`, `chmod`, `lchmod`, `chown`, `lchown`, `symlink`), the operation it belongs to and
+  the forms that carry the name (`callback`, `sync`, `promises`). `FS_PATH_SINKS` is the whole
+  table by name. A test pins it against the functions of `node:fs` and `node:fs/promises`, so a
+  function Node adds has to be classified before the suite passes again.
+- `FS_MODULE_SPECIFIERS`: the specifiers the functions come from (`fs`, `node:fs`, Electron's
+  `original-fs`, `fs/promises`, `node:fs/promises`) with the namespace each one is, and
+  `FS_PROMISES_MEMBER` for `fs.promises`.
+
 Logger calls:
 
 - `loggerCallMatcher(options)` and `loggerCallMethod(call, matcher)`: structural detection of
