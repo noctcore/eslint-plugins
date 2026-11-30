@@ -5,7 +5,6 @@ import {
   forEachDescendant,
   isFunctionNode,
   type FunctionNode,
-  type TSESLint,
   type TSESTree,
 } from '@noctcore/eslint-utils';
 
@@ -14,13 +13,19 @@ import {
   allowInSchema,
   chainKey,
   classOf,
-  logicalParent,
   propertyName,
+  resolveVariable,
   rootIdentifier,
   skipFile,
   unwrap,
 } from '../utils/ast';
 import { extraModulesSchema } from '../utils/imports';
+import {
+  BATCHED_NAME,
+  createBatchedMeshCheck,
+  NAMES_INSTANCED_MESH,
+  nearestClassBody,
+} from '../utils/instanced';
 
 const RULE_NAME = 'instanced-mesh-needs-update';
 
@@ -56,11 +61,10 @@ type MessageIds = 'missingNeedsUpdate';
  * `BatchedMesh` has a `setMatrixAt()` too and uploads by itself, so the rule
  * only runs in a file that names `InstancedMesh` (an import, a type, a `new`,
  * or R3F's `<instancedMesh>`), and skips receivers whose name says `batch` or
- * that resolve to one (`useRef<BatchedMesh>()`, `x = new BatchedMesh()`).
+ * that resolve to one: the same variable, or the same class field (private
+ * fields and fields of a parent class in the file included), declared or
+ * written as a `BatchedMesh` and as nothing else.
  */
-
-const NAMES_INSTANCED_MESH = /\bInstancedMesh\b|<instancedMesh\b/u;
-const BATCHED = /batch/iu;
 
 const WRITES = {
   setMatrixAt: 'instanceMatrix',
@@ -141,124 +145,47 @@ export const instancedMeshNeedsUpdateRule = createRule<RuleOptions, MessageIds>(
   create(context, [options]) {
     if (skipFile(context, options)) return {};
     if (!NAMES_INSTANCED_MESH.test(context.sourceCode.text)) return {};
-    const keys = context.sourceCode.visitorKeys;
+    const sourceCode = context.sourceCode;
+    const keys = sourceCode.visitorKeys;
     const reported = new Set<string>();
-
-    /** True for `new BatchedMesh(...)` or `new THREE.BatchedMesh(...)`. */
-    const isBatchedNew = (node: TSESTree.Node | null | undefined): boolean => {
-      if (node == null) return false;
-      const inner = unwrap(node);
-      if (inner.type !== AST_NODE_TYPES.NewExpression) return false;
-      const callee = inner.callee;
-      const name =
-        callee.type === AST_NODE_TYPES.Identifier
-          ? callee.name
-          : callee.type === AST_NODE_TYPES.MemberExpression
-            ? propertyName(callee)
-            : null;
-      return name === 'BatchedMesh';
-    };
-
-    /** True when `node` is the left side of `= new BatchedMesh()` and reads as `key`. */
-    const assignsBatched = (node: TSESTree.Node, key: string): boolean => {
-      const { parent, child } = logicalParent(node);
-      return (
-        parent.type === AST_NODE_TYPES.AssignmentExpression &&
-        parent.left === child &&
-        chainKey(node) === key &&
-        isBatchedNew(parent.right)
-      );
-    };
-
-    /** The outermost member chain that starts at `node` (`ref` in `ref.current` gives `ref.current`). */
-    const chainTop = (node: TSESTree.Node): TSESTree.Node => {
-      let current = node;
-      for (;;) {
-        const { parent, child } = logicalParent(current);
-        if (parent.type !== AST_NODE_TYPES.MemberExpression || parent.object !== child) return current;
-        current = parent;
-      }
-    };
-
-    /** The nearest class body around `node`. */
-    const nearestClassBody = (node: TSESTree.Node): TSESTree.ClassBody | null => {
-      for (let current = node.parent; current != null; current = current.parent) {
-        if (current.type === AST_NODE_TYPES.ClassBody) return current;
-      }
-      return null;
-    };
+    const isBatchedMesh = createBatchedMeshCheck(context);
 
     /**
-     * True when the receiver is known to be a `BatchedMesh`. The receiver's
-     * root is resolved through scope, and only that same variable (or, for
-     * `this.x`, the same class) counts: its declaration is `new BatchedMesh()`
-     * or `useRef<BatchedMesh>()`, or a write to the same chain assigns
-     * `new BatchedMesh()`. Another component's `ref.current`, a `myref.current`
-     * or another class's `this.mesh` does not.
+     * True when `scope` sets the flag, or shows the mesh has not been uploaded
+     * yet or is someone else's to flag: it is built here, returned, or handed
+     * to a call. "The mesh" is the receiver's own binding, resolved through
+     * scope (or, for `this.x`, the same class), so a shadowing `mesh` in an
+     * inner block or a nested class's `this.mesh` proves nothing about it.
      */
-    const isBatchedMesh = (object: TSESTree.Node): boolean => {
-      const key = chainKey(object);
-      if (key === null) return false;
-      if (key.startsWith('this.')) {
-        const body = nearestClassBody(object);
-        if (body === null) return false;
-        const field = key.slice('this.'.length);
-        let found = false;
-        forEachDescendant(body, keys, (node) => {
-          if (found) return;
-          if (
-            node.type === AST_NODE_TYPES.PropertyDefinition &&
-            !node.computed &&
-            node.key.type === AST_NODE_TYPES.Identifier &&
-            node.key.name === field &&
-            node.parent === body &&
-            isBatchedNew(node.value)
-          ) {
-            found = true;
-          } else if (
-            node.type === AST_NODE_TYPES.MemberExpression &&
-            nearestClassBody(node) === body &&
-            assignsBatched(node, key)
-          ) {
-            found = true;
-          }
-        });
-        return found;
-      }
-      const root = rootIdentifier(object);
-      if (root === null) return false;
-      for (let scope: TSESLint.Scope.Scope | null = context.sourceCode.getScope(object); scope !== null; scope = scope.upper) {
-        const variable = scope.set.get(root.name);
-        if (variable === undefined) continue;
-        const definition = variable.defs[0]?.node;
-        if (
-          definition?.type === AST_NODE_TYPES.VariableDeclarator &&
-          definition.init !== null &&
-          /\bBatchedMesh\b/u.test(context.sourceCode.getText(definition.init))
-        ) {
-          return true;
-        }
-        return variable.references.some((reference) => assignsBatched(chainTop(reference.identifier), key));
-      }
-      return false;
-    };
+    const isHandled = (scope: TSESTree.Node, attribute: string, receiver: TSESTree.Node): boolean => {
+      const receiverKey = chainKey(receiver);
+      const receiverText = sourceCode.getText(unwrap(receiver));
+      const root = rootIdentifier(receiver);
+      const rootVariable = root === null ? null : resolveVariable(sourceCode, root);
+      const owner = nearestClassBody(receiver);
 
-    /** True when `scope` assigns `<x>.<attribute>.needsUpdate` or hands `root` to a call. */
-    const isHandled = (
-      scope: TSESTree.Node,
-      attribute: string,
-      receiver: string,
-      root: string | null,
-    ): boolean => {
+      /** True when `node` is rooted at the receiver's own variable (or the same `this`). */
+      const sameRoot = (node: TSESTree.Node): boolean => {
+        const candidate = rootIdentifier(node);
+        if (root === null || candidate === null) {
+          return root === null && candidate === null && nearestClassBody(node) === owner;
+        }
+        return candidate.name === root.name && resolveVariable(sourceCode, candidate) === rootVariable;
+      };
+      /** True when `node` reads as the receiver itself. */
+      const isReceiver = (node: TSESTree.Node): boolean => {
+        if (!sameRoot(node)) return false;
+        return receiverKey === null
+          ? sourceCode.getText(unwrap(node)) === receiverText
+          : chainKey(node) === receiverKey;
+      };
+
       let handled = false;
       forEachDescendant(scope, keys, (node) => {
         if (handled) return;
         if (node.type === AST_NODE_TYPES.AssignmentExpression) {
           // `this.mesh = new InstancedMesh(...)`: built here, never uploaded yet.
-          if (
-            context.sourceCode.getText(unwrap(node.left)) === receiver &&
-            unwrap(node.right).type === AST_NODE_TYPES.NewExpression
-          ) {
+          if (unwrap(node.right).type === AST_NODE_TYPES.NewExpression && isReceiver(node.left)) {
             handled = true;
             return;
           }
@@ -270,19 +197,16 @@ export const instancedMeshNeedsUpdateRule = createRule<RuleOptions, MessageIds>(
           }
           return;
         }
-        // Returned to the caller, or created here: not uploaded yet, or someone else's to flag.
+        // Returned to the caller: not uploaded yet, or the caller's to flag.
         if (node.type === AST_NODE_TYPES.ReturnStatement && node.argument !== null) {
-          const value = context.sourceCode.getText(unwrap(node.argument));
-          if (value === receiver || (root !== null && rootIdentifier(node.argument)?.name === root)) {
-            handled = true;
-          }
+          if (isReceiver(node.argument) || (root !== null && sameRoot(node.argument))) handled = true;
           return;
         }
         if (root === null) return;
+        // `const mesh = new InstancedMesh(...)`: created in this function.
         if (
           node.type === AST_NODE_TYPES.VariableDeclarator &&
-          node.id.type === AST_NODE_TYPES.Identifier &&
-          node.id.name === root &&
+          node.id === rootVariable?.defs[0]?.name &&
           node.init !== null &&
           unwrap(node.init).type === AST_NODE_TYPES.NewExpression
         ) {
@@ -290,7 +214,9 @@ export const instancedMeshNeedsUpdateRule = createRule<RuleOptions, MessageIds>(
           return;
         }
         if (node.type !== AST_NODE_TYPES.CallExpression) return;
-        if (node.arguments.some((argument) => rootIdentifier(argument)?.name === root)) handled = true;
+        if (node.arguments.some((argument) => rootIdentifier(argument) !== null && sameRoot(argument))) {
+          handled = true;
+        }
       });
       return handled;
     };
@@ -303,18 +229,18 @@ export const instancedMeshNeedsUpdateRule = createRule<RuleOptions, MessageIds>(
         if (method !== 'setMatrixAt' && method !== 'setColorAt') return;
         if (node.arguments.length !== 2) return;
         const attribute = WRITES[method as Write];
-        const receiver = context.sourceCode.getText(unwrap(callee.object));
-        if (BATCHED.test(receiver) || isBatchedMesh(callee.object)) return;
+        const receiver = sourceCode.getText(unwrap(callee.object));
+        if (BATCHED_NAME.test(receiver) || isBatchedMesh(callee.object)) return;
 
         const found = flagScope(node);
         const root = rootIdentifier(callee.object);
         if (root !== null && found.chain.some((link) => isParameterOf(root.name, link))) return;
 
-        const scope: TSESTree.Node = found.scope ?? context.sourceCode.ast;
+        const scope: TSESTree.Node = found.scope ?? sourceCode.ast;
         const key = `${scope.range[0]}:${attribute}`;
         if (reported.has(key)) return;
         // The mesh's own calls (`mesh.setMatrixAt(...)`) have it as receiver, not argument.
-        if (isHandled(scope, attribute, receiver, root?.name ?? null)) return;
+        if (isHandled(scope, attribute, callee.object)) return;
         reported.add(key);
         context.report({
           node,

@@ -1,6 +1,6 @@
 # `noctcore-three/no-allocation-in-frame-loop`
 
-> No three.js math objects or GPU resources constructed inside a frame loop.
+> No three.js math objects or GPU resources constructed, or transforms cloned, inside a frame loop.
 
 <!-- begin generated rule header -->
 ✅ In `recommended` at `error` · 💭 Type information: not needed
@@ -49,6 +49,50 @@ export function Float({ mesh }: { mesh: { current: THREE.Mesh } }) {
   `Cylindrical`, `Frustum`, `Raycaster`;
 - a GPU resource: any `*Geometry`, `*Material`, `*Texture` or `*RenderTarget` class.
 
+It also flags `.clone()` with no arguments on a transform field of a three.js object, which
+allocates the same way: `mesh.current.position.clone()`, `camera.quaternion.clone()`,
+`dummy.matrixWorld.clone()`. The field is one of `position`, `quaternion`, `rotation`, `scale`,
+`up`, `matrix`, `matrixWorld`, `matrixWorldInverse`, `projectionMatrix` and
+`projectionMatrixInverse`, and two things must hold:
+
+- the object is known to be a three.js one from the file's own declarations: a variable built
+  with `new` from a class imported from three.js (also `useMemo(() => new THREE.Object3D(), [])`),
+  a variable or parameter typed as a three.js type (`mesh: THREE.Mesh`), `ref.current` of
+  `useRef<THREE.Mesh>()`, `useRef(new THREE.Group())` or a `RefObject<THREE.Mesh>`, and the
+  `camera` and `scene` React Three Fiber hands out (`useFrame(({ camera }) => ...)`,
+  `state.camera`, `useThree((state) => state.camera)`, `const { scene } = useThree()`);
+- the call runs on every frame the object exists (see the conditions below).
+
+```tsx bad filename=src/Follow.tsx
+import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import { useRef } from 'react';
+
+export function Follow({ offset }: { offset: THREE.Vector3 }) {
+  const mesh = useRef<THREE.Mesh>(null!);
+  useFrame(({ camera }) => {
+    camera.position.lerp(mesh.current.position.clone().add(offset), 0.1);
+  });
+  return <mesh ref={mesh} />;
+}
+```
+
+```tsx good filename=src/Follow.tsx
+import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import { useRef } from 'react';
+
+const target = new THREE.Vector3();
+
+export function Follow({ offset }: { offset: THREE.Vector3 }) {
+  const mesh = useRef<THREE.Mesh>(null!);
+  useFrame(({ camera }) => {
+    camera.position.lerp(target.copy(mesh.current.position).add(offset), 0.1);
+  });
+  return <mesh ref={mesh} />;
+}
+```
+
 A frame loop is the callback of R3F's `useFrame` (imported from `@react-three/fiber`), the callback
 of `renderer.setAnimationLoop()`, or a function that schedules itself with
 `requestAnimationFrame(name)` (also `requestAnimationFrame(this.name)` in a class). Callbacks are
@@ -88,15 +132,40 @@ animate();
 - Lazy initialisation that runs once: `ref.current ??= new Vector3()`,
   `cache.v = cache.v ?? new Vector3()` (the result goes back to the target the left side reads),
   and `ref.current = new Vector3()` in a branch that runs only while that same target is unset
-  (`if (!ref.current)`, `if (ref.current == null)`), or after an early return that fires whenever
-  it is set (`if (ref.current) return;`). A fallback that is not stored back
+  (`if (!ref.current)`, `if (ref.current == null)`, `if (typeof ref.current === 'undefined')`), or
+  after an early return that fires whenever it is set (`if (ref.current) return;`, also when that
+  `if` sits in a bare block above the assignment). A fallback that is not stored back
   (`const v = p.v || new Vector3()`) and a guard on another name or with the opposite polarity
-  (`if (!ref.current) return;`) are still reported.
+  (`if (!ref.current) return;`) are still reported. So is a target the same pass empties again
+  after filling it (`ref.current = undefined`, `delete cache.v`, or `cache = {}` for `cache.v`, as
+  a plain statement after the assignment), because the next frame then initialises it again. An
+  emptying that runs on another pass is not counted: under a branch
+  (`if (!dragging) { start.current = null; return; }`), before the assignment, behind a `return`,
+  or in a nested function.
+- A local class or variable that shadows the three.js import where it is used
+  (`class Vector3 {}` inside the loop).
 - Classes that are not imported from `three` (a local `Vector3` class), and three.js classes that
   are neither math nor GPU resources (`Group`, `Object3D`).
 - A one-shot `requestAnimationFrame(() => ...)`, and a helper function declared inside the loop.
-- `.clone()` calls: without type information the rule cannot tell a `Vector3` from anything else
-  with a `clone()` method.
+- `.clone()` on anything the file does not show to be a three.js object. Without type
+  information the rule cannot tell a `Vector3` from anything else with a `clone()` method, so the
+  field name alone proves nothing: `keys.up.clone()`, `player.position.clone()` on an untyped
+  prop or store value, `ref.current.position.clone()` on `useRef(null)`, a field of a call result
+  or an indexed element (`pick().position.clone()`, `meshes[i].position.clone()`), a `this.mesh`
+  field and a destructured prop typed on the pattern are all left alone. Other fields
+  (`velocity.clone()`, `controls.target.clone()`) and a bare `position.clone()` are too.
+- `.clone()` that runs only on some frames: under an `if`, a `? :`, the right side of `&&` /
+  `||` / `??` or a `switch` case, or after an early return on such a condition
+  (`if (pressed) start = camera.position.clone()` and
+  `if (!pressed.current) return; start = camera.position.clone()` are the same code). A snapshot
+  taken when something happens is not a per-frame cost; a clone that runs on every frame while a
+  flag is set is missed for the same reason. A check that only asks whether the cloned object is
+  there is not a condition: `if (!mesh.current) return;`, `if (mesh.current) { ... }` and
+  `mesh.current && ...` around `mesh.current.position.clone()` are still reported. A check on
+  another object, or one mixed with something else (`if (!mesh.current || paused) return;`), is a
+  condition.
+- A clone stored once (`home.current ??= mesh.current.position.clone()`), which is lazy
+  initialisation like any other.
 
 ```tsx good filename=src/Float.tsx
 import * as THREE from 'three';

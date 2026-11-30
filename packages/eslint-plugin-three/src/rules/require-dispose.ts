@@ -146,7 +146,7 @@ export const requireDisposeRule = createRule<RuleOptions, MessageIds>({
         locals.add(node.id.name);
         const init = node.init === null ? null : unwrap(node.init);
         if (init?.type !== AST_NODE_TYPES.NewExpression) return;
-        const className = threeCoreClass(init, imports);
+        const className = threeCoreClass(init, imports, context.sourceCode);
         if (className !== null && isGpuResourceClass(className)) {
           resources.push({ declarator: node, name: node.id.name, className });
         }

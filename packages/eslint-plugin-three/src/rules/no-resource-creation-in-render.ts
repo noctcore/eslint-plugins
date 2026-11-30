@@ -119,7 +119,7 @@ export const noResourceCreationInRenderRule = createRule<RuleOptions, MessageIds
 
     return {
       NewExpression(node): void {
-        const name = threeCoreClass(node, imports) ?? threeAddonClass(node, imports);
+        const name = threeCoreClass(node, imports, context.sourceCode) ?? threeAddonClass(node, imports, context.sourceCode);
         if (name === null || (!isGpuResourceClass(name) && !isLoaderClass(name))) return;
         const fn = enclosingFunction(node);
         if (fn === null) return;

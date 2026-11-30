@@ -1,4 +1,4 @@
-import { AST_NODE_TYPES, type TSESTree } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@noctcore/eslint-utils';
 
 /** Module specifiers that export the three.js core classes. */
 const THREE_CORE = new Set(['three', 'three/webgpu']);
@@ -77,21 +77,48 @@ export function readThreeImports(program: TSESTree.Program, extraModules: readon
 }
 
 /**
+ * True when `identifier` resolves through scope to an import binding. A local
+ * class, variable or parameter of the same name declared between the import
+ * and the use shadows it, and is something else.
+ */
+export function isImportBinding(
+  sourceCode: Readonly<TSESLint.SourceCode>,
+  identifier: TSESTree.Identifier,
+): boolean {
+  for (
+    let scope: TSESLint.Scope.Scope | null = sourceCode.getScope(identifier);
+    scope !== null;
+    scope = scope.upper
+  ) {
+    const variable = scope.set.get(identifier.name);
+    if (variable !== undefined) return variable.defs[0]?.type === 'ImportBinding';
+  }
+  return false;
+}
+
+/**
  * The three.js core class a `new` expression constructs, or null: `Vector3` for
  * `new Vector3()` (imported from `three`) and `new THREE.Vector3()` (namespace
- * import). A local class that happens to share the name is not matched.
+ * import). The name is resolved through scope to the import, so a local class
+ * that shares it, declared at any depth, is not matched.
  */
-export function threeCoreClass(node: TSESTree.NewExpression, imports: ThreeImports): string | null {
+export function threeCoreClass(
+  node: TSESTree.NewExpression,
+  imports: ThreeImports,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): string | null {
   const callee = node.callee;
   if (callee.type === AST_NODE_TYPES.Identifier) {
-    return imports.core.get(callee.name) ?? null;
+    const name = imports.core.get(callee.name);
+    return name !== undefined && isImportBinding(sourceCode, callee) ? name : null;
   }
   if (
     callee.type === AST_NODE_TYPES.MemberExpression &&
     !callee.computed &&
     callee.object.type === AST_NODE_TYPES.Identifier &&
     imports.namespaces.has(callee.object.name) &&
-    callee.property.type === AST_NODE_TYPES.Identifier
+    callee.property.type === AST_NODE_TYPES.Identifier &&
+    isImportBinding(sourceCode, callee.object)
   ) {
     return callee.property.name;
   }
@@ -99,10 +126,14 @@ export function threeCoreClass(node: TSESTree.NewExpression, imports: ThreeImpor
 }
 
 /** The add-on class a `new` expression constructs (`new GLTFLoader()`), or null. */
-export function threeAddonClass(node: TSESTree.NewExpression, imports: ThreeImports): string | null {
-  return node.callee.type === AST_NODE_TYPES.Identifier
-    ? (imports.addons.get(node.callee.name) ?? null)
-    : null;
+export function threeAddonClass(
+  node: TSESTree.NewExpression,
+  imports: ThreeImports,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): string | null {
+  if (node.callee.type !== AST_NODE_TYPES.Identifier) return null;
+  const name = imports.addons.get(node.callee.name);
+  return name !== undefined && isImportBinding(sourceCode, node.callee) ? name : null;
 }
 
 /**

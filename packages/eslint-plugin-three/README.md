@@ -46,9 +46,11 @@ export default [
 
 ## Opt-in rules
 
-Two rules are left out of `recommended` because the right answer depends on the project: whether a
-slow software renderer is better than a fallback page, and how large a shadow map your target
-devices can afford.
+Four rules are left out of `recommended`. Two depend on the project: whether a slow software
+renderer is better than a fallback page, and how large a shadow map your target devices can
+afford. Two report an API that three.js has deprecated but still runs, and only from the release
+that deprecated it; they read the `three` version from the nearest `package.json` (or
+`node_modules`) and report nothing when they cannot.
 
 ```js
 // eslint.config.js
@@ -60,6 +62,10 @@ export default [
     rules: {
       'noctcore-three/capability-probe-performance-caveat': 'error',
       'noctcore-three/shadow-map-size-cap': ['error', { maxMapSize: 2048 }],
+      // On three.js r182 or later (r186 for the WebGPU build): PCFSoftShadowMap, and <Canvas shadows> on React Three Fiber below 10.
+      'noctcore-three/explicit-shadow-map-type': 'error',
+      // On three.js r183 or later: new Clock().
+      'noctcore-three/no-deprecated-clock': 'error',
     },
   },
 ];
@@ -75,8 +81,10 @@ export default [
 | Rule | Description | Preset | ⚙️ | 🔧 | 💡 | 💭 |
 | --- | --- | :-: | :-: | :-: | :-: | :-: |
 | [`capability-probe-performance-caveat`](https://noctcore.github.io/eslint-plugins/rules/three/capability-probe-performance-caveat/) | Require `failIfMajorPerformanceCaveat: true` on a WebGL `getContext()` call whose result is only tested, so a support check says no on software renderers. | 🔘 |  |  |  |  |
+| [`explicit-shadow-map-type`](https://noctcore.github.io/eslint-plugins/rules/three/explicit-shadow-map-type/) | Disallow the deprecated `PCFSoftShadowMap`, named directly or selected through R3F `<Canvas shadows>`, from the three.js release that deprecated it (r182, or r186 for the WebGPU build). | 🔘 |  |  |  |  |
 | [`instanced-mesh-needs-update`](https://noctcore.github.io/eslint-plugins/rules/three/instanced-mesh-needs-update/) | Require `instanceMatrix.needsUpdate` (or `instanceColor.needsUpdate`) to be set in the function that calls `setMatrixAt()` (or `setColorAt()`) on an `InstancedMesh`. | ✅ |  |  |  |  |
-| [`no-allocation-in-frame-loop`](https://noctcore.github.io/eslint-plugins/rules/three/no-allocation-in-frame-loop/) | Disallow constructing three.js math objects or GPU resources inside a frame loop (`useFrame`, `setAnimationLoop`, a self-scheduling `requestAnimationFrame` function). | ✅ |  |  |  |  |
+| [`no-allocation-in-frame-loop`](https://noctcore.github.io/eslint-plugins/rules/three/no-allocation-in-frame-loop/) | Disallow constructing three.js math objects or GPU resources, or cloning an object's transform fields, inside a frame loop (`useFrame`, `setAnimationLoop`, a self-scheduling `requestAnimationFrame` function). | ✅ |  |  |  |  |
+| [`no-deprecated-clock`](https://noctcore.github.io/eslint-plugins/rules/three/no-deprecated-clock/) | Disallow constructing the deprecated three.js `Clock` on three.js r183 or later, where `Timer` replaces it. | 🔘 |  |  |  |  |
 | [`no-react-state-in-frame-loop`](https://noctcore.github.io/eslint-plugins/rules/three/no-react-state-in-frame-loop/) | Disallow calling a React state setter unconditionally inside a frame loop (`useFrame`, `setAnimationLoop`, a self-scheduling `requestAnimationFrame` function). | ✅ |  |  |  |  |
 | [`no-resource-creation-in-render`](https://noctcore.github.io/eslint-plugins/rules/three/no-resource-creation-in-render/) | Disallow constructing three.js geometries, materials, textures, render targets or loaders directly in a React component body, where every render makes a new one. | ✅ |  |  |  |  |
 | [`renderer-dpr-cap`](https://noctcore.github.io/eslint-plugins/rules/three/renderer-dpr-cap/) | Disallow a renderer pixel ratio taken straight from `devicePixelRatio` or set above a cap, in `setPixelRatio()` and R3F `<Canvas dpr>`. | ✅ |  |  |  |  |

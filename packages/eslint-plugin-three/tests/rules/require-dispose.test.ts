@@ -6,6 +6,13 @@ const NS = "import * as THREE from 'three';\nimport { useEffect, useLayoutEffect
 
 ruleTester.run('require-dispose', requireDisposeRule, {
   valid: [
+    // A local class that shadows the import inside the effect.
+    `import { BoxGeometry, Mesh } from 'three';
+    useEffect(() => {
+      class BoxGeometry {}
+      const geometry = new BoxGeometry();
+      scene.add(new Mesh(geometry, material));
+    }, []);`,
     // The fix.
     `${NS}useEffect(() => {
       const geometry = new THREE.BoxGeometry();
@@ -81,6 +88,16 @@ ruleTester.run('require-dispose', requireDisposeRule, {
     `import { useEffect } from 'react';\nclass BoxGeometry {}\nuseEffect(() => { const g = new BoxGeometry(); return () => {}; }, []);`,
   ],
   invalid: [
+    {
+      // A local class that shadows the import somewhere else does not hide the import here.
+      code: `import { BoxGeometry, Mesh } from 'three';
+      function helper() { class BoxGeometry {} return new BoxGeometry(); }
+      useEffect(() => {
+        const geometry = new BoxGeometry();
+        scene.add(new Mesh(geometry, material));
+      }, []);`,
+      errors: [{ messageId: 'notDisposed', data: { name: 'geometry', className: 'BoxGeometry' } }],
+    },
     {
       // Classes from a module in extraModules.
       code: `import { BoxGeometry, Mesh } from '@acme/engine';
