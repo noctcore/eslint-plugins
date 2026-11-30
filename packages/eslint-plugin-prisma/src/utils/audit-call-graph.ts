@@ -1,6 +1,7 @@
-import ts from 'typescript';
+import type ts from 'typescript';
 
 import { PRISMA_DELEGATE_METHODS, PRISMA_WRITE_METHODS } from './prisma-methods';
+import { loadTypescript } from './typescript';
 
 /**
  * A whole-program walk over the TypeScript call graph, answering one question
@@ -85,6 +86,7 @@ const DELEGATE_METHODS: ReadonlySet<string> = new Set(PRISMA_DELEGATE_METHODS);
 
 /** Strip the wrappers that do not change which value an expression is. */
 function unwrap(node: ts.Expression): ts.Expression {
+  const ts = loadTypescript();
   let current = node;
   while (
     ts.isParenthesizedExpression(current) ||
@@ -104,6 +106,7 @@ function unwrap(node: ts.Expression): ts.Expression {
  * `tx ? tx : this.client`, where either branch naming a client is enough.
  */
 function receiverLooksLikePrisma(node: ts.Expression, options: AuditGraphOptions): boolean {
+  const ts = loadTypescript();
   const current = unwrap(node);
   if (ts.isPropertyAccessExpression(current)) {
     const name = current.name.text;
@@ -144,6 +147,7 @@ function receiverLooksLikePrisma(node: ts.Expression, options: AuditGraphOptions
  * such as a repository base class's `this.client`.
  */
 function resolvesToPrismaDelegate(declaration: ts.Declaration | undefined): boolean {
+  const ts = loadTypescript();
   const parent = declaration?.parent;
   return (
     parent !== undefined &&
@@ -154,6 +158,7 @@ function resolvesToPrismaDelegate(declaration: ts.Declaration | undefined): bool
 
 /** Last name of a receiver: `auditService` for both `auditService` and `this.auditService`. */
 function receiverName(node: ts.Expression): string | null {
+  const ts = loadTypescript();
   const current = unwrap(node);
   if (ts.isIdentifier(current)) {
     return current.text;
@@ -165,6 +170,7 @@ function receiverName(node: ts.Expression): string | null {
 }
 
 function hasBody(node: ts.Node): node is ts.FunctionLikeDeclaration {
+  const ts = loadTypescript();
   return (
     (ts.isFunctionDeclaration(node) ||
       ts.isMethodDeclaration(node) ||
@@ -183,6 +189,7 @@ function isLibraryFile(program: ts.Program, sourceFile: ts.SourceFile): boolean 
 
 /** `Class.method`, `functionName`, or `<anonymous>@file:line` for a readable path. */
 export function labelOf(node: ts.FunctionLikeDeclaration): string {
+  const ts = loadTypescript();
   const sourceFile = node.getSourceFile();
   const nameOf = (name: ts.Node | undefined): string | null =>
     name !== undefined && (ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || ts.isStringLiteral(name))
@@ -259,6 +266,7 @@ function readBody(
   fn: ts.FunctionLikeDeclaration,
   options: AuditGraphOptions,
 ): BodyFacts {
+  const ts = loadTypescript();
   const writes: WriteSite[] = [];
   const callees: ts.FunctionLikeDeclaration[] = [];
   let audits = false;

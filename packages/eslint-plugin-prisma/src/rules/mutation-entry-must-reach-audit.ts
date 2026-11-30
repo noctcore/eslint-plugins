@@ -1,6 +1,6 @@
 import { AST_NODE_TYPES, ESLintUtils, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
-import ts from 'typescript';
+import type ts from 'typescript';
 
 import { createRule } from '../createRule';
 import {
@@ -16,6 +16,7 @@ import {
   nonEmptyNameListSchema,
   receiverPatternSchema,
 } from '../utils/prisma-receiver';
+import { loadTypescript } from '../utils/typescript';
 
 const RULE_NAME = 'mutation-entry-must-reach-audit';
 
@@ -163,7 +164,7 @@ export const mutationEntryMustReachAuditRule = createRule<RuleOptions, MessageId
         return;
       }
       const tsNode = services.esTreeNodeToTSNodeMap.get(fn);
-      if (!ts.isFunctionLike(tsNode) || !('body' in tsNode) || tsNode.body === undefined) {
+      if (!loadTypescript().isFunctionLike(tsNode) || !('body' in tsNode) || tsNode.body === undefined) {
         return;
       }
       const entry = tsNode as ts.FunctionLikeDeclaration;
