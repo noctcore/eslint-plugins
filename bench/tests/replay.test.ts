@@ -158,7 +158,7 @@ describe('fetching one file', () => {
       return Promise.resolve(new Response('exec(a);\n'));
     };
     const root = freshRoot();
-    expect(await fetchOne(demo, 'before', 'lib/run.js', root, fetcher)).toBeNull();
+    expect(await fetchOne(demo, 'before', 'lib/run.js', root, { fetcher })).toBeNull();
     expect(calls).toEqual([{ url: `https://raw.githubusercontent.com/owner/demo/${BEFORE}/lib/run.js`, redirect: 'error' }]);
     expect(readFileSync(cached(root), 'utf8')).toBe('exec(a);\n');
   });
@@ -167,7 +167,7 @@ describe('fetching one file', () => {
     // What fetch does with `redirect: 'error'` when the server answers 3xx.
     const refusing: Fetcher = () => Promise.reject(new TypeError('fetch failed: unexpected redirect'));
     const root = freshRoot();
-    expect(await fetchOne(demo, 'before', 'lib/run.js', root, refusing)).toEqual({
+    expect(await fetchOne(demo, 'before', 'lib/run.js', root, { fetcher: refusing })).toEqual({
       id: demo.id,
       side: 'before',
       path: 'lib/run.js',
@@ -184,7 +184,7 @@ describe('fetching one file', () => {
     };
     for (const props of [{ redirected: true, url: 'https://raw.githubusercontent.com/owner/other/x.js' }, { url: 'https://example.com/x.js' }]) {
       const root = freshRoot();
-      expect(await fetchOne(demo, 'before', 'lib/run.js', root, from(props))).toMatchObject({ reason: 'redirected off raw.githubusercontent.com' });
+      expect(await fetchOne(demo, 'before', 'lib/run.js', root, { fetcher: from(props) })).toMatchObject({ reason: 'redirected off raw.githubusercontent.com' });
       expect(existsSync(cached(root))).toBe(false);
     }
   });
@@ -192,7 +192,7 @@ describe('fetching one file', () => {
   it('stops reading a body with no content-length at the cap', async () => {
     const endless = streamed(Number.POSITIVE_INFINITY, 4);
     const root = freshRoot();
-    expect(await fetchOne(demo, 'before', 'lib/run.js', root, () => Promise.resolve(endless.response), 10)).toMatchObject({
+    expect(await fetchOne(demo, 'before', 'lib/run.js', root, { fetcher: () => Promise.resolve(endless.response), maxBytes: 10 })).toMatchObject({
       reason: 'larger than 10 bytes',
     });
     // 12 bytes cross the cap: three chunks are read, the download is cancelled, nothing is cached.
@@ -207,7 +207,7 @@ describe('fetching one file', () => {
     expect(await readCapped(streamed(3, 5).response, 10)).toBeNull();
     expect((await readCapped(new Response(null), 10))?.byteLength).toBe(0);
     const root = freshRoot();
-    expect(await fetchOne(demo, 'before', 'lib/run.js', root, () => Promise.resolve(streamed(2, 5).response), 10)).toBeNull();
+    expect(await fetchOne(demo, 'before', 'lib/run.js', root, { fetcher: () => Promise.resolve(streamed(2, 5).response), maxBytes: 10 })).toBeNull();
     expect(readFileSync(cached(root), 'utf8')).toBe('aaaaabbbbb');
   });
 
@@ -217,7 +217,7 @@ describe('fetching one file', () => {
       const response = new Response(big.response.body, { headers: { 'content-length': '11' } });
       return Promise.resolve(response);
     };
-    expect(await fetchOne(demo, 'before', 'lib/run.js', freshRoot(), fetcher, 10)).toMatchObject({ reason: 'larger than 10 bytes' });
+    expect(await fetchOne(demo, 'before', 'lib/run.js', freshRoot(), { fetcher, maxBytes: 10 })).toMatchObject({ reason: 'larger than 10 bytes' });
     expect(big.pulled()).toBe(0);
   });
 
@@ -229,14 +229,89 @@ describe('fetching one file', () => {
       return Promise.resolve(new Response('ok'));
     };
     const root = freshRoot();
-    const failures = await fetchManifest(manifest, root, fetcher);
+    const failures = await fetchManifest(manifest, root, { fetcher, wait: () => Promise.resolve() });
     expect(failures.map((f) => `${f.side} ${f.path}: ${f.reason}`).sort()).toEqual([
-      'after lib/down.js: connect ETIMEDOUT',
+      'after lib/down.js: connect ETIMEDOUT (after 3 tries)',
       'after lib/gone.js: HTTP 404',
-      'before lib/down.js: connect ETIMEDOUT',
+      'before lib/down.js: connect ETIMEDOUT (after 3 tries)',
       'before lib/gone.js: HTTP 404',
     ]);
     expect(existsSync(cached(root))).toBe(true);
+  });
+});
+
+describe('retrying a download', () => {
+  const [parsed] = parseManifest({ entries: [entry()] }).entries;
+  const demo = parsed as ManifestEntry;
+  type Step = number | Error | 'ok';
+  /** Fetches with a scripted fetcher: each step is a status, a rejection or a good body; the last step repeats. */
+  const fetchWith = async (steps: readonly Step[], extra: { attempts?: number; maxBytes?: number } = {}): Promise<{ failure: Awaited<ReturnType<typeof fetchOne>>; calls: number; waits: number[]; cached: boolean }> => {
+    const root = mkdtempSync(join(tmpdir(), 'noctcore-replay-retry-'));
+    const waits: number[] = [];
+    let calls = 0;
+    const fetcher: Fetcher = () => {
+      const step = steps[Math.min(calls++, steps.length - 1)] as Step;
+      if (step instanceof Error) return Promise.reject(step);
+      return Promise.resolve(step === 'ok' ? new Response('exec(a);\n') : new Response('', { status: step }));
+    };
+    const wait = (ms: number): Promise<void> => {
+      waits.push(ms);
+      return Promise.resolve();
+    };
+    const failure = await fetchOne(demo, 'before', 'lib/run.js', root, { fetcher, wait, ...extra });
+    return { failure, calls, waits, cached: existsSync(cachePath(root, demo.id, 'before', 'lib/run.js')) };
+  };
+  const bunRedirect = Object.assign(new TypeError('UnexpectedRedirect fetching "https://raw.githubusercontent.com/x"'), { code: 'UnexpectedRedirect' });
+  const nodeRedirect = new TypeError('fetch failed', { cause: new Error('unexpected redirect') });
+
+  it.each<[string, Step[]]>([
+    ['a 503', [503, 'ok']],
+    ['a 500 then a 502', [500, 502, 'ok']],
+    ['a rate limit', [429, 'ok']],
+    ['a network error', [new TypeError('fetch failed', { cause: new Error('ECONNRESET') }), 'ok']],
+    ['a timeout', [new DOMException('The operation timed out.', 'TimeoutError'), 'ok']],
+  ])('fetches the file after %s', async (_name, steps) => {
+    const result = await fetchWith(steps);
+    expect(result.failure).toBeNull();
+    expect(result.cached).toBe(true);
+    expect(result.calls).toBe(steps.length);
+    // A doubling wait before each further try.
+    expect(result.waits).toEqual([500, 1000].slice(0, steps.length - 1));
+  });
+
+  it.each<[string, Step, string]>([
+    ['a 503 that stays', 503, 'HTTP 503 (after 3 tries)'],
+    ['a rate limit that stays', 429, 'HTTP 429 (after 3 tries)'],
+    ['a network error that stays', new Error('connect ETIMEDOUT'), 'connect ETIMEDOUT (after 3 tries)'],
+  ])('gives up on %s: a failure, nothing cached', async (_name, step, reason) => {
+    const result = await fetchWith([step]);
+    expect(result.failure).toEqual({ id: demo.id, side: 'before', path: 'lib/run.js', reason });
+    expect(result.cached).toBe(false);
+    expect(result.calls).toBe(3);
+    expect(result.waits).toEqual([500, 1000]);
+  });
+
+  it.each<[string, Step]>([
+    ['a 404', 404],
+    ['a 403', 403],
+    ['a 400', 400],
+    ['a redirect refused by Bun', bunRedirect],
+    ['a redirect refused by Node', nodeRedirect],
+  ])('does not try again after %s, even when the next try would succeed', async (_name, step) => {
+    const result = await fetchWith([step, 'ok']);
+    expect(result.failure).not.toBeNull();
+    expect(result.failure?.reason).not.toContain('tries');
+    expect(result).toMatchObject({ calls: 1, waits: [], cached: false });
+  });
+
+  it('does not try again after a body over the size cap', async () => {
+    const result = await fetchWith(['ok'], { maxBytes: 3 });
+    expect(result.failure?.reason).toBe('larger than 3 bytes');
+    expect(result).toMatchObject({ calls: 1, waits: [], cached: false });
+  });
+
+  it('stops at the number of tries it is given', async () => {
+    expect(await fetchWith([503, 'ok'], { attempts: 1 })).toMatchObject({ calls: 1, waits: [], cached: false, failure: { reason: 'HTTP 503' } });
   });
 });
 
