@@ -167,3 +167,30 @@ export function isLazyInit(node: TSESTree.Node): boolean {
   }
   return earlyReturnTests(parent).some((test) => firesWhenSet(test, target));
 }
+
+/**
+ * True when `node` runs only on some passes through `stop` (a function): it
+ * sits in a branch of an `if`, a `? :`, the right side of `&&` / `||` / `??`, a
+ * `switch` case or a `catch` between itself and `stop`.
+ */
+export function isConditional(node: TSESTree.Node, stop: TSESTree.Node): boolean {
+  let child: TSESTree.Node = node;
+  for (let current = node.parent; current != null && current !== stop; current = current.parent) {
+    switch (current.type) {
+      case AST_NODE_TYPES.IfStatement:
+      case AST_NODE_TYPES.ConditionalExpression:
+        if (current.test !== child) return true;
+        break;
+      case AST_NODE_TYPES.LogicalExpression:
+        if (current.right === child) return true;
+        break;
+      case AST_NODE_TYPES.SwitchCase:
+      case AST_NODE_TYPES.CatchClause:
+        return true;
+      default:
+        break;
+    }
+    child = current;
+  }
+  return false;
+}

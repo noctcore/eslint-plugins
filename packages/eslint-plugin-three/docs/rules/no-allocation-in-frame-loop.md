@@ -1,6 +1,6 @@
 # `noctcore-three/no-allocation-in-frame-loop`
 
-> No three.js math objects or GPU resources constructed inside a frame loop.
+> No three.js math objects or GPU resources constructed, or transforms cloned, inside a frame loop.
 
 <!-- begin generated rule header -->
 ✅ In `recommended` at `error` · 💭 Type information: not needed
@@ -49,6 +49,38 @@ export function Float({ mesh }: { mesh: { current: THREE.Mesh } }) {
   `Cylindrical`, `Frustum`, `Raycaster`;
 - a GPU resource: any `*Geometry`, `*Material`, `*Texture` or `*RenderTarget` class.
 
+It also flags `.clone()` with no arguments on a transform field of an object, which allocates the
+same way: `mesh.position.clone()`, `camera.quaternion.clone()`, `ref.current.matrixWorld.clone()`.
+The receiver must be an identifier or member chain that ends in `position`, `quaternion`,
+`rotation`, `scale`, `up`, `matrix`, `matrixWorld`, `matrixWorldInverse`, `projectionMatrix` or
+`projectionMatrixInverse`, and the call must run on every frame (not under a condition).
+
+```tsx bad filename=src/Follow.tsx
+import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+
+export function Follow({ mesh, offset }: { mesh: { current: THREE.Mesh }; offset: THREE.Vector3 }) {
+  useFrame(({ camera }) => {
+    camera.position.lerp(mesh.current.position.clone().add(offset), 0.1);
+  });
+  return null;
+}
+```
+
+```tsx good filename=src/Follow.tsx
+import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+
+const target = new THREE.Vector3();
+
+export function Follow({ mesh, offset }: { mesh: { current: THREE.Mesh }; offset: THREE.Vector3 }) {
+  useFrame(({ camera }) => {
+    camera.position.lerp(target.copy(mesh.current.position).add(offset), 0.1);
+  });
+  return null;
+}
+```
+
 A frame loop is the callback of R3F's `useFrame` (imported from `@react-three/fiber`), the callback
 of `renderer.setAnimationLoop()`, or a function that schedules itself with
 `requestAnimationFrame(name)` (also `requestAnimationFrame(this.name)` in a class). Callbacks are
@@ -96,8 +128,16 @@ animate();
 - Classes that are not imported from `three` (a local `Vector3` class), and three.js classes that
   are neither math nor GPU resources (`Group`, `Object3D`).
 - A one-shot `requestAnimationFrame(() => ...)`, and a helper function declared inside the loop.
-- `.clone()` calls: without type information the rule cannot tell a `Vector3` from anything else
-  with a `clone()` method.
+- `.clone()` on anything but a transform field: without type information the rule cannot tell a
+  `Vector3` from anything else with a `clone()` method, so `velocity.clone()`,
+  `controls.target.clone()` and a bare `position.clone()` are left alone, and so is a field of a
+  call result or an indexed element (`pick().position.clone()`, `items[i].position.clone()`).
+- `.clone()` under a condition (`if (pressed) start = camera.position.clone()`, a `? :`, the right
+  side of `&&` / `||` / `??`, a `switch` case): a snapshot taken when something happens is not a
+  per-frame cost. A clone that runs on every frame while a flag is set is missed for the same
+  reason. An early return above the call (`if (!ref.current) return;`) does not count as a
+  condition, and a clone stored once (`home.current ??= mesh.position.clone()`) is lazy
+  initialisation like any other.
 
 ```tsx good filename=src/Float.tsx
 import * as THREE from 'three';

@@ -1,8 +1,8 @@
-import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint } from '@noctcore/eslint-utils';
 
 import { createRule } from '../createRule';
 import { allowInSchema, FrameLoops, isHookCall, skipFile } from '../utils/ast';
-import { earlyReturnTests } from '../utils/guards';
+import { earlyReturnTests, isConditional } from '../utils/guards';
 import { extraModulesSchema, readThreeImports } from '../utils/imports';
 
 const RULE_NAME = 'no-react-state-in-frame-loop';
@@ -46,31 +46,6 @@ function isStateSetter(scope: TSESLint.Scope.Scope, name: string): boolean {
     const setter = declarator.id.elements[1];
     if (setter?.type !== AST_NODE_TYPES.Identifier || setter.name !== name) return false;
     return declarator.init !== null && isHookCall(declarator.init, STATE_HOOKS);
-  }
-  return false;
-}
-
-/** True when `node` runs only on some frames: it sits in a branch between itself and `loop`. */
-function isConditional(node: TSESTree.Node, loop: TSESTree.Node): boolean {
-  let child: TSESTree.Node = node;
-  for (let current = node.parent; current != null && current !== loop; current = current.parent) {
-    switch (current.type) {
-      case AST_NODE_TYPES.IfStatement:
-        if (current.test !== child) return true;
-        break;
-      case AST_NODE_TYPES.ConditionalExpression:
-        if (current.test !== child) return true;
-        break;
-      case AST_NODE_TYPES.LogicalExpression:
-        if (current.right === child) return true;
-        break;
-      case AST_NODE_TYPES.SwitchCase:
-      case AST_NODE_TYPES.CatchClause:
-        return true;
-      default:
-        break;
-    }
-    child = current;
   }
   return false;
 }
