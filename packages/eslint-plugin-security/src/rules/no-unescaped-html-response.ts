@@ -43,12 +43,19 @@ export interface NoUnescapedHtmlResponseOptions {
    * from is imported, `require`d or not declared in the file; an entry
    * without one (`escapeHtml`) matches a call by that bare name, never a
    * method. Neither counts once the file may change it: a write to the
-   * name, to a member on the way to the callee (destructuring included), or
-   * to one of them through `Object.assign` / `Object.defineProperty` /
-   * `Reflect.set`, an alias or the global object, or the object handed on to
-   * a call, a property, a return or an export. Modules
-   * that escape are recognized by their import whatever this says. Replaces
-   * the defaults.
+   * name, to an alias of it or to a member on the way to the callee
+   * (destructuring targets included), `Object.assign` /
+   * `Object.defineProperty` / `Reflect.set` and the like on one of them, or
+   * the same through the global object or an alias of it. A dotted entry
+   * also stops counting when the file reaches for the object's prototype
+   * (`__proto__`, `constructor`, `Object.getPrototypeOf`), or lets the
+   * object go anywhere but a read `HtmlSafety` lists (a call of it, a test,
+   * `console.*`, a reading `Object.*` / `Reflect.*` method, a function of
+   * this file that only reads it, a destructuring declaration, an export, a
+   * store in a property the file never reads back): a call from elsewhere
+   * given the object (`render(utils, data)`) ends the trust. Modules that
+   * escape are recognized by their import whatever this says. Replaces the
+   * defaults.
    */
   readonly sanitizers?: readonly string[];
 }
@@ -166,7 +173,7 @@ const optionSchema: JSONSchema4 = {
     ),
     contextObjects: stringArray('Receivers whose `body` assignment is the response (Koa). Replaces the defaults (`ctx`).'),
     sanitizers: stringArray(
-      'Escapers trusted to encode `&`, `<`, `>` and `"`. An entry with a dot matches that callee when the name it starts from is imported, `require`d or not declared in the file; one without matches a call by that bare name, never a method. Neither counts once the file may change it: a write to the name, to a member on the way to the callee (destructuring included), or to one of them through `Object.assign` / `Object.defineProperty` / `Reflect.set`, an alias or the global object, or the object handed on to a call, a property, a return or an export. Replaces the defaults.',
+      'Escapers trusted to encode `&`, `<`, `>` and `"`. An entry with a dot matches that callee when the name it starts from is imported, `require`d or not declared in the file; one without matches a call by that bare name, never a method. Neither counts once the file may change it: a write to the name, to an alias of it or to a member on the way to the callee (destructuring targets included), `Object.assign` / `Object.defineProperty` / `Reflect.set` and the like on one of them, or the same through the global object or an alias of it. A dotted entry also stops counting when the file reaches for the prototype of the object (`__proto__`, `constructor`, `Object.getPrototypeOf`), or lets the object go anywhere but a listed read (a call of it, a test, `console.*`, a reading `Object.*` / `Reflect.*` method, a function of this file that only reads it, a destructuring declaration, an export, a store in a property the file never reads back): a call from elsewhere given the object ends the trust. Replaces the defaults.',
     ),
   },
 };
