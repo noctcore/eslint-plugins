@@ -3,7 +3,7 @@ import * as fsPromises from 'node:fs/promises';
 
 import { describe, expect, it } from 'vitest';
 
-import { FS_MODULE_SPECIFIERS, FS_PATH_SINKS, fsPathSink, type FsForm } from '../src/fsPathSinks';
+import { FS_MODULE_SPECIFIERS, FS_PATH_SINKS, fsArgumentLabel, fsPathSink, type FsForm } from '../src/fsPathSinks';
 
 /**
  * Functions of `node:fs` and `node:fs/promises` that take no path: they work
@@ -138,6 +138,21 @@ describe('FS_PATH_SINKS', () => {
     ]);
     expect(fsPathSink('rmSync')?.directory).toBe(true);
     expect(fsPathSink('readFile')?.directory).toBe(false);
+  });
+
+  it('names an argument that is a prefix or a pattern, not a path', () => {
+    const other = [...FS_PATH_SINKS.values()].filter((sink) => sink.takes !== 'path').map((sink) => `${sink.name}:${sink.takes}`);
+    expect(other.sort()).toEqual([
+      'glob:pattern',
+      'globSync:pattern',
+      'mkdtemp:prefix',
+      'mkdtempDisposable:prefix',
+      'mkdtempDisposableSync:prefix',
+      'mkdtempSync:prefix',
+    ]);
+    expect(fsArgumentLabel(fsPathSink('readFile') as never)).toBe('a path argument');
+    expect(fsArgumentLabel(fsPathSink('mkdtempSync') as never)).toBe('the prefix argument');
+    expect(fsArgumentLabel(fsPathSink('glob') as never)).toBe('the pattern argument');
   });
 
   it('has no row for a function that takes a file descriptor or for an unknown name', () => {

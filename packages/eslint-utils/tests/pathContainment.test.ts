@@ -254,6 +254,12 @@ describe('isContainmentTestedResult', () => {
     expect(untested(`function f(p) { use(realpath(p)); }`)).toBe(1);
   });
 
+  it('rejects an exit guard that does not decide all that follows', () => {
+    expect(untested(`function f(p) { const real = realpath(p); if (flag) { if (!real.startsWith(base + sep)) return; } use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); use(real); if (!real.startsWith(base + sep)) return; }`)).toBe(1);
+    expect(untested(`function f(p) { if (flag) { const real = realpath(p); if (!real.startsWith(base + sep)) return; } }`)).toBe(0);
+  });
+
   it('rejects a test in another function or before the call', () => {
     expect(
       untested(`function f(p) { const real = realpath(p); const check = () => { if (!real.startsWith(base + sep)) return; }; use(real); }`),
@@ -379,5 +385,29 @@ describe('isBroadBase through isContainedBefore', () => {
     expect(
       contained(`const rel = path.relative(${base}, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`),
     ).toBe(true);
+  });
+});
+
+describe('writes that only look later', () => {
+  it.each([
+    ['a later statement of a nested block', `let b = '/srv/data';\n{\n${refusals('b')}\nb = 'x';\n}`],
+    ['a later statement that nests the write', `let b = '/srv/data';\n${refusals('b')}\nif (flag) { b = 'x'; }`],
+  ])('pairs with %s', (_name, body) => {
+    expect(contained(body)).toBe(true);
+  });
+
+  it.each([
+    [
+      'a later case test',
+      `let b = '/srv/data';\nswitch (0) {\ndefault:\n${refusals('b')}\nbreak;\ncase (b = '/etc', 1):\n}`,
+    ],
+    ['a later statement of the same case', `let b = '/srv/data';\nswitch (0) {\ndefault:\n${refusals('b')}\nb = '/';\n}`],
+    ['a write in finally', `let b = '/srv/data';\ntry {\n${refusals('b')}\n} finally { b = '/'; }`],
+    ['a write in the other branch', `let b = '/srv/data';\nif (flag) {\n${refusals('b')}\n} else { b = '/'; }`],
+    ['a write in the update of a loop', `let b = '/srv/data';\nfor (let i = 0; i < 2; i += 1, b = '/') {\n${refusals('b')}\n}`],
+    ['eval in the function', `let b = '/srv/data';\neval(code);\n${refusals('b')}\nb = 'x';`],
+    ['arguments in the function', `let b = '/srv/data';\narguments[0] = 1;\n${refusals('b')}\nb = 'x';`],
+  ])('does not pair with %s', (_name, body) => {
+    expect(contained(body)).toBe(false);
   });
 });
