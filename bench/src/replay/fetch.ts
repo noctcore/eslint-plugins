@@ -2,7 +2,9 @@
  * Fetches the files a manifest names, at the two pinned commits, and nothing
  * else: one raw file per request from raw.githubusercontent.com. No clone, no
  * submodules, no hooks, no install, no redirect followed, and no more than
- * {@link MAX_BYTES} read of any body. The bytes are written as `<path>.fetched`
+ * {@link MAX_BYTES} read of any body. A network error, a 429 or a 5xx is tried
+ * again a couple of times; every other failure, and one that outlasts the
+ * tries, is final. The bytes are written as `<path>.fetched`
  * so no tool that picks files by extension (the repo's own `eslint .`, code
  * scanners) treats them as source; the replay lints each under its real name.
  *
@@ -21,6 +23,10 @@ export const SIDES: readonly Side[] = ['before', 'after'];
 const MAX_BYTES = 2 * 1024 * 1024;
 const RAW_HOST = 'raw.githubusercontent.com';
 const CONCURRENCY = 8;
+/** Tries per file: the first and two more, for a failure that a moment later may not be one. */
+const MAX_ATTEMPTS = 3;
+/** The wait before the second try; each later one waits twice as long. */
+const RETRY_BASE_MS = 500;
 
 export interface FetchFailure {
   readonly id: string;
@@ -86,44 +92,82 @@ export async function readCapped(response: Response, max: number): Promise<Uint8
   return bytes;
 }
 
-/** Fetches one file into the cache. Exported for the tests; `maxBytes` is theirs to lower. */
-export async function fetchOne(
-  entry: ManifestEntry,
-  side: Side,
-  path: string,
-  root: string,
-  fetcher: Fetcher = fetch,
-  maxBytes = MAX_BYTES,
-): Promise<FetchFailure | null> {
+export interface FetchOptions {
+  readonly fetcher?: Fetcher;
+  readonly maxBytes?: number;
+  /** Tries per file, the first included. */
+  readonly attempts?: number;
+  /** Waits between tries; a test passes one that returns at once. */
+  readonly wait?: (ms: number) => Promise<void>;
+}
+
+/** One try at a file: its bytes, or why not and whether another try could go differently. */
+type Attempt = { readonly bytes: Uint8Array } | { readonly reason: string; readonly transient: boolean };
+
+/** How Bun (`UnexpectedRedirect`) and Node (`fetch failed`, caused by `unexpected redirect`) reject under `redirect: 'error'`. */
+function isRedirectError(error: unknown): boolean {
+  const { code, message, cause } = error as { code?: unknown; message?: unknown; cause?: { message?: unknown } };
+  return [code, message, cause?.message].some((part) => typeof part === 'string' && /redirect/iu.test(part));
+}
+
+/**
+ * Only a failure that says nothing about the file is transient: a network
+ * error or timeout, a rate limit (429) or a server error (5xx). A redirect, any
+ * other status and a body over the cap are answers, and stay answers.
+ */
+async function attempt(url: URL, fetcher: Fetcher, maxBytes: number): Promise<Attempt> {
+  const refused = (reason: string): Attempt => ({ reason, transient: false });
+  try {
+    // The origin is the fixed raw host; owner, repo, commit and path were validated by the caller. A pinned
+    // commit's raw file is served directly, so any redirect is refused before it is followed.
+    const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
+    // `redirect: 'error'` already rejects; this holds should a fetch implementation ignore it.
+    if (response.redirected || (response.url !== '' && new URL(response.url).host !== RAW_HOST)) return refused(`redirected off ${RAW_HOST}`);
+    if (!response.ok) return { reason: `HTTP ${response.status}`, transient: response.status === 429 || response.status >= 500 };
+    const length = Number(response.headers.get('content-length') ?? '0');
+    if (length > maxBytes) return refused(`larger than ${maxBytes} bytes`);
+    const bytes = await readCapped(response, maxBytes);
+    return bytes === null ? refused(`larger than ${maxBytes} bytes`) : { bytes };
+  } catch (error) {
+    return { reason: (error as Error).message, transient: !isRedirectError(error) };
+  }
+}
+
+function pause(ms: number): Promise<void> {
+  return new Promise((done) => setTimeout(done, ms));
+}
+
+/**
+ * Fetches one file into the cache, trying a transient failure again a bounded
+ * number of times with a doubling wait. When the tries run out the file is a
+ * failure like any other: nothing is cached and the replay has no outcome for
+ * its advisory. Exported for the tests.
+ */
+export async function fetchOne(entry: ManifestEntry, side: Side, path: string, root: string, options: FetchOptions = {}): Promise<FetchFailure | null> {
+  const { fetcher = fetch, maxBytes = MAX_BYTES, attempts = MAX_ATTEMPTS, wait = pause } = options;
   const target = cachePath(root, entry.id, side, path);
   if (existsSync(target)) return null;
   const commit = side === 'before' ? entry.vulnerableCommit : entry.fixCommit;
   const url = rawUrl(entry.repo, commit, path);
-  const fail = (reason: string): FetchFailure => ({ id: entry.id, side, path, reason });
-  let bytes: Uint8Array | null;
-  try {
-    // The origin is the fixed raw host; owner, repo, commit and path were validated above. A pinned
-    // commit's raw file is served directly, so any redirect is refused before it is followed.
-    const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
-    // `redirect: 'error'` already rejects; this holds should a fetch implementation ignore it.
-    if (response.redirected || (response.url !== '' && new URL(response.url).host !== RAW_HOST)) return fail(`redirected off ${RAW_HOST}`);
-    if (!response.ok) return fail(`HTTP ${response.status}`);
-    const length = Number(response.headers.get('content-length') ?? '0');
-    if (length > maxBytes) return fail(`larger than ${maxBytes} bytes`);
-    bytes = await readCapped(response, maxBytes);
-  } catch (error) {
-    return fail((error as Error).message);
+  for (let tried = 1; ; tried++) {
+    const result = await attempt(url, fetcher, maxBytes);
+    if ('bytes' in result) {
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, result.bytes);
+      return null;
+    }
+    if (!result.transient || tried >= attempts) {
+      const tries = tried === 1 ? '' : ` (after ${tried} tries)`;
+      return { id: entry.id, side, path, reason: `${result.reason}${tries}` };
+    }
+    await wait(RETRY_BASE_MS * 2 ** (tried - 1));
   }
-  if (bytes === null) return fail(`larger than ${maxBytes} bytes`);
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, bytes);
-  return null;
 }
 
 /** Fetches every file of every entry at both commits into `root`; returns what could not be fetched. */
-export async function fetchManifest(manifest: Manifest, root: string, fetcher: Fetcher = fetch): Promise<FetchFailure[]> {
+export async function fetchManifest(manifest: Manifest, root: string, options: FetchOptions = {}): Promise<FetchFailure[]> {
   const jobs = manifest.entries.flatMap((entry) =>
-    entry.files.flatMap((file) => SIDES.map((side) => () => fetchOne(entry, side, file.path, root, fetcher))),
+    entry.files.flatMap((file) => SIDES.map((side) => () => fetchOne(entry, side, file.path, root, options))),
   );
   const failures: FetchFailure[] = [];
   let next = 0;

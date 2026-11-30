@@ -155,7 +155,9 @@ callback that receives the value, reads it before the statement runs, so it appl
 statement always reads: never one on the right of `&&`, `||` or `??`, in a branch of a ternary, behind an
 optional link, in a destructuring default, in the branch of an `if` without braces, in the body of a `with` or in
 a loop. The object of a `with` is read once and may move; from the test of a `while` or `do`-`while`, which is read
-on every pass, only a local name that nothing assigns again may move, never a property.
+on every pass, only a local name that nothing assigns again may move, never a property, and not where a write
+can hide from the scope analysis (a file with a direct `eval` or a `with`, `arguments`, or a parameter of a
+function that mentions `arguments`).
 
 Assumptions worth knowing when reading a flip: module interop is taken as the usual one (`import x from 'm'`
 reads what `require('m')` returns); `promise-then` and `promise-await` add a microtask before the sink.
@@ -238,7 +240,10 @@ SHAs, relative `/`-separated paths with no `.` or `..` segment. `fetch` download
 `raw.githubusercontent.com` at the pinned commit (no clone, no submodules, no hooks, no install) and stores it as
 `<path>.fetched` under `out/replay-cache/`, so no tool that picks files by extension treats it as source. A
 redirect is refused, not followed (`redirect: 'error'`), and the body is read as a stream that stops at 2 MB, so a
-response without a `content-length` is never held in memory whole; both count as a failed download. The
+response without a `content-length` is never held in memory whole; both count as a failed download. A network
+error, a 429 and a 5xx are tried again, up to three tries per file with a doubling wait, so a short burst from the
+host does not fail a healthy run; a redirect, any other status and an oversized body are final at once, and a file
+that outlasts its tries is a failed download like any other. The
 lint step then runs `bun bench/src/replay/cli.ts lint` in `oven/bun` (pinned by digest) with
 `--network none --read-only --cap-drop ALL --security-opt no-new-privileges`, the repository and the fetched
 files mounted read-only and one writable output directory; `lint` refuses to run outside that container. The
