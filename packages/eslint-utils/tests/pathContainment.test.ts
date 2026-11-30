@@ -258,6 +258,16 @@ describe('isContainmentTestedResult', () => {
     expect(untested(`function f(p) { const real = realpath(p); if (flag) { if (!real.startsWith(base + sep)) return; } use(real); }`)).toBe(1);
     expect(untested(`function f(p) { const real = realpath(p); use(real); if (!real.startsWith(base + sep)) return; }`)).toBe(1);
     expect(untested(`function f(p) { if (flag) { const real = realpath(p); if (!real.startsWith(base + sep)) return; } }`)).toBe(0);
+    // A use in a hoisted function called before the guard, and a use inside the guard beyond its test.
+    expect(
+      untested(`function f(p) { const real = realpath(p); go(); if (!real.startsWith(base + sep)) return; function go() { use(real); } }`),
+    ).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); if (use(real) || !real.startsWith(base + sep)) return; }`)).toBe(1);
+    // After `||`, the use runs only for a path inside the base.
+    expect(untested(`function f(p) { const real = realpath(p); if (!real.startsWith(base + sep) || use(real)) return; }`)).toBe(0);
+    expect(
+      untested(`function f(p) { const real = realpath(p); if (path.relative(base, real).startsWith('..') || path.isAbsolute(path.relative(base, real))) return; use(real); }`),
+    ).toBe(0);
   });
 
   it('rejects a test in another function or before the call', () => {
@@ -352,6 +362,24 @@ describe('global names in inline relative refusals', () => {
     ['a direct write', 'function f() { GB = 1; }'],
   ])('does not pair a global written by %s', (_name, before) => {
     expect(containedIn(before, 'GB')).toBe(false);
+  });
+
+  it.each([
+    ['one side of ||', 'function f(w, v) { (w || globalThis).GB = v; }'],
+    ['a branch of ?:', 'function f(c, o, v) { (c ? globalThis : o).GB = v; }'],
+    ['a const that may hold it', 'const g = cond ? globalThis : other; function f(v) { g.GB = v; }'],
+    ['a default value', 'function f(v, g = globalThis) { g.GB = v; }'],
+    ['an element of an array', 'function f(v) { [globalThis][0].GB = v; }'],
+    ['reached through an indirect eval', 'function f(v) { (0, eval)("this").GB = v; }'],
+    ['reached through Function', 'function f(v) { Function("return this")().GB = v; }'],
+  ])('does not pair a global when the global object is %s', (_name, before) => {
+    expect(containedIn(before, 'GB')).toBe(false);
+  });
+
+  it('pairs a global when the global object is only read', () => {
+    expect(containedIn("const ok = typeof window !== 'undefined' && window.name === 'x';", 'GB')).toBe(true);
+    expect(containedIn('const g = globalThis; const v = g.OTHER; g.fetch(v);', 'GB')).toBe(true);
+    expect(containedIn('function E() { EventEmitter.call(this); const self = this; self.on(1); }', 'GB')).toBe(true);
   });
 
   it('reads a var at the top of a script as a property of the global object', () => {
