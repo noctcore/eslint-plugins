@@ -24,10 +24,22 @@ import { flowSteps, importedBinding, peelTypeWrappers } from './value-flow';
  *   - the value is `dto.field`, or `field` from `const { field } = dto`, where
  *     `dto` is a parameter that is never written and whose every use reads a
  *     field by a fixed name or is destructured by a `const`;
- *   - the parameter belongs to a method with a route decorator (`@Get`,
- *     `@Post` ...) in a class with `@Controller`, and nothing else in the file
- *     names that method or uses `this` other than to read a member by a fixed
- *     name, so only the framework calls it;
+ *   - the parameter belongs to a method with one route decorator (`@Get`,
+ *     `@Post` ...) and otherwise only `@HttpCode`, `@Header`, `@Version`,
+ *     `@UseGuards` or `@UsePipes`, in a class declaration with `@Controller`
+ *     and otherwise only `@UseGuards` or `@UsePipes`: another decorator may
+ *     register the method somewhere that calls it without the pipes;
+ *   - nothing else in the file names that method, calls a member picked by
+ *     a runtime name (`c[k](v)`), uses `this` other than to read a member by
+ *     a fixed name, or uses the controller class other than
+ *     in a module's `controllers: [...]` (no `new`, `extends`, type or
+ *     alias), and the handler does not mention `arguments`, so only the
+ *     framework calls it and the parameter has no other name;
+ *   - every other parameter of the handler takes one named value of the
+ *     request (`@Param('id')`, `@Query('page')`, `@Body('note')`,
+ *     `@Headers('x')`): without `transform` the pipe hands over the
+ *     request's own object, so `@Req()` or a second `@Body()` would be
+ *     another name for it;
  *   - the parameter has exactly one decorator, `@Body`, `@Query` or `@Param`,
  *     whose arguments are all `new ValidationPipe(...)`; every `@UsePipes` on
  *     the method and the class holds only such pipes too, and at least one
@@ -36,8 +48,8 @@ import { flowSteps, importedBinding, peelTypeWrappers } from './value-flow';
  *     options that cannot switch a check off (`whitelist`, `transform`,
  *     `forbidNonWhitelisted` ...): `groups`, `skipMissingProperties`,
  *     `expectedType` and any other option give null;
- *   - the parameter's type is a class declared in the file, with no
- *     superclass and never reassigned;
+ *   - the parameter's type is a class declared in the file before the
+ *     controller, with no superclass and no decorator, never reassigned;
  *   - that class declares the field once, with `@IsIn([...])` holding only
  *     string literals and no options (`each`, `groups`), next to nothing but
  *     `@IsString()`, `@IsNotEmpty()` or `@IsDefined()` without arguments
@@ -68,6 +80,12 @@ const ROUTE_DECORATORS: ReadonlySet<string> = new Set([
   'Options',
   'Head',
 ]);
+/** Method decorators that only describe the response or the route, or add a guard before the pipes. */
+const METHOD_METADATA_DECORATORS: ReadonlySet<string> = new Set(['HttpCode', 'Header', 'Version', 'UseGuards', 'UsePipes']);
+/** Class decorators a controller may carry. */
+const CONTROLLER_DECORATORS: ReadonlySet<string> = new Set(['Controller', 'UseGuards', 'UsePipes']);
+/** Parameter decorators that hand over one named value of the request (`@Param('id')`). */
+const NAMED_VALUE_DECORATORS: ReadonlySet<string> = new Set(['Body', 'Query', 'Param', 'Headers']);
 /** `ValidationPipe` options that cannot switch a check off. */
 const HARMLESS_PIPE_OPTIONS: ReadonlySet<string> = new Set([
   'whitelist',
@@ -261,6 +279,7 @@ function parameterClass(param: TSESTree.Identifier, sourceCode: SourceCode): TSE
     def?.type !== 'ClassName' ||
     def.node.type !== AST_NODE_TYPES.ClassDeclaration ||
     def.node.superClass !== null ||
+    def.node.decorators.length > 0 ||
     variable.references.some((reference) => reference.isWrite())
   ) {
     return null;
@@ -272,8 +291,9 @@ function parameterClass(param: TSESTree.Identifier, sourceCode: SourceCode): TSE
  * True when the file can reach a method called `name` other than by its
  * declaration: the name written again as an identifier, as a string that is
  * not the argument of a decorator (`@Post('dig')` is a path) or as a whole
- * template, or a `this` that is not just read by a fixed member name
- * (`this[action]`, `const self = this`).
+ * template, a `this` that is not just read by a fixed member name
+ * (`this[action]`, `const self = this`), or a call of a member picked by a
+ * runtime name on any object (`c[k](v)`).
  */
 function isNamedElsewhere(name: string, sourceCode: SourceCode): boolean {
   let identifiers = 0;
@@ -290,6 +310,20 @@ function isNamedElsewhere(name: string, sourceCode: SourceCode): boolean {
       const call = literal?.parent;
       return !(call?.type === AST_NODE_TYPES.CallExpression && call.parent.type === AST_NODE_TYPES.Decorator);
     }
+    if (token.type === 'Punctuator' && token.value === ']') {
+      // `c[k](v)` can call any method of an object the rule cannot tell from the controller.
+      const member = sourceCode.getNodeByRangeIndex(token.range[0]);
+      const called = member?.parent?.type === AST_NODE_TYPES.ChainExpression ? member.parent : member;
+      const call = called?.parent;
+      return (
+        member?.type === AST_NODE_TYPES.MemberExpression &&
+        member.computed &&
+        member.range[1] === token.range[1] &&
+        member.property.type !== AST_NODE_TYPES.Literal &&
+        (call?.type === AST_NODE_TYPES.CallExpression || call?.type === AST_NODE_TYPES.TaggedTemplateExpression) &&
+        (call.type === AST_NODE_TYPES.CallExpression ? call.callee : call.tag) === called
+      );
+    }
     if (token.type === 'Keyword' && token.value === 'this') {
       // `this[action]` or `const self = this` can reach any method.
       const self = sourceCode.getNodeByRangeIndex(token.range[0]);
@@ -303,6 +337,34 @@ function isNamedElsewhere(name: string, sourceCode: SourceCode): boolean {
     }
     return false;
   });
+}
+
+/**
+ * True when the file uses a controller class only by declaring it (exported
+ * or not) and by listing it in a module's `controllers: [...]`. Any other use
+ * (`new`, `extends`, a type, `.prototype`, an alias) may lead to a call of
+ * its methods that the framework does not make.
+ */
+function isOnlyDeclared(controller: TSESTree.Node, sourceCode: SourceCode): boolean {
+  if (controller.type !== AST_NODE_TYPES.ClassDeclaration || controller.id === null) {
+    return false;
+  }
+  const variables = sourceCode.getDeclaredVariables(controller);
+  return (
+    variables.length > 0 &&
+    variables.every((variable) =>
+      variable.references.every((reference) => {
+        const list = reference.identifier.parent;
+        const entry = list?.parent;
+        return (
+          list?.type === AST_NODE_TYPES.ArrayExpression &&
+          entry?.type === AST_NODE_TYPES.Property &&
+          entry.value === list &&
+          fixedKey(entry.key, entry.computed) === 'controllers'
+        );
+      }),
+    )
+  );
 }
 
 /**
@@ -331,17 +393,46 @@ function validatedClass(variable: TSESLint.Scope.Variable, sourceCode: SourceCod
   const controller = method.parent.parent;
   const name = method.key.name;
   // Only the framework may call the handler: a call from other code skips the pipe.
-  if (isNamedElsewhere(name, sourceCode)) {
+  if (isNamedElsewhere(name, sourceCode) || !isOnlyDeclared(controller, sourceCode)) {
     return null;
   }
-  const isController = controller.decorators.some(
-    (decorator) => decoratorCall(decorator, NEST_COMMON, sourceCode)?.name === 'Controller',
-  );
-  const isRoute = method.decorators.some((decorator) => {
-    const route = decoratorCall(decorator, NEST_COMMON, sourceCode);
-    return route !== null && ROUTE_DECORATORS.has(route.name);
+  // Every decorator is one the rule can name: another one may register the
+  // method somewhere that calls it without the pipes (an event, a schedule).
+  const onClass = controller.decorators.map((decorator) => decoratorCall(decorator, NEST_COMMON, sourceCode)?.name);
+  const onMethod = method.decorators.map((decorator) => decoratorCall(decorator, NEST_COMMON, sourceCode)?.name);
+  const isController =
+    onClass.filter((used) => used === 'Controller').length === 1 &&
+    onClass.every((used) => used !== undefined && CONTROLLER_DECORATORS.has(used));
+  const isRoute =
+    onMethod.filter((used) => used !== undefined && ROUTE_DECORATORS.has(used)).length === 1 &&
+    onMethod.every((used) => used !== undefined && (ROUTE_DECORATORS.has(used) || METHOD_METADATA_DECORATORS.has(used)));
+  // `arguments[0]` is the parameter under another name.
+  const namesArguments = sourceCode
+    .getTokens(fn)
+    .some((token) => token.type === 'Identifier' && token.value === 'arguments');
+  if (!isController || !isRoute || namesArguments) {
+    return null;
+  }
+  // Without `transform` the pipe hands the handler the request's own object,
+  // so a parameter that holds the request, or the same part of it, is
+  // another name for it. One named value of the request is not.
+  const alone = fn.params.every((other) => {
+    if (other === param) {
+      return true;
+    }
+    const [only] = other.type === AST_NODE_TYPES.Identifier ? other.decorators : [];
+    const taken = only === undefined ? null : decoratorCall(only, NEST_COMMON, sourceCode);
+    const [key] = taken?.call.arguments ?? [];
+    return (
+      other.type === AST_NODE_TYPES.Identifier &&
+      other.decorators.length === 1 &&
+      taken !== null &&
+      NAMED_VALUE_DECORATORS.has(taken.name) &&
+      key?.type === AST_NODE_TYPES.Literal &&
+      typeof key.value === 'string'
+    );
   });
-  if (!isController || !isRoute) {
+  if (!alone) {
     return null;
   }
   const [source] = param.decorators;
@@ -354,9 +445,9 @@ function validatedClass(variable: TSESLint.Scope.Variable, sourceCode: SourceCod
   ) {
     return null;
   }
-  const onMethod = usedPipes(method.decorators, sourceCode);
-  const onClass = usedPipes(controller.decorators, sourceCode);
-  if (onMethod === null || onClass === null || from.call.arguments.length + onMethod + onClass === 0) {
+  const methodPipes = usedPipes(method.decorators, sourceCode);
+  const classPipes = usedPipes(controller.decorators, sourceCode);
+  if (methodPipes === null || classPipes === null || from.call.arguments.length + methodPipes + classPipes === 0) {
     return null;
   }
   // Every use reads a field by a fixed name, or is destructured by a `const`.
@@ -385,7 +476,10 @@ function validatedClass(variable: TSESLint.Scope.Variable, sourceCode: SourceCod
         holder.left === use);
     return fixedKey(use.property, use.computed) !== null && !written;
   });
-  return untouched ? parameterClass(param, sourceCode) : null;
+  const dto = untouched ? parameterClass(param, sourceCode) : null;
+  // The class must exist when the controller is declared: the pipe reads it
+  // from the parameter type recorded then.
+  return dto !== null && dto.range[1] <= controller.range[0] ? dto : null;
 }
 
 /** The parameter and field an expression reads: `dto.field`, or `field` from `const { field } = dto`. */
