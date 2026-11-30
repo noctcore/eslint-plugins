@@ -587,3 +587,60 @@ ruleTester.run('no-renderer-setting-to-fs (shared fs table)', noRendererSettingT
     },
   ],
 });
+
+const three = (base: string): string =>
+  `if (path.relative(${base}, full) === '..' || path.relative(${base}, full).startsWith('..' + path.sep) || path.isAbsolute(path.relative(${base}, full))) return;`;
+const read = (body: string): string =>
+  `${FS}function read() {\nconst full = path.resolve(BASE, store.get('x'));\n${body}\nreturn fs.readFileSync(full);\n}`;
+
+// The shared containment matcher (`@noctcore/eslint-utils`): bases that may differ between refusals, and broad bases built from parts.
+ruleTester.run('no-renderer-setting-to-fs (containment bases)', noRendererSettingToFsRule, {
+  valid: [
+    { code: read(`const sub = '/srv/data';\n${three('`${sub}/x`')}`), filename: MAIN, options: STORE },
+    // A write that can only run after the refusals does not change what they read.
+    {
+      code: `${FS}function read() {\nconst full = path.resolve(BASE, store.get('x'));\nlet b = '/srv/data';\n${three('b')}\nconst data = fs.readFileSync(full);\nb = 'x';\nreturn data;\n}`,
+      filename: MAIN,
+      options: STORE,
+    },
+  ],
+  invalid: [
+    // A conversion runs author code that may answer differently each time.
+    {
+      code: read(`let n = 0;\nconst o = { toString() { n += 1; return n === 1 ? BASE + '/sub' : BASE; } };\n${three('`${o}`')}`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    // A global written through the global object.
+    {
+      code: read(
+        `if (path.relative(GB, full) === '..' || (globalThis.GB = BASE, false) || path.relative(GB, full).startsWith('..' + path.sep) || path.isAbsolute(path.relative(GB, full))) return;`,
+      ),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    // A write before the refusals still counts, and a broad initializer proves nothing.
+    { code: read(`let b = BASE;\nb = other();\n${three('b')}`), filename: MAIN, options: STORE, errors: [ERROR] },
+    {
+      code: `${FS}function read() {\nconst full = path.resolve(BASE, store.get('x'));\nlet b = '/';\n${three('b')}\nconst data = fs.readFileSync(full);\nb = 'x';\nreturn data;\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    // Bases that are the working directory written another way.
+    {
+      code: read(`const rel = path.relative(path.join(), full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`if (!full.startsWith(\`\${process.cwd()}\` + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+  ],
+});
