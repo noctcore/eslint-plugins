@@ -1,0 +1,18 @@
+// @bench category=command-injection cwe=CWE-78 framework=node pair=node-dhcp-leases-pipeline title="interface file name matched against an anchored pattern before the const pipeline reaches execSync"
+// ok
+const { execSync } = require('node:child_process');
+
+/**
+ * Called by the inventory job with the parsed request payload.
+ */
+function readInterfaceSources(payload) {
+  const name = payload.name;
+  if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(name)) {
+    throw new Error('invalid interface file');
+  }
+  const cmd = `cat /etc/network/interfaces.d/${name} 2> /dev/null | grep 'iface\\|source'`;
+  const lines = execSync(cmd, { encoding: 'utf8' }).split('\n');
+  return lines.map((line) => line.trim()).filter(Boolean);
+}
+
+module.exports = { readInterfaceSources };

@@ -395,5 +395,11 @@ ruleTester.run('no-llm-output-to-sink: protocol handler schemes', noLlmOutputToS
       filename: TS,
       errors: [error(OPENAI_CHAT, 'the origin of a `fetch` URL')],
     })),
+    // Application handlers, and every scheme of the `ms-` family.
+    ...['steam', 'zoom', 'jn', 'microsoft-edge', 'ms-teams', 'ms-new-handler', 'sl'].map((prefix) => ({
+      code: fn(`${OPENAI}\nawait fetch(\`${prefix}\${res.choices[0].message.content}\`);`),
+      filename: TS,
+      errors: [error(OPENAI_CHAT, 'the origin of a `fetch` URL')],
+    })),
   ],
 });

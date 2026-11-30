@@ -794,12 +794,50 @@ ruleTester.run('no-user-controlled-fetch-url: trusted source readers', noUserCon
 
 // Relative text that can still grow into a protocol handler scheme.
 ruleTester.run('no-user-controlled-fetch-url: protocol handler schemes', noUserControlledFetchUrlRule, {
-  valid: [{ code: 'fetch(`docs${x}`);', filename: TS }],
+  valid: [
+    { code: 'fetch(`docs${x}`);', filename: TS },
+    ...['page', 'users', 'items', 'msx', 'steamy'].map((prefix) => ({ code: `fetch(\`${prefix}\${x}\`);`, filename: TS })),
+  ],
   invalid: [
     { code: 'fetch(`ms-${x}`);', filename: TS, errors: [error] },
     { code: 'fetch(`m${x}`);', filename: TS, errors: [error] },
     { code: "fetch('se' + x);", filename: TS, errors: [error] },
     { code: 'fetch(`VSCODE${x}`);', filename: TS, errors: [error] },
+    // Application handlers, and every scheme of the `ms-` family.
+    ...['steam', 'zoom', 'jn', 'microsoft-edge', 'ms-teams', 'MS-Screenclip', 'ms-new-handler', 'sl', 'mail'].map((prefix) => ({
+      code: `fetch(\`${prefix}\${x}\`);`,
+      filename: TS,
+      errors: [error],
+    })),
+  ],
+});
+
+// `void` of a literal is `undefined` whatever is in scope, so it is no replacer.
+ruleTester.run('no-user-controlled-fetch-url: void replacer', noUserControlledFetchUrlRule, {
+  valid: [
+    ...[
+      'JSON.stringify(config, void 0);',
+      'JSON.stringify(config, void 0, 2);',
+      "function dump(undefined) { JSON.stringify(config, void 'x'); }",
+    ].map((setup) => ({
+      code: `${setup} fetch(config.url); https.get({ hostname: config.host, path: '/x' });`,
+      filename: TS,
+      options: [{ trustedSources: ['config'] }],
+    })),
+  ],
+  invalid: [
+    ...[
+      'JSON.stringify(config, void 0 || replacer);',
+      'JSON.stringify(config, void 0 ?? replacer);',
+      'JSON.stringify(config, (void 0, replacer));',
+      'JSON.stringify(config, typeof 0 ? replacer : void 0);',
+      'JSON.stringify(config, +0 || replacer);',
+    ].map((setup) => ({
+      code: `${setup} fetch(config.url); https.get({ hostname: config.host, path: '/x' });`,
+      filename: TS,
+      options: [{ trustedSources: ['config'] }],
+      errors: [error, host],
+    })),
   ],
 });
 

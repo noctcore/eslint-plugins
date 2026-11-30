@@ -59,6 +59,8 @@ same file (followed transitively). `let`, parameters, imports and anything compu
 A backslash is read as `/`, the way browsers parse `http(s)` URLs, so `/\evil.com` is caught as
 protocol-relative.
 
+The handler list holds Windows `ms-*` handlers (every scheme that starts with `ms-` counts), `search-ms`, `vscode`, application handlers such as `steam`, `zoommtg`, `jnlp`, `microsoft-edge`, `slack`, `mailto`, `tel`, `ssh` or `vnc`, and the like; it is a list, so a handler it does not name is not seen.
+
 ### Node clients, axios configs and sockets
 
 The default `fetchCallees` cover `fetch`, `axios` with its methods, `axios(config)`,
@@ -318,7 +320,8 @@ only when its root is a variable or an import, and:
   `({ url: config.url } = x)`, `Object.assign(config, x)`, `config.mirrors.push(x)`;
 - it is never handed to a call that may change it. Only the rule's own request calls and a few
   known readers (`String`, `Number`, `encodeURIComponent`, `new URL`, `JSON.stringify` with no
-  replacer function, `Object.keys`, `console.log`) count as reading; `merge(config, req.body)`,
+  replacer function: none, an array, `null`, `undefined` when nothing shadows it or `void` of a
+  literal such as `void 0`; `Object.keys`, `console.log`) count as reading; `merge(config, req.body)`,
   `_.set(config, ...)`, `mutate(config.http)`, `Object.assign({}, config)` and
   `JSON.stringify(config, (k, v) => ...)` end the trust, since helpers are not followed.
   `Object.values` and `Object.entries` hand out the objects under the source, so their result

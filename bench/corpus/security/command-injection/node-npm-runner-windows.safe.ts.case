@@ -1,0 +1,10 @@
+// @bench category=command-injection cwe=CWE-78 framework=node pair=node-npm-runner-windows title="npm cli script run by the node binary with execFileSync and no shell"
+// ok
+import { execFileSync, type ExecFileSyncOptions } from 'node:child_process';
+
+type Run = (args: string[], options: ExecFileSyncOptions) => Buffer | string;
+
+export function makeNpmRunner(env: NodeJS.ProcessEnv): Run {
+  const npmCli = env.npm_execpath ?? 'npm-cli.js';
+  return (args, options) => execFileSync(process.execPath, ['--', npmCli, ...args], { ...options, shell: false });
+}

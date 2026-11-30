@@ -28,7 +28,8 @@ execFile('git', ['checkout', branch]);
 Precision is the whole point — this rule fires **only** on the genuinely dangerous shape:
 
 - **`exec` / `execSync`** (always run a shell): a first argument that is a template literal with
-  expressions, or a `+` concatenation with a dynamic part.
+  expressions, or a `+` concatenation with a dynamic part, written at the call or held in a binding
+  the call names (see [Where the command is read](#where-the-command-is-read)).
 - **`spawn` / `spawnSync` / `execFile` / `execFileSync`**: the same dynamic first argument, but **only**
   when an options object literal passes a `shell` value other than `false`: `true`, a shell path
   string, or any value decided at run time. With a shell, Node joins the program and the args
@@ -38,24 +39,46 @@ Precision is the whole point — this rule fires **only** on the genuinely dange
 - **A shell as the program**, with no `shell` option (or a statically off one): `sh`, `bash`, `zsh`,
   `dash`, `ksh`, `mksh`, `ash` or `fish` (by basename, `/bin/sh` too, also started through `env`
   as in `spawn('/usr/bin/env', ['sh', '-c', cmd])`) told to run a command with `-c` (also in a
-  cluster such as `-lc`, after other options such as `-e`, `-o pipefail` or `--rcfile file`), and
-  `cmd` / `cmd.exe` with `/c` or `/k`. The args may be an inline array or a binding that holds one
-  (`const args = ['-c', cmd]`). A binding that may change before the call (`args[1] = x`,
+  cluster such as `-lc`, after other options such as `-e`, `-o pipefail` or `--rcfile file`),
+  `cmd` / `cmd.exe` with `/c` or `/k`, and `powershell` / `pwsh` with `-Command` (cut short down
+  to `-c`, with `-` or `/`, in any case) or `-CommandWithArgs` / `-cwa`. A Windows program is
+  also matched by the last part of a backslash path (`C:\Windows\System32\cmd.exe`). The args
+  may be an inline array or a binding that holds one (`const args = ['-c', cmd]`), also under a
+  fixed key of an object (`holder.args`), and each branch of a `?:`, `||`, `&&` or `??` is a list
+  of its own (`const args = fast ? ['-c', a] : ['-c', b]`). Under two or more keys (`h.o.args`)
+  the list is read from the literals alone: each object on the way must be an object literal,
+  written in place or held in a `const` whose only uses are its declaration and this read, and
+  each key must be written once in its literal as a plain property. Any other use of such an
+  object (a write under it, an alias, a call that gets it), a spread, a computed key, a getter, a
+  setter, a method or a second property of the same name beside the key makes the list unknown,
+  and the call is reported. So does a key on the way that is not a fixed name (`h[k].args`,
+  `h[1].args`) when the binding holds an object literal. A spread of such an
+  array is read in place (`spawn('sh', [...args])`). A spread the rule cannot read may hold
+  options, so the words after it are still read (`[...flags, '-c', cmd]`); when the command of a
+  POSIX shell would be the first value of such a spread (`['-c', ...rest]`) nothing is read. A
+  binding that may change before the call (`args[1] = x`,
   `args.push(x)`, a write through an alias, another write of a `let` that is not all fixed words,
   or handed to a call other than a runner) is reported: the command is then whatever was put
   there. Uses that cannot change the array keep its command known: `.length`, an index read,
-  `includes`, `indexOf`, `lastIndexOf`, `join`, `at`, `console.*` (unless the file uses
-  `console` in any other way, such as `console.log = f`, or names it through another object, as
-  a key such as `const { console: c } = globalThis`, or as text; a name built from split text
-  such as `globalThis['con' + 'sole']` is not followed), `JSON.stringify` with no replacer, a plain template (not a tagged one, whose tag gets
+  `includes`, `indexOf`, `lastIndexOf`, `join`, `at`, `console.*` (unless the file may change
+  what a `console` method does: it uses `console` in any other way, such as `console.log = f`;
+  names it through another object, as a key such as `const { console: c } = globalThis`, or in a
+  string or template other than one a `console` call just prints, such as
+  `Reflect.set(globalThis, 'console', f)` or `require('node:console')`; or can reach it without
+  naming it, so that a name built from split text would do, as in
+  `globalThis['con' + 'sole']`: the file names `globalThis`, `global`, `window`, `self`, `eval`,
+  `Function` or `createRequire`, reads the `constructor` member of any value, uses `this` outside every function or in a plain function, uses
+  `module` for anything but `module.exports`, or loads a module whose name is not a string
+  literal with `require(name)` or `import(name)`), `JSON.stringify` with no replacer, a plain template (not a tagged one, whose tag gets
   the array), `+` or `String(args)` use, and a spread into a new array literal. Fixed
   text added with `push` is read after the elements; fixed text added with `unshift` or `splice`
   keeps the command known only when every element is fixed text too. The element the shell runs is checked like an `exec` command when it is built from
   runtime parts here or in the `const` it names, also after it moves through a holder
   (`holder.value`), an element (`items[0]`), destructuring, a local function that returns its
-  parameter or a callback (`[cmd].forEach((c) => ...)`); for `cmd.exe` the elements after it are
-  more of the same line, so a runtime one there is checked too. The words after a POSIX shell's
-  command are its `$0`, `$1` ..., which it does not re-parse.
+  parameter or a callback (`[cmd].forEach((c) => ...)`); for `cmd.exe` and PowerShell the
+  elements after it are more of the same line, so a runtime one there is checked too, a spread
+  included (`['/c', npm, ...args]`). After `-CommandWithArgs` only the first word is the command.
+  The words after a POSIX shell's command are its `$0`, `$1` ..., which it does not re-parse.
 
 ```ts bad
 // shell:true re-parses the interpolated command
@@ -76,10 +99,109 @@ spawn(`git ${branch}`, { shell: process.platform === 'win32' });
 spawn('sh', ['-c', `dig +short ${domain} A`]);
 ```
 
+### Where the command is read
+
+The command of every runner above (`exec`, a `shell` option, a shell as the program, a local
+runner) is read the same way. Its text may be written at the call or reach it:
+
+- along an exact move: a `const`, a holder (`holder.value`), an element (`items[0]`),
+  destructuring, a local function that returns its parameter, a callback
+  (`[cmd].forEach((c) => exec(c))`), or the parameter of a callback handed to `.then` on
+  `Promise.resolve(cmd)`. That last move is exact, also for an `async` callback, only when nothing
+  else can call the callback or give its parameter another value: the callback is an arrow or a
+  function expression without a name, written in place as the only argument of `.then`, not a
+  generator, with exactly that one plain parameter, which it never writes, and (unless it is an
+  arrow) no mention of `arguments`; and the file leaves the global `Promise` as it is (every use
+  of the name calls a member by a fixed name, as in `Promise.all(list)`, is `new Promise(...)` or
+  is a type; no string mentions it; the file names no way to a prototype, so no `prototype`,
+  `__proto__`, `getPrototypeOf` or `setPrototypeOf`; and it cannot reach globals some other way,
+  as described for `console` above). A `.then` callback that fails one of these is a looser move. Its runtime parts can be
+  proven (see below) where the call is, or where the text was built when nothing is read after the command
+  (no joined args array, no rest of a `cmd.exe` line): a string does not change after it is built,
+  so `const cmd = ...` built after a check stays checked inside a later callback;
+- along a looser move (a `let` written once in a branch, a holder the rule cannot show to be
+  unchanged): the call is reported unless the value it reads is itself proven;
+- in each branch of a `?:`, `||`, `&&` or `??` (`exec(isWin ? winCmd : cmd)`);
+- in each value given to a `let`, a `var` or a parameter that is written more than once
+  (`let cmd = 'git log'; if (author) cmd += ` --author=${author}`;`). Every value written
+  anywhere is read at every call that runs the binding, whatever the order, with one exception:
+  a write that can only run after the call has read the binding is not counted. That is a write
+  later in the text to a `let`, a `const` or a parameter (not a `var`) that only the function
+  declaring it uses, so no closure reads or writes it, with no loop around both the read and the
+  write (`let cmd = 'ps'; exec(cmd); cmd = `cat ${file}`;` reports nothing for the first call).
+  A binding a callback also uses, or a write in the same loop, is read at every call. A runtime part there
+  must be proven where it is written, not at the call: the binding may be written again before
+  the call runs, in a loop for one. Text added with `+=`, or built from the binding itself
+  (`cmd = `${cmd} ${x}``), follows text the rule does not know at that point, so a value in it is
+  proven only by a literal allowlist or a constant. A `let` that keeps its first value is read
+  like a `const`.
+
+Past eight branches or bindings a value is not followed further: unless every branch left is
+written as fixed text, it is read as it stands, which reports unless the value is proven itself.
+
+A command the rule cannot read as built text is not reported: a parameter (`exec(cmd)`), the
+result of a call, a property written piece by piece (`opts.cmd += x`), a sequence expression.
+
+```ts bad
+function leases(file: string) {
+  const cmd = `cat ${file} 2> /dev/null | grep iface`;
+  return execSync(cmd);
+}
+```
+
+```ts bad
+function log(author: string) {
+  let cmd = 'git log --oneline';
+  if (author) cmd += ` --author=${author}`;
+  return execSync(cmd);
+}
+```
+
+### Local runners
+
+A function in the file that hands its parameter to a shell is a runner itself, and a call to it
+is checked like `exec`: a function declaration that is never reassigned, or a `const` bound to an
+arrow or a function expression, with a plain parameter that is never written and is the whole
+command of a runner call in its body (`(cmd) => exec(cmd)`, also inside a nested function such as
+a `new Promise` callback, and through an exact move such as `const c = cmd; exec(c)`) or a word
+of it that runs as a program
+(`` exec(`powershell.exe -Command "${cmd}"`) ``, `` exec(`${tool} --version`) ``). A parameter
+the function proves as a program name before the call (a literal allowlist) is not one. The
+runner call in the body is reported as before; so is each call that passes text built from
+runtime parts.
+
+```ts bad
+import { exec } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execAsync = promisify(exec);
+const runWinCmd = (cmd: string) => execAsync(`powershell.exe -Command "${cmd}"`);
+
+export function remove(dir: string) {
+  return runWinCmd(`Remove-Item '${dir}' -Force -Recurse`);
+}
+```
+
+```ts good
+function sh(cmd: string) {
+  return execSync(cmd, { encoding: 'utf8' });
+}
+
+export function tag(ref: string) {
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(ref)) throw new Error('bad ref');
+  return sh(`git describe --tags ${ref}`);
+}
+```
+
+Only one level is followed: a helper that calls another helper is not a runner, and neither is a
+method (`this.run(cmd)`) or a function kept in an object. A runner in another module is not seen;
+name it in `extraCallees`.
+
 ### Promisified runners
 
 A binding made with `promisify` from a `child_process` runner is followed through scope and checked
-like the runner it wraps (`util.promisify(cp.exec)` too):
+like the runner it wraps (`util.promisify(cp.exec)` and
+`promisify(require('child_process').exec)` too):
 
 ```ts bad
 import { exec } from 'node:child_process';
@@ -118,7 +240,8 @@ execFile('git', ['log', branch]);
 
 `exec` called as a **member on a non-`child_process` object** — notably `regex.exec(...)` — is
 excluded so `RegExp.prototype.exec` never false-positives. The `child_process` member form is
-recognised via the conventional object names `cp` / `childProcess` / `child_process`, or the bare
+recognised via the conventional object names `cp` / `childProcess` / `child_process`, a member of
+`require('child_process')` itself (`require('node:child_process').exec(cmd)`), or the bare
 imported `exec(...)`.
 
 An options object passed by name (`spawn(cmd, options)`) is not followed, so its `shell` value is
@@ -127,7 +250,36 @@ not seen. A runner wrapped some other way than `promisify` (a hand-written `new 
 
 A fully static command is not flagged either: `exec('ls -la')`, a template literal with no
 expressions, or a `+` of literals only (`'ls ' + '-la'`). Neither is a part that is an in-file
-`const` literal (`const BIN = '/usr/bin/git'`).
+`const` literal (`const BIN = '/usr/bin/git'`), or a `path.join(...)` whose every argument is such
+fixed text: it is read as the text it gives, once as POSIX joins it and once as Windows does
+(`path.join('/usr/bin', 'sudo')` is `sudo`, a wrapper). `path` must be the `path` or `node:path`
+module, bound by an import or a `require` and used only to read its members (or `join` imported by
+name); `path.posix.join`, `path.resolve`, a spread or a runtime argument are runtime values.
+
+`quote([a, b])` from the `shell-quote` package (bound by an import or a `require`, with an inline
+array and no spread) is read as its words with a space between them, as if they were not quoted.
+The quoting itself is not a proof: it leaves a leading `-` alone (`quote(['-o/srv/app.js'])` is
+still an option) and `cmd.exe` does not read it. A word whose parts are proven without the quoting
+stays proven with it:
+
+```ts bad
+import { quote } from 'shell-quote';
+
+// the quoting does not stop `url` from being an option
+exec(`curl -sS ${quote([url])}`);
+```
+
+```ts good
+import { quote } from 'shell-quote';
+
+function sync(target: string) {
+  if (!/^[a-z0-9][a-z0-9_-]*$/.test(target)) throw new Error('bad target');
+  exec(`rsync -az /srv/public/ ${quote([`deploy@mirror.example.com:${target}`])}`);
+}
+```
+
+A number is not treated as checked: `Number(x)` can be negative, and a leading `-` is an option
+(`head ${Number(n)}` with `n = '-5'`). Check the text you interpolate.
 
 ### Values the function already checked
 
@@ -186,6 +338,53 @@ the rule can read:
   through calls (`z.string()`, `z.coerce.number()`) and in types, so `extendZod(z)` or
   `z.ZodString.prototype.parse = ...` cancels every schema in the file.
 
+- a field of a NestJS request DTO that `class-validator` restricts to literals: `dto.field`, or
+  `field` from `const { field } = dto`, where the DTO class is declared in the file (no
+  superclass, no decorator, declared before the controller, named nowhere else but in types) and declares the field once with `@IsIn([...])` holding only
+  string literals and no options, next to nothing but `@IsString()`, `@IsNotEmpty()` or
+  `@IsDefined()` without arguments (`@ValidateIf`, `@IsOptional`, `each` and `groups` let other
+  values through). The parameter must be a plain one that is never written and whose every use
+  reads a field by a fixed name or is destructured by a `const`; its type must be that class; its
+  only decorator must be `@Body`, `@Query` or `@Param` whose arguments are all
+  `new ValidationPipe(...)`; every `@UsePipes` on the method and the class must hold only
+  `ValidationPipe` or `new ValidationPipe(...)` too, with at least one pipe in place; and each
+  pipe must have no options or only literal `whitelist`, `forbidNonWhitelisted`, `transform`,
+  `disableErrorMessages`, `errorHttpStatusCode`, `stopAtFirstError`, `dismissDefaultMessages` or
+  `enableDebugMessages` (`groups`, `skipMissingProperties`, `expectedType` and any other option
+  cancel it). The method must have exactly one route decorator (`@Get`, `@Post` ...) and
+  otherwise only `@HttpCode`, `@Header`, `@Version`, `@UseGuards` or `@UsePipes`, in a class
+  declaration with one `@Controller` and otherwise only `@UseGuards` or `@UsePipes`: any other
+  decorator (`@OnEvent`, `@Cron`) may have the method called without the pipes. Nothing else in
+  the file may name the method, read a member by a runtime name on any object (`c[k]`),
+  use `this` other than to read a member by a fixed name, or use the controller class other than
+  in the `controllers: [...]` of a `@Module({...})` decorator from `@nestjs/common` (no `new`, `extends`, type or alias), and the handler must
+  not mention `arguments`, so only the framework calls it. Without `transform` the pipe hands the
+  handler the request's own object, so every other parameter of the handler must take one named
+  value of the request by a key that is not empty (`@Param('id')`, `@Query('page')`, `@Body('note')`, `@Headers('x')`);
+  `@Req()` or a second `@Body()` would be another name for the checked object and keeps the
+  report. Every decorator and `ValidationPipe`
+  must be bound by an import of `class-validator` or `@nestjs/common` (a namespace import counts
+  when it is only used to read its members). The field is then read as each literal it can hold,
+  like a value checked against a list.
+
+```ts good
+import { Body, Controller, Post, ValidationPipe } from '@nestjs/common';
+import { IsIn } from 'class-validator';
+
+class DigDto {
+  @IsIn(['acme.example.com', 'api.example.com'])
+  domain!: string;
+}
+
+@Controller('dns')
+export class DnsController {
+  @Post('dig')
+  dig(@Body(new ValidationPipe()) dto: DigDto) {
+    return spawnSync('sh', ['-c', `dig +short ${dto.domain} A`]);
+  }
+}
+```
+
 A value in a word that runs as a program is proven only by a literal allowlist, a literal
 `enum` / `valid` schema or a constant. No regex or schema pattern proves it: `^[a-z]+$` admits
 `reboot` and `sh`. A word runs as a program when it is:
@@ -202,7 +401,9 @@ A value in a word that runs as a program is proven only by a literal allowlist, 
   `env`, `nice`, `ionice`, `nohup`, `setsid`, `timeout`, `stdbuf`, `taskset`, `flock`, `time`,
   `watch`, `xargs`, `strace`, `ltrace`, `chroot`, `nsenter`, `unshare`, `exec`, `command`,
   `builtin`, `eval`, `source`, `.`, `coproc`, `ssh` (everything after the host runs remotely),
-  the shells `sh`, `bash`, `zsh`, `dash`, `ksh`, `fish` and `busybox`, and the package runners
+  the shells `sh`, `bash`, `zsh`, `dash`, `ksh`, `fish` and `busybox`, `powershell` and `pwsh`
+  (in any case, with or without `.exe`), `cmd` once it is given `/c` or `/k`
+  (`cmd.exe /d /c ${x}`), and the package runners
   `npx`, `bunx`, `uvx`, `pipx`, `npm exec`, `pnpm dlx` / `exec`, `yarn dlx` / `exec` and
   `bun x`, plus `find ... -exec` / `-execdir` / `-ok` / `-okdir`. They match by basename and with
   quotes stripped (`/usr/bin/env`, `'sudo'`). A word built from a proven value counts when it can
@@ -319,9 +520,16 @@ export function status() {
 ### What the rule does not see
 
 A wrapper command that is not on the list above is not seen. A shell program whose args come from a
-call or a spread (`spawn('sh', buildArgs())`), `env -S`, and PowerShell (`pwsh -Command`,
-`powershell -c`) are not read, and neither is an `sh -c` command held whole in a binding the rule
-cannot read as built text (a parameter, as with `exec(cmd)`).
+call (`spawn('sh', buildArgs())`), `env -S`, PowerShell without `-Command` (a script text given
+as a plain argument, `-EncodedCommand`, `-File`), and a POSIX shell whose command is the first
+value of a spread the rule cannot read are not read, and neither is an `sh -c` command held whole
+in a binding the rule cannot read as built text (a parameter, as with `exec(cmd)`). The checks on
+values are written for a POSIX shell and `cmd.exe`: a PowerShell command is read with the same
+word rules.
+
+For a request DTO field the rule cannot see a pipe registered with `app.useGlobalPipes` that
+runs after the validation and changes the value, a caller of the handler in another file, or a
+build that drops the parameter type the pipe reads (no `emitDecoratorMetadata`).
 
 A checked array changed in place after the check (`parts.push(y)`, `parts[0] = y`) cancels the
 check. Handing it to a function, or storing it in an array or object, after the check also cancels

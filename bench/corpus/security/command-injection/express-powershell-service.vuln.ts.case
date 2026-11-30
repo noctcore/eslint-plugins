@@ -1,0 +1,17 @@
+// @bench category=command-injection cwe=CWE-78 framework=express pair=express-powershell-service title="service name from the route interpolated into a PowerShell -Command argument"
+import { spawn } from 'node:child_process';
+import express, { type Request, type Response } from 'express';
+
+const router = express.Router();
+
+router.get('/services/:name', (req: Request, res: Response) => {
+  const name = req.params.name;
+  const child = spawn('powershell.exe', ['-NoProfile', '-Command', `Get-Service -Name ${name} | ConvertTo-Json`]); // expect: security/no-shell-interpolation
+  let out = '';
+  child.stdout.on('data', (chunk) => {
+    out += chunk;
+  });
+  child.on('close', () => res.type('json').send(out));
+});
+
+export default router;

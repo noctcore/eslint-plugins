@@ -1,0 +1,14 @@
+// @bench category=command-injection cwe=CWE-78 framework=node pair=node-dhcp-leases-pipeline title="exported handler builds a cat and grep pipeline from a payload file path in a const, then execSync"
+const { execSync } = require('node:child_process');
+
+/**
+ * Called by the inventory job with the parsed request payload.
+ */
+function readInterfaceSources(payload) {
+  const file = payload.file;
+  const cmd = `cat ${file} 2> /dev/null | grep 'iface\\|source'`;
+  const lines = execSync(cmd, { encoding: 'utf8' }).split('\n'); // expect: security/no-shell-interpolation
+  return lines.map((line) => line.trim()).filter(Boolean);
+}
+
+module.exports = { readInterfaceSources };

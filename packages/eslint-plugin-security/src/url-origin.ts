@@ -363,7 +363,68 @@ const ORIGIN_MOVING_SCHEMES: readonly string[] = [
   'itms-apps',
   'vscode',
   'vscode-insiders',
+  // Application handlers a link or redirect can start: game and meeting
+  // clients, Java Web Start, another browser, chat and remote desktop tools.
+  'steam',
+  'zoommtg',
+  'zoomus',
+  'jnlp',
+  'jnlps',
+  'microsoft-edge',
+  'msteams',
+  'slack',
+  'discord',
+  'tg',
+  'skype',
+  'callto',
+  'facetime',
+  'facetime-audio',
+  'sip',
+  'sips',
+  'tel',
+  'sms',
+  'mailto',
+  'ssh',
+  'vnc',
+  'rdp',
+  'git',
+  'svn',
+  'nfs',
+  'afp',
+  'dav',
+  'davs',
+  'webcal',
+  'magnet',
+  'irc',
+  'ircs',
+  'rtsp',
+  'itms',
+  'itmss',
+  'macappstore',
+  'shortcuts',
+  'x-apple.systempreferences',
+  'x-man-page',
+  'apt',
+  'snap',
+  'cursor',
+  'vscodium',
+  'jetbrains',
+  'idea',
+  'github-desktop',
+  'x-github-client',
+  'teamviewer10',
+  'notion',
+  'obsidian',
+  'spotify',
+  'whatsapp',
 ];
+
+/**
+ * Scheme families: every scheme that starts this way is a protocol handler
+ * (`ms-teams`, `ms-screenclip`, `ms-windows-store` and whatever Windows adds
+ * next), so text that reaches the prefix can no longer be told from one.
+ */
+const ORIGIN_MOVING_SCHEME_FAMILIES: readonly string[] = ['ms-'];
 
 /**
  * True when relative text made only of scheme characters can still become one
@@ -376,7 +437,8 @@ function canStartOriginMovingScheme(prefix: string): boolean {
   const lower = prefix.toLowerCase();
   return (
     /^[a-z][a-z0-9+.-]*$/u.test(lower) &&
-    ORIGIN_MOVING_SCHEMES.some((scheme) => scheme.startsWith(lower))
+    (ORIGIN_MOVING_SCHEMES.some((scheme) => scheme.startsWith(lower)) ||
+      ORIGIN_MOVING_SCHEME_FAMILIES.some((family) => lower.startsWith(family)))
   );
 }
 
@@ -929,7 +991,8 @@ function onlyReads(call: TSESTree.CallExpression | TSESTree.NewExpression, walk:
 
 /**
  * True when a `JSON.stringify` replacer is absent or cannot be a function:
- * an array, `null`, or `undefined` when no binding of that name shadows it.
+ * an array, `null`, `undefined` when no binding of that name shadows it, or
+ * `void` of a literal (`void 0`), which is `undefined` whatever is in scope.
  */
 function isNoReplacer(argument: TSESTree.CallExpressionArgument | undefined, walk: SourceWalk): boolean {
   if (argument === undefined) {
@@ -939,7 +1002,10 @@ function isNoReplacer(argument: TSESTree.CallExpressionArgument | undefined, wal
   return (
     inner.type === AST_NODE_TYPES.ArrayExpression ||
     (inner.type === AST_NODE_TYPES.Literal && inner.value === null) ||
-    (inner.type === AST_NODE_TYPES.Identifier && inner.name === 'undefined' && isUnshadowedGlobal(inner, walk))
+    (inner.type === AST_NODE_TYPES.Identifier && inner.name === 'undefined' && isUnshadowedGlobal(inner, walk)) ||
+    (inner.type === AST_NODE_TYPES.UnaryExpression &&
+      inner.operator === 'void' &&
+      inner.argument.type === AST_NODE_TYPES.Literal)
   );
 }
 
