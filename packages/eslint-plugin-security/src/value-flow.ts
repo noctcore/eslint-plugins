@@ -703,7 +703,7 @@ function literalEntry(
  * The local function a callee names: a function declaration never
  * reassigned, or a `const` bound to a function expression or an arrow.
  */
-function localFunction(
+export function localFunction(
   callee: TSESTree.Node,
   sourceCode: SourceCode,
 ): TSESTree.FunctionDeclaration | TSESTree.FunctionExpression | TSESTree.ArrowFunctionExpression | null {

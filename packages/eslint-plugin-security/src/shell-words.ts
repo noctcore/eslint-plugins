@@ -13,7 +13,8 @@ import type { TSESTree } from '@typescript-eslint/utils';
  * `sh` ...). After a wrapper every later word up to the next separator counts,
  * options included (`sudo -u deploy ${tool}`, `timeout 30 ${tool}`). Wrappers
  * match by basename and with quotes and backslashes stripped (`/usr/bin/env`,
- * `'sudo'`). `find ... -exec` and `pnpm dlx` / `npm exec` / `yarn dlx` /
+ * `'sudo'`). So are `powershell` and `pwsh`, and `cmd` once it is given `/c`
+ * or `/k`, in any case and with or without `.exe`. `find ... -exec` and `pnpm dlx` / `npm exec` / `yarn dlx` /
  * `bun x` start a wrapped run too, and so does a program word that holds a
  * shell parameter (`$SHELL`, `${SUDO:-sudo}`), which can name any program.
  *
@@ -65,6 +66,26 @@ export const WRAPPER_COMMANDS: ReadonlySet<string> = new Set([
   'xargs',
   'zsh',
 ]);
+
+/**
+ * PowerShell, which runs its arguments as a command (`powershell -Command
+ * ...`, or with no flag at all). Windows matches a program name in any case
+ * and with or without `.exe`.
+ */
+const POWERSHELLS: ReadonlySet<string> = new Set(['powershell', 'pwsh']);
+
+/** A program name as Windows matches it: lower case, without `.exe`. */
+function windowsName(name: string): string {
+  return name.toLowerCase().replace(/\.exe$/u, '');
+}
+
+/** True when a program name (a basename) is a wrapper: see {@link WRAPPER_COMMANDS}. */
+function isWrapperCommand(name: string): boolean {
+  return WRAPPER_COMMANDS.has(name) || POWERSHELLS.has(windowsName(name));
+}
+
+/** `cmd /c` and `cmd /k` run the rest of the line as a command. */
+const CMD_RUN = /^\/[ck]$/iu;
 
 /** Reserved words after which the next word still names a program. */
 const RESERVED_WORDS: ReadonlySet<string> = new Set([
@@ -256,7 +277,7 @@ export function classifyShellParts(
       } else if (text.includes(VALUE_MARK)) {
         mode = 'args';
         program = null;
-      } else if (text.includes('$') || WRAPPER_COMMANDS.has(commandName(text))) {
+      } else if (text.includes('$') || isWrapperCommand(commandName(text))) {
         // A shell parameter (`$SHELL`, `${SUDO:-sudo}`, bash's `$'env'`) can
         // name any program, a wrapper included.
         mode = 'wrapped';
@@ -276,6 +297,7 @@ export function classifyShellParts(
       if (
         FIND_ACTIONS.has(text) ||
         runner?.has(text) === true ||
+        (program !== null && windowsName(program) === 'cmd' && CMD_RUN.test(text)) ||
         (built && program === 'find' && text.startsWith('-') && canSpell(text, FIND_ACTIONS)) ||
         (built && runner !== undefined && !subcommandKnown && canSpell(text, runner))
       ) {

@@ -10,7 +10,13 @@ import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 import { createRule } from '../createRule';
 import { type GuardContext, isProvenSafeValue, peelStringWrappers } from '../guards';
 import { classifyShellParts, commandName, type ShellPart } from '../shell-words';
-import { callArguments, conventionalCallee, flowSteps, stringPieces } from '../value-flow';
+import {
+  callArguments,
+  conventionalCallee,
+  flowSteps,
+  localFunction,
+  stringPieces,
+} from '../value-flow';
 
 const RULE_NAME = 'no-shell-interpolation';
 
@@ -32,7 +38,8 @@ type MessageIds = 'shellInterpolation';
  *
  * PRECISION IS THE POINT — this rule fires ONLY on the genuinely dangerous shape:
  *  - `exec` / `execSync` (always shell): first arg is a template literal with
- *    expressions, or a `+` concatenation with a dynamic part.
+ *    expressions, or a `+` concatenation with a dynamic part, at the call or
+ *    in the binding it names (see {@link commandBuilds}).
  *  - `spawn` / `spawnSync` / `execFile` / `execFileSync`: same dynamic first arg,
  *    but ONLY when an options object literal passes a `shell` value other than
  *    `false` (`true`, a shell path, or a runtime value such as
@@ -40,10 +47,12 @@ type MessageIds = 'shellInterpolation';
  *    a shell, Node joins the args array into the command, so its elements are
  *    read as command text too. Without a shell option, a program that is
  *    itself a shell told to run a command (`spawn('sh', ['-c', cmd])`,
- *    `cmd /c`) has that command checked like `exec`. The other array-args,
- *    no-shell forms are safe and left entirely alone.
+ *    `cmd /c`, `powershell -Command`) has that command checked like `exec`.
+ *    The other array-args, no-shell forms are safe and left entirely alone.
  *  - A binding made with `promisify(exec)` (or `util.promisify(cp.exec)`) is
  *    followed through scope and checked like the runner it wraps.
+ *  - A local function that hands its parameter to one of these as the
+ *    command (`const sh = (cmd) => execSync(cmd)`) is a runner too.
  *  - A runtime part the function already proved harmless is accepted (see
  *    `../guards`): checked before the call against an allowlist of literals
  *    or a shell-inert anchored regex, the output of a schema with such a
@@ -97,7 +106,7 @@ function resolvedCalleeInfo(
 ): CalleeInfo | null {
   const text = conventionalCallee(callee, sourceCode);
   if (text === null) {
-    return getCalleeInfo(callee);
+    return getCalleeInfo(callee, sourceCode);
   }
   const parts = text.split('.');
   const name = parts.at(-1) as string;
@@ -106,7 +115,22 @@ function resolvedCalleeInfo(
     : { name, isMember: true, objectName: parts.length === 2 ? parts[0] : undefined };
 }
 
-function getCalleeInfo(callee: TSESTree.Node): CalleeInfo | null {
+/** `require('child_process')` or `require('node:child_process')` on the global `require`. */
+function isChildProcessRequire(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+  const call = unwrapTypeWrappers(node);
+  const [module] = call.type === AST_NODE_TYPES.CallExpression ? call.arguments : [];
+  return (
+    call.type === AST_NODE_TYPES.CallExpression &&
+    isGlobalName(call.callee, 'require', sourceCode) &&
+    call.arguments.length === 1 &&
+    module?.type === AST_NODE_TYPES.Literal &&
+    typeof module.value === 'string' &&
+    /^(?:node:)?child_process$/u.test(module.value)
+  );
+}
+
+/** The callee as written. A member of `require('child_process')` reads as one of `child_process`. */
+function getCalleeInfo(callee: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): CalleeInfo | null {
   if (callee.type === AST_NODE_TYPES.Identifier) {
     return { name: callee.name, isMember: false, objectName: undefined };
   }
@@ -115,8 +139,10 @@ function getCalleeInfo(callee: TSESTree.Node): CalleeInfo | null {
     !callee.computed &&
     callee.property.type === AST_NODE_TYPES.Identifier
   ) {
-    const objectName =
-      callee.object.type === AST_NODE_TYPES.Identifier ? callee.object.name : undefined;
+    let objectName = callee.object.type === AST_NODE_TYPES.Identifier ? callee.object.name : undefined;
+    if (objectName === undefined && isChildProcessRequire(callee.object, sourceCode)) {
+      objectName = 'child_process';
+    }
     return { name: callee.property.name, isMember: true, objectName };
   }
   return null;
@@ -258,6 +284,11 @@ function partContexts(part: ShellPart): GuardContext[] {
   return [part.midWord ? 'shell-word' : 'shell'];
 }
 
+/** True when some part of a command is a runtime value. */
+function hasRuntime(segments: readonly (string | TSESTree.Node)[]): boolean {
+  return segments.some((segment) => typeof segment !== 'string');
+}
+
 /** The most readings of one command tried (see {@link commandReadings}). */
 const MAX_READINGS = 64;
 
@@ -282,25 +313,30 @@ function literalTexts(
 /**
  * Every way the command can read. A value proven by literals is read as each
  * text it can hold (`A${e}1` with `e === '='` is an assignment, `${p}` with
- * `p` in `['sudo', 'ls']` may be a wrapper), and every reading must hold. A
- * value proven some other way that a program name needs (a value from
- * `process.env` under `trustEnvironment`), or one with more texts than
- * {@link MAX_READINGS} allows, is opaque: its text is not known.
+ * `p` in `['sudo', 'ls']` may be a wrapper), and every reading must hold. A value
+ * proven some other way that a program name needs (a value from `process.env`
+ * under `trustEnvironment`), or one with more texts than {@link MAX_READINGS}
+ * allows, is opaque: its text is not known. So is each value in `before`, the
+ * text a binding held before this command was added to it.
  */
 function commandReadings(
   segments: Segments,
   sink: TSESTree.Node,
   sourceCode: Readonly<TSESLint.SourceCode>,
   trustEnvironment: boolean,
+  before: ReadonlySet<TSESTree.Node> = new Set(),
 ): { readonly segments: Segments; readonly opaque: ReadonlySet<TSESTree.Node> }[] {
   const choices = segments.map((segment) =>
-    typeof segment === 'string' ? null : literalTexts(segment, sink, sourceCode),
+    typeof segment === 'string' || before.has(segment)
+      ? null
+      : literalTexts(segment, sink, sourceCode),
   );
-  const opaque = new Set<TSESTree.Node>();
+  const opaque = new Set<TSESTree.Node>(before);
   segments.forEach((segment, index) => {
     if (
       typeof segment !== 'string' &&
       choices[index] === null &&
+      !before.has(segment) &&
       isProvenSafeValue(segment, sink, 'command', sourceCode, { trustEnvironment })
     ) {
       opaque.add(segment);
@@ -407,6 +443,8 @@ const POSIX_SHELLS: ReadonlySet<string> = new Set([
   'ash',
   'fish',
 ]);
+/** Programs whose args are read for a command: the shells, and `env`, which can start one. */
+const SHELL_PROGRAMS: ReadonlySet<string> = new Set(['env', 'cmd', 'powershell', 'pwsh', ...POSIX_SHELLS]);
 /** Shell options that take the next word as their value (`-o pipefail`). */
 const VALUED_SHELL_OPTIONS = /^[-+][a-zA-Z]*[oO]$/u;
 
@@ -621,24 +659,33 @@ function allFixedWords(
   );
 }
 
-/**
- * The array literal an args list is, or (as in `const args = ['-c', cmd]`)
- * holds, with the elements the runner can see. `changed` when a binding it
- * passed through may change before the call (`args[1] = x`, `const a = args`,
- * `fill(args)`, see {@link argsUse}): the elements at the call may then differ
- * from the literal. Values added with `push` stand after the elements; values
- * added with `unshift` or `splice` keep the list known only when every
- * element and every added value is fixed text. Any added runtime value is a
- * change.
- */
-function argsArray(
-  list: TSESTree.Node,
-  sourceCode: Readonly<TSESLint.SourceCode>,
-): {
+/** An array literal an args list holds, with the elements the runner can see. */
+interface HeldArgs {
   readonly array: TSESTree.ArrayExpression;
   readonly elements: readonly (TSESTree.Node | null)[];
+  /** A binding the list passed through may change before the call. */
   readonly changed: boolean;
-} | null {
+}
+
+/**
+ * The array literal an args list is, or (as in `const args = ['-c', cmd]`)
+ * holds, with the elements the runner can see, in a list of one. `changed`
+ * when a binding
+ * it passed through may change before the call (`args[1] = x`, `const a =
+ * args`, `fill(args)`, see {@link argsUse}): the elements at the call may
+ * then differ from the literal. Values added with `push` stand after the
+ * elements; values added with `unshift` or `splice` keep the list known only
+ * when every element and every added value is fixed text. Any added runtime
+ * value is a change. Empty when the list cannot be read.
+ */
+function argsArrays(
+  list: TSESTree.Node,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+  depth = 0,
+): HeldArgs[] {
+  if (depth > MAX_CONST_DEPTH) {
+    return [];
+  }
   const steps = flowSteps(list, list, sourceCode, 'taint');
   const onPath = new Set<TSESTree.Node>(steps.map((step) => step.node));
   let changed = false;
@@ -648,15 +695,15 @@ function argsArray(
     const value = unwrapTypeWrappers(step.node);
     if (value.type === AST_NODE_TYPES.ArrayExpression) {
       if (changed || (pushed.length === 0 && !placed)) {
-        return { array: value, elements: value.elements, changed };
+        return [{ array: value, elements: value.elements, changed }];
       }
       // Fixed text added in place keeps the list known, the added text
       // included. `unshift` and `splice` (which may also remove elements)
       // move the elements, so they keep it known only when all of it is fixed.
       const elements = [...value.elements, ...pushed];
       return placed && !allFixedWords(elements, sourceCode)
-        ? { array: value, elements: value.elements, changed: true }
-        : { array: value, elements, changed: false };
+        ? [{ array: value, elements: value.elements, changed: true }]
+        : [{ array: value, elements, changed: false }];
     }
     const root = chainRoot(step.node);
     const variable = root === null ? null : ASTUtils.findVariable(sourceCode.getScope(root), root);
@@ -711,7 +758,7 @@ function argsArray(
       unknown = true;
     }
   }
-  return found === null || !unknown ? null : { array: found, elements: found.elements, changed: true };
+  return found === null || !unknown ? [] : [{ array: found, elements: found.elements, changed: true }];
 }
 
 /** The array a write puts in the binding, or under `key` of the object it puts there. */
@@ -770,39 +817,107 @@ function envProgramIndex(
   return -1;
 }
 
+/** PowerShell's `-Command`, which may be cut short down to `-c`, with `-` or `/`. */
+const POWERSHELL_COMMAND = /^[-/]c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?$/iu;
+/** PowerShell's `-CommandWithArgs` (`-cwa`): the next word is the command, the rest are its `$args`. */
+const POWERSHELL_COMMAND_WITH_ARGS = /^[-/](?:commandwithargs|cwa)$/iu;
+/** PowerShell's `-File`, which runs a script file, not text from the call. */
+const POWERSHELL_FILE = /^[-/]f(?:i(?:le?)?)?$/iu;
+
+/** What a shell program is told to run. */
+interface ShellProgram {
+  /**
+   * The element the shell reads as its command and, for `cmd.exe` and
+   * PowerShell, the elements after it, which they read as the rest of the
+   * line. A spread element stands for the runtime values it holds.
+   */
+  readonly parts: readonly TSESTree.Node[];
+  readonly reportAt: TSESTree.Node;
+  /** The args may have been changed before the call: the command is whatever was put there. */
+  readonly unknown: boolean;
+}
+
+/** An element of an args list, and the spread in the call's own array it came through. */
+interface ArgItem {
+  readonly node: TSESTree.Node | null;
+  readonly through: TSESTree.Node | null;
+}
+
+/** The names a program can go by: its basename read as a shell reads it, and as a Windows path. */
+function programNames(text: string): string[] {
+  const bare = text.replace(/['"]/gu, '');
+  const windows = bare.slice(Math.max(bare.lastIndexOf('/'), bare.lastIndexOf('\\')) + 1);
+  return [commandName(text), windows].map((name) => name.toLowerCase().replace(/\.exe$/u, ''));
+}
+
+/**
+ * The elements a spread in an args list stands for, when it spreads one
+ * array literal (inline or held in a binding); `changed` when that binding
+ * may change before the call, null when the spread cannot be read.
+ */
+function spreadItems(
+  item: ArgItem,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+  depth: number,
+): ArgItem[] | 'changed' | null {
+  if (item.node?.type !== AST_NODE_TYPES.SpreadElement) {
+    return null;
+  }
+  const held = argsArrays(item.node.argument, sourceCode, depth + 1);
+  const [only] = held;
+  if (held.length !== 1 || only === undefined) {
+    return null;
+  }
+  return only.changed ? 'changed' : only.elements.map((node) => ({ node, through: item.through ?? item.node }));
+}
+
 /**
  * For `spawn('sh', ['-c', cmd])` (or `execFile`, `bash -lc`, `cmd /c`,
- * `/usr/bin/env sh -c`) run without a shell option, the element the shell
- * reads as its command and, for `cmd.exe`, the elements after it, which it
- * reads as the rest of the line. The args may be an array literal or a
- * binding that holds one; `unknown` when that binding may have been changed
- * before the call, so the command is whatever was put there. Null when the
- * program is not a known shell, the args are not such an array or no command
- * element is found.
+ * `powershell -Command`, `/usr/bin/env sh -c`) run without a shell option,
+ * what the args tell the shell to run (see {@link argsArrays}). Empty when the program is not a known shell, the args
+ * are not such an array or no command element is found.
  */
-function shellProgramCommand(
+function shellProgramCommands(
   args: readonly TSESTree.CallExpressionArgument[],
   sourceCode: Readonly<TSESLint.SourceCode>,
-): {
-  readonly node: TSESTree.Node;
-  readonly rest: readonly TSESTree.Node[];
-  readonly reportAt: TSESTree.Node;
-  readonly unknown?: boolean;
-} | null {
+): ShellProgram[] {
   const [program, list] = args;
-  if (program === undefined || program.type === AST_NODE_TYPES.SpreadElement) {
-    return null;
+  if (
+    program === undefined ||
+    program.type === AST_NODE_TYPES.SpreadElement ||
+    list === undefined ||
+    list.type === AST_NODE_TYPES.SpreadElement
+  ) {
+    return [];
   }
   const text = staticWord(program, sourceCode);
-  const held = list === undefined || list.type === AST_NODE_TYPES.SpreadElement ? null : argsArray(list, sourceCode);
-  if (text === null || list === undefined || held === null) {
-    return null;
+  if (text === null) {
+    return [];
   }
-  const array = held.array;
-  // A list held in a binding is reported where the call reads it.
-  const inline = unwrapTypeWrappers(list) === array;
-  const at = (node: TSESTree.Node): TSESTree.Node => (inline ? node : list);
-  let name = commandName(text).toLowerCase().replace(/\.exe$/u, '');
+  return argsArrays(list, sourceCode).flatMap((held) => {
+    const found = shellProgramCommand(text, list, held, sourceCode);
+    return found === null ? [] : [found];
+  });
+}
+
+/**
+ * {@link shellProgramCommands} for one list. The args may be an array literal
+ * or a binding that holds one; a spread of such an array is read in place. A
+ * spread that cannot be read may hold options, so the words after it are
+ * still read; one in the place of a POSIX shell's command is not read.
+ */
+function shellProgramCommand(
+  text: string,
+  list: TSESTree.Node,
+  held: HeldArgs,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): ShellProgram | null {
+  // A list held in a binding is reported where the call reads it, and an
+  // element reached through a spread where the call spreads it.
+  const inline = unwrapTypeWrappers(list) === held.array;
+  const at = (item: ArgItem): TSESTree.Node => (inline ? (item.through ?? item.node ?? list) : list);
+  const unknown: ShellProgram = { parts: [], reportAt: list, unknown: true };
+  let name = programNames(text).find((candidate) => SHELL_PROGRAMS.has(candidate));
   let start = 0;
   if (name === 'env') {
     start = envProgramIndex(held.elements, sourceCode);
@@ -811,41 +926,76 @@ function shellProgramCommand(
     if (word === null) {
       return null;
     }
-    name = commandName(word).toLowerCase().replace(/\.exe$/u, '');
+    name = programNames(word).find((candidate) => candidate !== 'env' && SHELL_PROGRAMS.has(candidate));
     start += 1;
   }
-  const windows = name === 'cmd';
-  if (!windows && !POSIX_SHELLS.has(name)) {
+  if (name === undefined || name === 'env') {
     return null;
   }
   if (held.changed) {
-    return { node: list, rest: [], reportAt: list, unknown: true };
+    return unknown;
   }
-  const elements = held.elements;
+  const windows = name === 'cmd';
+  const powershell = name === 'powershell' || name === 'pwsh';
+  const items: ArgItem[] = held.elements.map((node) => ({ node, through: null }));
   let commandFlag = false;
-  for (let index = start; index < elements.length; index += 1) {
-    const element = elements[index];
-    if (element === null || element === undefined) {
+  let spreads = 0;
+  for (let index = start; index < items.length; index += 1) {
+    const item = items[index] as ArgItem;
+    const element = item.node;
+    if (element === null) {
       continue;
     }
     if (element.type === AST_NODE_TYPES.SpreadElement) {
-      return null;
-    }
-    const word = staticWord(element, sourceCode);
-    if (windows) {
-      if (word !== null && /^\/[ck]$/iu.test(word)) {
-        const rest = elements.slice(index + 1);
-        const first = rest[0];
-        return first === null ||
-          first === undefined ||
-          rest.some((item) => item === null || item.type === AST_NODE_TYPES.SpreadElement)
-          ? null
-          : { node: first, rest: rest.slice(1) as TSESTree.Node[], reportAt: at(first) };
+      const inner = spreads < MAX_CONST_DEPTH ? spreadItems(item, sourceCode, spreads) : null;
+      spreads += 1;
+      if (inner === 'changed') {
+        return unknown;
+      }
+      if (inner !== null) {
+        items.splice(index, 1, ...inner);
+        index -= 1;
+      } else if (commandFlag) {
+        // The command is the first value of a list that cannot be read.
+        return null;
       }
       continue;
     }
+    const word = staticWord(element, sourceCode);
+    if (windows || powershell) {
+      if (powershell && word !== null && POWERSHELL_FILE.test(word)) {
+        return null;
+      }
+      const whole = word !== null && (windows ? /^\/[ck]$/iu.test(word) : POWERSHELL_COMMAND.test(word));
+      const first = powershell && word !== null && POWERSHELL_COMMAND_WITH_ARGS.test(word);
+      if (!whole && !first) {
+        continue;
+      }
+      // Both shells read every word after the flag as more of the line.
+      const rest: ArgItem[] = [];
+      const queue = items.slice(index + 1);
+      while (queue.length > 0) {
+        const next = queue.shift() as ArgItem;
+        const inner = spreads < MAX_CONST_DEPTH ? spreadItems(next, sourceCode, spreads) : null;
+        if (inner === 'changed') {
+          return unknown;
+        }
+        if (inner === null) {
+          rest.push(next);
+        } else {
+          spreads += 1;
+          queue.unshift(...inner);
+        }
+      }
+      const head = rest[0];
+      if (head === undefined || rest.some((entry) => entry.node === null)) {
+        return null;
+      }
+      const parts = (first ? [head] : rest).map((entry) => entry.node as TSESTree.Node);
+      return { parts, reportAt: at(head), unknown: false };
+    }
     if (commandFlag && (word === null || !/^[-+]/u.test(word))) {
-      return { node: element, rest: [], reportAt: at(element) };
+      return { parts: [element], reportAt: at(item), unknown: false };
     }
     if (word === null) {
       // A runtime option before `-c` may be anything; nothing is read.
@@ -866,16 +1016,207 @@ function shellProgramCommand(
   return null;
 }
 
-/** True when `node` (or the in-file `const` it names) builds a string from runtime parts. */
-function buildsCommand(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+/** The expression where `node` (or the in-file `const` it names) builds a string from runtime parts, else null. */
+function builtText(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Node | null {
   let current: TSESTree.Node | null = peelStringWrappers(node, sourceCode);
   for (let depth = 0; current !== null && depth < MAX_CONST_DEPTH; depth += 1) {
     if (isDynamicCommandString(current, sourceCode)) {
-      return true;
+      return current;
     }
     current = constStringInit(current, sourceCode);
   }
-  return false;
+  return null;
+}
+
+/** True when `node` (or the in-file `const` it names) builds a string from runtime parts. */
+function buildsCommand(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+  return builtText(node, sourceCode) !== null;
+}
+
+/** One way a command is built from runtime parts. */
+interface CommandBuild {
+  /** The expression whose text is read. */
+  readonly node: TSESTree.Node;
+  /**
+   * Where a proof for its runtime parts must hold: the call, or for text put
+   * in a binding that is written more than once, the write itself (the
+   * binding may be written again before the call runs, in a loop for one).
+   */
+  readonly sink: TSESTree.Node;
+  /** The binding the text is written to, when it is one written more than once. */
+  readonly target: TSESLint.Scope.Variable | null;
+  /** The `cmd` of `cmd += x`, which stands for the text the binding held before. */
+  readonly before: TSESTree.Node | null;
+  /**
+   * Where the text was built, when it reached the call along an exact move
+   * (`const cmd = `ls ${dir}`;`): a string does not change after it is built,
+   * so a proof that holds there holds at the call too.
+   */
+  readonly builtAt?: TSESTree.Node | null;
+  /** The parts when they are not the text of `node`: a spread args list is one runtime value. */
+  readonly segments?: Segments;
+}
+
+/** Assignments that can put a string in a binding. */
+const STRING_WRITES: ReadonlySet<string> = new Set(['=', '+=', '||=', '&&=', '??=']);
+
+/**
+ * The values a binding is given: its initializer and every assignment to it.
+ * `before` is the binding itself for `+=`, which keeps the text it held.
+ */
+function writtenValues(
+  variable: TSESLint.Scope.Variable,
+): { readonly value: TSESTree.Node; readonly before: TSESTree.Node | null; readonly declared: boolean }[] {
+  const values: { value: TSESTree.Node; before: TSESTree.Node | null; declared: boolean }[] = [];
+  for (const reference of variable.references) {
+    const target = reference.identifier;
+    const parent = target.parent;
+    if (!reference.isWrite() || parent === undefined) {
+      continue;
+    }
+    if (parent.type === AST_NODE_TYPES.VariableDeclarator && parent.id === target && parent.init !== null) {
+      values.push({ value: parent.init, before: null, declared: true });
+    } else if (
+      parent.type === AST_NODE_TYPES.AssignmentExpression &&
+      parent.left === target &&
+      STRING_WRITES.has(parent.operator)
+    ) {
+      values.push({ value: parent.right, before: parent.operator === '+=' ? target : null, declared: false });
+    }
+  }
+  return values;
+}
+
+/**
+ * For the first parameter of a callback handed to `.then` on
+ * `Promise.resolve(x)` (the global `Promise`), never written in the callback:
+ * `x`. The shared walk follows this move for a proof only when the callback
+ * is not `async` and takes one parameter, since an object could be changed
+ * through another name meanwhile. Text built from parts is a string, which
+ * cannot change, so a command is followed here whatever the callback is.
+ */
+function resolvedThenValue(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Node | null {
+  const inner = unwrapTypeWrappers(node);
+  const variable =
+    inner.type === AST_NODE_TYPES.Identifier ? ASTUtils.findVariable(sourceCode.getScope(inner), inner) : null;
+  const def = variable?.defs[0];
+  if (
+    variable === null ||
+    variable.defs.length !== 1 ||
+    def?.type !== 'Parameter' ||
+    variable.references.some((reference) => reference.isWrite())
+  ) {
+    return null;
+  }
+  const fn = def.node;
+  const call = fn.parent;
+  if (
+    (fn.type !== AST_NODE_TYPES.ArrowFunctionExpression && fn.type !== AST_NODE_TYPES.FunctionExpression) ||
+    fn.generator ||
+    fn.params[0] !== def.name ||
+    call?.type !== AST_NODE_TYPES.CallExpression ||
+    call.arguments[0] !== fn ||
+    call.callee.type !== AST_NODE_TYPES.MemberExpression ||
+    call.callee.optional ||
+    memberKey(call.callee) !== 'then'
+  ) {
+    return null;
+  }
+  const resolve = unwrapTypeWrappers(call.callee.object);
+  const [value] = resolve.type === AST_NODE_TYPES.CallExpression ? resolve.arguments : [];
+  return resolve.type === AST_NODE_TYPES.CallExpression &&
+    resolve.arguments.length === 1 &&
+    value !== undefined &&
+    value.type !== AST_NODE_TYPES.SpreadElement &&
+    resolve.callee.type === AST_NODE_TYPES.MemberExpression &&
+    memberKey(resolve.callee) === 'resolve' &&
+    isGlobalName(resolve.callee.object, 'Promise', sourceCode)
+    ? value
+    : null;
+}
+
+/**
+ * Every way the value at `command` is built from runtime parts, as far as it
+ * can be read:
+ *
+ *  - along an exact move (a `const`, a holder, an element, a local function
+ *    that returns its parameter, a callback), where its parts can be proven;
+ *  - along a looser move, where it is read as the value at the call;
+ *  - in each branch of a `?:`, `||`, `&&` or `??` on the way;
+ *  - in each value given to a `let`, `var` or parameter the walk ends at
+ *    (`let cmd = 'ls'; if (all) cmd += ` ${dir}`;`): text added with `+=`, or
+ *    built from the binding itself, follows text that is not known here.
+ *
+ * Empty when no runtime part is found: fixed text, or a value the rule cannot
+ * read as built text (a parameter, a call).
+ */
+function commandBuilds(
+  command: TSESTree.Node,
+  call: TSESTree.Node,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): CommandBuild[] {
+  const builds: CommandBuild[] = [];
+  const seen = new Set<TSESTree.Node>();
+  const visit = (
+    value: TSESTree.Node,
+    sink: TSESTree.Node,
+    target: TSESLint.Scope.Variable | null,
+    depth: number,
+  ): void => {
+    if (depth > MAX_CONST_DEPTH || seen.has(value)) {
+      return;
+    }
+    seen.add(value);
+    const steps = flowSteps(value, sink, sourceCode);
+    const resolved = resolvedThenValue((steps.at(-1) as { node: TSESTree.Node }).node, sourceCode);
+    const exact = [...steps, ...(resolved === null ? [] : flowSteps(resolved, sink, sourceCode))].find((step) =>
+      buildsCommand(step.node, sourceCode),
+    );
+    if (exact !== undefined) {
+      builds.push({ node: exact.node, sink, target, before: null, builtAt: builtText(exact.node, sourceCode) });
+      return;
+    }
+    const loose = flowSteps(value, sink, sourceCode, 'taint');
+    if (loose.some((step) => buildsCommand(step.node, sourceCode))) {
+      builds.push({ node: value, sink, target, before: null });
+      return;
+    }
+    for (const step of loose) {
+      const inner = peelStringWrappers(step.node, sourceCode);
+      if (inner.type === AST_NODE_TYPES.ConditionalExpression) {
+        visit(inner.consequent, sink, target, depth + 1);
+        visit(inner.alternate, sink, target, depth + 1);
+      } else if (inner.type === AST_NODE_TYPES.LogicalExpression) {
+        visit(inner.left, sink, target, depth + 1);
+        visit(inner.right, sink, target, depth + 1);
+      }
+    }
+    const last = unwrapTypeWrappers((loose.at(-1) as { node: TSESTree.Node }).node);
+    const variable =
+      last.type === AST_NODE_TYPES.Identifier ? ASTUtils.findVariable(sourceCode.getScope(last), last) : null;
+    const def = variable?.defs[0];
+    if (
+      variable === null ||
+      variable.defs.length !== 1 ||
+      (def?.type !== 'Variable' && def?.type !== 'Parameter')
+    ) {
+      return;
+    }
+    const writes = writtenValues(variable);
+    for (const write of writes) {
+      if (write.before !== null) {
+        if (commandSegments(write.value, sourceCode).some((segment) => typeof segment !== 'string')) {
+          builds.push({ node: write.value, sink: write.value, target: variable, before: write.before });
+        }
+        continue;
+      }
+      // A `let` that keeps its first value is read like a `const`.
+      const only = writes.length === 1 && write.declared;
+      visit(write.value, only ? sink : write.value, only ? target : variable, depth + 1);
+    }
+  };
+  visit(command, call, null, 0);
+  return builds;
 }
 
 /** True when `callee` is `promisify` or `<x>.promisify` (`util.promisify`). */
@@ -942,141 +1283,288 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
   },
   defaultOptions: [{ extraCallees: [], trustEnvironment: false }],
   create(context, [options]) {
+    const sourceCode = context.sourceCode;
     const extra = options.extraCallees ?? [];
     const alwaysShell = new Set([...ALWAYS_SHELL, ...extra]);
+    const trustEnvironment = options.trustEnvironment === true;
 
-    return {
-      CallExpression(node): void {
-        const direct = getCalleeInfo(node.callee);
-        if (direct === null) {
-          return;
-        }
-        const wrapped =
-          node.callee.type === AST_NODE_TYPES.Identifier
-            ? promisifiedRunner(node.callee, context.sourceCode)
-            : null;
-        // The callee as written, then under the usual names of its imports.
-        const info = [direct, resolvedCalleeInfo(node.callee, context.sourceCode)]
-          .map((candidate): CalleeInfo | null =>
-            candidate === null || wrapped === null ? candidate : { ...candidate, name: wrapped },
-          )
-          .find(
-            (candidate): candidate is CalleeInfo =>
-              candidate !== null &&
-              (alwaysShell.has(candidate.name) || CONDITIONAL_SHELL.has(candidate.name)) &&
-              // Exclude `regex.exec(...)`: `exec` as a member on a non-child_process
-              // object is RegExp.prototype.exec, never a shell runner.
-              !(
-                candidate.name === 'exec' &&
-                candidate.isMember &&
-                !(candidate.objectName !== undefined && CHILD_PROCESS_OBJECT.test(candidate.objectName))
-              ),
-          );
-        if (info === undefined) {
-          return;
-        }
+    // Every runtime part already proven harmless: checked against an
+    // allowlist or a shell-inert anchored regex, a schema with such a
+    // pattern, an in-file constant, or (with `trustEnvironment`) a value
+    // from `process.env`. A value that starts a word must not start with `-`
+    // (an option) or `#` (a comment); one glued to text before it may. A
+    // value in the program name is proven only by a literal allowlist or a
+    // constant.
+    const proven = new Map<string, boolean>();
+    const provenAt = (part: TSESTree.Node, where: GuardContext, sink: TSESTree.Node): boolean => {
+      const key = `${part.range.join(':')}:${where}:${sink.range.join(':')}`;
+      let known = proven.get(key);
+      if (known === undefined) {
+        known = isProvenSafeValue(part, sink, where, sourceCode, { trustEnvironment });
+        proven.set(key, known);
+      }
+      return known;
+    };
 
-        const args = callArguments(node.arguments, context.sourceCode);
-        const command = args[0];
-        if (command === undefined || command.type === AST_NODE_TYPES.SpreadElement) {
-          return;
+    /** The parts of a build, then `tail`, and the ones that stand for text the binding held before. */
+    const buildSegments = (
+      build: CommandBuild,
+      tail: Segments,
+    ): { readonly segments: Segments; readonly before: ReadonlySet<TSESTree.Node> } => {
+      const segments = [
+        ...(build.before === null ? [] : [build.before]),
+        ...(build.segments ?? commandSegments(build.node, sourceCode)),
+        ...tail,
+      ];
+      const before = new Set<TSESTree.Node>(build.before === null ? [] : [build.before]);
+      for (const segment of segments) {
+        if (
+          build.target !== null &&
+          typeof segment !== 'string' &&
+          segment.type === AST_NODE_TYPES.Identifier &&
+          ASTUtils.findVariable(sourceCode.getScope(segment), segment) === build.target
+        ) {
+          before.add(segment);
         }
+      }
+      return { segments, before };
+    };
 
-        // Every runtime part already proven harmless: checked against an
-        // allowlist or a shell-inert anchored regex, a schema with such a
-        // pattern, an in-file constant, or (with `trustEnvironment`) a value
-        // from `process.env`.
-        const trustEnvironment = options.trustEnvironment === true;
-        // A value that starts a word must not start with `-` (an option) or
-        // `#` (a comment); one glued to text before it may. A value in the
-        // program name is proven only by a literal allowlist or a constant.
-        const proven = new Map<string, boolean>();
-        const provenAt = (part: TSESTree.Node, where: GuardContext): boolean => {
-          const key = `${part.range.join(':')}:${where}`;
-          let known = proven.get(key);
-          if (known === undefined) {
-            known = isProvenSafeValue(part, node, where, context.sourceCode, { trustEnvironment });
-            proven.set(key, known);
-          }
-          return known;
-        };
-        const provenCommand = (segments: Segments): boolean =>
-          commandReadings(segments, node, context.sourceCode, trustEnvironment).every((reading) =>
-            classifyShellParts(reading.segments, reading.opaque).every((part) =>
-              partContexts(part).every((where) => provenAt(part.node, where)),
+    const provenBuild = (build: CommandBuild, tail: Segments): boolean => {
+      const { segments, before } = buildSegments(build, tail);
+      const provenFor = (sink: TSESTree.Node): boolean =>
+        commandReadings(segments, sink, sourceCode, trustEnvironment, before).every((reading) =>
+          classifyShellParts(reading.segments, reading.opaque).every(
+            (part) => before.has(part.node) || partContexts(part).every((where) => provenAt(part.node, where, sink)),
+          ),
+        );
+      // Text after the command is read at the call, so only a command with
+      // nothing after it can be proven where it was built.
+      const builtAt = build.builtAt ?? null;
+      const elsewhere =
+        builtAt !== null && (builtAt.range[0] < build.sink.range[0] || builtAt.range[1] > build.sink.range[1]);
+      return provenFor(build.sink) || (elsewhere && !hasRuntime(tail) && provenFor(builtAt));
+    };
+
+    /** The shell runner a call names: the callee as written, and as the runner it is. */
+    const runnerOf = (
+      node: TSESTree.CallExpression,
+    ): { readonly direct: CalleeInfo; readonly info: CalleeInfo } | null => {
+      const direct = getCalleeInfo(node.callee, sourceCode);
+      if (direct === null) {
+        return null;
+      }
+      const wrapped =
+        node.callee.type === AST_NODE_TYPES.Identifier ? promisifiedRunner(node.callee, sourceCode) : null;
+      // The callee as written, then under the usual names of its imports.
+      const info = [direct, resolvedCalleeInfo(node.callee, sourceCode)]
+        .map((candidate): CalleeInfo | null =>
+          candidate === null || wrapped === null ? candidate : { ...candidate, name: wrapped },
+        )
+        .find(
+          (candidate): candidate is CalleeInfo =>
+            candidate !== null &&
+            (alwaysShell.has(candidate.name) || CONDITIONAL_SHELL.has(candidate.name)) &&
+            // Exclude `regex.exec(...)`: `exec` as a member on a non-child_process
+            // object is RegExp.prototype.exec, never a shell runner.
+            !(
+              candidate.name === 'exec' &&
+              candidate.isMember &&
+              !(candidate.objectName !== undefined && CHILD_PROCESS_OBJECT.test(candidate.objectName))
             ),
-          );
+        );
+      return info === undefined ? null : { direct, info };
+    };
 
-        const runsShell =
-          alwaysShell.has(info.name) ||
-          (CONDITIONAL_SHELL.has(info.name) && argsRequestShell(args));
-        if (!runsShell) {
-          // No shell option, but the program is a shell told to run a
-          // command: `spawn('sh', ['-c', cmd])`.
-          const program = CONDITIONAL_SHELL.has(info.name)
-            ? shellProgramCommand(args, context.sourceCode)
-            : null;
-          if (program === null) {
-            return;
+    /** What one reading of a runner call hands to the shell. */
+    interface Finding {
+      readonly reportAt: TSESTree.Node;
+      /** The command is whatever a changed args binding holds. */
+      readonly unknown: boolean;
+      readonly builds: readonly CommandBuild[];
+      /** Text the shell reads after the command: a joined args array, the rest of a `cmd.exe` line. */
+      readonly tail: Segments;
+      /** The expression that is the command. */
+      readonly command: TSESTree.Node | null;
+    }
+
+    const exactly = (node: TSESTree.Node, sink: TSESTree.Node): CommandBuild => ({
+      node,
+      sink,
+      target: null,
+      before: null,
+    });
+    const findings = (node: TSESTree.CallExpression, info: CalleeInfo): Finding[] => {
+      const args = callArguments(node.arguments, sourceCode);
+      const command = args[0];
+      if (command === undefined || command.type === AST_NODE_TYPES.SpreadElement) {
+        return [];
+      }
+      const runsShell =
+        alwaysShell.has(info.name) || (CONDITIONAL_SHELL.has(info.name) && argsRequestShell(args));
+      if (!runsShell) {
+        // No shell option, but the program is a shell told to run a
+        // command: `spawn('sh', ['-c', cmd])`.
+        const programs = CONDITIONAL_SHELL.has(info.name) ? shellProgramCommands(args, sourceCode) : [];
+        return programs.map((program): Finding => {
+          const [head, ...rest] = program.parts;
+          if (program.unknown || head === undefined) {
+            return { reportAt: program.reportAt, unknown: true, builds: [], tail: [], command: null };
           }
-          if (program.unknown === true) {
-            context.report({ node: program.reportAt, messageId: 'shellInterpolation', data: { callee: direct.name } });
-            return;
-          }
-          // `cmd.exe` reads the elements after the command as more of the
-          // line, so a runtime one is command text like a joined args array.
-          const rest = program.rest.flatMap((part) => [
+          // `cmd.exe` and PowerShell read the elements after the command as
+          // more of the line, so a runtime one is command text like a joined
+          // args array.
+          const tail = rest.flatMap((part) => [
             ' ',
-            ...commandSegments(part, context.sourceCode),
+            ...(part.type === AST_NODE_TYPES.SpreadElement ? [part.argument] : commandSegments(part, sourceCode)),
           ]);
+          if (head.type === AST_NODE_TYPES.SpreadElement) {
+            const spread = { ...exactly(head.argument, node), segments: [head.argument] };
+            return { reportAt: program.reportAt, unknown: false, builds: [spread], tail, command: null };
+          }
           // The command may reach the array through a holder, an element, a
           // local identity function or a callback (`holder.value`). Its parts
           // are proven only along an exact move; a looser one still reports.
-          const exact = flowSteps(program.node, node, context.sourceCode).find((step) =>
-            buildsCommand(step.node, context.sourceCode),
-          );
-          const built =
-            exact !== undefined ||
-            flowSteps(program.node, node, context.sourceCode, 'taint').some((step) =>
-              buildsCommand(step.node, context.sourceCode),
-            );
-          if (!built && rest.every((segment) => typeof segment === 'string')) {
-            return;
+          const builds = commandBuilds(head, node, sourceCode);
+          if (builds.length === 0 && hasRuntime(tail)) {
+            builds.push(exactly(head, node));
           }
-          const segments = [
-            ...commandSegments(exact?.node ?? program.node, context.sourceCode),
-            ...rest,
-          ];
-          if (!provenCommand(segments)) {
-            context.report({
-              node: program.reportAt,
-              messageId: 'shellInterpolation',
-              data: { callee: direct.name },
-            });
-          }
-          return;
-        }
-        const shellArgs = CONDITIONAL_SHELL.has(info.name)
-          ? shellArgSegments(args, context.sourceCode)
-          : null;
-        const dynamicCommand = isDynamicCommandString(command, context.sourceCode);
-        const dynamicArgs =
-          shellArgs !== null && shellArgs.segments.some((segment) => typeof segment !== 'string');
-        if (!dynamicCommand && !dynamicArgs) {
-          return;
-        }
-        const segments = [
-          ...commandSegments(command, context.sourceCode),
-          ...(shellArgs?.segments ?? []),
-        ];
-        if (provenCommand(segments)) {
-          return;
-        }
-        context.report({
-          node: dynamicCommand || shellArgs === null ? command : shellArgs.node,
-          messageId: 'shellInterpolation',
-          data: { callee: direct.name },
+          return { reportAt: program.reportAt, unknown: false, builds, tail, command: head };
         });
+      }
+      const shellArgs = CONDITIONAL_SHELL.has(info.name) ? shellArgSegments(args, sourceCode) : null;
+      const tail = shellArgs?.segments ?? [];
+      const builds = commandBuilds(command, node, sourceCode);
+      // The command as written here is always read, whatever else it may hold.
+      if (
+        isDynamicCommandString(command, sourceCode) &&
+        !builds.some((build) => build.node === command && build.sink === node)
+      ) {
+        builds.push(exactly(command, node));
+      }
+      const built = builds.length > 0;
+      if (!built && hasRuntime(tail)) {
+        builds.push(exactly(command, node));
+      }
+      const reportAt = built || shellArgs === null ? command : shellArgs.node;
+      return [{ reportAt, unknown: false, builds, tail, command }];
+    };
+
+    /**
+     * The positions of the parameters a local function hands to a shell as a
+     * command: the whole command of a runner call in its body
+     * (`(cmd) => exec(cmd)`), or a word of it that runs as a program
+     * (`` exec(`powershell -Command "${cmd}"`) ``). A parameter that is
+     * written in the body, or proven there as a program name, is not one.
+     */
+    const runnerParameters = new WeakMap<TSESTree.Node, readonly number[]>();
+    const commandParameters = (fn: NonNullable<ReturnType<typeof localFunction>>): readonly number[] => {
+      const known = runnerParameters.get(fn);
+      if (known !== undefined) {
+        return known;
+      }
+      runnerParameters.set(fn, []);
+      const positions = new Map<TSESLint.Scope.Variable, number>();
+      const declared = sourceCode.getDeclaredVariables(fn);
+      fn.params.forEach((param, index) => {
+        const variable =
+          param.type === AST_NODE_TYPES.Identifier
+            ? declared.find((candidate) => candidate.defs.some((def) => def.name === param))
+            : undefined;
+        if (variable !== undefined && variable.defs.length === 1 && !variable.references.some((reference) => reference.isWrite())) {
+          positions.set(variable, index);
+        }
+      });
+      const found = new Set<number>();
+      const mark = (value: TSESTree.Node, sink: TSESTree.Node): void => {
+        const inner = unwrapTypeWrappers(peelStringWrappers(value, sourceCode));
+        const variable =
+          inner.type === AST_NODE_TYPES.Identifier ? ASTUtils.findVariable(sourceCode.getScope(inner), inner) : null;
+        const index = variable === null ? undefined : positions.get(variable);
+        if (index !== undefined && !provenAt(inner, 'command', sink)) {
+          found.add(index);
+        }
+      };
+      const walk = (node: TSESTree.Node): void => {
+        if (node.type === AST_NODE_TYPES.CallExpression) {
+          const runner = runnerOf(node);
+          for (const finding of runner === null ? [] : findings(node, runner.info)) {
+            if (finding.builds.length === 0 && finding.command !== null) {
+              mark(finding.command, node);
+            }
+            for (const build of finding.builds) {
+              for (const part of classifyShellParts(buildSegments(build, finding.tail).segments)) {
+                if (part.commandWord) {
+                  mark(part.node, build.sink);
+                }
+              }
+            }
+          }
+        }
+        for (const key of sourceCode.visitorKeys[node.type] ?? []) {
+          const child = (node as unknown as Record<string, unknown>)[key];
+          for (const entry of Array.isArray(child) ? child : [child]) {
+            if (entry !== null && typeof entry === 'object' && 'type' in entry) {
+              walk(entry as TSESTree.Node);
+            }
+          }
+        }
+      };
+      if (positions.size > 0) {
+        walk(fn.body);
+      }
+      const result = [...found];
+      runnerParameters.set(fn, result);
+      return result;
+    };
+
+    const report = (node: TSESTree.Node, callee: string): void => {
+      context.report({ node, messageId: 'shellInterpolation', data: { callee } });
+    };
+
+    /** A call to a local function that runs its argument as a command is checked like `exec`. */
+    const checkLocalRunner = (node: TSESTree.CallExpression): void => {
+      if (node.callee.type !== AST_NODE_TYPES.Identifier) {
+        return;
+      }
+      const fn = localFunction(node.callee, sourceCode);
+      const positions = fn === null ? [] : commandParameters(fn);
+      if (positions.length === 0) {
+        return;
+      }
+      const args = callArguments(node.arguments, sourceCode);
+      for (const position of positions) {
+        const command = args[position];
+        // Past a spread that cannot be laid out the positions are not known.
+        if (
+          command === undefined ||
+          args.slice(0, position + 1).some((arg) => arg.type === AST_NODE_TYPES.SpreadElement)
+        ) {
+          continue;
+        }
+        const builds = commandBuilds(command, node, sourceCode);
+        if (isDynamicCommandString(command, sourceCode) && !builds.some((build) => build.node === command)) {
+          builds.push(exactly(command, node));
+        }
+        if (builds.some((build) => !provenBuild(build, []))) {
+          report(command, node.callee.name);
+        }
+      }
+    };
+
+    return {
+      CallExpression(node): void {
+        const runner = runnerOf(node);
+        if (runner === null) {
+          checkLocalRunner(node);
+          return;
+        }
+        const failed = findings(node, runner.info).find(
+          (finding) => finding.unknown || finding.builds.some((build) => !provenBuild(build, finding.tail)),
+        );
+        if (failed !== undefined) {
+          report(failed.reportAt, runner.direct.name);
+        }
       },
     };
   },
