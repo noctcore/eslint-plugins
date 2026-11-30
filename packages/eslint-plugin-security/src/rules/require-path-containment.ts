@@ -114,7 +114,8 @@ type FunctionNode =
  *    `full + '/..'` and the like are new paths.
  * A join argument read through destructuring, a spread copy or a binding
  * that holds a request object is reported at the join and at the fs sink the
- * joined value reaches; a direct one only at the join. A callback's element
+ * joined value reaches (once, at the sink, when the join is written inside
+ * the sink call); a direct one only at the join. A callback's element
  * parameter is followed back to the array the callback is handed to
  * (`names.forEach((n) => ...)`, `map`, `filter`, `reduce`, `sort`, and the
  * value of `promise.then((v) => ...)`): an element of an array literal
@@ -137,7 +138,8 @@ type FunctionNode =
  * an array method or to `then`, as a function property of an object literal
  * held in a `const`, as a static method, and as a method of the class around
  * the call (`this.read`). A helper that hands its parameter on to another
- * local function is followed as well; each function is read once.
+ * local function is followed as well; functions that call each other are
+ * read again until nothing new is found.
  *
  * NOT MODELLED. Symbolic links (a contained path can still point outside;
  * compare `fs.realpath` results for that), `path.posix` / `path.win32` (never
@@ -447,6 +449,14 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
     let bindings: PathBindings | null = null;
     let taintOptions: TaintOptions | null = null;
     const helperCache = new Map<FunctionNode, Map<number, HelperSink>>();
+    /** Functions whose entry in `helperCache` is final. */
+    const settledHelpers = new Set<FunctionNode>();
+    /** The pass of `helperSinks` that is running: the functions it has read, and whether one found more than before. */
+    interface HelperPass {
+      readonly seen: Set<FunctionNode>;
+      changed: boolean;
+    }
+    let helperPass: HelperPass | null = null;
 
     // A callback run where it is passed (`[x].forEach((v) => ...)`) is part of the function around it.
     const scopeOf = (node: TSESTree.Node): TSESTree.Node => {
@@ -741,34 +751,34 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
       );
     };
 
+    /** True when `value` is written inside the path argument of an fs sink call (`readFile(join(dir, name))`). */
+    const inSinkPath = (value: TSESTree.Node, current: PathBindings): boolean => {
+      const chain: TSESTree.Node[] = [];
+      for (let node: TSESTree.Node | undefined = value; node != null; node = node.parent) {
+        if (
+          node.type === AST_NODE_TYPES.FunctionDeclaration ||
+          node.type === AST_NODE_TYPES.FunctionExpression ||
+          node.type === AST_NODE_TYPES.ArrowFunctionExpression ||
+          node.type.endsWith('Statement') ||
+          node.type.endsWith('Declaration')
+        ) {
+          return false;
+        }
+        if (node.type === AST_NODE_TYPES.CallExpression) {
+          const paths = sinkPaths(node, current).groups.flat();
+          if (paths.some((path) => chain.includes(path))) {
+            return true;
+          }
+        }
+        chain.push(node);
+      }
+      return false;
+    };
+
     /** True when a read of the value `root` resolved is part of the path of an fs sink. */
     const feedsFsSink = (root: TSESTree.Node, current: PathBindings): boolean => {
       const values = resolvedValues(root, current);
-      if (values === null) {
-        return false;
-      }
-      return [...values].some((value) => {
-        const chain: TSESTree.Node[] = [];
-        for (let node: TSESTree.Node | undefined = value; node != null; node = node.parent) {
-          if (
-            node.type === AST_NODE_TYPES.FunctionDeclaration ||
-            node.type === AST_NODE_TYPES.FunctionExpression ||
-            node.type === AST_NODE_TYPES.ArrowFunctionExpression ||
-            node.type.endsWith('Statement') ||
-            node.type.endsWith('Declaration')
-          ) {
-            return false;
-          }
-          if (node.type === AST_NODE_TYPES.CallExpression) {
-            const paths = sinkPaths(node, current).groups.flat();
-            if (paths.some((path) => chain.includes(path))) {
-              return true;
-            }
-          }
-          chain.push(node);
-        }
-        return false;
-      });
+      return values !== null && [...values].some((value) => inSinkPath(value, current));
     };
 
     /** True when the join check reports `root` (see `testedAnywhere`). */
@@ -996,18 +1006,75 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
     /**
      * For a local function, the parameters it passes unchecked to an fs sink
      * path, by position, with the fs function they reach: straight to the
-     * sink, or as an argument of another local function that passes it on
-     * (each function is read once, so two that call each other stop there).
-     * For a destructured parameter, `keys` names the top-level properties
-     * whose bindings reach it (null: the whole argument).
+     * sink, or as an argument of another local function that passes it on.
+     * Functions that call each other are read again until nothing new is
+     * found, so a function met while it is still being read is never left
+     * with a partial answer. For a destructured parameter, `keys` names the
+     * top-level properties whose bindings reach it (null: the whole argument).
      */
     const helperSinks = (fn: FunctionNode, current: PathBindings): Map<number, HelperSink> => {
-      const cached = helperCache.get(fn);
-      if (cached !== undefined) {
-        return cached;
+      if (settledHelpers.has(fn)) {
+        return helperCache.get(fn) ?? new Map<number, HelperSink>();
       }
+      if (helperPass !== null) {
+        return readHelper(fn, current, helperPass);
+      }
+      // Each pass reads every function reached once, with what the pass before found for the ones
+      // still being read. Sinks only add up, so the passes end.
+      for (;;) {
+        const pass = { seen: new Set<FunctionNode>(), changed: false };
+        helperPass = pass;
+        try {
+          readHelper(fn, current, pass);
+        } finally {
+          helperPass = null;
+        }
+        if (!pass.changed) {
+          pass.seen.forEach((read) => settledHelpers.add(read));
+          return helperCache.get(fn) ?? new Map<number, HelperSink>();
+        }
+      }
+    };
+
+    /** One reading of `fn` within a pass (see `helperSinks`); a function already read in this pass gives what it found. */
+    const readHelper = (fn: FunctionNode, current: PathBindings, pass: HelperPass): Map<number, HelperSink> => {
+      const before = helperCache.get(fn);
+      if (pass.seen.has(fn)) {
+        return before ?? new Map<number, HelperSink>();
+      }
+      pass.seen.add(fn);
+      const found = directHelperSinks(fn, current);
+      // Keep what earlier passes found: a reading taken mid-cycle may see less.
+      for (const [index, sink] of before ?? []) {
+        const now = found.get(index);
+        if (now === undefined) {
+          found.set(index, sink);
+        } else if (now.keys !== null && sink.keys !== null) {
+          found.set(index, { method: sink.method, keys: new Set([...sink.keys, ...now.keys]) });
+        } else {
+          found.set(index, { method: sink.method, keys: null });
+        }
+      }
+      const same =
+        before !== undefined &&
+        before.size === found.size &&
+        [...found].every(([index, sink]) => {
+          const old = before.get(index);
+          return (
+            old !== undefined &&
+            (old.keys === null) === (sink.keys === null) &&
+            (old.keys?.size ?? 0) === (sink.keys?.size ?? 0)
+          );
+        });
+      if (!same) {
+        pass.changed = true;
+      }
+      helperCache.set(fn, found);
+      return found;
+    };
+
+    const directHelperSinks = (fn: FunctionNode, current: PathBindings): Map<number, HelperSink> => {
       const result = new Map<number, HelperSink>();
-      helperCache.set(fn, result);
       const parameters = new Map<Variable, { index: number; key: string | null }>();
       const declared = sourceCode.getDeclaredVariables(fn);
       fn.params.forEach((param, index) => {
@@ -1208,10 +1275,7 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
      * binding written only by its declaration (`svc.read`). Null for anything
      * else: an import, a parameter, a property written later.
      */
-    const functionRef = (raw: TSESTree.Node, depth = 0): FunctionRef | null => {
-      if (depth > MAX_DEPTH) {
-        return null;
-      }
+    const functionRef = (raw: TSESTree.Node, seen: Set<Variable> = new Set()): FunctionRef | null => {
       const node = peel(raw);
       if (isFunction(node)) {
         return { fn: node, bound: NO_ARGUMENTS };
@@ -1222,7 +1286,7 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
         if (callee.type !== AST_NODE_TYPES.MemberExpression || propertyName(callee) !== 'bind') {
           return null;
         }
-        const target = functionRef(callee.object, depth + 1);
+        const target = functionRef(callee.object, seen);
         return target === null ? null : { fn: target.fn, bound: joined(target.bound, afterThis(node.arguments)) };
       }
       if (node.type === AST_NODE_TYPES.MemberExpression) {
@@ -1253,9 +1317,11 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
       }
       const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
       const def = variable?.defs[0];
-      if (variable == null || variable.defs.length !== 1 || def === undefined) {
+      // A chain of names is followed to its end, however long; a name met twice ends it.
+      if (variable == null || variable.defs.length !== 1 || def === undefined || seen.has(variable)) {
         return null;
       }
+      seen.add(variable);
       if (def.type === 'FunctionName' && def.node.type === AST_NODE_TYPES.FunctionDeclaration) {
         return { fn: def.node, bound: NO_ARGUMENTS };
       }
@@ -1267,7 +1333,7 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
       ) {
         return null;
       }
-      return functionRef(def.node.init, depth + 1);
+      return functionRef(def.node.init, seen);
     };
 
     const slots =
@@ -1440,6 +1506,10 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
         }
         const source = requestSource(node, requestObjects, sourceCode);
         if (source === null || !reportedAtJoin(node, bindings) || hatched(node)) {
+          return;
+        }
+        // A join written inside the path of an fs call is one place: the fs sink check answers for it.
+        if (source.loose && inSinkPath(node, bindings)) {
           return;
         }
         context.report({

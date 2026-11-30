@@ -146,7 +146,8 @@ export interface TaintOptions {
    * Also follow a callback's element parameter back to the array the callback
    * is handed to: `n` in `names.forEach((n) => ...)`, `xs.map(...)`,
    * `xs.filter(...)`, both parameters of a `sort` comparator, the
-   * accumulator and the element of `reduce`, and the value of
+   * accumulator and the element of `reduce`, the parameter that receives
+   * the array itself, a rest parameter over those, and the value of
    * `promise.then((v) => ...)`. An element of an array literal
    * is the element as it is (`[a, b].forEach((v) => ...)`); an element of
    * anything else carries what that value carries, like the binding of
@@ -734,9 +735,11 @@ function carriedByVariable(
  * first argument of an array method or of `then` (see `TaintOptions.elementCallbacks`):
  * `exact` holds the elements of an array literal, each handed over as it is,
  * `parts` the values the parameter takes an element of (a receiver that is not
- * a literal, an array spread into one, the start value of a `reduce`). Null for
- * any other binding: a parameter that is not an element (the index, the array),
- * one written in the body, one of a function that reads `arguments`.
+ * a literal, an array spread into one, the start value of a `reduce`). The
+ * parameter that receives the array itself (`(n, i, all) => all[i]`) and a
+ * rest parameter that takes an element or the array (`(...args) => args[0]`)
+ * take the receiver. Null for any other binding: the index, the second
+ * handler of `then`. A value read off `arguments` is not followed.
  */
 function elementSources(
   variable: Variable,
@@ -770,7 +773,23 @@ function elementSources(
     (param) => param.range[0] <= def.name.range[0] && param.range[1] >= def.name.range[1],
   );
   const param = fn.params[index];
-  if (param === undefined || param.type === AST_NODE_TYPES.RestElement || index > (pair ? 1 : 0)) {
+  if (param === undefined) {
+    return null;
+  }
+  // Where the array itself is handed over: `(element, index, array)`, `(accumulator, element, index, array)`.
+  const reducer = method === 'reduce' || method === 'reduceRight';
+  const arrayIndex = reducer ? 3 : ELEMENT_CALLBACKS.has(method) ? 2 : -1;
+  const lastElement = pair ? 1 : 0;
+  if (param.type === AST_NODE_TYPES.RestElement) {
+    // `(...all) => all[0]`: the rest holds every argument from its position on.
+    return index <= lastElement || (arrayIndex !== -1 && index <= arrayIndex)
+      ? { exact: [], parts: [peelTypes(call.callee.object), ...(reducer && call.arguments[1] !== undefined ? [fn] : [])] }
+      : null;
+  }
+  if (index === arrayIndex) {
+    return { exact: [], parts: [peelTypes(call.callee.object)] };
+  }
+  if (index > lastElement) {
     return null;
   }
   const receiver = peelTypes(call.callee.object);

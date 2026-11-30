@@ -78,16 +78,24 @@ A test takes the joined value and a base the requester does not pick:
   `rel.startsWith('..' + path.sep)`. Every refusal has to read the same result: one binding, or
   inline `path.relative(...)` calls with the same argument tokens (string text as written) that
   cannot differ from one call to the next. Their arguments read no member (it may be a getter),
-  call, await or write nothing, and name no binding that may be written in between: one written
-  before or inside the test, in a closure, in a loop that holds the test, declared twice or
-  declared outside the function (a write that can only run after the test, later in the same
-  function, does not count), and no global the file writes, by name or through the global object
-  (`globalThis.BASE = x`, `window[key] = x`, `Object.assign(globalThis, o)`). A name that is
+  call, await or write nothing, and name no binding that may be written in between, and no global
+  the file writes, by name or through the global object (`globalThis.BASE = x`, `window[key] = x`,
+  `Object.assign(globalThis, o)`; reading it, as in `typeof window !== 'undefined'`, writes
+  nothing). One kind of write to a `let` base does not count, because the test can never see it: a
+  write in a later statement of the block that holds the statement with the test, in the same
+  function and not in a closure, with no loop around that block, when the binding is declared in
+  that function and the function names no `eval`, `with` or `arguments`. Every other write counts:
+  before or inside the test's statement, in a `case` test or a `finally`, in another branch, in a
+  closure, in a loop, a second declaration. A name that is
   converted on the way (`` `${base}/sub` ``, `base + '/sub'`) has to hold a primitive, so that
   converting it runs no code: a `const` (or a `let` never written) initialised to a string, a
-  number, a template, an operator result, `String(x)`, `process.cwd()`, `__dirname` or a `path`
-  function result. An object's `toString` may answer differently each time, and a parameter, an
-  import or a call result is not known to be a string. A name handed over as it is
+  number, a template, an operator result, `String(x)`, `process.cwd()`, `process.env.NAME` (also
+  with `||` or `??` and a string), `__dirname`, `import.meta.dirname`, or the result of a function
+  known to return a string when its callee is bound to the real module by an import or a
+  `require`: `path.*`, `os.tmpdir()`, `os.homedir()`, `fileURLToPath(...)`, Electron's
+  `app.getPath(...)`. An object's `toString` may answer differently each time, and a parameter, an
+  import of unknown type or any other call result is not known to be a string; store the
+  `path.relative` result in a `const` and test that instead. A name handed over as it is
   (`path.relative(base, full)`) needs no such proof: `path.relative` throws on anything but a
   string;
 - a call to a helper named in `containmentGuards` that takes the joined value.
@@ -96,7 +104,8 @@ A base every path is under proves nothing: `'/'`, `''`, `'.'`, `'./'`, `path.sep
 `process.cwd()`, `path.resolve()`, `path.join()` and anything built only from such parts
 (`` `${process.cwd()}` ``, `process.cwd() + '/'`, `path.resolve('.')`, `path.join(process.cwd())`)
 are not bases, for `startsWith` and for `relative`. A `let` base that is only written after the
-test still holds its initializer when the test runs, so `let base = '/'` is read as `'/'`.
+test (see above for what counts as after) still holds its initializer when the test runs, so
+`let base = '/'` is read as `'/'`.
 
 The test counts only when its result decides whether the joined value is used: an `if` that
 returns, throws, breaks or continues when the path is outside (all that follows it is checked), an `if`, `?:`, `&&` or
@@ -305,13 +314,17 @@ export function read(req, res) {
 A `join` with a `req.*` member as an argument (or a binding, literal holder, identity helper or
 callback value that is that member) is reported once, at the join, not again at the fs call. A
 request value the join check reads through destructuring, a spread copy or a binding that holds a
-request object is reported at the join and at the fs call it reaches.
+request object is reported at the join and at the fs call it reaches when the two are separate
+statements (`const full = path.join(dir, name); fs.readFileSync(full)`), and once, at the fs
+call, when the join is written inside the call (`fs.readFileSync(path.join(dir, name))`).
 
 A callback's element parameter is followed back to the array the callback is handed to: `n` in
 `req.body.names.forEach((n) => ...)`, and the same for `map`, `flatMap`, `filter`, `find`,
 `findLast`, `findIndex`, `findLastIndex`, `some` and `every`, both parameters of a `sort` or
 `toSorted` comparator, the accumulator and the element of `reduce` / `reduceRight`, and the value
-of `promise.then((value) => ...)`. Only the element is followed, not the index or the array. An
+of `promise.then((value) => ...)`. The parameter that receives the array itself
+(`(n, i, all) => all[i]`) and a rest parameter over these (`(...args) => args[0]`) are followed
+too. The index is not, nor a value read off `arguments`, nor the second handler of `then`. An
 element of an array literal written in place (`[full, other].forEach((file) => ...)`) is that
 element as it is, so a path checked before the call is still checked inside the callback. An
 element of anything else (a binding that holds an array, the result of another array method)
@@ -370,8 +383,9 @@ Arguments are read by position. An array literal spread in place keeps the posit
 any later argument may fill any later parameter, so each is checked.
 
 A helper that hands its parameter on to another local function that passes it to an fs path is
-followed too, through as many functions as the file has, each read once (two functions that call
-each other stop there). A check in any of them before the value moves on ends the chain.
+followed too, through as many functions as the file has. Functions that call each other are read
+again until nothing new is found, so a cycle hides nothing. A name is followed through any number
+of other names. A check in any of them before the value moves on ends the chain.
 
 ```ts bad
 import fs from 'node:fs';
@@ -460,7 +474,8 @@ reported; check the value itself, inside the function or callback that uses it:
   (`const files = [full]; files.forEach(...)`).
 
 A value stored and read back through a `Map`, `res.locals` or an object property written after
-the object was made is not followed.
+the object was made is not followed. Only positional path arguments are read: the `cwd` option of
+`fs.glob`, the directory the walk starts from, is not.
 
 Symbolic links are not modelled: a path that passes the containment test can still be a link that
 points outside the base. Compare `fs.realpath` results when the directory can hold links the
