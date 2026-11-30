@@ -8,11 +8,19 @@ import { describe, expect, it } from 'vitest';
 import { loadCorpus } from '../src/corpus';
 import { loadPlugin } from '../src/score';
 import { fixCommitOf, sourceFiles } from '../src/replay/collect';
-import { cachePath, rawUrl } from '../src/replay/fetch';
+import { cachePath, fetchSummary, rawUrl } from '../src/replay/fetch';
 import { nearTouched, touchedLines } from '../src/replay/locate';
 import { isRepo, isSafeRelativePath, ManifestError, parseManifest, readManifest, type ManifestEntry } from '../src/replay/manifest';
-import { buildReplayBaseline, compareReplay, renderReplayMarkdown, summarize } from '../src/replay/report';
-import { categoryForCwe, replayEntry, type ReplayResult } from '../src/replay/score';
+import {
+  buildReplayBaseline,
+  compareReplay,
+  gateReplay,
+  judgeReplay,
+  renderReplayMarkdown,
+  summarize,
+  UNAVAILABLE_TOLERANCE,
+} from '../src/replay/report';
+import { categoryForCwe, replayEntry, type ReplayProblem, type ReplayResult } from '../src/replay/score';
 import { header, SHELL_CATEGORY, writeCorpus } from './helpers';
 
 const BEFORE = 'a'.repeat(40);
@@ -115,6 +123,17 @@ describe('fetch', () => {
     );
     expect(() => cachePath(root, 'GHSA-2222-3333-4444', 'before', '../run.js')).toThrow();
     expect(() => cachePath(root, '../x', 'before', 'run.js')).toThrow();
+  });
+});
+
+describe('the fetch summary', () => {
+  it('counts the failed files and the advisories they belong to', () => {
+    const manifest = parseManifest({
+      entries: [entry({ files: [{ path: 'lib/run.js' }, { path: 'lib/other.js' }] }), entry({ id: 'GHSA-3333-4444-5555' })],
+    });
+    expect(fetchSummary(manifest, [])).toBe('Fetch failures: 0 of 6 file(s), in 0 of 2 advisories.');
+    const failure = (path: string): { id: string; side: 'before'; path: string; reason: string } => ({ id: 'GHSA-2222-3333-4444', side: 'before', path, reason: 'HTTP 503' });
+    expect(fetchSummary(manifest, [failure('lib/run.js'), failure('lib/other.js')])).toBe('Fetch failures: 2 of 6 file(s), in 1 of 2 advisories.');
   });
 });
 
@@ -274,5 +293,131 @@ describe('the replay report and baseline', () => {
     const updated = buildReplayBaseline('p', now, committed);
     expect(updated.outcomes['GHSA-a#security/no-shell-interpolation']).toEqual({ before: 'FN', after: 'TN' });
     expect(compareReplay(updated, now).upToDate).toBe(true);
+  });
+});
+
+describe('what a replay run could not tell', () => {
+  const RULE = 'security/no-shell-interpolation';
+  const CHECK = { check: true, update: false, allowRegressions: false };
+  const UPDATE = { check: false, update: true, allowRegressions: false };
+  const PLAIN = { check: false, update: false, allowRegressions: false };
+
+  const linted = (id: string, before: 'TP' | 'FN' = 'TP', scope: 'in' | 'out' = 'in'): ReplayResult => ({
+    id,
+    package: 'demo',
+    repo: 'owner/demo',
+    cwe: 'CWE-78',
+    category: 'security/command-injection',
+    scope,
+    scopeReason: scope === 'out' ? 'cross-file' : null,
+    note: 'a note.',
+    files: ['lib/run.js'],
+    rules: { [RULE]: { before, after: 'TN' } },
+    reports: [],
+    problems: [],
+  });
+  /** The same advisory when one of its files was not fetched, or does not parse: no outcome on either side. */
+  const unlinted = (id: string, kind: ReplayProblem['kind'], scope: 'in' | 'out' = 'in'): ReplayResult => ({
+    ...linted(id, 'TP', scope),
+    rules: { [RULE]: { before: null, after: null } },
+    problems: [{ side: 'after', path: 'lib/run.js', kind, detail: kind === 'unparsed' ? '1: Unexpected token' : 'not in the fetch cache' }],
+  });
+  const ids = ['GHSA-a', 'GHSA-b', 'GHSA-c', 'GHSA-d', 'GHSA-e'];
+  const committed = buildReplayBaseline('p', ids.map((id) => linted(id)), null);
+  /** A run where the first `count` advisories hit `kind` and the rest lint as recorded. */
+  const run = (count: number, kind: ReplayProblem['kind']): ReplayResult[] => ids.map((id, i) => (i < count ? unlinted(id, kind) : linted(id)));
+  const judge = (results: readonly ReplayResult[], mode = CHECK): ReturnType<typeof judgeReplay> =>
+    judgeReplay(compareReplay(committed, results), gateReplay(results, committed), mode);
+
+  it('passes a run that linted everything', () => {
+    expect(gateReplay(run(0, 'unavailable'), committed)).toEqual({ failures: [], tolerated: [] });
+    expect(judge(run(0, 'unavailable'))).toMatchObject({ ok: true, problem: false });
+  });
+
+  it('tolerates a flaky download: the recorded outcome stands and the advisory is named', () => {
+    for (let count = 1; count <= UNAVAILABLE_TOLERANCE; count++) {
+      const results = run(count, 'unavailable');
+      const gate = gateReplay(results, committed);
+      expect(gate.failures).toEqual([]);
+      expect(gate.tolerated).toEqual(ids.slice(0, count));
+      const verdict = judge(results);
+      expect(verdict).toMatchObject({ ok: true, problem: false });
+      expect(verdict.lines.join('\n')).toContain('GHSA-a');
+      // The recorded TP is kept, not erased, when the baseline is written.
+      expect(buildReplayBaseline('p', results, committed).outcomes[`GHSA-a#${RULE}`]).toEqual({ before: 'TP', after: 'TN' });
+    }
+  });
+
+  it('fails the check when more advisories than the tolerance could not be fetched', () => {
+    const results = run(UNAVAILABLE_TOLERANCE + 1, 'unavailable');
+    const gate = gateReplay(results, committed);
+    expect(gate.failures).toEqual([expect.stringContaining(`${UNAVAILABLE_TOLERANCE + 1} advisories could not be fetched`)]);
+    expect(gate.tolerated).toEqual([]);
+    expect(judge(results)).toMatchObject({ ok: false, write: false, problem: true });
+    // A full outage: nothing was linted, and the comparison alone sees no regression in it.
+    const outage = run(ids.length, 'unavailable');
+    expect(compareReplay(committed, outage).regressions).toEqual([]);
+    expect(judge(outage)).toMatchObject({ ok: false, problem: true });
+  });
+
+  it('counts out-of-scope advisories too: the ratchet holds their outcomes as well', () => {
+    const results = ids.map((id, i) => (i < UNAVAILABLE_TOLERANCE + 1 ? unlinted(id, 'unavailable', 'out') : linted(id)));
+    expect(judge(results).ok).toBe(false);
+  });
+
+  it('fails the check on a single parse error, in or out of scope', () => {
+    for (const scope of ['in', 'out'] as const) {
+      const results = [unlinted('GHSA-a', 'unparsed', scope), ...ids.slice(1).map((id) => linted(id))];
+      const gate = gateReplay(results, committed);
+      expect(gate.failures).toEqual(['GHSA-a after lib/run.js does not parse (1: Unexpected token)']);
+      expect(gate.tolerated).toEqual([]);
+      const verdict = judge(results);
+      expect(verdict).toMatchObject({ ok: false, write: false, problem: true });
+      expect(verdict.lines.join('\n')).toContain('does not parse');
+    }
+  });
+
+  it('fails the check on an unfetched advisory that has no recorded outcome to keep', () => {
+    // GHSA-new was added to the manifest and recorded while its download failed: null in the baseline.
+    const first = [...ids.map((id) => linted(id)), unlinted('GHSA-new', 'unavailable')];
+    const recorded = buildReplayBaseline('p', first, committed);
+    expect(recorded.outcomes[`GHSA-new#${RULE}`]).toEqual({ before: null, after: null });
+    const gate = gateReplay(first, recorded);
+    expect(gate.failures).toEqual(['GHSA-new could not be fetched and the baseline records no outcome to keep for it']);
+    expect(judgeReplay(compareReplay(recorded, first), gate, CHECK).ok).toBe(false);
+    // With no baseline at all, nothing unfetched can be vouched for.
+    expect(gateReplay(run(1, 'unavailable'), null).failures).toHaveLength(1);
+  });
+
+  it('puts a regression first, and never lets an unlinted advisory hide one', () => {
+    const results = [linted('GHSA-a', 'FN'), unlinted('GHSA-b', 'unparsed'), ...ids.slice(2).map((id) => linted(id))];
+    const verdict = judge(results);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.lines[0]).toContain('1 outcome(s) got worse');
+  });
+
+  it('refuses to update from a run that could not tell, unless told to record it', () => {
+    for (const results of [run(1, 'unparsed'), run(UNAVAILABLE_TOLERANCE + 1, 'unavailable')]) {
+      const refused = judge(results, UPDATE);
+      expect(refused).toMatchObject({ ok: false, write: false, problem: true });
+      expect(refused.lines[0]).toContain('Refusing to update');
+      expect(judge(results, { ...UPDATE, allowRegressions: true })).toMatchObject({ ok: true, write: true, problem: true });
+    }
+    // A flaky download does not block an update.
+    expect(judge(run(1, 'unavailable'), UPDATE)).toMatchObject({ ok: true, write: true, problem: false });
+  });
+
+  it('reports the same problems without --check, and exits 0', () => {
+    const verdict = judge(run(1, 'unparsed'), PLAIN);
+    expect(verdict).toMatchObject({ ok: true, write: false, problem: true });
+    expect(verdict.lines.join('\n')).toContain('does not parse');
+  });
+
+  it('lists what it could not tell in the report', () => {
+    const results = [unlinted('GHSA-a', 'unparsed'), unlinted('GHSA-b', 'unavailable'), ...ids.slice(2).map((id) => linted(id))];
+    const markdown = renderReplayMarkdown(results, summarize(results), compareReplay(committed, results), '1.0.0', gateReplay(results, committed));
+    expect(markdown).toContain('## What this run could not tell (1)');
+    expect(markdown).toContain('- GHSA-a after lib/run.js does not parse (1: Unexpected token)');
+    expect(markdown).toContain(`recorded outcomes kept (at most ${UNAVAILABLE_TOLERANCE} are tolerated): GHSA-b.`);
   });
 });
