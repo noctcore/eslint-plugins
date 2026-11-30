@@ -1,3 +1,4 @@
+import { fsPathSink, type FsPathSink } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 
 import { createRule } from '../createRule';
@@ -33,55 +34,42 @@ const CONDITIONAL_SHELL: ReadonlySet<string> = new Set([
   'spawnSync',
 ]);
 
-/** `fs` functions whose first argument is a path. */
-const FS_ONE_PATH: ReadonlySet<string> = new Set([
-  'access',
-  'accessSync',
-  'appendFile',
-  'appendFileSync',
-  'chmod',
-  'chmodSync',
-  'createReadStream',
-  'createWriteStream',
-  'existsSync',
-  'lstat',
-  'lstatSync',
-  'mkdir',
-  'mkdirSync',
-  'open',
-  'openSync',
-  'opendir',
-  'opendirSync',
-  'readdir',
-  'readdirSync',
-  'readFile',
-  'readFileSync',
-  'rm',
-  'rmdir',
-  'rmdirSync',
-  'rmSync',
-  'stat',
-  'statSync',
-  'truncate',
-  'truncateSync',
-  'unlink',
-  'unlinkSync',
-  'writeFile',
-  'writeFileSync',
+/**
+ * Functions of the shared fs table (`@noctcore/eslint-utils`) this rule does
+ * not read as sinks.
+ */
+const UNREAD_FS: ReadonlySet<string> = new Set([
+  'chown',
+  'chownSync',
+  'exists',
+  'glob',
+  'globSync',
+  'lchmod',
+  'lchmodSync',
+  'lchown',
+  'lchownSync',
+  'lutimes',
+  'lutimesSync',
+  'mkdtemp',
+  'mkdtempSync',
+  'openAsBlob',
+  'readlink',
+  'readlinkSync',
+  'realpath',
+  'realpathSync',
+  'statfs',
+  'statfsSync',
+  'unwatchFile',
+  'utimes',
+  'utimesSync',
+  'watch',
+  'watchFile',
 ]);
-/** `fs` functions whose first two arguments are both paths. */
-const FS_TWO_PATHS: ReadonlySet<string> = new Set([
-  'copyFile',
-  'copyFileSync',
-  'cp',
-  'cpSync',
-  'link',
-  'linkSync',
-  'rename',
-  'renameSync',
-  'symlink',
-  'symlinkSync',
-]);
+
+/** The row of the shared table for an `fs` function this rule reads, else null. */
+function fsSink(method: string): FsPathSink | null {
+  return UNREAD_FS.has(method) ? null : fsPathSink(method);
+}
 
 const HTML_PROPERTIES: ReadonlySet<string> = new Set(['innerHTML', 'outerHTML']);
 const PRISMA_UNSAFE: ReadonlySet<string> = new Set(['$executeRawUnsafe', '$queryRawUnsafe']);
@@ -264,11 +252,8 @@ export const noLlmOutputToSinkRule = createRule<[], MessageIds>({
         return;
       }
       const sink = `a path argument of \`fs.${method}\``;
-      if (FS_ONE_PATH.has(method)) {
-        check(first, sink);
-      } else if (FS_TWO_PATHS.has(method)) {
-        check(first, sink);
-        check(second, sink);
+      for (const index of fsSink(method)?.paths ?? []) {
+        check(node.arguments[index], sink);
       }
     }
 
