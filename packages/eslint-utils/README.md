@@ -76,9 +76,13 @@ Path containment:
   written in between (also through the global object), and no converted name that is not known
   to hold a primitive.
 - `isContainmentTestedResult(call, context)`: true when the result of a call is kept in a `const`
-  and a containment test of that binding decides a later read of it or exits the function
+  and a containment test of that binding decides a later read of it, or exits as a later
+  statement of the same block before any other use of the result
   (`const real = fs.realpathSync(full); if (!real.startsWith(base + sep)) throw ...`). Such a
   `realpath` call is the check against symbolic links, not a use of the path.
+- `isFixedValue(node, sourceCode, isUntrusted)`: true when nothing an untrusted source produced
+  can reach the value, read through its bindings. A parameter, a binding written after its
+  declaration and anything unreadable is not fixed.
 
 Filesystem sinks:
 
@@ -87,7 +91,9 @@ Filesystem sinks:
   (`paths`: `[0]`, or `[0, 1]` for `copyFile`, `cp`, `link`, `rename` and `symlink`), whether the
   call acts on a directory as well as a file (`directory`: `rm`, `rmdir`, `readdir`, `opendir`,
   `cp`, `rename`, `chmod`, `lchmod`, `chown`, `lchown`, `symlink`), the operation it belongs to and
-  the forms that carry the name (`callback`, `sync`, `promises`). `FS_PATH_SINKS` is the whole
+  the forms that carry the name (`callback`, `sync`, `promises`), and what the argument is
+  (`takes`: `path`, `prefix` for `mkdtemp`, `pattern` for `glob`; `fsArgumentLabel(row)` words it
+  for a report). `FS_PATH_SINKS` is the whole
   table by name. A test pins it against the functions of `node:fs` and `node:fs/promises`, so a
   function Node adds has to be classified before the suite passes again.
 - `FS_MODULE_SPECIFIERS`: the specifiers the functions come from (`fs`, `node:fs`, Electron's
