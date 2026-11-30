@@ -39,7 +39,7 @@
     },
     "GHSA-3f7j-7jwc-fxfj#security/no-shell-interpolation": {
       "before": "FN",
-      "after": "TN"
+      "after": "FP"
     },
     "GHSA-3gg2-335m-rxc6#security/no-unescaped-html-response": {
       "before": "FN",
@@ -82,7 +82,7 @@
       "after": "TN"
     },
     "GHSA-5xpp-75jx-m839#security/no-shell-interpolation": {
-      "before": "FN",
+      "before": "TP",
       "after": "TN"
     },
     "GHSA-65hg-cf3f-5m39#security/require-sanitized-html": {
@@ -290,11 +290,11 @@
       "after": "TN"
     },
     "GHSA-q4p8-8j9m-8hxj#security/no-shell-interpolation": {
-      "before": "FN",
+      "before": "TP",
       "after": "TN"
     },
     "GHSA-q69g-4hcv-6jg4#security/no-shell-interpolation": {
-      "before": "FN",
+      "before": "TP",
       "after": "TN"
     },
     "GHSA-q8hw-4fvp-9rwv#security/no-user-controlled-fetch-url": {
@@ -338,7 +338,7 @@
       "after": "TN"
     },
     "GHSA-v5ff-xmfp-p245#security/no-shell-interpolation": {
-      "before": "FN",
+      "before": "TP",
       "after": "TN"
     },
     "GHSA-v5rq-49vh-5v5c#security/no-shell-interpolation": {
@@ -481,13 +481,13 @@
       "template-engine": 6
     },
     "total": {
-      "tp": 18,
-      "fn": 19,
-      "fp": 9,
-      "tn": 28,
-      "detection": 0.4865,
-      "falseAlarm": 0.2432,
-      "j": 0.2433,
+      "tp": 22,
+      "fn": 15,
+      "fp": 10,
+      "tn": 27,
+      "detection": 0.5946,
+      "falseAlarm": 0.2703,
+      "j": 0.3243,
       "advisories": 83,
       "outOfScope": 46,
       "outOfScopeDetected": 3,
@@ -524,13 +524,13 @@
         "unavailable": 0
       },
       "CWE-78": {
-        "tp": 4,
-        "fn": 5,
-        "fp": 0,
-        "tn": 9,
-        "detection": 0.4444,
-        "falseAlarm": 0,
-        "j": 0.4444,
+        "tp": 8,
+        "fn": 1,
+        "fp": 1,
+        "tn": 8,
+        "detection": 0.8889,
+        "falseAlarm": 0.1111,
+        "j": 0.7778,
         "advisories": 18,
         "outOfScope": 9,
         "outOfScopeDetected": 0,
@@ -568,13 +568,13 @@
     },
     "rules": {
       "security/no-shell-interpolation": {
-        "tp": 4,
-        "fn": 5,
-        "fp": 0,
-        "tn": 9,
-        "detection": 0.4444,
-        "falseAlarm": 0,
-        "j": 0.4444,
+        "tp": 8,
+        "fn": 1,
+        "fp": 1,
+        "tn": 8,
+        "detection": 0.8889,
+        "falseAlarm": 0.1111,
+        "j": 0.7778,
         "advisories": 18,
         "outOfScope": 9,
         "outOfScopeDetected": 0,
