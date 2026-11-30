@@ -29,12 +29,13 @@ import { flowSteps, importedBinding, peelTypeWrappers } from './value-flow';
  *     `@UseGuards` or `@UsePipes`, in a class declaration with `@Controller`
  *     and otherwise only `@UseGuards` or `@UsePipes`: another decorator may
  *     register the method somewhere that calls it without the pipes;
- *   - nothing else in the file names that method, calls a member picked by
- *     a runtime name (`c[k](v)`), uses `this` other than to read a member by
- *     a fixed name, or uses the controller class other than
- *     in a module's `controllers: [...]` (no `new`, `extends`, type or
- *     alias), and the handler does not mention `arguments`, so only the
- *     framework calls it and the parameter has no other name;
+ *   - nothing else in the file names that method, reads a member by a
+ *     runtime name on any object (`c[k]`), uses `this` other than to read a
+ *     member by a fixed name, or uses the controller class other than in the
+ *     `controllers: [...]` of a `@Module({...})` decorator (no `new`,
+ *     `extends`, type or alias), and the handler does not mention
+ *     `arguments`, so only the framework calls it and the parameter has no
+ *     other name;
  *   - every other parameter of the handler takes one named value of the
  *     request (`@Param('id')`, `@Query('page')`, `@Body('note')`,
  *     `@Headers('x')`): without `transform` the pipe hands over the
@@ -49,7 +50,8 @@ import { flowSteps, importedBinding, peelTypeWrappers } from './value-flow';
  *     `forbidNonWhitelisted` ...): `groups`, `skipMissingProperties`,
  *     `expectedType` and any other option give null;
  *   - the parameter's type is a class declared in the file before the
- *     controller, with no superclass and no decorator, never reassigned;
+ *     controller, with no superclass and no decorator, and named nowhere
+ *     else but in types;
  *   - that class declares the field once, with `@IsIn([...])` holding only
  *     string literals and no options (`each`, `groups`), next to nothing but
  *     `@IsString()`, `@IsNotEmpty()` or `@IsDefined()` without arguments
@@ -280,7 +282,8 @@ function parameterClass(param: TSESTree.Identifier, sourceCode: SourceCode): TSE
     def.node.type !== AST_NODE_TYPES.ClassDeclaration ||
     def.node.superClass !== null ||
     def.node.decorators.length > 0 ||
-    variable.references.some((reference) => reference.isWrite())
+    // Only named as a type: a value use (`patch(DigDto)`, `DigDto.prototype`) may change what it checks.
+    variable.references.some((reference) => reference.isWrite() || reference.isValueReference)
   ) {
     return null;
   }
@@ -292,8 +295,8 @@ function parameterClass(param: TSESTree.Identifier, sourceCode: SourceCode): TSE
  * declaration: the name written again as an identifier, as a string that is
  * not the argument of a decorator (`@Post('dig')` is a path) or as a whole
  * template, a `this` that is not just read by a fixed member name
- * (`this[action]`, `const self = this`), or a call of a member picked by a
- * runtime name on any object (`c[k](v)`).
+ * (`this[action]`, `const self = this`), or a member read by a runtime name
+ * on any object (`c[k]`).
  */
 function isNamedElsewhere(name: string, sourceCode: SourceCode): boolean {
   let identifiers = 0;
@@ -311,17 +314,13 @@ function isNamedElsewhere(name: string, sourceCode: SourceCode): boolean {
       return !(call?.type === AST_NODE_TYPES.CallExpression && call.parent.type === AST_NODE_TYPES.Decorator);
     }
     if (token.type === 'Punctuator' && token.value === ']') {
-      // `c[k](v)` can call any method of an object the rule cannot tell from the controller.
+      // `c[k]` can be any method of an object the rule cannot tell from the controller.
       const member = sourceCode.getNodeByRangeIndex(token.range[0]);
-      const called = member?.parent?.type === AST_NODE_TYPES.ChainExpression ? member.parent : member;
-      const call = called?.parent;
       return (
         member?.type === AST_NODE_TYPES.MemberExpression &&
         member.computed &&
         member.range[1] === token.range[1] &&
-        member.property.type !== AST_NODE_TYPES.Literal &&
-        (call?.type === AST_NODE_TYPES.CallExpression || call?.type === AST_NODE_TYPES.TaggedTemplateExpression) &&
-        (call.type === AST_NODE_TYPES.CallExpression ? call.callee : call.tag) === called
+        member.property.type !== AST_NODE_TYPES.Literal
       );
     }
     if (token.type === 'Keyword' && token.value === 'this') {
@@ -341,7 +340,8 @@ function isNamedElsewhere(name: string, sourceCode: SourceCode): boolean {
 
 /**
  * True when the file uses a controller class only by declaring it (exported
- * or not) and by listing it in a module's `controllers: [...]`. Any other use
+ * or not) and by listing it in the `controllers: [...]` of a `@Module({...})`
+ * decorator from `@nestjs/common`. Any other use
  * (`new`, `extends`, a type, `.prototype`, an alias) may lead to a call of
  * its methods that the framework does not make.
  */
@@ -356,11 +356,18 @@ function isOnlyDeclared(controller: TSESTree.Node, sourceCode: SourceCode): bool
       variable.references.every((reference) => {
         const list = reference.identifier.parent;
         const entry = list?.parent;
+        const options = entry?.parent;
+        const module = options?.parent;
         return (
           list?.type === AST_NODE_TYPES.ArrayExpression &&
           entry?.type === AST_NODE_TYPES.Property &&
           entry.value === list &&
-          fixedKey(entry.key, entry.computed) === 'controllers'
+          fixedKey(entry.key, entry.computed) === 'controllers' &&
+          options?.type === AST_NODE_TYPES.ObjectExpression &&
+          module?.type === AST_NODE_TYPES.CallExpression &&
+          module.arguments[0] === options &&
+          module.parent.type === AST_NODE_TYPES.Decorator &&
+          importedName(module.callee, NEST_COMMON, sourceCode) === 'Module'
         );
       }),
     )
@@ -429,7 +436,8 @@ function validatedClass(variable: TSESLint.Scope.Variable, sourceCode: SourceCod
       taken !== null &&
       NAMED_VALUE_DECORATORS.has(taken.name) &&
       key?.type === AST_NODE_TYPES.Literal &&
-      typeof key.value === 'string'
+      typeof key.value === 'string' &&
+      key.value !== ''
     );
   });
   if (!alone) {
