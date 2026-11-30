@@ -1,5 +1,6 @@
 import { capabilityProbePerformanceCaveatRule } from './capability-probe-performance-caveat';
 import { explicitShadowMapTypeRule } from './explicit-shadow-map-type';
+import { instancedMeshBoundingSphereRule } from './instanced-mesh-bounding-sphere';
 import { instancedMeshNeedsUpdateRule } from './instanced-mesh-needs-update';
 import { noAllocationInFrameLoopRule } from './no-allocation-in-frame-loop';
 import { noDeprecatedClockRule } from './no-deprecated-clock';
@@ -14,6 +15,7 @@ import { updateProjectionMatrixAfterCameraChangeRule } from './update-projection
 export const rules = {
   'capability-probe-performance-caveat': capabilityProbePerformanceCaveatRule,
   'explicit-shadow-map-type': explicitShadowMapTypeRule,
+  'instanced-mesh-bounding-sphere': instancedMeshBoundingSphereRule,
   'instanced-mesh-needs-update': instancedMeshNeedsUpdateRule,
   'no-allocation-in-frame-loop': noAllocationInFrameLoopRule,
   'no-deprecated-clock': noDeprecatedClockRule,
