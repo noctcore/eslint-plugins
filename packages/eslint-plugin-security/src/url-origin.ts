@@ -991,7 +991,8 @@ function onlyReads(call: TSESTree.CallExpression | TSESTree.NewExpression, walk:
 
 /**
  * True when a `JSON.stringify` replacer is absent or cannot be a function:
- * an array, `null`, or `undefined` when no binding of that name shadows it.
+ * an array, `null`, `undefined` when no binding of that name shadows it, or
+ * `void` of a literal (`void 0`), which is `undefined` whatever is in scope.
  */
 function isNoReplacer(argument: TSESTree.CallExpressionArgument | undefined, walk: SourceWalk): boolean {
   if (argument === undefined) {
@@ -1001,7 +1002,10 @@ function isNoReplacer(argument: TSESTree.CallExpressionArgument | undefined, wal
   return (
     inner.type === AST_NODE_TYPES.ArrayExpression ||
     (inner.type === AST_NODE_TYPES.Literal && inner.value === null) ||
-    (inner.type === AST_NODE_TYPES.Identifier && inner.name === 'undefined' && isUnshadowedGlobal(inner, walk))
+    (inner.type === AST_NODE_TYPES.Identifier && inner.name === 'undefined' && isUnshadowedGlobal(inner, walk)) ||
+    (inner.type === AST_NODE_TYPES.UnaryExpression &&
+      inner.operator === 'void' &&
+      inner.argument.type === AST_NODE_TYPES.Literal)
   );
 }
 

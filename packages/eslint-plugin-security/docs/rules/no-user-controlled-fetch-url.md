@@ -320,7 +320,8 @@ only when its root is a variable or an import, and:
   `({ url: config.url } = x)`, `Object.assign(config, x)`, `config.mirrors.push(x)`;
 - it is never handed to a call that may change it. Only the rule's own request calls and a few
   known readers (`String`, `Number`, `encodeURIComponent`, `new URL`, `JSON.stringify` with no
-  replacer function, `Object.keys`, `console.log`) count as reading; `merge(config, req.body)`,
+  replacer function: none, an array, `null`, `undefined` when nothing shadows it or `void` of a
+  literal such as `void 0`; `Object.keys`, `console.log`) count as reading; `merge(config, req.body)`,
   `_.set(config, ...)`, `mutate(config.http)`, `Object.assign({}, config)` and
   `JSON.stringify(config, (k, v) => ...)` end the trust, since helpers are not followed.
   `Object.values` and `Object.entries` hand out the objects under the source, so their result
