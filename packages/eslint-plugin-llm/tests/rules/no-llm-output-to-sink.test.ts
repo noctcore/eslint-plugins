@@ -403,3 +403,102 @@ ruleTester.run('no-llm-output-to-sink: protocol handler schemes', noLlmOutputToS
     })),
   ],
 });
+
+// One fs table for the three plugins (`@noctcore/eslint-utils`): every fs function that takes a path, and `original-fs`.
+ruleTester.run('no-llm-output-to-sink (shared fs table)', noLlmOutputToSinkRule, {
+  valid: [
+    // A function that takes a file descriptor is not a path sink.
+    {
+      code: `import fs from 'node:fs';\n${fn(`${OPENAI}\nconst n = res.choices[0].message.content;\nfs.fstatSync(n);\nfs.closeSync(n);\nfs.write(n, 'x', cb);`)}`,
+      filename: TS,
+    },
+    // Not a path argument: the owner and the times.
+    {
+      code: `import fs from 'node:fs';\n${fn(`${OPENAI}\nconst n = res.choices[0].message.content;\nfs.chownSync('data/a', n, n);\nfs.utimesSync('data/a', n, n);`)}`,
+      filename: TS,
+    },
+    // `realpath` whose result is tested against a base the model does not pick is the check itself.
+    {
+      code: `import fs from 'node:fs';\nimport path from 'node:path';\n${fn(`${OPENAI}\nconst name = res.choices[0].message.content;\nconst real = fs.realpathSync(path.resolve(NOTES, name));\nif (!real.startsWith(NOTES + path.sep)) throw new Error('outside');\nreturn real;`)}`,
+      filename: TS,
+    },
+    {
+      code: `import { realpath } from 'node:fs/promises';\nimport { relative, isAbsolute, resolve } from 'node:path';\n${fn(`${OPENAI}\nconst name = res.choices[0].message.content;\nconst real = await realpath(resolve(NOTES, name));\nconst rel = relative(NOTES, real);\nif (rel.startsWith('..') || isAbsolute(rel)) return null;\nreturn real;`)}`,
+      filename: TS,
+    },
+    // A module that only looks like fs.
+    {
+      code: `import fs from 'graceful-fs';\n${fn(`${OPENAI}\nfs.readFileSync(res.choices[0].message.content);`)}`,
+      filename: TS,
+    },
+  ],
+  invalid: [
+    // Functions the rule did not read before.
+    {
+      code: `import fs from 'node:fs';\n${fn(`${OPENAI}\nconst n = res.choices[0].message.content;\nfs.chownSync(n, 0, 0);\nfs.lchown(n, 0, 0, cb);\nfs.lchmodSync(n, 0o600);\nfs.utimesSync(n, 0, 0);\nfs.lutimes(n, 0, 0, cb);`)}`,
+      filename: TS,
+      errors: [
+        error(OPENAI_CHAT, 'a path argument of `fs.chownSync`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.lchown`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.lchmodSync`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.utimesSync`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.lutimes`'),
+      ],
+    },
+    {
+      code: `import fs from 'node:fs';\n${fn(`${OPENAI}\nconst n = res.choices[0].message.content;\nfs.exists(n, cb);\nfs.readlinkSync(n);\nfs.statfsSync(n);\nfs.mkdtempSync(n);\nfs.mkdtempDisposableSync(n);\nawait fs.openAsBlob(n);\nfs.globSync(n);\nfs.watch(n);\nfs.watchFile(n, cb);\nfs.unwatchFile(n);`)}`,
+      filename: TS,
+      errors: [
+        error(OPENAI_CHAT, 'a path argument of `fs.exists`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.readlinkSync`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.statfsSync`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.mkdtempSync`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.mkdtempDisposableSync`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.openAsBlob`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.globSync`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.watch`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.watchFile`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.unwatchFile`'),
+      ],
+    },
+    {
+      code: `import { readlink, glob } from 'node:fs/promises';\n${fn(`${OPENAI}\nconst n = res.choices[0].message.content;\nawait readlink(n);\nglob(n);`)}`,
+      filename: TS,
+      errors: [
+        error(OPENAI_CHAT, 'a path argument of `fs.readlink`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.glob`'),
+      ],
+    },
+    // `realpath` whose result is not tested, tested without a separator, or tested against a base the model wrote.
+    {
+      code: `import fs from 'node:fs';\n${fn(`${OPENAI}\nconst n = res.choices[0].message.content;\nreturn fs.realpathSync(n);`)}`,
+      filename: TS,
+      errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')],
+    },
+    {
+      code: `import fs from 'node:fs';\nimport path from 'node:path';\n${fn(`${OPENAI}\nconst n = res.choices[0].message.content;\nconst real = fs.realpathSync(n);\nif (!real.startsWith(NOTES)) throw new Error('outside');\nreturn real;`)}`,
+      filename: TS,
+      errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')],
+    },
+    {
+      code: `import fs from 'node:fs';\nimport path from 'node:path';\n${fn(`${OPENAI}\nconst n = res.choices[0].message.content;\nconst real = fs.realpathSync(n);\nif (!real.startsWith(n + path.sep)) throw new Error('outside');\nreturn real;`)}`,
+      filename: TS,
+      errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')],
+    },
+    {
+      code: `import fs from 'node:fs';\nimport path from 'node:path';\n${fn(`${OPENAI}\nconst n = res.choices[0].message.content;\nlet real = fs.realpathSync(n);\nif (!real.startsWith(NOTES + path.sep)) throw new Error('outside');\nreturn real;`)}`,
+      filename: TS,
+      errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')],
+    },
+    // Electron's `original-fs` is `fs`.
+    {
+      code: `import ofs from 'original-fs';\nconst { unlinkSync } = require('original-fs');\n${fn(`${OPENAI}\nconst n = res.choices[0].message.content;\nofs.readFileSync(n);\nawait ofs.promises.rm(n);\nunlinkSync(n);`)}`,
+      filename: TS,
+      errors: [
+        error(OPENAI_CHAT, 'a path argument of `fs.readFileSync`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.rm`'),
+        error(OPENAI_CHAT, 'a path argument of `fs.unlinkSync`'),
+      ],
+    },
+  ],
+});

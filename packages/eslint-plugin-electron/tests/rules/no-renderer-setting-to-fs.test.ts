@@ -481,3 +481,109 @@ ruleTester.run('no-renderer-setting-to-fs', noRendererSettingToFsRule, {
     },
   ],
 });
+
+// One fs table for the three plugins (`@noctcore/eslint-utils`): every fs function that takes a path.
+ruleTester.run('no-renderer-setting-to-fs (shared fs table)', noRendererSettingToFsRule, {
+  valid: [
+    // A function that takes a file descriptor is not a path sink.
+    { code: `${FS}function f() {\n  const n = store.get('x');\n  fs.fstatSync(n);\n  fs.closeSync(n);\n}`, filename: MAIN, options: STORE },
+    // Not a path argument: the owner and the times.
+    { code: `${FS}function f() {\n  const n = store.get('x');\n  fs.chownSync(FILE, n, n);\n  fs.utimesSync(FILE, n, n);\n}`, filename: MAIN, options: STORE },
+    // `path.basename` contains a value for a new sink that acts on a file.
+    {
+      code: `${FS}function f() {\n  const name = path.basename(store.get('x'));\n  fs.readlinkSync(path.join(BASE, name));\n  fs.utimesSync(path.join(BASE, name), 0, 0);\n}`,
+      filename: MAIN,
+      options: STORE,
+    },
+    // `realpath` whose result is tested against a fixed base is the check itself.
+    {
+      code: `${FS}function f() {\n  const real = fs.realpathSync(path.resolve(BASE, store.get('x')));\n  if (!real.startsWith(BASE + path.sep)) throw new Error('outside');\n  return real;\n}`,
+      filename: MAIN,
+      options: STORE,
+    },
+    {
+      code: `${FS}async function f() {\n  const real = await fs.promises.realpath(path.resolve(BASE, store.get('x')));\n  const rel = path.relative(BASE, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;\n  return real;\n}`,
+      filename: MAIN,
+      options: STORE,
+    },
+    // A contained path reaching a new sink.
+    {
+      code: `${FS}function f() {\n  const full = path.resolve(BASE, store.get('x'));\n  if (!full.startsWith(BASE + path.sep)) return;\n  fs.chownSync(full, 0, 0);\n  fs.watch(full);\n}`,
+      filename: MAIN,
+      options: STORE,
+    },
+  ],
+  invalid: [
+    {
+      code: `${FS}function f() {\n  const n = store.get('x');\n  fs.chownSync(n, 0, 0);\n  fs.lchown(n, 0, 0, cb);\n  fs.lchmodSync(n, 0o600);\n  fs.utimesSync(n, 0, 0);\n  fs.lutimes(n, 0, 0, cb);\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [
+        { messageId: 'settingToFs', data: { source: "store.get('x')", sink: 'a path argument of `fs.chownSync`' } },
+        { messageId: 'settingToFs', data: { source: "store.get('x')", sink: 'a path argument of `fs.lchown`' } },
+        { messageId: 'settingToFs', data: { source: "store.get('x')", sink: 'a path argument of `fs.lchmodSync`' } },
+        { messageId: 'settingToFs', data: { source: "store.get('x')", sink: 'a path argument of `fs.utimesSync`' } },
+        { messageId: 'settingToFs', data: { source: "store.get('x')", sink: 'a path argument of `fs.lutimes`' } },
+      ],
+    },
+    {
+      code: `${FS}async function f() {\n  const n = store.get('x');\n  fs.exists(n, cb);\n  fs.readlinkSync(n);\n  fs.statfsSync(n);\n  fs.mkdtempSync(n);\n  fs.mkdtempDisposableSync(n);\n  await fs.openAsBlob(n);\n  fs.globSync(n);\n  fs.watch(n);\n  fs.watchFile(n, cb);\n  fs.unwatchFile(n);\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [
+        'exists',
+        'readlinkSync',
+        'statfsSync',
+        'mkdtempSync',
+        'mkdtempDisposableSync',
+        'openAsBlob',
+        'globSync',
+        'watch',
+        'watchFile',
+        'unwatchFile',
+      ].map((method) => ({
+        messageId: 'settingToFs' as const,
+        data: { source: "store.get('x')", sink: `a path argument of \`fs.${method}\`` },
+      })),
+    },
+    {
+      code: `import ofs from 'original-fs';\nimport { readlink } from 'node:fs/promises';\nasync function f() {\n  const n = store.get('x');\n  ofs.statfsSync(n);\n  await readlink(n);\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR, ERROR],
+    },
+    // Changing the owner or the mode of `..` or the base itself does damage: `path.basename` is not containment there.
+    {
+      code: `${FS}function f() {\n  const name = path.basename(store.get('x'));\n  fs.chownSync(path.join(BASE, name), 0, 0);\n  fs.lchownSync(path.join(BASE, name), 0, 0);\n  fs.lchmodSync(path.join(BASE, name), 0o777);\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR, ERROR, ERROR],
+    },
+    // `realpath` whose result is not tested, tested without a separator, tested against a base the renderer wrote, or kept in a `let`.
+    { code: `${FS}function f() {\n  return fs.realpathSync(store.get('x'));\n}`, filename: MAIN, options: STORE, errors: [ERROR] },
+    {
+      code: `${FS}function f() {\n  const real = fs.realpathSync(store.get('x'));\n  if (!real.startsWith(BASE)) throw new Error('outside');\n  return real;\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: `${FS}function f() {\n  const base = store.get('base');\n  const real = fs.realpathSync(store.get('x'));\n  if (!real.startsWith(base + path.sep)) throw new Error('outside');\n  return real;\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: `${FS}function f() {\n  let real = fs.realpathSync(store.get('x'));\n  if (!real.startsWith(BASE + path.sep)) throw new Error('outside');\n  return real;\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: `${FS}function f() {\n  const real = fs.realpathSync(store.get('x'));\n  const check = () => { if (!real.startsWith(BASE + path.sep)) throw new Error('outside'); };\n  return real;\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+  ],
+});

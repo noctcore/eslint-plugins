@@ -1360,3 +1360,41 @@ ruleTester.run('require-path-containment', requirePathContainmentRule, {
     },
   ],
 });
+
+// One fs table for the three plugins (`@noctcore/eslint-utils`): Electron's `original-fs` and the disposable temp dir.
+ruleTester.run('require-path-containment (shared fs table)', requirePathContainmentRule, {
+  valid: [
+    // A module that is not an fs module is not read.
+    { code: "import ofs from 'graceful-fs';\napp.get('/f', (req, res) => { ofs.readFileSync(req.query.p); });" },
+    // A function that takes a file descriptor is not a path sink.
+    { code: "import ofs from 'original-fs';\napp.get('/f', (req, res) => { ofs.fstatSync(req.query.fd); ofs.closeSync(req.query.fd); });" },
+    // Contained before the call, like any fs module.
+    {
+      code: "import ofs from 'original-fs';\nimport path from 'node:path';\napp.get('/f', (req, res) => {\n  const full = path.resolve(BASE, req.query.p);\n  if (!full.startsWith(BASE + path.sep)) return res.end();\n  res.send(ofs.readFileSync(full));\n});",
+    },
+  ],
+  invalid: [
+    {
+      code: "import ofs from 'original-fs';\napp.get('/f', (req, res) => { res.send(ofs.readFileSync(req.query.p)); });",
+      errors: [{ messageId: 'unguardedFsPath', data: { source: 'req.query.p', method: 'readFileSync' } }],
+    },
+    {
+      code: "const { promises: ofsp, rmSync } = require('original-fs');\napp.get('/f', async (req, res) => { await ofsp.unlink(req.query.p); rmSync(req.body.dir); });",
+      errors: [
+        { messageId: 'unguardedFsPath', data: { source: 'req.query.p', method: 'unlink' } },
+        { messageId: 'unguardedFsPath', data: { source: 'req.body.dir', method: 'rmSync' } },
+      ],
+    },
+    {
+      code: "import { copyFile as cp2 } from 'original-fs';\napp.get('/f', (req, res) => { cp2(SRC, req.query.to, done); });",
+      errors: [{ messageId: 'unguardedFsPath', data: { source: 'req.query.to', method: 'copyFile' } }],
+    },
+    {
+      code: "import fs from 'node:fs';\nimport { mkdtempDisposable } from 'node:fs/promises';\napp.get('/f', async (req, res) => { fs.mkdtempDisposableSync(req.query.prefix); await mkdtempDisposable(req.query.other); });",
+      errors: [
+        { messageId: 'unguardedFsPath', data: { source: 'req.query.prefix', method: 'mkdtempDisposableSync' } },
+        { messageId: 'unguardedFsPath', data: { source: 'req.query.other', method: 'mkdtempDisposable' } },
+      ],
+    },
+  ],
+});
