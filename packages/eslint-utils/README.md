@@ -71,6 +71,10 @@ Path containment:
   `containmentGuard`, `failsOutside`, `holdsInside`, `isStartsWithBase`, `endsInSeparator`,
   `isBroadBase` (`'/'`, `''`, `'.'`, `path.sep`, `process.cwd()` and `path.resolve()` are not
   bases), `isProcessCwd` and `singleInitializer`.
+- `isContainmentTestedResult(call, context)`: true when the result of a call is kept in a `const`
+  and a containment test of that binding decides a later read of it or exits the function
+  (`const real = fs.realpathSync(full); if (!real.startsWith(base + sep)) throw ...`). Such a
+  `realpath` call is the check against symbolic links, not a use of the path.
 
 Filesystem sinks:
 

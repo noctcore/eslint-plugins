@@ -62,6 +62,7 @@ const ROWS: readonly Row[] = [
   ['lutimes', ALL, ONE],
   ['mkdir', ALL, ONE],
   ['mkdtemp', ALL, ONE],
+  ['mkdtempDisposable', 'sp', ONE],
   ['open', ALL, ONE],
   ['openAsBlob', 'c', ONE],
   ['opendir', ALL, ONE, true],

@@ -52,6 +52,7 @@ export {
   isAssertedBefore,
   isBroadBase,
   isContainedBefore,
+  isContainmentTestedResult,
   isExitGuard,
   isGuardedByBranchBefore,
   isGuardedByLogicalBefore,

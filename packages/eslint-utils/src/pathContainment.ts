@@ -1,6 +1,6 @@
 import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
-import { isFunctionNode } from './ast';
+import { isFunctionNode, walkSome } from './ast';
 
 /*
  * Path containment tests, shared by the rules that accept a checked path:
@@ -63,6 +63,22 @@ function peel(node: TSESTree.Node): TSESTree.Node {
     } else {
       return current;
     }
+  }
+}
+
+/** One step of {@link peel}: the value a wrapper node keeps, or the node itself when it is not a wrapper. */
+function peelOnce(node: TSESTree.Node): TSESTree.Node {
+  switch (node.type) {
+    case AST_NODE_TYPES.TSAsExpression:
+    case AST_NODE_TYPES.TSSatisfiesExpression:
+    case AST_NODE_TYPES.TSNonNullExpression:
+    case AST_NODE_TYPES.TSTypeAssertion:
+    case AST_NODE_TYPES.ChainExpression:
+      return node.expression;
+    case AST_NODE_TYPES.AwaitExpression:
+      return node.argument;
+    default:
+      return node;
   }
 }
 
@@ -715,5 +731,67 @@ export function isAssertedBefore(sink: TSESTree.Node, context: PathContainmentCo
 export function isContainedBefore(sink: TSESTree.Node, context: PathContainmentContext): boolean {
   return (
     isGuardedByBranchBefore(sink, containmentGuard(context), context.sourceCode) || isAssertedBefore(sink, context)
+  );
+}
+
+/**
+ * True when the result of `call` is kept in a `const` and a containment test
+ * of that binding decides something: a later read of it runs only when the
+ * test passed, or an `if` after the call, in the same function, exits when
+ * the result is outside the base. This is how a path is checked against
+ * symbolic links (`const real = fs.realpathSync(full); if (!real.startsWith(base + sep)) throw ...`):
+ * such a `realpath` call is the check, not a use of the path. A result that
+ * is not stored this way, or is never tested, gives false.
+ */
+export function isContainmentTestedResult(
+  call: TSESTree.CallExpression,
+  context: Omit<PathContainmentContext, 'holdsResolved'>,
+): boolean {
+  const { sourceCode } = context;
+  // The call as its value is stored: through `await`, type wrappers and optional chains.
+  let value: TSESTree.Node = call;
+  for (
+    let parent: TSESTree.Node | undefined = value.parent;
+    parent != null && parent !== peelOnce(parent);
+    parent = value.parent
+  ) {
+    value = parent;
+  }
+  const declarator = value.parent;
+  if (
+    declarator?.type !== AST_NODE_TYPES.VariableDeclarator ||
+    declarator.init !== value ||
+    declarator.id.type !== AST_NODE_TYPES.Identifier ||
+    declarator.parent.kind !== 'const'
+  ) {
+    return false;
+  }
+  const variable = sourceCode.getDeclaredVariables(declarator)[0];
+  if (variable === undefined) {
+    return false;
+  }
+  const tested: PathContainmentContext = {
+    ...context,
+    holdsResolved: (node) => {
+      const inner = peel(node);
+      return (
+        inner.type === AST_NODE_TYPES.Identifier &&
+        ASTUtils.findVariable(sourceCode.getScope(inner), inner) === variable
+      );
+    },
+  };
+  if (variable.references.some((reference) => reference.isRead() && isContainedBefore(reference.identifier, tested))) {
+    return true;
+  }
+  const owner = functionOf(call);
+  const guard = containmentGuard(tested);
+  return walkSome(
+    owner ?? sourceCode.ast,
+    sourceCode.visitorKeys,
+    (candidate) =>
+      candidate.type === AST_NODE_TYPES.IfStatement &&
+      candidate.range[0] > call.range[1] &&
+      functionOf(candidate) === owner &&
+      isExitGuard(candidate, guard, sourceCode),
   );
 }
