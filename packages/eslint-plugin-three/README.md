@@ -46,9 +46,12 @@ export default [
 
 ## Opt-in rules
 
-Two rules are left out of `recommended` because the right answer depends on the project: whether a
-slow software renderer is better than a fallback page, and how large a shadow map your target
-devices can afford.
+Five rules are left out of `recommended`. Two depend on the project: whether a slow software
+renderer is better than a fallback page, and how large a shadow map your target devices can
+afford. Two report an API that three.js has deprecated but still runs, and only from the release
+that deprecated it; they read the `three` version from the nearest `package.json` (or
+`node_modules`) and report nothing when they cannot. One is advice about frustum culling that the
+rule cannot prove.
 
 ```js
 // eslint.config.js
@@ -60,6 +63,12 @@ export default [
     rules: {
       'noctcore-three/capability-probe-performance-caveat': 'error',
       'noctcore-three/shadow-map-size-cap': ['error', { maxMapSize: 2048 }],
+      // On three.js r182 or later: PCFSoftShadowMap, and <Canvas shadows> on React Three Fiber below 10.
+      'noctcore-three/explicit-shadow-map-type': 'error',
+      // On three.js r183 or later: new Clock().
+      'noctcore-three/no-deprecated-clock': 'error',
+      // setMatrixAt() in a frame loop with no computeBoundingSphere() or frustumCulled in the file.
+      'noctcore-three/instanced-mesh-bounding-sphere': 'error',
     },
   },
 ];
