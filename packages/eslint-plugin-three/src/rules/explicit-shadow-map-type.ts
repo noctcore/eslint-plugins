@@ -3,7 +3,7 @@ import { AST_NODE_TYPES, type TSESTree } from '@noctcore/eslint-utils';
 import { createRule } from '../createRule';
 import { allowInSchema, resolveVariable, skipFile, unwrap } from '../utils/ast';
 import { extraModulesSchema, fiberLocal, readThreeImports } from '../utils/imports';
-import { fiberMajor, threeRevision, threeVersionSchema } from '../utils/version';
+import { fiberBelow, threeRevision, threeVersionSchema } from '../utils/version';
 
 const RULE_NAME = 'explicit-shadow-map-type';
 
@@ -18,34 +18,58 @@ export interface ExplicitShadowMapTypeOptions {
 }
 
 type RuleOptions = [ExplicitShadowMapTypeOptions];
-type MessageIds = 'deprecatedType' | 'canvasShadows';
+type MessageIds = 'deprecatedType' | 'removedType' | 'canvasShadows';
 
 /*
  * three.js r182 made `PCFShadowMap` filter softly and deprecated
  * `PCFSoftShadowMap` for `WebGLRenderer` (migration guide, 181 to 182). From
- * r183 the renderer logs "PCFSoftShadowMap has been deprecated. Using
- * PCFShadowMap instead." and swaps the type; r186 removed it from
- * `WebGPURenderer` as well and marked the constant `@deprecated`.
+ * r183 that renderer logs "PCFSoftShadowMap has been deprecated. Using
+ * PCFShadowMap instead." and swaps the type. `WebGPURenderer` kept its own
+ * soft filter until r186 (migration guide, 185 to 186), which removed it,
+ * warns the same way and marked the constant `@deprecated`.
+ *
+ * So the release that matters depends on the renderer, which the rule reads
+ * from the file's imports: a file that imports `three/webgpu` or `three/tsl`,
+ * or one of `extraModules` (a re-export that may be either build), is gated on
+ * r186; every other file on r182.
  *
  * React Three Fiber up to 9.x maps `<Canvas shadows>` (and `shadows={true}`,
- * `shadows="soft"`) to `PCFSoftShadowMap`, so on r182 or later the shortest
- * way to turn shadows on asks for the deprecated type. Its 10.0 prereleases
- * map all three to `PCFShadowMap`, so there the shorthand is fine.
+ * `shadows="soft"`) to `PCFSoftShadowMap`, so there the shortest way to turn
+ * shadows on asks for the deprecated type. Its 10.0 prereleases map all three
+ * to `PCFShadowMap`, so there the shorthand is fine.
  *
- * Reported on three r182 or later:
+ * Reported from the file's release on:
  * - every use of `PCFSoftShadowMap` imported from three.js;
- * - `<Canvas shadows>`, `shadows={true}` and `shadows="soft"`, on React Three
- *   Fiber below 10.
+ * - `<Canvas shadows>`, `shadows={true}` and `shadows="soft"`, when the
+ *   project is known to run React Three Fiber below 10.
  *
  * Both versions come from an option or from disk (`utils/version.ts`). When
- * the three.js version is unknown nothing is reported, and when the React
- * Three Fiber version is unknown the Canvas shapes are not.
+ * the three.js version is unknown nothing is reported, and when React Three
+ * Fiber is not known to be below 10 the Canvas shapes are not.
  */
 
-/** The three.js revision that deprecated `PCFSoftShadowMap`. */
+/** The three.js revision that deprecated `PCFSoftShadowMap` for `WebGLRenderer`. */
 const DEPRECATED_SINCE = 182;
+/** The three.js revision that removed it from `WebGPURenderer`. */
+const REMOVED_FROM_WEBGPU_IN = 186;
 /** The first React Three Fiber major whose `shadows` shorthand maps to `PCFShadowMap`. */
 const FIBER_FIXED_IN = 10;
+
+/** Entry points of the WebGPU build: a file that imports one renders through `WebGPURenderer`. */
+const WEBGPU_MODULES = ['three/webgpu', 'three/tsl'];
+
+function matchesModule(source: string, module: string): boolean {
+  return source === module || source.startsWith(`${module}/`);
+}
+
+/** True when the file imports the WebGPU build, or a module that may re-export it. */
+function mayUseWebGpu(program: TSESTree.Program, extraModules: readonly string[]): boolean {
+  return program.body.some(
+    (statement) =>
+      statement.type === AST_NODE_TYPES.ImportDeclaration &&
+      [...WEBGPU_MODULES, ...extraModules].some((module) => matchesModule(statement.source.value, module)),
+  );
+}
 
 const DEPRECATED = 'PCFSoftShadowMap';
 
@@ -77,7 +101,7 @@ export const explicitShadowMapTypeRule = createRule<RuleOptions, MessageIds>({
     type: 'problem',
     docs: {
       description:
-        'Disallow the deprecated `PCFSoftShadowMap`, named directly or selected through R3F `<Canvas shadows>`, on three.js r182 or later.',
+        'Disallow the deprecated `PCFSoftShadowMap`, named directly or selected through R3F `<Canvas shadows>`, from the three.js release that deprecated it (r182, or r186 for the WebGPU build).',
     },
     schema: [
       {
@@ -91,7 +115,7 @@ export const explicitShadowMapTypeRule = createRule<RuleOptions, MessageIds>({
             type: 'integer',
             minimum: 1,
             description:
-              'The React Three Fiber major the project uses (`9` for 9.x). Overrides the version read from disk: the lowest version of the `@react-three/fiber` range in the nearest `package.json` that declares it, else the installed copy. Unset by default; when no version can be read `<Canvas shadows>` is not reported.',
+              'The React Three Fiber major the project uses (`9` for 9.x). Overrides what is read from disk: the `@react-three/fiber` range in the nearest `package.json` that declares it when the whole range is below 10, else the installed copy. Unset by default; when the project is not known to be below 10, `<Canvas shadows>` is not reported.',
           },
         },
       },
@@ -99,22 +123,30 @@ export const explicitShadowMapTypeRule = createRule<RuleOptions, MessageIds>({
     messages: {
       deprecatedType:
         '`PCFSoftShadowMap` is deprecated since three.js r182 (this project is on r{{revision}}), where `PCFShadowMap` filters softly and takes its place. Use `PCFShadowMap`.',
+      removedType:
+        '`PCFSoftShadowMap` was removed from `WebGPURenderer` in three.js r186 (this project is on r{{revision}}), which uses `PCFShadowMap` in its place. Use `PCFShadowMap`.',
       canvasShadows:
-        '`{{written}}` selects `PCFSoftShadowMap` on React Three Fiber {{fiber}}, which three.js deprecated in r182 (this project is on r{{revision}}). Name the type: `shadows="percentage"` is `PCFShadowMap`, which filters softly now.',
+        '`{{written}}` selects `PCFSoftShadowMap` on React Three Fiber below 10, and three.js has deprecated that type (this project is on r{{revision}}). Name the type: `shadows="percentage"` is `PCFShadowMap`, which filters softly now.',
     },
   },
   defaultOptions: [{}],
   create(context, [options]) {
     if (skipFile(context, options)) return {};
     const revision = threeRevision(context, options.threeVersion);
-    if (revision === null || revision < DEPRECATED_SINCE) return {};
-    const imports = readThreeImports(context.sourceCode.ast, options.extraModules);
+    if (revision === null) return {};
+    const program = context.sourceCode.ast;
+    const webGpu = mayUseWebGpu(program, options.extraModules ?? []);
+    if (revision < (webGpu ? REMOVED_FROM_WEBGPU_IN : DEPRECATED_SINCE)) return {};
+    const imports = readThreeImports(program, options.extraModules);
 
-    const fiber = fiberMajor(context, options.fiberVersion);
-    const canvas = fiber !== null && fiber < FIBER_FIXED_IN ? fiberLocal(imports, 'Canvas') : null;
+    const canvas = fiberBelow(context, options.fiberVersion, FIBER_FIXED_IN) ? fiberLocal(imports, 'Canvas') : null;
 
     const reportType = (node: TSESTree.Node): void => {
-      context.report({ node, messageId: 'deprecatedType', data: { revision: String(revision) } });
+      context.report({
+        node,
+        messageId: webGpu ? 'removedType' : 'deprecatedType',
+        data: { revision: String(revision) },
+      });
     };
 
     return {
@@ -149,7 +181,7 @@ export const explicitShadowMapTypeRule = createRule<RuleOptions, MessageIds>({
         context.report({
           node,
           messageId: 'canvasShadows',
-          data: { written, fiber: String(fiber), revision: String(revision) },
+          data: { written, revision: String(revision) },
         });
       },
     };

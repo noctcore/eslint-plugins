@@ -50,12 +50,15 @@ renderer.setAnimationLoop((time) => {
 The three.js version is read in this order:
 
 1. the `threeVersion` option, when set;
-2. the `three` range in the nearest `package.json` that declares it, from the linted file's
-   directory up to the workspace root. The lowest version the range allows counts: `^0.183.0` is
-   r183, and `>=0.170.0` is r170 even when r187 is installed, so a library that still supports an
-   older release is not told to drop an API that release needs;
-3. the installed `node_modules/three/package.json` on the same walk, when no manifest declares a
-   range the rule can read (a `catalog:` or `workspace:` protocol, a tag such as `latest`, a URL).
+2. the `three` range in the nearest `package.json` that declares it. The lowest version the range
+   allows counts: `^0.183.0` is r183, and `>=0.170.0` is r170 even when r187 is installed, so a
+   library that still supports an older release is not told to drop an API that release needs;
+3. the installed `node_modules/three/package.json`, when no manifest declares a range the rule can
+   read (a `catalog:` or `workspace:` protocol, a tag such as `latest`, a URL).
+
+The lookup walks from the linted file's directory up to the workspace root (the directory with a
+lockfile or `.git`). Without a workspace root it stops at the first directory that has a
+`package.json`.
 
 ```tsx bad filename=src/Spin.tsx options={"threeVersion":187}
 import * as THREE from 'three';
