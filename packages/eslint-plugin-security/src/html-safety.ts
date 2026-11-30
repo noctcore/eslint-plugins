@@ -142,6 +142,50 @@ const GLOBAL_ENCODERS: Readonly<Record<string, Encoding>> = {
   escape: 'url-escape',
 };
 
+/** Global functions that turn escapes back into the characters they stand for, called by name and not shadowed. */
+const GLOBAL_DECODERS: ReadonlySet<string> = new Set(['decodeURIComponent', 'decodeURI', 'unescape', 'atob']);
+
+interface DecoderSpec {
+  /** True when the default export (or the `require` result) is the decoder. */
+  readonly callable?: boolean;
+  /** Exports that decode, also reached as methods of the default export or namespace. */
+  readonly named: ReadonlySet<string>;
+}
+
+const UNESCAPE: DecoderSpec = { named: new Set(['unescape']) };
+const UNESCAPE_DEFAULT: DecoderSpec = { callable: true, named: new Set() };
+
+/** Functions that turn character references back into characters, by import source. */
+const DECODERS: Readonly<Record<string, DecoderSpec>> = {
+  he: { named: new Set(['decode', 'unescape']) },
+  entities: {
+    named: new Set([
+      'decode',
+      'decodeStrict',
+      'decodeHTML',
+      'decodeHTMLStrict',
+      'decodeHTMLAttribute',
+      'decodeHTML4',
+      'decodeHTML4Strict',
+      'decodeHTML5',
+      'decodeHTML5Strict',
+      'decodeXML',
+      'decodeXMLStrict',
+    ]),
+  },
+  'html-entities': { named: new Set(['decode', 'decodeEntity']) },
+  'html-escaper': UNESCAPE,
+  'escape-goat': { named: new Set(['htmlUnescape']) },
+  lodash: UNESCAPE,
+  'lodash-es': UNESCAPE,
+  underscore: UNESCAPE,
+  validator: UNESCAPE,
+  'lodash.unescape': UNESCAPE_DEFAULT,
+  'lodash/unescape': UNESCAPE_DEFAULT,
+  'lodash-es/unescape': UNESCAPE_DEFAULT,
+  'validator/lib/unescape': UNESCAPE_DEFAULT,
+};
+
 /** Tags that let script or a new document in when a sanitizer allows them. */
 const DANGEROUS_TAGS: ReadonlySet<string> = new Set([
   'script',
@@ -548,7 +592,7 @@ export class HtmlSafety {
   private readonly reactCache = new Map<TSESTree.Node, boolean>();
 
   constructor(
-    private readonly sourceCode: SourceCode,
+    readonly sourceCode: SourceCode,
     private readonly options: HtmlSafetyOptions,
   ) {}
 
@@ -902,6 +946,62 @@ export class HtmlSafety {
         def.node.id.type === AST_NODE_TYPES.Identifier
       );
     });
+  }
+
+  /**
+   * True when `callee` names a function that decodes what it is given: a
+   * global decoder (`decodeURIComponent`, `decodeURI`, `unescape`, `atob`,
+   * also as a member of the global object), or a decoding export of a module
+   * in `DECODERS`, reached by its import, a `require`, a member of the module
+   * or a `const` bound to one of those.
+   */
+  decodes(callee: TSESTree.Node, depth = 0): boolean {
+    const inner = unwrap(callee);
+    if (inner.type === AST_NODE_TYPES.Identifier) {
+      if (GLOBAL_DECODERS.has(inner.name) && this.isGlobal(inner, inner.name)) {
+        return true;
+      }
+      const binding = this.moduleOf(inner);
+      if (binding !== null) {
+        const spec = DECODERS[binding.module];
+        return binding.imported === '*' || binding.imported === 'default'
+          ? spec?.callable === true
+          : spec?.named.has(binding.imported) === true;
+      }
+      const init = this.constInit(inner);
+      return init !== null && depth < MAX_DEPTH && this.decodes(init, depth + 1);
+    }
+    if (inner.type === AST_NODE_TYPES.CallExpression) {
+      // `require('lodash.unescape')(markup)`
+      const module = this.requiredModule(inner);
+      return module !== null && DECODERS[module]?.callable === true;
+    }
+    if (inner.type !== AST_NODE_TYPES.MemberExpression) {
+      return false;
+    }
+    const method = propertyName(inner);
+    const object = unwrap(inner.object);
+    if (method === null) {
+      return false;
+    }
+    if (GLOBAL_DECODERS.has(method) && GLOBAL_OBJECTS.some((name) => this.isGlobal(object, name))) {
+      return true;
+    }
+    const binding = this.moduleOf(object);
+    const module =
+      binding !== null && (binding.imported === '*' || binding.imported === 'default') ? binding.module : this.requiredModule(object);
+    return module !== null && DECODERS[module]?.named.has(method) === true;
+  }
+
+  /** The module an inline `require('name')` call loads, else null. */
+  private requiredModule(node: TSESTree.Node): string | null {
+    const [source] = node.type === AST_NODE_TYPES.CallExpression ? node.arguments : [];
+    return node.type === AST_NODE_TYPES.CallExpression &&
+      node.arguments.length === 1 &&
+      source !== undefined &&
+      this.isGlobal(unwrap(node.callee), 'require')
+      ? staticString(source)
+      : null;
   }
 
   /** True for a server render of React (`renderToString(<Page />)`), whose result is always markup. */
@@ -1720,7 +1820,7 @@ export class HtmlSafety {
   /* ---- constants and guards ------------------------------------------ */
 
   /** True when the value is a member of request input, directly or through `const` bindings. */
-  private isRequestInput(node: TSESTree.Node, depth = 0): boolean {
+  isRequestInput(node: TSESTree.Node, depth = 0): boolean {
     if (depth > MAX_DEPTH) {
       return true;
     }

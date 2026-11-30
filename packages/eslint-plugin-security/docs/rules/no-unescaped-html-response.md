@@ -104,6 +104,37 @@ must be safe in a tag; and the call itself is reported where it lands when nothi
 string method called on markup returns markup, so it counts with no author tag around it. An
 escaping module (common-tags `safeHtml` included) is judged as a value.
 
+Two kinds of call count with no author tag around them too, so they are reported even as the whole
+body (`res.send(he.decode(page))`), when an argument is markup built in this file: written in
+place, held in a `const`, or moved from one of those through a property or element of a literal
+(`holder.value`, `items[0]`), a destructuring, a spread of an array literal, a TypeScript cast,
+`await Promise.resolve(page)`, a callback run in place, a `let` assigned once or a function of this
+file that returns its parameter.
+
+- **A decoder**, which turns the escaped text in the markup back into markup: the global
+  `decodeURIComponent`, `decodeURI`, `unescape` and `atob` (when nothing shadows them, also as a
+  member of `globalThis`, `window`, `self` or `global`), and by their import or `require` (under any
+  local name, also as a `const` bound to one) `he` `decode` / `unescape`, the `entities` decoders
+  (`decode`, `decodeStrict`, `decodeHTML`, `decodeHTMLStrict`, `decodeHTMLAttribute`,
+  `decodeHTML4`, `decodeHTML4Strict`, `decodeHTML5`, `decodeHTML5Strict`, `decodeXML`,
+  `decodeXMLStrict`), html-entities `decode` / `decodeEntity`, `unescape` of lodash, lodash-es,
+  underscore, validator and html-escaper (`lodash.unescape`, `lodash/unescape`,
+  `lodash-es/unescape` and `validator/lib/unescape` as the whole module), and escape-goat
+  `htmlUnescape`.
+- **A function read from the request**, which may return anything: a member of `req`, `request` or
+  `ctx` under `query`, `params`, `body`, `headers`, `cookies`, `files` or `file`
+  (`req.query.render(page)`, `req.body.fn(page)`), a Nest `@Body()` / `@Query()` / `@Param()` /
+  `@Headers()` parameter or a member of one, or a `const` bound to one of these.
+
+An unsafe value in the markup is reported as before; when there is none, the call is. Other values
+given to these two kinds of call (an options object) are not judged. A decoder given no markup
+(`res.send(he.decode(q))`, `res.send(unescape(escapeHtml(q)))`) is a body with no author markup,
+which the rule does not flag; inside markup it is reported like any unescaped value
+(`` `<p>${he.decode(q)}</p>` ``). Decode first and escape the result instead:
+`` `<p>${escapeHtml(he.decode(q))}</p>` ``. Any other call from elsewhere that is the whole body
+(``res.send(layout(`<h1>${escapeHtml(q)}</h1>`))``) is not reported itself: only the values in the
+markup it is given are judged.
+
 ```ts bad
 export function report(res, rows) {
   let html = '<ul>';

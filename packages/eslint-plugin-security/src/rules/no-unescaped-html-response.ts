@@ -23,6 +23,7 @@ import {
   staticString,
   unwrap,
 } from '../html-safety';
+import { callArguments, flowSteps } from '../value-flow';
 
 const RULE_NAME = 'no-unescaped-html-response';
 
@@ -654,6 +655,22 @@ class HtmlBuilder {
   }
 
   /**
+   * The markup an argument holds: the argument itself when it builds markup,
+   * else the first value it was moved from that does (`holder.value`, the
+   * parameter of a callback run in place, `await Promise.resolve(page)`: the
+   * moves of `../value-flow`, read loosely, since finding markup only adds a
+   * report). Null when none is found.
+   */
+  private markupMoved(node: TSESTree.Node): TSESTree.Node | null {
+    for (const step of flowSteps(node, this.sink, this.judge.sourceCode, 'taint')) {
+      if (this.carriesMarkup(step.node)) {
+        return step.node;
+      }
+    }
+    return null;
+  }
+
+  /**
    * A constant template filled by `.replace` / `.replaceAll` calls
    * (`tpl.replace('{{name}}', q)`), split at each placeholder a string or a
    * plain regex pattern matches: the first one, or all for a global replace.
@@ -954,11 +971,22 @@ class HtmlBuilder {
       }
       return result;
     }
+    const args = call.arguments.map((arg) => (arg.type === AST_NODE_TYPES.SpreadElement ? arg.argument : arg));
+    // A decoder turns the escaped text in the markup it is given back into markup, and a function
+    // the request supplies may return anything: the call counts with no author tag around it.
+    if (this.judge.decodes(callee) || this.judge.isRequestInput(callee)) {
+      const given = callArguments(call.arguments, this.judge.sourceCode).flatMap((arg) => {
+        const markup = arg.type === AST_NODE_TYPES.SpreadElement ? null : this.markupMoved(arg);
+        return markup === null ? [] : [markup];
+      });
+      if (given.length > 0) {
+        return this.opaque(call, given, [], states, depth, true);
+      }
+    }
     // An escaper or sanitizer is judged as a value.
     if (this.judge.encoderOf(call) !== null || this.judge.isEscapingModule(callee)) {
       return this.dynamic(call, states);
     }
-    const args = call.arguments.map((arg) => (arg.type === AST_NODE_TYPES.SpreadElement ? arg.argument : arg));
     // A method called on markup (`page.slice(9)`, `page.padStart(n, x)`) returns text cut,
     // padded or rewritten from it, which the rule does not follow.
     if (callee.type === AST_NODE_TYPES.MemberExpression && this.carriesMarkup(callee.object)) {
