@@ -95,13 +95,15 @@ outside the base directory.
 
 The path argument of an `fs` call is followed back through the function: `readFile`,
 `writeFile`, `appendFile`, `unlink`, `rm`, `rmdir`, `mkdir`, `mkdtemp`, `readdir`, `stat`,
-`lstat`, `statfs`, `exists`, `open`, `openAsBlob`, `opendir`, `access`, `truncate`, `chmod`,
-`lchmod`, `chown`, `lchown`, `utimes`, `lutimes`, `createReadStream`, `createWriteStream`,
-`readlink`, `realpath`, `watch`, `watchFile`, `unwatchFile`, `glob` and their `Sync` forms, both
-paths of `copyFile`, `cp`, `rename`, `link` and `symlink`, and Express `res.sendFile` /
-`res.download`. The fs module is recognised as `fs`, `fsp`, `fsPromises`, `fs.promises`, and a
+`mkdtempDisposable`, `lstat`, `statfs`, `exists`, `open`, `openAsBlob`, `opendir`, `access`,
+`truncate`, `chmod`, `lchmod`, `chown`, `lchown`, `utimes`, `lutimes`, `createReadStream`,
+`createWriteStream`, `readlink`, `realpath`, `watch`, `watchFile`, `unwatchFile`, `glob` and their
+`Sync` forms, both paths of `copyFile`, `cp`, `rename`, `link` and `symlink`, and Express
+`res.sendFile` / `res.download`. The fs functions are one table shared with
+`llm/no-llm-output-to-sink` and `electron/no-renderer-setting-to-fs`, so the three rules read the
+same ones. The fs module is recognised as `fs`, `fsp`, `fsPromises`, `fs.promises`, and a
 static import, `require`, dynamic `import()` (awaited or not) or `import fs = require(...)` of
-`fs`, `node:fs`, `fs/promises` or `node:fs/promises` under any name, also inside a function
+`fs`, `node:fs`, `fs/promises`, `node:fs/promises` or Electron's `original-fs` under any name, also inside a function
 (`const { readFile } = await import('node:fs')`), with aliases (`const p = fs.promises`,
 `const { unlink } = p`), named imports, a nested destructure
 (`const { promises: { readFile } } = require('fs')`), type wrappers (`(fs as any).readFileSync`)

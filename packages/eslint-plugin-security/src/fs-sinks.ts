@@ -9,7 +9,8 @@ import {
 /*
  * How a file names the `path` and `fs` modules, and which calls take a
  * filesystem path. Without type information a module is known by how it was
- * loaded: a static import, `require`, a dynamic `import()` (awaited or not),
+ * loaded (`fs`, `node:fs`, `fs/promises`, `node:fs/promises`, Electron's
+ * `original-fs`, `fs-extra`): a static import, `require`, a dynamic `import()` (awaited or not),
  * `import x = require(...)`, or an alias of one of those
  * (`const p = fs.promises`, `const { readFile } = fs`). Bindings made inside a
  * function count too (`const { readFile } = await import('node:fs')` in a
@@ -24,12 +25,7 @@ import {
 const PATH_MODULES: ReadonlySet<string> = new Set(['path', 'node:path']);
 /** `fs-extra` re-exports `fs` and adds path functions of its own (below). */
 const FS_EXTRA_MODULES: readonly string[] = ['fs-extra', 'fs-extra/esm'];
-/** Electron's unpatched `fs`, which this rule does not read. */
-const UNREAD_FS_MODULES: ReadonlySet<string> = new Set(['original-fs']);
-const FS_MODULES: ReadonlySet<string> = new Set([
-  ...[...FS_MODULE_SPECIFIERS.keys()].filter((specifier) => !UNREAD_FS_MODULES.has(specifier)),
-  ...FS_EXTRA_MODULES,
-]);
+const FS_MODULES: ReadonlySet<string> = new Set([...FS_MODULE_SPECIFIERS.keys(), ...FS_EXTRA_MODULES]);
 /** Receivers that are the fs module by convention, when no import says so. */
 const CONVENTIONAL_FS: readonly string[] = ['fs', 'fsp', 'fsPromises'];
 /** Path functions this rule reads by name. */
