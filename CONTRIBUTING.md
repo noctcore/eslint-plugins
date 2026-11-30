@@ -210,7 +210,10 @@ What the checks enforce, and where:
 A rule that reads the disk (a sibling file, a folder listing) runs its examples against a real
 folder: `fixture=<dir>` lints the example as `packages/<pkg>/tests/fixtures/<dir>/<filename>`, with
 that folder as the working directory. Put the fixture folders under `tests/fixtures/docs/`, one
-per state the page describes (a bad folder and a fixed folder), and keep them minimal.
+per state the page describes (a bad folder and a fixed folder), and keep them minimal. A fixture is
+a folder below `tests/fixtures` and the example's file sits inside it: `..`, an absolute path, an
+empty `fixture=` or a link that leads out of the fixtures fails the doc test, and so does an empty
+`message=`.
 
 Keep every true fact a page had when you move it to the template: restructure, do not drop. A
 `prose` fence with a reason stays the exception for what genuinely cannot run.
