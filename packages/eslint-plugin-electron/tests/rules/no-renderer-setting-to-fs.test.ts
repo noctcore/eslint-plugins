@@ -543,7 +543,10 @@ ruleTester.run('no-renderer-setting-to-fs (shared fs table)', noRendererSettingT
         'unwatchFile',
       ].map((method) => ({
         messageId: 'settingToFs' as const,
-        data: { source: "store.get('x')", sink: `a path argument of \`fs.${method}\`` },
+        data: {
+          source: "store.get('x')",
+          sink: `${method.startsWith('mkdtemp') ? 'the prefix argument' : method.startsWith('glob') ? 'the pattern argument' : 'a path argument'} of \`fs.${method}\``,
+        },
       })),
     },
     {
@@ -638,6 +641,50 @@ ruleTester.run('no-renderer-setting-to-fs (containment bases)', noRendererSettin
     },
     {
       code: read(`if (!full.startsWith(\`\${process.cwd()}\` + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+  ],
+});
+
+const real = (body: string): string => `${FS}function f(root) {\n  const file = store.get('x');\n${body}\n  return real;\n}`;
+
+// After review: the base of a tested `realpath` result is read through its bindings, and a write that only looks later counts.
+ruleTester.run('no-renderer-setting-to-fs (bases read through bindings)', noRendererSettingToFsRule, {
+  valid: [
+    // Fixed bases: a global, an import, a const built from fixed parts.
+    { code: real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(BASE + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE },
+    {
+      code: real(`  const base = path.join(DATA, 'avatars');\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(base + path.sep)) throw new Error('x');`),
+      filename: MAIN,
+      options: STORE,
+    },
+    {
+      code: `import { AVATARS } from './dirs';\n${real(`  const real = fs.realpathSync(file);\n  const rel = path.relative(AVATARS, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`)}`,
+      filename: MAIN,
+      options: STORE,
+    },
+  ],
+  invalid: [
+    // A base the renderer picks: derived from the setting by a call, a slice, a member, another setting.
+    { code: real(`  const b = path.dirname(file);\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const b = file.slice(0, 4);\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(path.dirname(file) + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const b = store.get('root');\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const parts = { b: path.dirname(file) };\n  const b = parts.b;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    // A base the rule cannot read as fixed: a `let` written again, a parameter.
+    { code: real(`  let b = BASE;\n  b = file;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(root + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    // A later `case` test runs before the body of an earlier `default`.
+    {
+      code: `${FS}function read() {\nconst full = path.resolve(BASE, store.get('x'));\nlet b = BASE;\nswitch (0) {\ndefault:\n${three('b')}\nreturn fs.readFileSync(full);\ncase (b = store.get('root'), 1):\n}\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: `${FS}function read() {\nconst full = path.resolve(BASE, store.get('x'));\nlet b = BASE;\ntry {\n${three('b')}\nreturn fs.readFileSync(full);\n} finally { b = '/'; }\n}`,
       filename: MAIN,
       options: STORE,
       errors: [ERROR],

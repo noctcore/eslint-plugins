@@ -452,10 +452,10 @@ ruleTester.run('no-llm-output-to-sink (shared fs table)', noLlmOutputToSinkRule,
         error(OPENAI_CHAT, 'a path argument of `fs.exists`'),
         error(OPENAI_CHAT, 'a path argument of `fs.readlinkSync`'),
         error(OPENAI_CHAT, 'a path argument of `fs.statfsSync`'),
-        error(OPENAI_CHAT, 'a path argument of `fs.mkdtempSync`'),
-        error(OPENAI_CHAT, 'a path argument of `fs.mkdtempDisposableSync`'),
+        error(OPENAI_CHAT, 'the prefix argument of `fs.mkdtempSync`'),
+        error(OPENAI_CHAT, 'the prefix argument of `fs.mkdtempDisposableSync`'),
         error(OPENAI_CHAT, 'a path argument of `fs.openAsBlob`'),
-        error(OPENAI_CHAT, 'a path argument of `fs.globSync`'),
+        error(OPENAI_CHAT, 'the pattern argument of `fs.globSync`'),
         error(OPENAI_CHAT, 'a path argument of `fs.watch`'),
         error(OPENAI_CHAT, 'a path argument of `fs.watchFile`'),
         error(OPENAI_CHAT, 'a path argument of `fs.unwatchFile`'),
@@ -466,7 +466,7 @@ ruleTester.run('no-llm-output-to-sink (shared fs table)', noLlmOutputToSinkRule,
       filename: TS,
       errors: [
         error(OPENAI_CHAT, 'a path argument of `fs.readlink`'),
-        error(OPENAI_CHAT, 'a path argument of `fs.glob`'),
+        error(OPENAI_CHAT, 'the pattern argument of `fs.glob`'),
       ],
     },
     // `realpath` whose result is not tested, tested without a separator, or tested against a base the model wrote.
@@ -499,6 +499,50 @@ ruleTester.run('no-llm-output-to-sink (shared fs table)', noLlmOutputToSinkRule,
         error(OPENAI_CHAT, 'a path argument of `fs.rm`'),
         error(OPENAI_CHAT, 'a path argument of `fs.unlinkSync`'),
       ],
+    },
+  ],
+});
+
+const REAL = `import fs from 'node:fs';\nimport path from 'node:path';\n`;
+const tested = (body: string): string =>
+  `${REAL}async function handler(messages, root) {\n${OPENAI}\nconst out = res.choices[0].message.content;\n${body}\nreturn real;\n}`;
+
+// After review: the base of a tested `realpath` result is read through its bindings.
+ruleTester.run('no-llm-output-to-sink (realpath bases read through bindings)', noLlmOutputToSinkRule, {
+  valid: [
+    { code: tested(`const real = fs.realpathSync(out);\nif (!real.startsWith(NOTES + path.sep)) throw new Error('x');`), filename: TS },
+    {
+      code: tested(`const base = path.join(DATA, 'notes');\nconst real = fs.realpathSync(out);\nif (!real.startsWith(base + path.sep)) throw new Error('x');`),
+      filename: TS,
+    },
+  ],
+  invalid: [
+    // A base the model picks: derived from its output by a call, a slice, or the response it came in.
+    {
+      code: tested(`const b = path.dirname(out);\nconst real = fs.realpathSync(out);\nif (!real.startsWith(b + path.sep)) throw new Error('x');`),
+      filename: TS,
+      errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')],
+    },
+    {
+      code: tested(`const b = out.slice(0, 4);\nconst real = fs.realpathSync(out);\nif (!real.startsWith(b + path.sep)) throw new Error('x');`),
+      filename: TS,
+      errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')],
+    },
+    {
+      code: tested(`const b = String(res.choices[1].message.content);\nconst real = fs.realpathSync(out);\nif (!real.startsWith(b + path.sep)) throw new Error('x');`),
+      filename: TS,
+      errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')],
+    },
+    // A base the rule cannot read as fixed: a `let` written again, a parameter.
+    {
+      code: tested(`let b = NOTES;\nb = out;\nconst real = fs.realpathSync(out);\nif (!real.startsWith(b + path.sep)) throw new Error('x');`),
+      filename: TS,
+      errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')],
+    },
+    {
+      code: tested(`const real = fs.realpathSync(out);\nif (!real.startsWith(root + path.sep)) throw new Error('x');`),
+      filename: TS,
+      errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')],
     },
   ],
 });
