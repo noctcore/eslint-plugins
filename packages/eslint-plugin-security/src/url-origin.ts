@@ -363,7 +363,68 @@ const ORIGIN_MOVING_SCHEMES: readonly string[] = [
   'itms-apps',
   'vscode',
   'vscode-insiders',
+  // Application handlers a link or redirect can start: game and meeting
+  // clients, Java Web Start, another browser, chat and remote desktop tools.
+  'steam',
+  'zoommtg',
+  'zoomus',
+  'jnlp',
+  'jnlps',
+  'microsoft-edge',
+  'msteams',
+  'slack',
+  'discord',
+  'tg',
+  'skype',
+  'callto',
+  'facetime',
+  'facetime-audio',
+  'sip',
+  'sips',
+  'tel',
+  'sms',
+  'mailto',
+  'ssh',
+  'vnc',
+  'rdp',
+  'git',
+  'svn',
+  'nfs',
+  'afp',
+  'dav',
+  'davs',
+  'webcal',
+  'magnet',
+  'irc',
+  'ircs',
+  'rtsp',
+  'itms',
+  'itmss',
+  'macappstore',
+  'shortcuts',
+  'x-apple.systempreferences',
+  'x-man-page',
+  'apt',
+  'snap',
+  'cursor',
+  'vscodium',
+  'jetbrains',
+  'idea',
+  'github-desktop',
+  'x-github-client',
+  'teamviewer10',
+  'notion',
+  'obsidian',
+  'spotify',
+  'whatsapp',
 ];
+
+/**
+ * Scheme families: every scheme that starts this way is a protocol handler
+ * (`ms-teams`, `ms-screenclip`, `ms-windows-store` and whatever Windows adds
+ * next), so text that reaches the prefix can no longer be told from one.
+ */
+const ORIGIN_MOVING_SCHEME_FAMILIES: readonly string[] = ['ms-'];
 
 /**
  * True when relative text made only of scheme characters can still become one
@@ -376,7 +437,8 @@ function canStartOriginMovingScheme(prefix: string): boolean {
   const lower = prefix.toLowerCase();
   return (
     /^[a-z][a-z0-9+.-]*$/u.test(lower) &&
-    ORIGIN_MOVING_SCHEMES.some((scheme) => scheme.startsWith(lower))
+    (ORIGIN_MOVING_SCHEMES.some((scheme) => scheme.startsWith(lower)) ||
+      ORIGIN_MOVING_SCHEME_FAMILIES.some((family) => lower.startsWith(family)))
   );
 }
 

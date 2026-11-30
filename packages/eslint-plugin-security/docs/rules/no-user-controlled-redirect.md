@@ -41,7 +41,8 @@ base)`. A same-origin relative path passes; a runtime host, a runtime value righ
 a runtime value right after relative text that can still grow into a scheme which leaves the
 origin, runs script or opens an operating system protocol handler (`` `h${x}` `` with
 `x = 'ttps://evil.com'`, `java`, `dat`, `vb`, `ms-` for `ms-msdt:`, `se` for `search-ms:`, `vs`
-for `vscode:`, in any case), or a runtime value right after an origin that no `/`, `?` or `#` has closed is flagged.
+for `vscode:`, `stea` for `steam:`, `zoom` for `zoommtg:`, in any case), or a runtime value right after an origin that no `/`, `?` or `#` has closed is flagged.
+The handler list holds Windows `ms-*` handlers (every scheme that starts with `ms-` counts), `search-ms`, `vscode`, application handlers such as `steam`, `zoommtg`, `jnlp`, `microsoft-edge`, `slack`, `mailto`, `tel`, `ssh` or `vnc`, and the like; it is a list, so a handler it does not name is not seen.
 Relative text no such scheme starts with (`` `page${x}` ``, `` `users${id}` ``) passes: the runtime
 part can only turn it into a path or a scheme that does not leave the site.
 
