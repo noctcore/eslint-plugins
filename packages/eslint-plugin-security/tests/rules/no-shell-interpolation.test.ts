@@ -1701,3 +1701,70 @@ ruleTester.run('no-shell-interpolation: Windows shells', noShellInterpolationRul
     { code: checked('exec(`ls; cmd.exe /k ${t}`);'), filename: TS, errors: error },
   ],
 });
+
+// `path.join` of fixed text is fixed text, and `quote([...])` from
+// shell-quote is read as its words.
+ruleTester.run('no-shell-interpolation: fixed paths and quoted words', noShellInterpolationRule, {
+  valid: [
+    ...[
+      "import path from 'node:path'; const SAFE_DIR = '/srv/data'; exec('ls ' + path.join(SAFE_DIR, 'x'));",
+      "import path from 'node:path'; const SAFE_DIR = '/srv/data'; spawn('sh', ['-c', 'ls ' + path.join(SAFE_DIR, 'x')]);",
+      "import * as path from 'path'; const SAFE_DIR = '/srv/data'; exec(`ls ${path.join(SAFE_DIR, 'x')}`);",
+      "import { join } from 'path'; const SAFE_DIR = '/srv/data'; exec(`ls ${join(SAFE_DIR, 'x', 'y')}`);",
+      "const path = require('path'); const SAFE_DIR = '/srv/data'; const dir = path.join(SAFE_DIR, 'x'); exec(`ls ${dir}`);",
+    ].map((code) => ({ code, filename: TS })),
+    {
+      code: `import path from 'node:path'; ${checked("exec(`ls ${path.join('/srv', 'x')} ${t}`);")}`,
+      filename: TS,
+    },
+    // Quoted words whose parts are proven without the quoting.
+    {
+      code: `import { quote } from 'shell-quote'; ${checked('exec(`rsync -az /srv/ ${quote([`deploy@mirror.example.com:${t}`])}`);')}`,
+      filename: TS,
+    },
+    {
+      code: `const shellQuote = require('shell-quote'); ${checked("exec(`ls ${shellQuote.quote(['-la', t])}`);")}`,
+      filename: TS,
+    },
+    { code: "import { quote } from 'shell-quote'; exec(`ls ${quote(['-la', '/srv'])}`);", filename: TS },
+  ],
+  invalid: [
+    ...[
+      // A runtime piece, a spread, a binding that is not a constant.
+      "import path from 'node:path'; function run(d: string) { exec('ls ' + path.join('/srv', d)); }",
+      "import path from 'node:path'; function run(parts: string[]) { exec('ls ' + path.join(...parts)); }",
+      "import path from 'node:path'; let DIR = '/srv'; exec('ls ' + path.join(DIR, 'x'));",
+      // Another `path`: a parameter, another module, a changed one, a sub-namespace.
+      "function run(path: Paths) { exec('ls ' + path.join('/srv', 'x')); }",
+      "import path from './path'; exec('ls ' + path.join('/srv', 'x'));",
+      "const path = require('path'); path.join = other; exec('ls ' + path.join('/srv', 'x'));",
+      "const path = require('path'); patch(path); exec('ls ' + path.join('/srv', 'x'));",
+      "import path from 'node:path'; exec('ls ' + path.posix.join('/srv', 'x'));",
+      "import path from 'node:path'; exec('ls ' + path.resolve('/srv', 'x'));",
+    ].map((code) => ({ code, filename: TS, errors: error })),
+    // The joined text is read: a wrapper in it makes the next value a program.
+    {
+      code: `import path from 'node:path'; ${checked("exec(`${path.join('/usr/bin/env', '..', 'sudo')} ${t}`);")}`,
+      filename: TS,
+      errors: error,
+    },
+    // Quoting is not a proof: a leading `-` stays an option, and `cmd.exe` does not read it.
+    { code: "import { quote } from 'shell-quote'; function run(d: string) { exec(`curl -sS ${quote([d])}`); }", filename: TS, errors: error },
+    {
+      code: "import { quote } from 'shell-quote'; function run(d: string) { const cmd = `curl -sS ${quote([String(d)])}`; exec(cmd); }",
+      filename: TS,
+      errors: error,
+    },
+    { code: `import { quote } from 'shell-quote'; ${checked('exec(`${quote([t])} --version`);')}`, filename: TS, errors: error },
+    { code: `import { quote } from 'shell-quote'; ${checked("exec(quote(['sudo', t]));")}`, filename: TS, errors: error },
+    // Not the package's `quote`, or not an inline list of words.
+    { code: `import { quote } from './quote'; ${checked('exec(`ls ${quote([t])}`);')}`, filename: TS, errors: error },
+    { code: `import { quote } from 'shell-quote'; ${checked('exec(`ls ${quote(words)}`);')}`, filename: TS, errors: error },
+    { code: `import { quote } from 'shell-quote'; ${checked('exec(`ls ${quote([...words, t])}`);')}`, filename: TS, errors: error },
+    {
+      code: `const shellQuote = require('shell-quote'); shellQuote.quote = other; ${checked('exec(`ls ${shellQuote.quote([t])}`);')}`,
+      filename: TS,
+      errors: error,
+    },
+  ],
+});

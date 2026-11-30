@@ -794,12 +794,21 @@ ruleTester.run('no-user-controlled-fetch-url: trusted source readers', noUserCon
 
 // Relative text that can still grow into a protocol handler scheme.
 ruleTester.run('no-user-controlled-fetch-url: protocol handler schemes', noUserControlledFetchUrlRule, {
-  valid: [{ code: 'fetch(`docs${x}`);', filename: TS }],
+  valid: [
+    { code: 'fetch(`docs${x}`);', filename: TS },
+    ...['page', 'users', 'items', 'msx', 'steamy'].map((prefix) => ({ code: `fetch(\`${prefix}\${x}\`);`, filename: TS })),
+  ],
   invalid: [
     { code: 'fetch(`ms-${x}`);', filename: TS, errors: [error] },
     { code: 'fetch(`m${x}`);', filename: TS, errors: [error] },
     { code: "fetch('se' + x);", filename: TS, errors: [error] },
     { code: 'fetch(`VSCODE${x}`);', filename: TS, errors: [error] },
+    // Application handlers, and every scheme of the `ms-` family.
+    ...['steam', 'zoom', 'jn', 'microsoft-edge', 'ms-teams', 'MS-Screenclip', 'ms-new-handler', 'sl', 'mail'].map((prefix) => ({
+      code: `fetch(\`${prefix}\${x}\`);`,
+      filename: TS,
+      errors: [error],
+    })),
   ],
 });
 

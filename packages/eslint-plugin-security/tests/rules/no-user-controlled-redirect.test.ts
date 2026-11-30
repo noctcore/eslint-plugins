@@ -1136,9 +1136,19 @@ ruleTester.run('no-user-controlled-redirect: protocol handler schemes', noUserCo
   valid: [
     { code: 'res.redirect(`docs${req.query.p}`);', filename: TS },
     { code: 'res.redirect(`about${req.query.p}`);', filename: TS },
+    ...['page', 'users', 'items', 'msx', 'steamy'].map((prefix) => ({
+      code: `res.redirect(\`${prefix}\${req.query.p}\`);`,
+      filename: TS,
+    })),
   ],
   invalid: [
     ...['m', 'ms', 'ms-', 'MS-MSDT', 'ms-officecmd', 'se', 'search', 'search-m', 'vscode', 'itms-', 'mk', 'hc', 'mhtml'].map((prefix) => ({
+      code: `res.redirect(\`${prefix}\${req.query.p}\`);`,
+      filename: TS,
+      errors: [error],
+    })),
+    // Application handlers, and every scheme of the `ms-` family.
+    ...['steam', 'zoommtg', 'zoom', 'jnlp', 'microsoft-edge', 'micro', 'ms-teams', 'ms-new-handler', 'slack', 'mailto', 'Disc'].map((prefix) => ({
       code: `res.redirect(\`${prefix}\${req.query.p}\`);`,
       filename: TS,
       errors: [error],
