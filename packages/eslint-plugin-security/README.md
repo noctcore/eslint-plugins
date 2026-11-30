@@ -124,7 +124,10 @@ fields on every rule that declares them, from this plugin or any other: the tags
 tools read (`security`, `external/cwe/cwe-078`, `external/owasp/a03:2021`) and
 `security-severity`. Findings silenced with `eslint-disable` are kept as suppressed results, with
 the text after `--` as the justification, and a file that does not parse is listed as an error
-notification that marks the run unsuccessful. Name the formatter by path (ESLint reads a scoped
+notification that marks the run unsuccessful. Every result names a rule: a problem ESLint reports
+with no rule of its own is filed under `eslint/unused-disable-directive` (an unused `eslint-disable`
+or `eslint-enable` comment) or `eslint/core` (anything else), both described in the log like any
+other rule. Name the formatter by path (ESLint reads a scoped
 `--format` name as an `eslint-formatter-*` package); `dist/sarif.js` and `dist/sarif.cjs` both
 work:
 
@@ -142,7 +145,7 @@ paths match the checkout, and upload the log:
 ```yaml
 - run: npx eslint -f ./node_modules/@noctcore/eslint-plugin-security/dist/sarif.js -o eslint.sarif .
   continue-on-error: true
-- uses: github/codeql-action/upload-sarif@v3
+- uses: github/codeql-action/upload-sarif@v4
   with:
     sarif_file: eslint.sarif
     category: eslint
