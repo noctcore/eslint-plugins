@@ -1340,11 +1340,12 @@ export function isContainedBefore(sink: TSESTree.Node, context: PathContainmentC
 
 /**
  * True when the result of `call` is kept in a `const` and a containment test
- * of that binding decides something: a later read of it runs only when the
+ * of that binding decides something (a later read of it runs only when the
  * test passed, or an `if` that exits when the result is outside the base
- * follows the declaration as a statement of the same block, before any other
- * use of the result (a use inside that `if` beyond its test, or in another
- * function, is such a use). This is how a path is checked against
+ * follows the declaration as a statement of the same block), and every use
+ * of the result is a read the test guards, a read the test itself makes, or
+ * text in the message of the error thrown for a path outside. A use before
+ * the guard, in the branch that exits, or in another function fails it. This is how a path is checked against
  * symbolic links (`const real = fs.realpathSync(full); if (!real.startsWith(base + sep)) throw ...`):
  * such a `realpath` call is the check, not a use of the path. A result that
  * is not stored this way, or is never tested, gives false.
@@ -1386,43 +1387,166 @@ export function isContainmentTestedResult(
       );
     },
   };
-  if (variable.references.some((reference) => reference.isRead() && isContainedBefore(reference.identifier, tested))) {
-    return true;
+  const reads = variable.references.filter((reference) => reference.isRead()).map((reference) => reference.identifier);
+  // A read in another function runs who knows when: a hoisted function may be called before the guard.
+  if (variable.references.some((reference) => reference.from.variableScope !== variable.scope.variableScope)) {
+    return false;
   }
-  // An `if` that exits when the result is outside: a later statement of the block that holds the
-  // declaration, so it decides all that follows, with no use of the result before it.
+  // Something has to decide: an `if` that exits when the result is outside, as a later statement
+  // of the block that holds the declaration, or a read that runs only when the test passed.
   const declaration = declarator.parent;
   const list = declaration.parent;
-  if (!isStatementList(list)) {
-    return false;
-  }
   const guard = containmentGuard(tested);
-  const body: readonly TSESTree.Node[] = list.body;
-  const reads = variable.references.filter((reference) => reference.isRead());
-  // A read in another function runs who knows when: a hoisted function may be called before the guard.
-  if (reads.some((reference) => reference.from.variableScope !== variable.scope.variableScope)) {
+  const exits =
+    isStatementList(list) &&
+    (list.body as readonly TSESTree.Node[])
+      .slice((list.body as readonly TSESTree.Node[]).indexOf(declaration) + 1)
+      .some((statement) => isExitGuard(statement, guard, sourceCode));
+  const guarded = (read: TSESTree.Node): boolean => isContainedBefore(read, tested);
+  if (!exits && !reads.some(guarded)) {
     return false;
   }
-  return body.slice(body.indexOf(declaration) + 1).some(
-    (statement) =>
-      isExitGuard(statement, guard, sourceCode) &&
-      reads.every((reference) => {
-        const read = reference.identifier;
-        if (read.range[0] < statement.range[0]) {
-          return false;
-        }
-        // Inside the guard, only the test may read it: as a receiver, or as an argument of a `path` function.
-        if (read.range[1] > statement.range[1]) {
-          return true;
-        }
-        const parent = read.parent;
-        return (
-          (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === read) ||
-          (parent.type === AST_NODE_TYPES.CallExpression &&
-            parent.callee !== read &&
-            context.pathFunction(parent.callee) !== null)
-        );
-      }),
+  // And every use of the result is one of: a read the test guards, a read the test itself makes,
+  // or text in the message of the error thrown for a path outside.
+  return reads.every((read) => guarded(read) || isTestRead(read, context) || isThrownMessagePart(read));
+}
+
+/** True when `node` sits in the test of an `if` or `?:`, or on the left of `&&` / `||` / `??`. */
+function isInTest(node: TSESTree.Node): boolean {
+  let child = node;
+  for (let parent = child.parent; parent != null && !isFunctionNode(parent); child = parent, parent = parent.parent) {
+    if (
+      ((parent.type === AST_NODE_TYPES.IfStatement || parent.type === AST_NODE_TYPES.ConditionalExpression) &&
+        parent.test === child) ||
+      (parent.type === AST_NODE_TYPES.LogicalExpression && parent.left === child)
+    ) {
+      return true;
+    }
+    if (parent.type.endsWith('Statement') || parent.type.endsWith('Declaration')) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * True for a read a containment test makes of the result: its receiver in a
+ * test (`real.startsWith(...)`), or an argument of `path.relative` /
+ * `path.isAbsolute` whose call sits in a test or is kept in a `const`
+ * (`const rel = path.relative(base, real)`), or an argument of a configured
+ * guard call.
+ */
+function isTestRead(read: TSESTree.Node, context: Omit<PathContainmentContext, 'holdsResolved'>): boolean {
+  const parent = read.parent;
+  if (parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === read) {
+    return isInTest(parent);
+  }
+  if (parent?.type !== AST_NODE_TYPES.CallExpression || parent.callee === read) {
+    return false;
+  }
+  // A configured guard that takes the result is the test.
+  if (context.isGuardCall?.(parent) === true) {
+    return true;
+  }
+  const fn = context.pathFunction(parent.callee);
+  if (fn !== 'relative' && fn !== 'isAbsolute') {
+    return false;
+  }
+  const holder = parent.parent;
+  return (
+    isInTest(parent) ||
+    (holder.type === AST_NODE_TYPES.VariableDeclarator && holder.init === parent && holder.parent.kind === 'const')
+  );
+}
+
+/**
+ * True when `node` is only text in the message of an error that is thrown
+ * right there: interpolated or concatenated into an argument of
+ * `throw new Error(...)` (any constructor whose name ends in `Error`).
+ */
+function isThrownMessagePart(node: TSESTree.Node): boolean {
+  let value = node;
+  for (let parent = value.parent; parent != null; value = parent, parent = parent.parent) {
+    if (
+      parent.type === AST_NODE_TYPES.TemplateLiteral ||
+      (parent.type === AST_NODE_TYPES.BinaryExpression && parent.operator === '+')
+    ) {
+      continue;
+    }
+    return (
+      (parent.type === AST_NODE_TYPES.NewExpression || parent.type === AST_NODE_TYPES.CallExpression) &&
+      parent.callee !== value &&
+      parent.callee.type === AST_NODE_TYPES.Identifier &&
+      parent.callee.name.endsWith('Error') &&
+      parent.parent.type === AST_NODE_TYPES.ThrowStatement
+    );
+  }
+  return false;
+}
+
+/**
+ * True when the file may change `process.env`: it writes, updates or deletes
+ * a member of `process.env` or of `process`, or uses either one in any way
+ * but reading a member under a fixed key (`Object.assign(process.env, o)`,
+ * `populate(process.env, parsed)`, `const env = process.env`).
+ */
+function writesProcessEnv(sourceCode: SourceCode): boolean {
+  const cached = ENV_WRITES.get(sourceCode.ast);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const globalScope = sourceCode.scopeManager?.globalScope ?? null;
+  const references =
+    globalScope === null
+      ? []
+      : [
+          ...globalScope.through,
+          ...globalScope.variables.filter((variable) => variable.defs.length === 0).flatMap((variable) => variable.references),
+        ].filter((reference) => reference.identifier.name === 'process');
+  /** True when a use of `process` (or of `process.env`, with `env`) is more than a read of a fixed member. */
+  const changes = (object: TSESTree.Node, env: boolean): boolean => {
+    let value = object;
+    for (
+      let parent: TSESTree.Node | undefined = value.parent;
+      parent != null && parent.type !== AST_NODE_TYPES.AwaitExpression && peelOnce(parent) === value;
+      parent = value.parent
+    ) {
+      value = parent;
+    }
+    const member = value.parent;
+    if (member?.type !== AST_NODE_TYPES.MemberExpression || member.object !== value) {
+      // `typeof process` reads nothing; any other use hands it on.
+      return !(member?.type === AST_NODE_TYPES.UnaryExpression && member.operator === 'typeof');
+    }
+    if (isWriteTarget(member)) {
+      return true;
+    }
+    const key = memberName(member);
+    if (key === null) {
+      return env ? false : true;
+    }
+    return !env && key === 'env' ? changes(member, true) : false;
+  };
+  const result = references.some((reference) => changes(reference.identifier, false));
+  ENV_WRITES.set(sourceCode.ast, result);
+  return result;
+}
+
+const ENV_WRITES = new WeakMap<TSESTree.Program, boolean>();
+
+/** `require('<name>')` destructured at the top of the file: `const { ROOT } = require('./config')`. */
+function isRequiredBinding(variable: Variable, sourceCode: SourceCode): boolean {
+  const def = variable.defs[0];
+  return (
+    def?.type === 'Variable' &&
+    def.parent.kind === 'const' &&
+    def.parent.parent.type === AST_NODE_TYPES.Program &&
+    def.node.id.type === AST_NODE_TYPES.ObjectPattern &&
+    def.node.init != null &&
+    requiredModule(def.node.init, sourceCode) !== null &&
+    def.node.id.properties.some(
+      (property) => property.type === AST_NODE_TYPES.Property && property.value === def.name && !property.computed,
+    )
   );
 }
 
@@ -1442,8 +1566,9 @@ function plainPropertyKey(property: TSESTree.ObjectLiteralElement): string | nul
  * can have changed it: the binding is a plain `const`, every other reference
  * to it is a read of a member under a fixed key that is not written, called,
  * updated or deleted (so the holder is never handed on, spread, or mutated
- * through a method), and the literal writes the key exactly once, with no
- * spread, computed key, method or accessor in it. Null for anything else.
+ * through a method), it is not exported, and the literal writes the key
+ * exactly once, with no spread, computed key, method or accessor in it. Null
+ * for anything else.
  */
 function holderEntry(holder: TSESTree.Identifier, key: string, sourceCode: SourceCode): TSESTree.Node | null {
   const variable = ASTUtils.findVariable(sourceCode.getScope(holder), holder);
@@ -1454,7 +1579,9 @@ function holderEntry(holder: TSESTree.Identifier, key: string, sourceCode: Sourc
     def?.type !== 'Variable' ||
     def.parent.kind !== 'const' ||
     def.node.id.type !== AST_NODE_TYPES.Identifier ||
-    def.node.init == null
+    def.node.init == null ||
+    // An exported holder can be written by any module that imports it.
+    def.parent.parent.type === AST_NODE_TYPES.ExportNamedDeclaration
   ) {
     return null;
   }
@@ -1500,8 +1627,13 @@ function holderEntry(holder: TSESTree.Identifier, key: string, sourceCode: Sourc
  *
  *  - a literal that is not a regex, and a template, a `+`, a `?:`, `||`,
  *    `&&` or `??` of fixed parts;
- *  - `process.cwd()`, `process.env.NAME`, `__dirname`, `__filename`,
- *    `import.meta.dirname` / `filename` / `url`, `path.sep`;
+ *  - `process.cwd()`, `__dirname`, `__filename`,
+ *    `import.meta.dirname` / `filename` / `url`, `path.sep`, and
+ *    `process.env.NAME` in a file that never changes the environment (see
+ *    `writesProcessEnv`);
+ *  - a binding another module exports, read as it is: a default or named
+ *    import, or a name destructured from the global `require` in a `const`
+ *    at the top of the file. What that module puts in it is not read;
  *  - `String(x)` and a function known to return a string whose callee is
  *    bound to the real module (`path.join`, `os.tmpdir`, `fileURLToPath`,
  *    Electron's `app.getPath`: see `isPrimitiveValued`), with fixed arguments;
@@ -1513,9 +1645,10 @@ function holderEntry(holder: TSESTree.Identifier, key: string, sourceCode: Sourc
  *    writes that key once with a fixed value.
  *
  * Everything else is not fixed: a call of a local function, a class member,
- * `this.x`, a global, a parameter, an import, a `let`, a destructured
- * binding (its default may be anything), a holder that is written, handed to
- * a call or spread, and any part `isUntrusted` flags.
+ * `this.x`, a global, a parameter, a member of an import (`ROOT.uploads`), a
+ * `let`, any other destructured binding (its default may be anything), a
+ * holder that is written, exported, handed to a call or spread, and any part
+ * `isUntrusted` flags.
  */
 export function isFixedValue(
   raw: TSESTree.Node,
@@ -1558,10 +1691,11 @@ export function isFixedValue(
       return known && node.arguments.every((arg) => arg.type !== AST_NODE_TYPES.SpreadElement && fixed(arg));
     }
     case AST_NODE_TYPES.MemberExpression: {
-      if (
-        isProcessEnvMember(node, sourceCode) ||
-        (node.object.type === AST_NODE_TYPES.MetaProperty && META_STRINGS.has(memberName(node) ?? ''))
-      ) {
+      if (isProcessEnvMember(node, sourceCode)) {
+        // A fixed name, in a file that never changes the environment.
+        return memberName(node) !== null && !writesProcessEnv(sourceCode);
+      }
+      if (node.object.type === AST_NODE_TYPES.MetaProperty && META_STRINGS.has(memberName(node) ?? '')) {
         return true;
       }
       const bound = moduleExport(node, sourceCode);
@@ -1580,9 +1714,18 @@ export function isFixedValue(
         return MODULE_STRINGS.has(node.name);
       }
       const def = variable.defs[0];
+      if (variable.defs.length !== 1 || def === undefined) {
+        return false;
+      }
+      // A binding another module exports, read as it is: what that module puts in it is out of scope.
       if (
-        variable.defs.length !== 1 ||
-        def?.type !== 'Variable' ||
+        (def.type === 'ImportBinding' && def.node.type !== AST_NODE_TYPES.ImportNamespaceSpecifier) ||
+        isRequiredBinding(variable, sourceCode)
+      ) {
+        return true;
+      }
+      if (
+        def.type !== 'Variable' ||
         def.parent.kind !== 'const' ||
         def.node.id.type !== AST_NODE_TYPES.Identifier ||
         def.node.init == null ||

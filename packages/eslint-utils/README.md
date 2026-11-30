@@ -77,16 +77,19 @@ Path containment:
   to hold a primitive.
 - `isContainmentTestedResult(call, context)`: true when the result of a call is kept in a `const`
   and a containment test of that binding decides a later read of it, or exits as a later
-  statement of the same block before any other use of the result
+  statement of the same block, and every use of the result is a guarded read, a read the test
+  makes, or text in the message of the error thrown for a path outside
   (`const real = fs.realpathSync(full); if (!real.startsWith(base + sep)) throw ...`). Such a
   `realpath` call is the check against symbolic links, not a use of the path.
 - `isFixedValue(node, sourceCode, isUntrusted)`: true when the value is fixed text the author
   wrote, read through its bindings. It is an allow-list: literals, templates and `+` of fixed
   parts, `process.cwd()`, `process.env.NAME`, `__dirname`, string-returning functions bound to
-  the real module with fixed arguments, a plain `const` name with a fixed initializer, and a
-  member of a `const` object or array literal that is only ever read by member. A local function
-  call, a class member, a global, a parameter, an import, a `let`, a destructured binding and a
-  holder that is written or handed on are not fixed.
+  the real module with fixed arguments, a binding another module exports read as it is, a plain
+  `const` name with a fixed initializer, and a member of a `const` object or array literal that
+  is only ever read by member and not exported. `process.env.NAME` counts only in a file that
+  never changes the environment. A local function call, a class member, a global, a parameter,
+  a member of an import, a `let`, any other destructured binding and a holder that is written,
+  exported or handed on are not fixed.
 
 Filesystem sinks:
 
