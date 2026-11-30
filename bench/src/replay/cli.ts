@@ -13,8 +13,8 @@
  *   bun run bench:replay collect --cwe CWE-78 --limit 10    print candidate manifest entries
  *
  * The lint step runs in a container with no network, a read-only root, the
- * repository and the fetched sources mounted read-only, and one writable
- * output directory. `lint` is that container's entry point and refuses to run
+ * repository (at `/repo`) and the fetched sources mounted read-only, and one
+ * writable output directory. `lint` is that container's entry point and refuses to run
  * anywhere else. Nothing fetched is installed, imported or executed: ESLint
  * parses it as text.
  *
@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { loadCorpus } from '../corpus';
 import { loadPlugin } from '../score';
 import { collect } from './collect';
+import { CONTAINER_OUT, CONTAINER_SOURCES, lintContainerArgs } from './container';
 import { fetchManifest, fetchSummary, type FetchFailure } from './fetch';
 import { ManifestError, readManifest, REPLAY_CWES, type ReplayCwe } from './manifest';
 import {
@@ -52,8 +53,6 @@ const RESULTS = 'results.json';
 /** oven/bun at the repo's Bun version, pinned by digest. */
 const IMAGE = 'oven/bun:1.4.2@sha256:9114c058aeae42162ee16dd5084b95fe9473970bb6bcb5b232ab1630f0546895';
 const IN_CONTAINER = 'BENCH_REPLAY_CONTAINER';
-const CONTAINER_SOURCES = '/replay/sources';
-const CONTAINER_OUT = '/replay/out';
 
 interface Flags {
   readonly command: 'run' | 'fetch' | 'lint' | 'collect';
@@ -113,30 +112,11 @@ async function lint(sources: string, out: string): Promise<number> {
 
 /** Runs `lint` in a locked-down container: no network, read-only everything but the output. */
 function lintInContainer(): number {
+  mkdirSync(CACHE, { recursive: true });
   mkdirSync(OUT, { recursive: true });
-  const user = typeof process.getuid === 'function' && typeof process.getgid === 'function' ? [`--user`, `${process.getuid()}:${process.getgid()}`] : [];
-  const args = [
-    'run', '--rm',
-    '--network', 'none',
-    '--read-only',
-    '--tmpfs', '/tmp:rw,noexec,nosuid,size=64m',
-    '--cap-drop', 'ALL',
-    '--security-opt', 'no-new-privileges',
-    '--pids-limit', '256',
-    '--memory', '2g',
-    ...user,
-    '--env', `${IN_CONTAINER}=1`,
-    '--env', 'HOME=/tmp',
-    '--env', 'BUN_RUNTIME_TRANSPILER_CACHE_PATH=0',
-    '--env', 'NO_COLOR=1',
-    // The repository at its own path, so the workspace's relative symlinks resolve.
-    '--volume', `${REPO_ROOT}:${REPO_ROOT}:ro`,
-    '--volume', `${CACHE}:${CONTAINER_SOURCES}:ro`,
-    '--volume', `${OUT}:${CONTAINER_OUT}:rw`,
-    '--workdir', REPO_ROOT,
-    IMAGE,
-    'bun', join(BENCH_DIR, 'src', 'replay', 'cli.ts'), 'lint', '--sources', CONTAINER_SOURCES, '--out', CONTAINER_OUT,
-  ];
+  const user = typeof process.getuid === 'function' && typeof process.getgid === 'function' ? `${process.getuid()}:${process.getgid()}` : null;
+  const args = lintContainerArgs({ repoRoot: REPO_ROOT, cache: CACHE, out: OUT }, { image: IMAGE, marker: IN_CONTAINER, user });
+  // An argument list and no shell: a host path with spaces or quotes reaches docker as one argument on every platform.
   const result = spawnSync('docker', args, { stdio: 'inherit' });
   if (result.error !== undefined) {
     console.error(`docker could not start: ${result.error.message}`);

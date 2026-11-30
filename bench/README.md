@@ -241,7 +241,9 @@ redirect is refused, not followed (`redirect: 'error'`), and the body is read as
 response without a `content-length` is never held in memory whole; both count as a failed download. The
 lint step then runs `bun bench/src/replay/cli.ts lint` in `oven/bun` (pinned by digest) with
 `--network none --read-only --cap-drop ALL --security-opt no-new-privileges`, the repository and the fetched
-files mounted read-only and one writable output directory; `lint` refuses to run outside that container. ESLint
+files mounted read-only and one writable output directory; `lint` refuses to run outside that container. The
+repository is mounted at `/repo` and the container is only ever handed POSIX paths, so the replay runs the same
+from a Windows checkout (`C:\...`) as from macOS or Linux. ESLint
 parses the fetched files from strings (`Linter#verify`), with their inline config comments ignored so a
 `/* eslint-disable */` in them cannot hide a report. Nothing fetched is installed, imported or run.
 
