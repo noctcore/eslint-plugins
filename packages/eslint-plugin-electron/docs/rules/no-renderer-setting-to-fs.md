@@ -46,11 +46,14 @@ straight into `path.join`, and here the value comes out of a store call.
 
 In one function, a value returned by a call listed in `sources` that reaches:
 
-- the path argument of an `fs` function that reads, writes, lists or deletes (`readFile`,
-  `writeFile`, `createReadStream`, `readdir`, `stat`, `unlink`, `rm` and the rest, in callback,
-  sync and promise forms), both paths of `copyFile`, `cp`, `rename`, `link` and `symlink`. `fs`,
-  `node:fs`, `fs/promises` and Electron's `original-fs` count, imported or required under any name,
-  `fs.promises` and named imports included;
+- the path argument of every `fs` function that takes a path (`readFile`, `writeFile`,
+  `createReadStream`, `readdir`, `stat`, `exists`, `unlink`, `rm`, `chmod`, `chown`, `utimes`,
+  `readlink`, `realpath`, `mkdtemp`, `statfs`, `openAsBlob`, `watch`, `glob` and the rest, in
+  callback, sync and promise forms), both paths of `copyFile`, `cp`, `rename`, `link` and
+  `symlink`. `fs`, `node:fs`, `fs/promises` and Electron's `original-fs` count, imported or
+  required under any name, `fs.promises` and named imports included. The list is one table shared
+  with `security/require-path-containment` and `llm/no-llm-output-to-sink`; a function that takes a
+  file descriptor (`read`, `fstat`, `close`) is not in it;
 - `shell.openPath`, `shell.showItemInFolder` and `shell.trashItem` from `electron`.
 
 The value is followed through `const` bindings, destructuring, member reads, template literals,
@@ -92,9 +95,9 @@ export function readLastExport(): Buffer {
 ```
 
 `path.basename` keeps a value inside the base only for a sink that acts on a file. For a sink that
-removes, lists, copies, moves, changes the mode of, links to, trashes or opens a directory (`rm`,
-`rmdir`, `readdir`, `opendir`, `cp`, `rename`, `chmod`, `symlink`, `shell.trashItem`,
-`shell.openPath`, in every form) it is not containment: `path.basename('..')` is
+removes, lists, copies, moves, changes the mode or owner of, links to, trashes or opens a directory
+(`rm`, `rmdir`, `readdir`, `opendir`, `cp`, `rename`, `chmod`, `lchmod`, `chown`, `lchown`,
+`symlink`, `shell.trashItem`, `shell.openPath`, in every form) it is not containment: `path.basename('..')` is
 `'..'`, and `''` or `'.'` joined under the base is the base itself, so the setting can still name
 the parent folder or the whole base:
 
@@ -123,6 +126,11 @@ check that comes after the call.
   no member and no binding written after its declaration). A test whose result is
   ignored, one that guards another statement, one in a nested function, and one against `'/'`,
   `path.sep` or `process.cwd()` (every path is under those) do not count.
+- A `realpath` call whose result is kept in a `const` and tested for containment against a base
+  the renderer cannot write (`const real = fs.realpathSync(full); if (!real.startsWith(BASE + path.sep)) throw ...`):
+  that call is how a path is checked against symbolic links, not a use of it. The test has to
+  decide something (an `if` after the call that returns or throws, or an `if`, `?:`, `&&` or `||`
+  around a later read of the result); a `realpath` whose result is not tested is flagged.
 - A call to a function in `sanitizers` that takes a binding the setting went through, before the
   sink (`assertInside(base, file)`).
 - `path.basename(value)` reaching a sink that acts on a file (`readFile`, `writeFile`, `stat`,

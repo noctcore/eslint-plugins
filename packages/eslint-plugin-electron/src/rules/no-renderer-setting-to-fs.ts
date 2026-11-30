@@ -5,8 +5,8 @@ import {
   fsPathSink,
   globToRegExp,
   isContainedBefore,
+  isContainmentTestedResult,
   resolveAllowIn,
-  type FsPathSink,
 } from '@noctcore/eslint-utils';
 import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
@@ -78,44 +78,16 @@ type MessageIds = 'settingToFs';
  * (`full.startsWith(base + sep)`, or `path.relative(base, full)` refused when
  * it climbs and when it is absolute), plus a call to a configured sanitizer that
  * takes any binding of the chain, before the sink in the same function.
+ *
+ * Which `fs` functions take a path, at which argument, and which act on a
+ * directory comes from the table in `@noctcore/eslint-utils` that the security
+ * and llm plugins read too. A `realpath` call whose result is kept in a
+ * `const` and tested for containment is the check against symbolic links, not
+ * a use of the path, and is not reported.
  */
 
-/**
- * Functions of the shared fs table (`@noctcore/eslint-utils`) this rule does
- * not read as sinks.
- */
-const UNREAD_FS: ReadonlySet<string> = new Set([
-  'chown',
-  'chownSync',
-  'exists',
-  'glob',
-  'globSync',
-  'lchmod',
-  'lchmodSync',
-  'lchown',
-  'lchownSync',
-  'lutimes',
-  'lutimesSync',
-  'mkdtemp',
-  'mkdtempSync',
-  'openAsBlob',
-  'readlink',
-  'readlinkSync',
-  'realpath',
-  'realpathSync',
-  'statfs',
-  'statfsSync',
-  'unwatchFile',
-  'utimes',
-  'utimesSync',
-  'watch',
-  'watchFile',
-]);
-
-/** The row of the shared table for an `fs` function this rule reads, else null. */
-function fsSink(method: string): FsPathSink | null {
-  return UNREAD_FS.has(method) ? null : fsPathSink(method);
-}
+/** `fs` functions that resolve a path and return it: the call a containment test is made of. */
+const REALPATH: ReadonlySet<string> = new Set(['realpath', 'realpathSync']);
 
 /**
  * Electron `shell` sinks that act on a directory as well as a file, like the
@@ -506,6 +478,21 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
       return member?.module === 'path' && member.path.length === 1 ? (member.path[0] ?? null) : null;
     }
 
+    /** A base the renderer can write proves nothing. */
+    function fixedBase(node: TSESTree.Node): boolean {
+      return flows(node, { depth: 0, throughBasename: true }).length === 0;
+    }
+
+    /** True when the result of a `realpath` call is tested against a base the renderer cannot write. */
+    function resultIsContainmentTested(call: TSESTree.CallExpression): boolean {
+      return isContainmentTestedResult(call, {
+        sourceCode,
+        pathFunction: pathFunctionOf,
+        isPathSep: (node) => pathFunctionOf(node) === 'sep',
+        fixedBase,
+      });
+    }
+
     /** True when a containment test of the value in `found` decides whether `sink` runs. */
     function contained(sink: TSESTree.CallExpression, found: Flow): boolean {
       if (found.bindings.size === 0) return false;
@@ -514,8 +501,7 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
         pathFunction: pathFunctionOf,
         isPathSep: (node) => pathFunctionOf(node) === 'sep',
         holdsResolved: (node) => holds(node, found.built),
-        // A base the renderer can write proves nothing.
-        fixedBase: (node) => flows(node, { depth: 0, throughBasename: true }).length === 0,
+        fixedBase,
         isGuardCall: (node) => {
           if (node.type !== AST_NODE_TYPES.CallExpression) return false;
           const name = calleeName(unwrap(node.callee));
@@ -559,8 +545,10 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
         const method =
           path.length === 1 || (path.length === 2 && path[0] === 'promises') ? path.at(-1) : undefined;
         if (method === undefined) return;
-        const sink = fsSink(method);
+        const sink = fsPathSink(method);
         if (sink === null) return;
+        // `realpath` whose result is then tested for containment is the check, not a use of the path.
+        if (REALPATH.has(method) && resultIsContainmentTested(node)) return;
         const sinkName = `a path argument of \`fs.${method}\``;
         for (const index of sink.paths) {
           check(node, node.arguments[index], sinkName, sink.directory);
