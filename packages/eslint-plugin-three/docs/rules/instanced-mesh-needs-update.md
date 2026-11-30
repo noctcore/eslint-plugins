@@ -99,13 +99,14 @@ export function Grid({ layout }: { layout: Layout }) {
   `this.mesh` and `this.#mesh` the same class is read, then, for a public field the class says
   nothing about, the classes it extends in the same file. What counts as showing it:
   - a value built as one: `new BatchedMesh()`, `useMemo(() => new BatchedMesh(), [])`,
-    `useState(() => new BatchedMesh())`, `useRef(new BatchedMesh())` and `useRef<BatchedMesh>()`
-    for `.current`, and one property of an object literal (`meshes.props` in
+    `const [mesh] = useState(() => new BatchedMesh())` while its setter is never used,
+    `useRef(new BatchedMesh())` and `useRef<BatchedMesh>()` for `.current`, and one property of an object literal (`meshes.props` in
     `{ props: new BatchedMesh(), swarm: new InstancedMesh() }`);
-  - a hook or factory named for the class, as the outermost call of the stored value: a hook
-    named `use...BatchedMesh` (the value) or `use...BatchedMeshRef` (its `.current`), and
-    `createBatchedMesh()`, `makeBatchedMesh()` or `buildBatchedMesh()`. A predicate
-    (`isBatchedMesh(x)`) or a call named after the class inside the arguments is not one;
+  - a hook or factory named for the class, as the outermost call of the stored value. The names
+    are exact: `useBatchedMesh()` (the value), `useBatchedMeshRef()` (its `.current`),
+    `createBatchedMesh()`, `makeBatchedMesh()` and `buildBatchedMesh()`. `useNonBatchedMesh()`, a
+    predicate (`isBatchedMesh(x)`) or a call named after the class inside the arguments is not
+    one;
   - a type that is `BatchedMesh` itself, optionally `| null | undefined`: on a variable, a
     parameter, a class field or a constructor parameter property, as a cast where the value is
     stored (`ref.current = found as BatchedMesh`), and as `RefObject<BatchedMesh>` or
@@ -116,12 +117,17 @@ export function Grid({ layout }: { layout: Layout }) {
   same chain, and every write to a shorter chain that holds it (`meshes = load()` for
   `meshes.props`). A source that is an `InstancedMesh` always wins, also over a type or a cast
   (`flag ? new BatchedMesh() : new InstancedMesh()`, `useRef<BatchedMesh | InstancedMesh>()`).
-  A value the file says nothing about (`mesh = pool.pop()`), or a write the rule cannot read
-  (`[mesh] = pool`, `for (mesh of swarms)`, `mesh &&= next`, `Object.assign(meshes, loaded)`, an
-  alias such as `const holder = meshes`), leaves the receiver unknown, and an unknown receiver is
-  reported, unless the declaration is typed as a `BatchedMesh`: the type then speaks for every
-  value the rule cannot read. A holder passed to another call (`register(meshes)`) is not
-  followed. Another component's `ref.current`, another class's `this.mesh`, a parent class
+  A value the file says nothing about (`mesh = pool.pop()`, either side of
+  `cached ?? { mesh: new BatchedMesh() }`), or a write the rule cannot read (`[mesh] = pool`,
+  `for (mesh of swarms)`, `mesh &&= next`, a computed key on the holder such as
+  `meshes[key] = ...`, `state.mesh ??= ...` on a holder the file cannot read,
+  `Object.assign(meshes, loaded)`, a direct alias such as `const holder = meshes`, a state setter
+  that is used), leaves the receiver unknown, and an unknown receiver is reported, unless the
+  declaration is typed as a `BatchedMesh`: the type then speaks for every value the rule cannot
+  read. Two things are not followed, and can hide a report: a holder passed to a call
+  (`scene.add(this)`, `register(meshes)`; helpers and GUI bindings receive holders everywhere and
+  almost never replace the mesh inside), and an alias made any other way than a direct one
+  (`const [h] = [meshes]`, `const h = flag ? meshes : other`, `const reg = { m: meshes }`). Another component's `ref.current`, another class's `this.mesh`, a parent class
   imported from another file and a string that happens to say `BatchedMesh` do not count.
 - "The mesh" in the lines above is the receiver's own variable (or the same class's `this.mesh`):
   a variable of the same name declared in an inner block, or a nested class's `this.mesh`, says

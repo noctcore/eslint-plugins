@@ -33,12 +33,17 @@ type RuleContext = Readonly<TSESLint.RuleContext<string, readonly unknown[]>>;
  *   hook or factory named for it);
  * - `instanced`: an `InstancedMesh`, alone or as one of several outcomes
  *   (`flag ? new BatchedMesh() : new InstancedMesh()`);
- * - `empty`: nothing is stored yet (`null`, `undefined`, no initialiser), or
- *   the holder says nothing about the path asked for (`useRef(null)`);
+ * - `empty`: nothing is stored yet (`null`, `undefined`, no initialiser,
+ *   `useRef(null)` for `.current`);
+ * - `silent`: a holder the check cannot read (`const state = load()`, asked
+ *   about `state.mesh`): it may hold anything there, and only a plain write to
+ *   the path settles it;
+ * - `kept`: a `??=` / `||=` write, which keeps whatever was there before, so
+ *   it settles nothing on a `silent` holder;
  * - `unknown`: a value the file says nothing about (`pool.pop()`), or a write
  *   the check cannot read (destructuring, a loop variable, `+=`).
  */
-type Evidence = 'batched' | 'instanced' | 'empty' | 'unknown';
+type Evidence = 'batched' | 'instanced' | 'empty' | 'silent' | 'kept' | 'unknown';
 
 /** The nearest class body around `node`, or null. */
 export function nearestClassBody(node: TSESTree.Node): TSESTree.ClassBody | null {
@@ -59,13 +64,13 @@ const VALUE_HOOKS = new Set(['useMemo', 'useState']);
 const REF_TYPES = new Set(['RefObject', 'MutableRefObject']);
 
 /**
- * A call that builds a `BatchedMesh` by its name alone: a hook named
- * `use...BatchedMesh` or `use...BatchedMeshRef`, or a factory named
- * `createBatchedMesh`, `makeBatchedMesh` or `buildBatchedMesh`. A predicate
- * (`isBatchedMesh`), a counter, a getter of something else or a hook that also
- * names `Instanced` is not one.
+ * A call that builds a `BatchedMesh` by its name alone: the hooks
+ * `useBatchedMesh` (the value) and `useBatchedMeshRef` (its `.current`), and
+ * the factories `createBatchedMesh`, `makeBatchedMesh` and `buildBatchedMesh`.
+ * The names are exact: `useNonBatchedMesh`, a predicate (`isBatchedMesh`), a
+ * counter or a getter of something else is not one.
  */
-const BATCHED_HOOK = /^use[A-Za-z0-9]*BatchedMesh(?:Ref)?$/u;
+const BATCHED_HOOK = /^useBatchedMesh(?:Ref)?$/u;
 const BATCHED_FACTORY = /^(?:create|make|build)BatchedMesh$/u;
 
 /** The last name of a type reference (`BatchedMesh` for `THREE.BatchedMesh`), else null. */
@@ -163,9 +168,14 @@ function writeOf(node: TSESTree.Node): TSESTree.AssignmentExpression | 'other' |
 /**
  * True when `node`, an object that holds the mesh (`ref` of `ref.current`,
  * `this` of `this.mesh`), is handed to something that can fill it without an
- * assignment the check would see: the target of `Object.assign()`, or an alias
- * (`const self = this`, `holder = meshes`). A holder passed to any other call
- * (`scene.add(group)`, a `ref={ref}` prop) is not followed.
+ * assignment the check would see: the target of `Object.assign()`, or a direct
+ * alias (`const self = this`, `holder = meshes`).
+ *
+ * A holder passed to any other call is not followed: `scene.add(this)`,
+ * helpers and GUI bindings receive holders everywhere and almost never replace
+ * the mesh inside, so following them would report nearly every class. An alias
+ * made any other way is not followed either: `const [h] = [meshes]`,
+ * `const h = flag ? meshes : other`, `const reg = { m: meshes }`.
  */
 function holderEscapes(node: TSESTree.Node): boolean {
   const { parent, child } = logicalParent(node);
@@ -259,11 +269,13 @@ export function createBatchedMeshCheck(context: RuleContext): (object: TSESTree.
    *   as the outermost call only.
    *
    * Anything else is unknown. With `strict` off, a holder the check cannot
-   * read (`const state = load()`, asked about `state.mesh`) is `empty`
-   * instead: it says nothing, and the writes to `state.mesh` decide.
+   * read (`const state = load()`, asked about `state.mesh`) is `silent`
+   * instead: a plain write to `state.mesh` decides. A `silent` side of
+   * `a ?? b` is an outcome like any other, so `cached ?? { mesh: ... }` is
+   * unknown.
    */
   function valueAt(node: TSESTree.Node | null | undefined, path: readonly string[], strict: boolean): Evidence {
-    const opaque: Evidence = path.length > 0 && !strict ? 'empty' : 'unknown';
+    const opaque: Evidence = path.length > 0 && !strict ? 'silent' : 'unknown';
     if (node == null) return 'empty';
     switch (node.type) {
       case AST_NODE_TYPES.TSNonNullExpression:
@@ -318,7 +330,7 @@ export function createBatchedMeshCheck(context: RuleContext): (object: TSESTree.
 
   /** `valueAt` for a call: the ref and value hooks, and calls named for the class. */
   function callAt(node: TSESTree.CallExpression, path: readonly string[], strict: boolean): Evidence {
-    const opaque: Evidence = path.length > 0 && !strict ? 'empty' : 'unknown';
+    const opaque: Evidence = path.length > 0 && !strict ? 'silent' : 'unknown';
     const name = calleeName(node.callee) ?? '';
     const typeArgs = node.typeArguments?.params ?? [];
     const typeArg = typeArgs.length === 1 ? typeArgs[0] : undefined;
@@ -344,7 +356,7 @@ export function createBatchedMeshCheck(context: RuleContext): (object: TSESTree.
       return typed(rest) ?? stored(rest);
     }
     if (VALUE_HOOKS.has(name)) return typed(path) ?? stored(path);
-    if ((BATCHED_HOOK.test(name) && !name.includes('Instanced')) || BATCHED_FACTORY.test(name)) {
+    if (BATCHED_HOOK.test(name) || BATCHED_FACTORY.test(name)) {
       const holdsRef = name.endsWith('Ref');
       const asked = holdsRef ? path.length === 1 && path[0] === 'current' : path.length === 0;
       return asked ? 'batched' : 'unknown';
@@ -374,11 +386,18 @@ export function createBatchedMeshCheck(context: RuleContext): (object: TSESTree.
       if (!isTarget && !key.startsWith(`${here}.`)) return;
       const rest = isTarget ? [] : key.slice(here.length + 1).split('.');
       const write = writeOf(current);
-      if (write !== null) all.push(writtenAt(write, rest));
+      if (write !== null) {
+        all.push(writtenAt(write, rest));
+        if (write !== 'other' && write.operator !== '=') all.push('kept');
+      }
       if (isTarget) return;
       if (holderEscapes(current)) all.push('unknown');
       const { parent, child } = logicalParent(current);
       if (parent.type !== AST_NODE_TYPES.MemberExpression || parent.object !== child) return;
+      // `meshes[key] = ...`, `delete this[key]`: a computed key can be any member of the holder.
+      if (parent.computed && parent.property.type !== AST_NODE_TYPES.Literal && writeOf(parent) !== null) {
+        all.push('unknown');
+      }
       current = parent;
     }
   };
@@ -388,6 +407,8 @@ export function createBatchedMeshCheck(context: RuleContext): (object: TSESTree.
     if (all.includes('instanced')) return false;
     if (typed) return true;
     if (all.includes('unknown')) return false;
+    // `state.mesh ??= ...` on a holder that may already hold something there.
+    if (all.includes('silent') && all.includes('kept')) return false;
     return all.includes('batched') ? true : null;
   };
 
@@ -459,7 +480,7 @@ export function createBatchedMeshCheck(context: RuleContext): (object: TSESTree.
     variable: TSESLint.Scope.Variable,
     path: readonly string[],
   ): { evidence: Evidence; typed: boolean } => {
-    const untold: Evidence = path.length === 0 ? 'unknown' : 'empty';
+    const untold: Evidence = path.length === 0 ? 'unknown' : 'silent';
     const definition = variable.defs[0];
     if (definition === undefined) return { evidence: untold, typed: false };
     if (definition.type === 'Parameter') {
@@ -480,7 +501,8 @@ export function createBatchedMeshCheck(context: RuleContext): (object: TSESTree.
         typed: isTypedBatched(id.typeAnnotation, path),
       };
     }
-    // `const [mesh] = useState(() => new BatchedMesh())`: the first element is the state.
+    // `const [mesh] = useState(() => new BatchedMesh())`: the first element is the state. A setter
+    // that is used anywhere can store anything, so the state is then unknown.
     const init = declarator.init;
     if (
       id.type === AST_NODE_TYPES.ArrayPattern &&
@@ -488,7 +510,12 @@ export function createBatchedMeshCheck(context: RuleContext): (object: TSESTree.
       init?.type === AST_NODE_TYPES.CallExpression &&
       calleeName(init.callee) === 'useState'
     ) {
-      return { evidence: valueAt(init, path, false), typed: false };
+      const setter = id.elements[1];
+      const setterIsUnused =
+        setter == null ||
+        (setter.type === AST_NODE_TYPES.Identifier &&
+          resolveVariable(sourceCode, setter)?.references.every((reference) => reference.init === true) === true);
+      return { evidence: setterIsUnused ? valueAt(init, path, false) : 'unknown', typed: false };
     }
     // Any other destructuring: the value comes out of something the check does not read.
     return { evidence: 'unknown', typed: false };
