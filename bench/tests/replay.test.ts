@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { loadCorpus } from '../src/corpus';
 import { loadPlugin } from '../src/score';
 import { fixCommitOf, sourceFiles } from '../src/replay/collect';
-import { cachePath, fetchSummary, rawUrl } from '../src/replay/fetch';
+import { cachePath, fetchManifest, fetchOne, fetchSummary, rawUrl, readCapped, type Fetcher } from '../src/replay/fetch';
 import { nearTouched, touchedLines } from '../src/replay/locate';
 import { isRepo, isSafeRelativePath, ManifestError, parseManifest, readManifest, type ManifestEntry } from '../src/replay/manifest';
 import {
@@ -123,6 +123,119 @@ describe('fetch', () => {
     );
     expect(() => cachePath(root, 'GHSA-2222-3333-4444', 'before', '../run.js')).toThrow();
     expect(() => cachePath(root, '../x', 'before', 'run.js')).toThrow();
+  });
+});
+
+describe('fetching one file', () => {
+  const [parsed] = parseManifest({ entries: [entry()] }).entries;
+  const demo = parsed as ManifestEntry;
+  const freshRoot = (): string => mkdtempSync(join(tmpdir(), 'noctcore-replay-fetch-'));
+  const cached = (root: string): string => cachePath(root, demo.id, 'before', 'lib/run.js');
+  /** A body of `chunks` chunks of `size` bytes with no content-length, counting what was pulled and whether it was cancelled. */
+  const streamed = (chunks: number, size: number): { response: Response; pulled: () => number; cancelled: () => boolean } => {
+    let pulled = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (pulled === chunks) controller.close();
+          else controller.enqueue(new Uint8Array(size).fill(97 + (pulled++ % 26)));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return { response: new Response(body), pulled: () => pulled, cancelled: () => cancelled };
+  };
+
+  it('asks for the pinned URL and refuses redirects instead of following them', async () => {
+    const calls: { url: string; redirect: RequestInit['redirect'] }[] = [];
+    const fetcher: Fetcher = (url, init) => {
+      calls.push({ url: url.href, redirect: init.redirect });
+      return Promise.resolve(new Response('exec(a);\n'));
+    };
+    const root = freshRoot();
+    expect(await fetchOne(demo, 'before', 'lib/run.js', root, fetcher)).toBeNull();
+    expect(calls).toEqual([{ url: `https://raw.githubusercontent.com/owner/demo/${BEFORE}/lib/run.js`, redirect: 'error' }]);
+    expect(readFileSync(cached(root), 'utf8')).toBe('exec(a);\n');
+  });
+
+  it('records a refused redirect as a failure and caches nothing', async () => {
+    // What fetch does with `redirect: 'error'` when the server answers 3xx.
+    const refusing: Fetcher = () => Promise.reject(new TypeError('fetch failed: unexpected redirect'));
+    const root = freshRoot();
+    expect(await fetchOne(demo, 'before', 'lib/run.js', root, refusing)).toEqual({
+      id: demo.id,
+      side: 'before',
+      path: 'lib/run.js',
+      reason: 'fetch failed: unexpected redirect',
+    });
+    expect(existsSync(cached(root))).toBe(false);
+  });
+
+  it('refuses a response that was redirected anyway, or that came from another host', async () => {
+    const from = (props: Record<string, unknown>): Fetcher => () => {
+      const response = new Response('exec(a);\n');
+      for (const [key, value] of Object.entries(props)) Object.defineProperty(response, key, { value });
+      return Promise.resolve(response);
+    };
+    for (const props of [{ redirected: true, url: 'https://raw.githubusercontent.com/owner/other/x.js' }, { url: 'https://example.com/x.js' }]) {
+      const root = freshRoot();
+      expect(await fetchOne(demo, 'before', 'lib/run.js', root, from(props))).toMatchObject({ reason: 'redirected off raw.githubusercontent.com' });
+      expect(existsSync(cached(root))).toBe(false);
+    }
+  });
+
+  it('stops reading a body with no content-length at the cap', async () => {
+    const endless = streamed(Number.POSITIVE_INFINITY, 4);
+    const root = freshRoot();
+    expect(await fetchOne(demo, 'before', 'lib/run.js', root, () => Promise.resolve(endless.response), 10)).toMatchObject({
+      reason: 'larger than 10 bytes',
+    });
+    // 12 bytes cross the cap: three chunks are read, the download is cancelled, nothing is cached.
+    expect(endless.pulled()).toBe(3);
+    expect(endless.cancelled()).toBe(true);
+    expect(existsSync(cached(root))).toBe(false);
+  });
+
+  it('keeps a streamed body that fits, to the byte', async () => {
+    const exact = streamed(2, 5);
+    expect((await readCapped(exact.response, 10))?.byteLength).toBe(10);
+    expect(await readCapped(streamed(3, 5).response, 10)).toBeNull();
+    expect((await readCapped(new Response(null), 10))?.byteLength).toBe(0);
+    const root = freshRoot();
+    expect(await fetchOne(demo, 'before', 'lib/run.js', root, () => Promise.resolve(streamed(2, 5).response), 10)).toBeNull();
+    expect(readFileSync(cached(root), 'utf8')).toBe('aaaaabbbbb');
+  });
+
+  it('refuses a declared length over the cap without reading the body', async () => {
+    const big = streamed(1, 4);
+    const fetcher: Fetcher = () => {
+      const response = new Response(big.response.body, { headers: { 'content-length': '11' } });
+      return Promise.resolve(response);
+    };
+    expect(await fetchOne(demo, 'before', 'lib/run.js', freshRoot(), fetcher, 10)).toMatchObject({ reason: 'larger than 10 bytes' });
+    expect(big.pulled()).toBe(0);
+  });
+
+  it('reports a failed status and a network error per file, and fetches the rest', async () => {
+    const manifest = parseManifest({ entries: [entry({ files: [{ path: 'lib/run.js' }, { path: 'lib/gone.js' }, { path: 'lib/down.js' }] })] });
+    const fetcher: Fetcher = (url) => {
+      if (url.pathname.endsWith('/lib/gone.js')) return Promise.resolve(new Response('', { status: 404 }));
+      if (url.pathname.endsWith('/lib/down.js')) return Promise.reject(new Error('connect ETIMEDOUT'));
+      return Promise.resolve(new Response('ok'));
+    };
+    const root = freshRoot();
+    const failures = await fetchManifest(manifest, root, fetcher);
+    expect(failures.map((f) => `${f.side} ${f.path}: ${f.reason}`).sort()).toEqual([
+      'after lib/down.js: connect ETIMEDOUT',
+      'after lib/gone.js: HTTP 404',
+      'before lib/down.js: connect ETIMEDOUT',
+      'before lib/gone.js: HTTP 404',
+    ]);
+    expect(existsSync(cached(root))).toBe(true);
   });
 });
 
@@ -419,5 +532,112 @@ describe('what a replay run could not tell', () => {
     expect(markdown).toContain('## What this run could not tell (1)');
     expect(markdown).toContain('- GHSA-a after lib/run.js does not parse (1: Unexpected token)');
     expect(markdown).toContain(`recorded outcomes kept (at most ${UNAVAILABLE_TOLERANCE} are tolerated): GHSA-b.`);
+  });
+});
+
+describe('manifest edits and the replay ratchet', () => {
+  const SHELL = 'security/no-shell-interpolation';
+  const ARGS = 'security/no-shell-args';
+  const UPDATE = { check: false, update: true, allowRegressions: false };
+  const CHECK = { check: true, update: false, allowRegressions: false };
+  const NO_GATE = { failures: [], tolerated: [] };
+  type Rules = ReplayResult['rules'];
+
+  const advisory = (id: string, rules: Rules, scope: 'in' | 'out' = 'in'): ReplayResult => ({
+    id,
+    package: 'demo',
+    repo: 'owner/demo',
+    cwe: 'CWE-78',
+    category: 'security/command-injection',
+    scope,
+    scopeReason: scope === 'out' ? 'cross-file' : null,
+    note: 'a note.',
+    files: ['lib/run.js'],
+    rules,
+    reports: [],
+    problems: [],
+  });
+  const caught: Rules = { [SHELL]: { before: 'TP', after: 'TN' } };
+  const wrong: Rules = { [SHELL]: { before: 'FN', after: 'FP' } };
+  const recorded = [advisory('GHSA-a', caught), advisory('GHSA-b', wrong), advisory('GHSA-c', { ...caught, [ARGS]: { before: 'FN', after: 'TN' } })];
+  const committed = buildReplayBaseline('p', recorded, null);
+  const judge = (results: readonly ReplayResult[], mode: typeof UPDATE): ReturnType<typeof judgeReplay> =>
+    judgeReplay(compareReplay(committed, results), NO_GATE, mode);
+
+  it('records the scope of every advisory beside its outcomes', () => {
+    expect(committed.scopes).toEqual({ 'GHSA-a': 'in', 'GHSA-b': 'in', 'GHSA-c': 'in' });
+    expect(compareReplay(committed, recorded)).toMatchObject({ removedProtection: [], scopeChanges: [], upToDate: true });
+  });
+
+  it('refuses to update when an advisory with a detection is dropped, unless told to', () => {
+    const dropped = recorded.filter((r) => r.id !== 'GHSA-a');
+    const comparison = compareReplay(committed, dropped);
+    expect(comparison.regressions).toEqual([]);
+    expect(comparison.removedProtection).toEqual([{ id: `GHSA-a#${SHELL}`, before: 'TP', after: 'TN' }]);
+    const refused = judge(dropped, UPDATE);
+    expect(refused).toMatchObject({ ok: false, write: false, problem: true });
+    expect(refused.lines.join('\n')).toContain(`removed GHSA-a#${SHELL}: was TP before, TN after`);
+    expect(judge(dropped, { ...UPDATE, allowRegressions: true })).toMatchObject({ ok: true, write: true, problem: true });
+    const checked = judge(dropped, CHECK);
+    expect(checked.ok).toBe(false);
+    expect(checked.lines[0]).toContain('takes 1 recorded outcome(s) out of the ratchet');
+  });
+
+  it('refuses to update when an entry\'s rules are narrowed away from a recorded TP or TN', () => {
+    // GHSA-c kept only the rule that misses: the TP of the other rule leaves the baseline.
+    const narrowed = recorded.map((r) => (r.id === 'GHSA-c' ? advisory('GHSA-c', { [ARGS]: { before: 'FN', after: 'TN' } }) : r));
+    expect(compareReplay(committed, narrowed).removedProtection).toEqual([{ id: `GHSA-c#${SHELL}`, before: 'TP', after: 'TN' }]);
+    expect(judge(narrowed, UPDATE)).toMatchObject({ ok: false, write: false });
+    // Dropping the rule that was clean on the fix loses a TN: also held.
+    const other = recorded.map((r) => (r.id === 'GHSA-c' ? advisory('GHSA-c', caught) : r));
+    expect(compareReplay(committed, other).removedProtection).toEqual([{ id: `GHSA-c#${ARGS}`, before: 'FN', after: 'TN' }]);
+    expect(judge(other, UPDATE).ok).toBe(false);
+  });
+
+  it('lets an update drop an outcome that protected nothing, and still calls the baseline stale', () => {
+    const dropped = recorded.filter((r) => r.id !== 'GHSA-b');
+    expect(compareReplay(committed, dropped)).toMatchObject({ removed: [`GHSA-b#${SHELL}`], removedProtection: [], upToDate: false });
+    expect(judge(dropped, UPDATE)).toMatchObject({ ok: true, write: true, problem: false });
+    expect(judge(dropped, CHECK).ok).toBe(false);
+  });
+
+  it('refuses to update when a scope is flipped from in to out, whatever the outcome', () => {
+    for (const id of ['GHSA-a', 'GHSA-b']) {
+      const flipped = recorded.map((r) => (r.id === id ? advisory(id, r.rules, 'out') : r));
+      const comparison = compareReplay(committed, flipped);
+      // Every outcome is unchanged: without the recorded scope the flip would not show at all.
+      expect(comparison).toMatchObject({ regressions: [], improvements: [], added: [], removed: [], upToDate: false });
+      expect(comparison.scopeChanges).toEqual([{ id, from: 'in', to: 'out' }]);
+      const refused = judge(flipped, UPDATE);
+      expect(refused).toMatchObject({ ok: false, write: false, problem: true });
+      expect(refused.lines.join('\n')).toContain(`scope ${id}: in -> out`);
+      expect(judge(flipped, { ...UPDATE, allowRegressions: true })).toMatchObject({ ok: true, write: true });
+      expect(judge(flipped, CHECK).ok).toBe(false);
+    }
+  });
+
+  it('lets an update move a case into scope, and calls the baseline stale until then', () => {
+    const out = buildReplayBaseline('p', [advisory('GHSA-a', caught, 'out')], null);
+    const comparison = compareReplay(out, [advisory('GHSA-a', caught)]);
+    expect(comparison.scopeChanges).toEqual([{ id: 'GHSA-a', from: 'out', to: 'in' }]);
+    expect(comparison.upToDate).toBe(false);
+    expect(judgeReplay(comparison, NO_GATE, UPDATE)).toMatchObject({ ok: true, write: true, problem: false });
+    expect(judgeReplay(comparison, NO_GATE, CHECK).ok).toBe(false);
+  });
+
+  it('calls a baseline without scopes out of date, so the next update records them', () => {
+    const { scopes: _scopes, ...old } = committed;
+    const comparison = compareReplay(old, recorded);
+    expect(comparison).toMatchObject({ scopeChanges: [], upToDate: false });
+    expect(judgeReplay(comparison, NO_GATE, CHECK).ok).toBe(false);
+    expect(judgeReplay(comparison, NO_GATE, UPDATE)).toMatchObject({ ok: true, write: true });
+    expect(compareReplay(buildReplayBaseline('p', recorded, old), recorded).upToDate).toBe(true);
+  });
+
+  it('lists removed protection and scope changes in the report', () => {
+    const edited = [advisory('GHSA-b', wrong, 'out'), recorded[2] as ReplayResult];
+    const markdown = renderReplayMarkdown(edited, summarize(edited), compareReplay(committed, edited), '1.0.0');
+    expect(markdown).toContain(`  - \`GHSA-a#${SHELL}\`: was TP before, TN after`);
+    expect(markdown).toContain('  - `GHSA-b`: in -> out');
   });
 });
