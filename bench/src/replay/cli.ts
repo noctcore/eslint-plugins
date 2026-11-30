@@ -3,8 +3,11 @@
  * code must be reported, the fixed code must not.
  *
  *   bun run bench:replay                 fetch, lint in a container, report, compare with the baseline
- *   bun run bench:replay --check         also exit 1 on a regression or a stale baseline (the nightly job)
+ *   bun run bench:replay --check         also exit 1 on a regression, on anything the run could not lint
+ *                                        (a parse error, more than a couple of failed downloads) or on a
+ *                                        stale baseline (the nightly job)
  *   bun run bench:replay --update        rewrite bench/advisories/baseline.json; refuses to record a regression
+ *                                        or a run that could not lint
  *   bun run bench:replay --update --allow-regressions   record one on purpose
  *   bun run bench:replay fetch           only fetch the pinned files into the cache
  *   bun run bench:replay collect --cwe CWE-78 --limit 10    print candidate manifest entries
@@ -25,11 +28,13 @@ import { fileURLToPath } from 'node:url';
 import { loadCorpus } from '../corpus';
 import { loadPlugin } from '../score';
 import { collect } from './collect';
-import { fetchManifest } from './fetch';
+import { fetchManifest, fetchSummary, type FetchFailure } from './fetch';
 import { ManifestError, readManifest, REPLAY_CWES, type ReplayCwe } from './manifest';
 import {
   buildReplayBaseline,
   compareReplay,
+  gateReplay,
+  judgeReplay,
   renderReplayMarkdown,
   summarize,
   type ReplayBaseline,
@@ -140,12 +145,14 @@ function lintInContainer(): number {
   return result.status ?? 1;
 }
 
-/** Fetches every pinned file into the cache and lists what could not be fetched. */
-async function fetchAll(): Promise<number> {
+/** Fetches every pinned file into the cache, and lists and counts what could not be fetched. */
+async function fetchAll(): Promise<FetchFailure[]> {
   mkdirSync(CACHE, { recursive: true });
-  const failures = await fetchManifest(readManifest(MANIFEST), CACHE);
+  const manifest = readManifest(MANIFEST);
+  const failures = await fetchManifest(manifest, CACHE);
   for (const f of failures) console.error(`  not fetched: ${f.id} ${f.side} ${f.path}: ${f.reason}`);
-  return failures.length;
+  console.log(fetchSummary(manifest, failures));
+  return failures;
 }
 
 function readBaseline(): ReplayBaseline | null {
@@ -153,48 +160,34 @@ function readBaseline(): ReplayBaseline | null {
 }
 
 async function run(flags: Flags): Promise<number> {
-  await fetchAll();
+  const fetchFailures = await fetchAll();
   const status = lintInContainer();
   if (status !== 0) return status;
 
   const results = JSON.parse(readFileSync(join(OUT, RESULTS), 'utf8')) as ReplayResult[];
   const committed = readBaseline();
   const comparison = compareReplay(committed, results);
+  const gate = gateReplay(results, committed);
   const summary = summarize(results);
   const version = pluginVersion();
-  const markdown = renderReplayMarkdown(results, summary, comparison, version);
+  const markdown = renderReplayMarkdown(results, summary, comparison, version, gate);
   writeFileSync(join(OUT, 'report.md'), markdown);
-  writeFileSync(join(OUT, 'report.json'), `${JSON.stringify({ pluginVersion: version, summary, comparison, results }, null, 2)}\n`);
+  writeFileSync(
+    join(OUT, 'report.json'),
+    `${JSON.stringify({ pluginVersion: version, summary, comparison, gate, fetchFailures, results }, null, 2)}\n`,
+  );
   console.log(markdown);
   console.log(`Wrote ${join('bench', 'out', 'replay', 'report.md')} and report.json.`);
   const stepSummary = env('GITHUB_STEP_SUMMARY');
   if (stepSummary !== undefined && stepSummary !== '') writeFileSync(stepSummary, markdown, { flag: 'a' });
 
-  if (flags.update) {
-    if (comparison.regressions.length > 0 && !flags.allowRegressions) {
-      console.error(
-        [
-          `Refusing to update: ${comparison.regressions.length} outcome(s) got worse.`,
-          ...comparison.regressions.map((c) => `  regression ${c.id} ${c.side}: ${c.from ?? 'n/a'} -> ${c.to ?? 'n/a'}`),
-          'Fix the rule, or pass --allow-regressions to record them on purpose.',
-        ].join('\n'),
-      );
-      return 1;
-    }
+  const verdict = judgeReplay(comparison, gate, flags);
+  if (verdict.lines.length > 0) (verdict.problem ? console.error : console.log)(verdict.lines.join('\n'));
+  if (verdict.write) {
     writeFileSync(BASELINE, `${JSON.stringify(buildReplayBaseline('@noctcore/eslint-plugin-security', results, committed), null, 2)}\n`);
     console.log(`Updated ${join('bench', 'advisories', 'baseline.json')}.`);
-    return 0;
   }
-  if (comparison.regressions.length > 0) {
-    console.error(`Replay ratchet failed: ${comparison.regressions.length} outcome(s) got worse than bench/advisories/baseline.json.`);
-    return flags.check ? 1 : 0;
-  }
-  if (!comparison.upToDate) {
-    console.error('bench/advisories/baseline.json is out of date (no regressions). Run `bun run bench:replay --update`.');
-    return flags.check ? 1 : 0;
-  }
-  console.log('Replay ratchet: no regressions, baseline up to date.');
-  return 0;
+  return verdict.ok ? 0 : 1;
 }
 
 async function main(): Promise<number> {
@@ -204,7 +197,7 @@ async function main(): Promise<number> {
   }
   if (flags.command === 'fetch') {
     const failed = await fetchAll();
-    console.log(`Fetched into ${join('bench', 'out', 'replay-cache')}; ${failed} file(s) failed.`);
+    console.log(`Fetched into ${join('bench', 'out', 'replay-cache')}; ${failed.length} file(s) failed.`);
     return 0;
   }
   if (flags.command === 'collect') {

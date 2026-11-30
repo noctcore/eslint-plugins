@@ -195,7 +195,7 @@ at the commit before the fix must be reported, the code at the fix must not.
 ```sh
 bun run build
 bun run bench:replay                  # fetch, lint in a container, write out/replay/report.md and report.json
-bun run bench:replay --check          # what the nightly job runs: exit 1 on a regression or a stale baseline
+bun run bench:replay --check          # what the nightly job runs: exit 1 on a regression, an unlinted advisory or a stale baseline
 bun run bench:replay --update         # rewrite advisories/baseline.json (refuses a regression without --allow-regressions)
 bun run bench:replay fetch            # only fetch the pinned files into out/replay-cache/
 bun run bench:replay collect --cwe CWE-78 --limit 10   # print candidate manifest entries
@@ -259,7 +259,20 @@ in-scope advisories.
 `bench replay` workflow (and a manual run) fails when an outcome got worse (TP to FN, TN to FP) or the
 baseline is out of date, and uploads `report.md` and `report.json` as the `bench-replay` artifact. A side that
 could not be fetched this run keeps its recorded value and is listed, so a flaky download is never a
-regression and never erases a result. The replay is not part of `bun run bench --check`: it needs the network
+regression and never erases a result.
+
+An advisory that was not linted can hide a regression, so `--check` also fails on what the run could not tell,
+and `--update` refuses to record it without `--allow-regressions`:
+
+- **any file that does not parse.** The parser and its config are this repository's, so a parse error is ours,
+  and one parser change can take the outcome of every advisory away at once;
+- **more than two advisories with a file that could not be fetched.** One or two are a flaky download and keep
+  their recorded outcomes; more is an outage, and the run linted too little to say anything;
+- **an advisory that could not be fetched and has no recorded outcome** for a side: nothing has vouched for it.
+
+The run prints how many downloads failed, and the report lists every such case under "What this run could not
+tell". One missing or unparsed file leaves its whole advisory without an outcome, on both sides and for every
+rule, because "near the fix" needs both versions of every file. The replay is not part of `bun run bench --check`: it needs the network
 and third-party hosts, and a pull request check must not fail because a repository moved. So a rule change that
 loses a replayed advisory surfaces in the next nightly run rather than on the PR; run `bun run bench:replay`
 locally when changing a rule's sink or source model.

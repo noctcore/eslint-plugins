@@ -96,3 +96,9 @@ export async function fetchManifest(manifest: Manifest, root: string): Promise<F
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
   return failures.sort((a, b) => `${a.id}${a.path}${a.side}`.localeCompare(`${b.id}${b.path}${b.side}`));
 }
+
+/** One line on how the fetch went: the files that failed, of how many, across how many advisories. */
+export function fetchSummary(manifest: Manifest, failures: readonly FetchFailure[]): string {
+  const files = manifest.entries.reduce((count, entry) => count + entry.files.length * SIDES.length, 0);
+  return `Fetch failures: ${failures.length} of ${files} file(s), in ${new Set(failures.map((f) => f.id)).size} of ${manifest.entries.length} advisories.`;
+}

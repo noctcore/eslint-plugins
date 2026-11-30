@@ -104,7 +104,7 @@ export interface ReplayComparison {
   /** TP to FN (stopped catching a real advisory) or TN to FP (started reporting its fix). */
   readonly regressions: readonly ReplayChange[];
   readonly improvements: readonly ReplayChange[];
-  /** A side recorded in the baseline that could not be linted this run: not a regression, not forgotten. */
+  /** A side recorded in the baseline that could not be linted this run: not a regression, not forgotten, and judged by {@link gateReplay}. */
   readonly unavailable: readonly ReplayChange[];
   readonly added: readonly string[];
   readonly removed: readonly string[];
@@ -170,6 +170,133 @@ export function compareReplay(committed: ReplayBaseline | null, results: readonl
   };
 }
 
+// The gate ----------------------------------------------------------------------
+
+/**
+ * How many advisories a run may fail to fetch and still vouch for the rest:
+ * a flaky download or two, not an outage.
+ */
+export const UNAVAILABLE_TOLERANCE = 2;
+
+export interface ReplayGate {
+  /** Why this run cannot vouch for the baseline. Any one of them fails `--check`. */
+  readonly failures: readonly string[];
+  /** Advisories not linted this run that the tolerance covers: their recorded outcomes stand. */
+  readonly tolerated: readonly string[];
+}
+
+/**
+ * What a run could not tell. An advisory with a side that was not linted has
+ * no outcome, so it can hide a regression; the ratchet only lets that pass
+ * when it is a download or two with a recorded outcome to fall back on.
+ *
+ * - A file that does not parse fails the run, always: the parser and its
+ *   config are this repository's, so a parse error is ours, and one parser
+ *   change can take the outcome of every advisory away at once.
+ * - More than {@link UNAVAILABLE_TOLERANCE} advisories with a file that could
+ *   not be fetched fail the run: that is an outage, and the run linted too
+ *   little to say anything. Advisories in and out of scope count alike, since
+ *   the ratchet holds both.
+ * - An advisory that could not be fetched and has no recorded outcome for a
+ *   side fails the run: nothing has ever vouched for it.
+ */
+export function gateReplay(results: readonly ReplayResult[], committed: ReplayBaseline | null): ReplayGate {
+  const failures: string[] = [];
+  for (const r of results) {
+    for (const p of r.problems) {
+      if (p.kind === 'unparsed') failures.push(`${r.id} ${p.side} ${p.path} does not parse (${p.detail})`);
+    }
+  }
+  const unfetched = results.filter((r) => r.problems.some((p) => p.kind === 'unavailable'));
+  const ids = unfetched.map((r) => r.id);
+  if (ids.length > UNAVAILABLE_TOLERANCE) {
+    failures.push(
+      `${ids.length} advisories could not be fetched, more than the ${UNAVAILABLE_TOLERANCE} a flaky download may cost: ${ids.join(', ')}`,
+    );
+  }
+  for (const r of unfetched) {
+    const unrecorded = Object.entries(r.rules).some(([rule, now]) => {
+      const was = committed?.outcomes[`${r.id}#${rule}`];
+      return (now.before === null && (was?.before ?? null) === null) || (now.after === null && (was?.after ?? null) === null);
+    });
+    if (unrecorded) failures.push(`${r.id} could not be fetched and the baseline records no outcome to keep for it`);
+  }
+  return { failures, tolerated: ids.length > UNAVAILABLE_TOLERANCE ? [] : ids };
+}
+
+export interface ReplayMode {
+  readonly check: boolean;
+  readonly update: boolean;
+  readonly allowRegressions: boolean;
+}
+
+export interface ReplayVerdict {
+  /** False when the command must exit 1. */
+  readonly ok: boolean;
+  /** Whether `--update` may rewrite the baseline. */
+  readonly write: boolean;
+  /** Whether the lines name something wrong, also when a plain run exits 0 on it. */
+  readonly problem: boolean;
+  readonly lines: readonly string[];
+}
+
+/**
+ * The outcome of a run: what to print, whether to exit 1, whether to write the
+ * baseline. Anything the run could not tell counts against it, never for it.
+ * A plain run (no `--check`, no `--update`) reports the same lines and exits 0.
+ */
+export function judgeReplay(comparison: ReplayComparison, gate: ReplayGate, mode: ReplayMode): ReplayVerdict {
+  const regressions = comparison.regressions.map((c) => `regression ${c.id} ${c.side}: ${c.from ?? 'n/a'} -> ${c.to ?? 'n/a'}`);
+  const blockers = [...regressions, ...gate.failures.map((f) => `not linted: ${f}`)];
+  const indent = (lines: readonly string[]): string[] => lines.map((line) => `  ${line}`);
+  if (mode.update) {
+    if (blockers.length > 0 && !mode.allowRegressions) {
+      return {
+        ok: false,
+        write: false,
+        problem: true,
+        lines: [
+          `Refusing to update: ${blockers.length} problem(s) would be recorded as the new baseline.`,
+          ...indent(blockers),
+          'Fix them, or pass --allow-regressions to record them on purpose.',
+        ],
+      };
+    }
+    const recorded = blockers.length === 0 ? [] : [`Recording ${blockers.length} problem(s) on purpose (--allow-regressions):`, ...indent(blockers)];
+    return { ok: true, write: true, problem: blockers.length > 0, lines: recorded };
+  }
+  if (regressions.length > 0) {
+    return {
+      ok: !mode.check,
+      write: false,
+      problem: true,
+      lines: [`Replay ratchet failed: ${regressions.length} outcome(s) got worse than bench/advisories/baseline.json.`, ...indent(regressions)],
+    };
+  }
+  if (gate.failures.length > 0) {
+    return {
+      ok: !mode.check,
+      write: false,
+      problem: true,
+      lines: [
+        `Replay ratchet failed: this run could not tell whether ${gate.failures.length === 1 ? 'an outcome' : 'outcomes'} got worse.`,
+        ...indent(gate.failures),
+      ],
+    };
+  }
+  if (!comparison.upToDate) {
+    return {
+      ok: !mode.check,
+      write: false,
+      problem: true,
+      lines: ['bench/advisories/baseline.json is out of date (no regressions). Run `bun run bench:replay --update`.'],
+    };
+  }
+  const tolerated =
+    gate.tolerated.length === 0 ? '' : ` ${gate.tolerated.length} advisory(ies) could not be fetched and keep their recorded outcomes: ${gate.tolerated.join(', ')}.`;
+  return { ok: true, write: false, problem: false, lines: [`Replay ratchet: no regressions, baseline up to date.${tolerated}`] };
+}
+
 // Markdown ----------------------------------------------------------------------
 
 const HEAD = '| Advisories | Out of scope | Unavailable | Detected | Missed | False alarms | Clean after | Detection | False-alarm rate | J | Out of scope: detected / false alarms |';
@@ -188,6 +315,7 @@ export function renderReplayMarkdown(
   summary: ReplaySummary,
   comparison: ReplayComparison | null,
   pluginVersion: string,
+  gate: ReplayGate | null = null,
 ): string {
   const lines: string[] = ['# Advisory replay', ''];
   lines.push(
@@ -251,6 +379,14 @@ export function renderReplayMarkdown(
     list('Could not be linted this run', comparison.unavailable);
     lines.push(`- New: ${comparison.added.length}`, `- Removed: ${comparison.removed.length}`);
     lines.push(`- Baseline up to date: ${comparison.upToDate ? 'yes' : 'no'}`);
+  }
+  if (gate !== null) {
+    lines.push('', `## What this run could not tell (${gate.failures.length})`, '');
+    if (gate.failures.length === 0) lines.push('Nothing: every outcome above was linted, or is a recorded one kept for a download that failed.');
+    else lines.push('Each of these fails `--check`: an advisory that was not linted can hide a regression.', '', ...gate.failures.map((f) => `- ${f}`));
+    if (gate.tolerated.length > 0) {
+      lines.push('', `Not fetched this run, recorded outcomes kept (at most ${UNAVAILABLE_TOLERANCE} are tolerated): ${gate.tolerated.join(', ')}.`);
+    }
   }
   return `${lines.join('\n')}\n`;
 }
