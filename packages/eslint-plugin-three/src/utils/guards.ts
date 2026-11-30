@@ -2,18 +2,36 @@ import { AST_NODE_TYPES, isFunctionNode, type TSESTree } from '@noctcore/eslint-
 
 import { chainKey, logicalParent, unwrap } from './ast';
 
-/** True when an `if` consequent always leaves: `return`, or a block that ends in one. */
+/**
+ * True when a statement always leaves the function: `return`, or a block whose
+ * last statement does (`{ cleanup(); return; }`, `{ { return; } }`).
+ */
 function returns(statement: TSESTree.Statement): boolean {
   if (statement.type === AST_NODE_TYPES.ReturnStatement) return true;
   if (statement.type !== AST_NODE_TYPES.BlockStatement) return false;
   const last = statement.body[statement.body.length - 1];
-  return last?.type === AST_NODE_TYPES.ReturnStatement;
+  return last !== undefined && returns(last);
+}
+
+/**
+ * Adds the tests of the early returns `statement` holds: its own when it is an
+ * `if` that returns, and those of a bare block (`{ if (done) return; }`), whose
+ * statements run in order like the ones around it.
+ */
+function collectEarlyReturns(statement: TSESTree.Statement, tests: TSESTree.Expression[]): void {
+  if (statement.type === AST_NODE_TYPES.IfStatement) {
+    if (returns(statement.consequent)) tests.push(statement.test);
+    return;
+  }
+  if (statement.type === AST_NODE_TYPES.BlockStatement) {
+    for (const inner of statement.body) collectEarlyReturns(inner, tests);
+  }
 }
 
 /**
  * The tests of the early returns that run before `node` in its own function:
- * `if (done) return;` written above it in the same block or an enclosing one.
- * The search stops at the nearest function.
+ * `if (done) return;` written above it in the same block or an enclosing one,
+ * directly or inside a bare block. The search stops at the nearest function.
  */
 export function earlyReturnTests(node: TSESTree.Node): TSESTree.Expression[] {
   const tests: TSESTree.Expression[] = [];
@@ -22,9 +40,7 @@ export function earlyReturnTests(node: TSESTree.Node): TSESTree.Expression[] {
     if (current.type === AST_NODE_TYPES.BlockStatement) {
       for (const statement of current.body) {
         if (statement === child) break;
-        if (statement.type === AST_NODE_TYPES.IfStatement && returns(statement.consequent)) {
-          tests.push(statement.test);
-        }
+        collectEarlyReturns(statement, tests);
       }
     }
     if (isFunctionNode(current)) break;
@@ -41,11 +57,38 @@ function isNullish(node: TSESTree.Node): boolean {
   );
 }
 
-/** `'set'` / `'unset'` for `t == null`, `t !== undefined` and the like on `target`, else null. */
+/** True for the string literal `'undefined'`. */
+function isUndefinedString(node: TSESTree.Node): boolean {
+  const inner = unwrap(node);
+  return inner.type === AST_NODE_TYPES.Literal && inner.value === 'undefined';
+}
+
+/** The operand of `typeof x`, else null. */
+function typeofOperand(node: TSESTree.Node): TSESTree.Node | null {
+  const inner = unwrap(node);
+  return inner.type === AST_NODE_TYPES.UnaryExpression && inner.operator === 'typeof' ? inner.argument : null;
+}
+
+/**
+ * The expression a comparison tests for being unset: `t` in `t == null`,
+ * `undefined !== t` and `typeof t === 'undefined'`, else null.
+ */
+function comparedOperand(left: TSESTree.Node, right: TSESTree.Node): TSESTree.Node | null {
+  if (isNullish(right)) return left;
+  if (isNullish(left)) return right;
+  if (isUndefinedString(right)) return typeofOperand(left);
+  if (isUndefinedString(left)) return typeofOperand(right);
+  return null;
+}
+
+/**
+ * `'set'` / `'unset'` for `t == null`, `t !== undefined`,
+ * `typeof t === 'undefined'` and the like on `target`, else null.
+ */
 function comparison(node: TSESTree.Node, target: string): 'set' | 'unset' | null {
   if (node.type !== AST_NODE_TYPES.BinaryExpression) return null;
   const { left, right, operator } = node;
-  const other = isNullish(right) ? left : isNullish(left) ? right : null;
+  const other = comparedOperand(left, right);
   if (other === null || chainKey(other) !== target) return null;
   if (operator === '==' || operator === '===') return 'unset';
   if (operator === '!=' || operator === '!==') return 'set';

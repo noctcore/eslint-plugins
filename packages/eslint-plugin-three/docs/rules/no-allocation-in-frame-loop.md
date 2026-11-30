@@ -88,8 +88,9 @@ animate();
 - Lazy initialisation that runs once: `ref.current ??= new Vector3()`,
   `cache.v = cache.v ?? new Vector3()` (the result goes back to the target the left side reads),
   and `ref.current = new Vector3()` in a branch that runs only while that same target is unset
-  (`if (!ref.current)`, `if (ref.current == null)`), or after an early return that fires whenever
-  it is set (`if (ref.current) return;`). A fallback that is not stored back
+  (`if (!ref.current)`, `if (ref.current == null)`, `if (typeof ref.current === 'undefined')`), or
+  after an early return that fires whenever it is set (`if (ref.current) return;`, also when that
+  `if` sits in a bare block above the assignment). A fallback that is not stored back
   (`const v = p.v || new Vector3()`) and a guard on another name or with the opposite polarity
   (`if (!ref.current) return;`) are still reported.
 - Classes that are not imported from `three` (a local `Vector3` class), and three.js classes that

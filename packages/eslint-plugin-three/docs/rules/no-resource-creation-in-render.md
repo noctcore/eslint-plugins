@@ -63,10 +63,11 @@ export function Model() {
   `require()` is skipped, which can hide a report but never adds one.
 - Construction inside any nested function: `useMemo` and `useEffect` callbacks, lazy `useState`
   initialisers, event handlers.
-- React's lazy ref idiom: `if (ref.current === null) ref.current = new THREE.BoxGeometry()`,
-  `ref.current ??= new THREE.BoxGeometry()`, `ref.current = ref.current ?? new THREE.BoxGeometry()`,
-  or the same assignment after an early return that fires whenever the ref is set
-  (`if (ref.current) return;`). The ref is compared as a whole name, and the guard's polarity is
+- React's lazy ref idiom: `if (ref.current === null) ref.current = new THREE.BoxGeometry()` (also
+  `if (typeof ref.current === 'undefined')`), `ref.current ??= new THREE.BoxGeometry()`,
+  `ref.current = ref.current ?? new THREE.BoxGeometry()`, or the same assignment after an early
+  return that fires whenever the ref is set (`if (ref.current) return;`, also when that `if` sits
+  in a bare block above the assignment). The ref is compared as a whole name, and the guard's polarity is
   checked; a fallback that is not stored back (`props.geometry ?? new THREE.BoxGeometry()`) is
   still reported.
 - A resource passed straight to a hook (`useRef(new THREE.BoxGeometry())`): the extra instances are

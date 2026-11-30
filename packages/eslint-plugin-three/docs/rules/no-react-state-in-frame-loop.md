@@ -86,7 +86,8 @@ export function Clock() {
 ```
 
 An early return counts as a guard whatever it tests, so `if (paused) return; setTime(t)` is not
-reported even though it runs on every unpaused frame: precision over coverage.
+reported even though it runs on every unpaused frame: precision over coverage. That holds when the
+`if` sits in a bare block above the call too (`{ if (paused) return; } setTime(t)`).
 
 ## Options
 

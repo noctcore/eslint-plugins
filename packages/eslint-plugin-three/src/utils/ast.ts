@@ -106,15 +106,17 @@ export function rootIdentifier(node: TSESTree.Node): TSESTree.Identifier | null 
 
 /**
  * A key for an identifier or a non-computed member chain (`ref.current`,
- * `this.mesh`, `a.b.c`), compared whole: `myref.current` and `ref.current`
- * differ. Null for anything else.
+ * `this.mesh`, `this.#mesh`, `a.b.c`), compared whole: `myref.current` and
+ * `ref.current` differ, and so do `this.mesh` and `this.#mesh`. Null for
+ * anything else.
  */
 export function chainKey(node: TSESTree.Node): string | null {
   const inner = unwrap(node);
   if (inner.type === AST_NODE_TYPES.Identifier) return inner.name;
   if (inner.type === AST_NODE_TYPES.ThisExpression) return 'this';
   if (inner.type !== AST_NODE_TYPES.MemberExpression) return null;
-  const property = propertyName(inner);
+  const property =
+    inner.property.type === AST_NODE_TYPES.PrivateIdentifier ? `#${inner.property.name}` : propertyName(inner);
   const object = chainKey(inner.object);
   return property === null || object === null ? null : `${object}.${property}`;
 }
