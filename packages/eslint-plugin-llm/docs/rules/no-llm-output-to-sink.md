@@ -129,10 +129,8 @@ keeps the array.
   climbs and when it is absolute) against a base the model did not write is the check itself, not
   a use of the path. The test has to decide something: an `if` that returns or throws, as a
   statement of the same block after the call and before any other use of the result, or an `if`,
-  `?:`, `&&` or `||` around a later read of the result. The base is read
-  through its bindings: a global, an import, or a `const` built only from those is fixed; a base
-  derived from an SDK response (`path.dirname(text)`, `text.slice(0, 4)`), a `let` written again
-  and a parameter are not, and the `realpath` call is reported.
+  `?:`, `&&` or `||` around a later read of the result. The base has to be
+  fixed text the author wrote, read through its bindings. A fixed base is an allow-list: a string literal, a template, a `+`, a `?:`, `||`, `&&` or `??` of fixed parts, `process.cwd()`, `process.env.NAME`, `__dirname`, `__filename`, `import.meta.dirname`, `path.sep`, `String(x)` and a function known to return a string whose callee is bound to the real module (`path.join`, `os.tmpdir`, `fileURLToPath`, Electron's `app.getPath`) with fixed arguments, a name whose one declaration is a plain `const` name (not a pattern) with a fixed initializer, and a member under a fixed key of a `const` object or array literal that is only ever read by member and writes that key once with a fixed value. Everything else is not fixed, and the `realpath` call is reported: a call of a local function, a class member, `this.x`, a global, a parameter, an import, a `let`, a destructured binding (its default may be anything), and a holder that is written (`cfg.root = x`, `b[0] = x`, `b.push(x)`), handed to a call (`Object.assign(cfg, o)`) or spread.
 - The report names what the argument is: "a path argument", "the prefix argument" for `mkdtemp`,
   "the pattern argument" for `glob`. The `cwd` option of `glob` is not read.
 

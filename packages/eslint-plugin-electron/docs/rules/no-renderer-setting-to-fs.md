@@ -139,9 +139,7 @@ check that comes after the call.
   decide something (an `if` that returns or throws, as a statement of the same block after the
   call and before any other use of the result, or an `if`, `?:`, `&&` or `||` around a later read
   of the result); a `realpath` whose result is not tested is flagged. The base
-  is read through its bindings: a global, an import, or a `const` built only from those is fixed;
-  a base derived from a setting (`path.dirname(file)`, `file.slice(0, 4)`), a `let` written again
-  and a parameter are not, and the `realpath` call is flagged.
+  has to be fixed text the author wrote, read through its bindings. A fixed base is an allow-list: a string literal, a template, a `+`, a `?:`, `||`, `&&` or `??` of fixed parts, `process.cwd()`, `process.env.NAME`, `__dirname`, `__filename`, `import.meta.dirname`, `path.sep`, `String(x)` and a function known to return a string whose callee is bound to the real module (`path.join`, `os.tmpdir`, `fileURLToPath`, Electron's `app.getPath`) with fixed arguments, a name whose one declaration is a plain `const` name (not a pattern) with a fixed initializer, and a member under a fixed key of a `const` object or array literal that is only ever read by member and writes that key once with a fixed value. Everything else is not fixed, and the `realpath` call is reported: a call of a local function, a class member, `this.x`, a global, a parameter, an import, a `let`, a destructured binding (its default may be anything), and a holder that is written (`cfg.root = x`, `b[0] = x`, `b.push(x)`), handed to a call (`Object.assign(cfg, o)`) or spread.
 - A call to a function in `sanitizers` that takes a binding the setting went through, before the
   sink (`assertInside(base, file)`).
 - `path.basename(value)` reaching a sink that acts on a file (`readFile`, `writeFile`, `stat`,
