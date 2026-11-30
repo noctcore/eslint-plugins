@@ -473,16 +473,21 @@ function fastifyRoots(method: string, args: readonly TSESTree.Expression[]): TSE
   return roots;
 }
 
+/** A call's arguments by position (see `positionalArguments`). */
+export interface ArgumentPositions {
+  /** The arguments whose position is known, in order. */
+  readonly known: TSESTree.Expression[];
+  /** A spread of unknown length and every argument after it: any may sit at any later position. */
+  readonly unknown: TSESTree.Expression[];
+}
+
 /**
  * The arguments of a call by position: an array literal spread in place
  * (`f(...[a, b])` is `f(a, b)`), and any other spread as the next position.
  * Positions after such a spread are unknown, so `unknown` holds the spread
  * and every argument after it: any of them may land at any later position.
  */
-function positionalArguments(args: readonly TSESTree.CallExpressionArgument[]): {
-  known: TSESTree.Expression[];
-  unknown: TSESTree.Expression[];
-} {
+export function positionalArguments(args: readonly TSESTree.CallExpressionArgument[]): ArgumentPositions {
   const known: TSESTree.Expression[] = [];
   for (const [index, arg] of args.entries()) {
     if (arg.type !== AST_NODE_TYPES.SpreadElement) {
@@ -506,10 +511,7 @@ function positionalArguments(args: readonly TSESTree.CallExpressionArgument[]): 
 }
 
 /** The first `count` positions of a call, or every argument that may sit there after an unknown spread. */
-function leadingArguments(
-  positions: { known: TSESTree.Expression[]; unknown: TSESTree.Expression[] },
-  count: number,
-): TSESTree.Expression[] {
+function leadingArguments(positions: ArgumentPositions, count: number): TSESTree.Expression[] {
   return positions.known.length >= count
     ? positions.known.slice(0, count)
     : [...positions.known, ...positions.unknown];

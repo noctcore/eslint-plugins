@@ -35,6 +35,31 @@ Deliberately **narrow** to stay high-precision without type information. It fire
   `join` / `resolve` (renamed or not), **and**
 - the joined value is never tested for containment in the same function.
 
+"Directly" means the requester's text as it came in. That is the member itself, a binding that
+holds it (`const name = req.params.name`, a `let` or `var` never written again), an object or
+array literal that holds it, a helper that returns its argument, the value of a callback
+(`[x].forEach((v) => ...)`), and also:
+
+- a binding destructured from a request value: `const { name } = req.params`,
+  `const { params: { name } } = req`, `const { name = 'index' } = req.query`,
+  `const [first] = req.body.names`, `const { ...rest } = req.params` then `rest.name`, and the
+  one pattern assignment that fills a binding declared without a value (`({ name } = req.params)`);
+- a member of a binding that holds a request value: `const q = req.query` then `q.name`;
+- a member of a spread copy: `const copy = { ...req.params }` then `copy.name`. A key the copy
+  sets after the spread (`{ ...req.params, name: 'fixed.txt' }`) is the author's text.
+
+A value that went through any other call (`clean(req.params.file)`, `name.trim()`), a template or a
+`+` is not read at the join; the fs sink check below follows it.
+
+```ts bad
+import path from 'node:path';
+
+export function invoicePath(req) {
+  const { name } = req.params;
+  return path.join(invoicesDir, name);
+}
+```
+
 ```ts bad
 import { join } from 'node:path';
 
@@ -51,13 +76,27 @@ A test takes the joined value and a base the requester does not pick:
   (`path.isAbsolute(rel)`): on Windows, `relative` across drives returns an absolute path that does
   not start with `..`. A climb is refused by `rel.startsWith('..')`, or by both `rel === '..'` and
   `rel.startsWith('..' + path.sep)`. Every refusal has to read the same result: one binding, or
-  inline `path.relative(...)` calls with the same argument tokens (string text as written) whose
-  arguments read no member (it may be a getter), call, await or write nothing, and name no binding
-  written after its declaration;
+  inline `path.relative(...)` calls with the same argument tokens (string text as written) that
+  cannot differ from one call to the next. Their arguments read no member (it may be a getter),
+  call, await or write nothing, and name no binding that may be written in between: one written
+  before or inside the test, in a closure, in a loop that holds the test, declared twice or
+  declared outside the function (a write that can only run after the test, later in the same
+  function, does not count), and no global the file writes, by name or through the global object
+  (`globalThis.BASE = x`, `window[key] = x`, `Object.assign(globalThis, o)`). A name that is
+  converted on the way (`` `${base}/sub` ``, `base + '/sub'`) has to hold a primitive, so that
+  converting it runs no code: a `const` (or a `let` never written) initialised to a string, a
+  number, a template, an operator result, `String(x)`, `process.cwd()`, `__dirname` or a `path`
+  function result. An object's `toString` may answer differently each time, and a parameter, an
+  import or a call result is not known to be a string. A name handed over as it is
+  (`path.relative(base, full)`) needs no such proof: `path.relative` throws on anything but a
+  string;
 - a call to a helper named in `containmentGuards` that takes the joined value.
 
-A base every path is under proves nothing: `'/'`, `''`, `'.'`, `path.sep`, `process.cwd()` and
-`path.resolve()` are not bases, for `startsWith` and for `relative`.
+A base every path is under proves nothing: `'/'`, `''`, `'.'`, `'./'`, `path.sep`,
+`process.cwd()`, `path.resolve()`, `path.join()` and anything built only from such parts
+(`` `${process.cwd()}` ``, `process.cwd() + '/'`, `path.resolve('.')`, `path.join(process.cwd())`)
+are not bases, for `startsWith` and for `relative`. A `let` base that is only written after the
+test still holds its initializer when the test runs, so `let base = '/'` is read as `'/'`.
 
 The test counts only when its result decides whether the joined value is used: an `if` that
 returns, throws, breaks or continues when the path is outside (all that follows it is checked), an `if`, `?:`, `&&` or
@@ -128,8 +167,10 @@ registered with the plugin and refuse `..` segments, so only a root the call pas
 
 A root that confines nothing is not a root, and the served path is checked instead: `'/'`, `''`
 (Express then serves the path as given), `null`, `path.sep`, the working directory or `/`
-written another way (`'.'`, `'.//'`, `'/.'`, `process.cwd()`, `path.resolve()`, `path.resolve('.')`,
-`path.join(process.cwd())`: a `resolve`, `join` or `normalize` of such parts only), and an environment value that may be
+written another way (`'.'`, `'.//'`, `'/.'`, `process.cwd()`, `path.resolve()`, `path.join()`,
+`path.resolve('.')`, `path.join(process.cwd())`, `` `${process.cwd()}` ``, `process.cwd() + '/'`: a
+`resolve`, `join` or `normalize`, a template, a `+`, a `'...'.concat(...)` or a `[...].join('...')`
+of such parts only), and an environment value that may be
 unset or empty (`process.env.FILES`, `process.env.FILES ?? '/srv'`; `process.env.FILES || '/srv'`
 falls back to a fixed root and counts). A spread after the root (`{ root: BASE, ...req.body.opts }`)
 can replace it, so the spread value is checked as a root too, as is a spread options object with no
@@ -261,7 +302,49 @@ export function read(req, res) {
 }
 ```
 
-A `join` with a direct `req.*` argument is reported once, at the join, not again at the fs call.
+A `join` with a `req.*` member as an argument (or a binding, literal holder, identity helper or
+callback value that is that member) is reported once, at the join, not again at the fs call. A
+request value the join check reads through destructuring, a spread copy or a binding that holds a
+request object is reported at the join and at the fs call it reaches.
+
+A callback's element parameter is followed back to the array the callback is handed to: `n` in
+`req.body.names.forEach((n) => ...)`, and the same for `map`, `flatMap`, `filter`, `find`,
+`findLast`, `findIndex`, `findLastIndex`, `some` and `every`, both parameters of a `sort` or
+`toSorted` comparator, the accumulator and the element of `reduce` / `reduceRight`, and the value
+of `promise.then((value) => ...)`. Only the element is followed, not the index or the array. An
+element of an array literal written in place (`[full, other].forEach((file) => ...)`) is that
+element as it is, so a path checked before the call is still checked inside the callback. An
+element of anything else (a binding that holds an array, the result of another array method)
+carries what that value carries, like the binding of `for (const n of names)`: a check has to be
+made inside the callback.
+
+```ts bad
+import fs from 'node:fs';
+import path from 'node:path';
+
+export function removeAll(req, res) {
+  req.body.names.forEach((name) => fs.unlinkSync(path.join(uploadsDir, name)));
+  res.sendStatus(204);
+}
+```
+
+```ts good
+import fs from 'node:fs';
+import path from 'node:path';
+
+export function removeAll(req, res) {
+  req.body.names.forEach((name) => {
+    const full = path.resolve(uploadsDir, name);
+    if (!full.startsWith(uploadsDir + path.sep)) return;
+    fs.unlinkSync(full);
+  });
+  res.sendStatus(204);
+}
+```
+
+A checked path that an array method rebuilds on the way is a new path:
+`[full].map((v) => v + '/..').forEach((u) => fs.readdirSync(u))` is reported even when `full` was
+tested.
 
 ### Helpers
 
@@ -269,8 +352,46 @@ A call to a local function (a declaration, or a `const` or a `let` never reassig
 that passes one of its parameters to an fs path with no containment check is reported at the call,
 with the message id `unguardedFsHelper`, when request input reaches that argument. A destructured
 parameter (`function load({ name })`, `([name])`) counts too: for an object literal argument, only
-the keys whose bindings reach the path are checked. One level only: a helper that hands the path to
-another helper is not followed, and neither is a method (`this.load(...)`).
+the keys whose bindings reach the path are checked.
+
+The function is found when it is:
+
+- called by its name, or by another name it was given (`const read = load; read(x)`);
+- written in place and called (`(function (name) { ... })(x)`, `((name) => ...)(x)`);
+- called through `load.call(thisArg, x)`, `load.apply(thisArg, [x])` or a bound copy
+  (`const read = load.bind(null, dir); read(x)`, with the bound arguments in front);
+- passed by name to an array method or to `then`: `names.forEach(load)`, `[x].map(load)`,
+  `promise.then(load)`. The elements (or the settled value) fill its first parameter;
+- a function property of an object literal held in a `const` (`files.load(x)`), a static method
+  (`Files.load(x)`), or a method of the class around the call (`this.load(x)`).
+
+Arguments are read by position. An array literal spread in place keeps the positions
+(`load(...[x])`); after a spread of unknown length (`load(...args, x)`, `load.apply(null, args)`),
+any later argument may fill any later parameter, so each is checked.
+
+A helper that hands its parameter on to another local function that passes it to an fs path is
+followed too, through as many functions as the file has, each read once (two functions that call
+each other stop there). A check in any of them before the value moves on ends the chain.
+
+```ts bad
+import fs from 'node:fs';
+
+function load(name) {
+  return fs.readFileSync('/srv/files/' + name, 'utf8');
+}
+
+function loadText(file) {
+  return load(file).trim();
+}
+
+export function read(req, res) {
+  res.send(loadText(req.query.file));
+}
+```
+
+Not followed: a method of another object (`new Files().load(x)`, `store.load(x)` on an instance,
+an injected service), a function that comes from an import, a parameter or a property written
+later, and a helper that takes the callback it runs (`run(x, (name) => fs.readFileSync(name))`).
 
 ```ts bad
 import fs from 'node:fs';
@@ -325,7 +446,21 @@ return path.join(base, safe);
 A `join` or `resolve` imported from any other module (lodash, a DI container) is not a path builder.
 
 A `readFile` that is not the fs module's (`storage.readFile`, a local function) is not a sink. Flow
-across functions is followed one call deep (see Helpers), not further.
+across functions is followed through local functions of the file (see Helpers), not into another
+module.
+
+A check the rule cannot tie to the value it guards is not read, so these safe shapes are still
+reported; check the value itself, inside the function or callback that uses it:
+
+- an allowlist check on a member of a copy or of a binding that holds a request object
+  (`const q = req.query; if (!ALLOWED.includes(q.name)) return`): check `req.query.name`, or bind
+  the value first (`const name = q.name`);
+- an array filtered before it is walked (`names.filter((n) => ALLOWED.includes(n)).forEach(...)`),
+  and a checked path kept in an array that is held in a binding
+  (`const files = [full]; files.forEach(...)`).
+
+A value stored and read back through a `Map`, `res.locals` or an object property written after
+the object was made is not followed.
 
 Symbolic links are not modelled: a path that passes the containment test can still be a link that
 points outside the base. Compare `fs.realpath` results when the directory can hold links the
@@ -336,10 +471,13 @@ can make `..`; that shape is not modelled. On Windows, Win32 trims a trailing do
 path segment, so `'.. '` passes a `..` check and then names the parent; the dot checks compare
 the text as written. A regex sanitizer that admits no space avoids it.
 
-Broader user-input sources (arbitrary handler parameters, decoded JWT or payload fields) are not
-tracked by default. Proving them user-shaped needs type or dataflow analysis this syntactic rule
-cannot do soundly. When you know a source, name its root object in `requestObjects`; for example a
-settings object a renderer process can write:
+Broader user-input sources are not tracked by default: arbitrary handler parameters, decoded JWT
+or payload fields, a stored document's fields (`doc.filename`), data from a remote API
+(`result.title`), a library function's own parameters, and a request value that crosses into
+another module. Most published path traversal advisories have one of these shapes, not a `req.*`
+member in the file that touches the disk. Proving them user-shaped needs type or dataflow analysis
+this syntactic rule cannot do soundly. When you know a source, name its root object in
+`requestObjects`; for example a settings object a renderer process can write:
 
 ```ts bad options={"requestObjects":["settings"]}
 import { join } from 'node:path';
