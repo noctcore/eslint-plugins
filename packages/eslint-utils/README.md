@@ -80,9 +80,13 @@ Path containment:
   statement of the same block before any other use of the result
   (`const real = fs.realpathSync(full); if (!real.startsWith(base + sep)) throw ...`). Such a
   `realpath` call is the check against symbolic links, not a use of the path.
-- `isFixedValue(node, sourceCode, isUntrusted)`: true when nothing an untrusted source produced
-  can reach the value, read through its bindings. A parameter, a binding written after its
-  declaration and anything unreadable is not fixed.
+- `isFixedValue(node, sourceCode, isUntrusted)`: true when the value is fixed text the author
+  wrote, read through its bindings. It is an allow-list: literals, templates and `+` of fixed
+  parts, `process.cwd()`, `process.env.NAME`, `__dirname`, string-returning functions bound to
+  the real module with fixed arguments, a plain `const` name with a fixed initializer, and a
+  member of a `const` object or array literal that is only ever read by member. A local function
+  call, a class member, a global, a parameter, an import, a `let`, a destructured binding and a
+  holder that is written or handed on are not fixed.
 
 Filesystem sinks:
 

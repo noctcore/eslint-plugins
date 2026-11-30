@@ -443,6 +443,9 @@ const VARYING: ReadonlySet<string> = new Set([
 /** Names the global object goes by. */
 const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(['globalThis', 'global', 'window', 'self', 'frames']);
 
+/** Globals that run code in the global scope. */
+const GLOBAL_CODE: ReadonlySet<string> = new Set(['eval', 'Function']);
+
 /** The global names a file may write through the global object: `all` when it cannot be read which. */
 interface GlobalWrites {
   readonly all: boolean;
@@ -493,13 +496,14 @@ function mayBeGlobalThis(node: TSESTree.ThisExpression): boolean {
  * What a file writes on the global object, where a global variable is a
  * property: `globalThis.NAME = x`, `window.NAME++`, `delete global.NAME`, a
  * destructuring into it. A write under a key that is not fixed
- * (`globalThis[key] = x`), a member that is the global object again
- * (`globalThis.window.NAME = x`) and the global object handed to a call,
- * spread or stored (`Object.assign(globalThis, o)`,
- * `Object.defineProperty(window, name, d)`, `holder.g = globalThis`) may
- * write any name. A `const` that holds it is followed the same way
- * (`const g = globalThis; g.NAME = x`). Reading it writes nothing:
- * `typeof window !== 'undefined'`, `window.location`, `globalThis.fetch(url)`.
+ * (`globalThis[key] = x`) may write any name, and so may every use of the
+ * global object that is not on the short list of reads: handed to a call,
+ * spread or stored (`Object.assign(globalThis, o)`), one side of `||`, `??`
+ * or `?:` (`(w || globalThis).NAME = x`), a default value. The list of reads:
+ * a member under a fixed key that is not written (`window.location`,
+ * `globalThis.fetch(url)`), `typeof window`, a comparison, and a `const`
+ * that holds it, which is followed the same way
+ * (`const g = globalThis; g.NAME = x`).
  *
  * A `this` outside a class may be the global object (at the top of a script,
  * in a plain function called without a receiver): its member writes count,
@@ -561,17 +565,14 @@ function globalWrites(sourceCode: SourceCode): GlobalWrites {
       }
       return;
     }
-    const handedOn =
-      ((parent.type === AST_NODE_TYPES.CallExpression || parent.type === AST_NODE_TYPES.NewExpression) &&
-        parent.callee !== value) ||
-      parent.type === AST_NODE_TYPES.SpreadElement ||
-      parent.type === AST_NODE_TYPES.ArrayExpression ||
-      (parent.type === AST_NODE_TYPES.Property && parent.value === value) ||
-      (parent.type === AST_NODE_TYPES.AssignmentExpression && parent.right === value) ||
-      parent.type === AST_NODE_TYPES.ReturnStatement ||
-      parent.type === AST_NODE_TYPES.YieldExpression ||
-      (parent.type === AST_NODE_TYPES.ArrowFunctionExpression && parent.body === value);
-    if (handedOn && certain) {
+    // Reading it as a value writes nothing: `typeof window`, a comparison.
+    const onlyRead =
+      (parent.type === AST_NODE_TYPES.UnaryExpression && parent.operator === 'typeof') ||
+      (parent.type === AST_NODE_TYPES.BinaryExpression &&
+        ['===', '!==', '==', '!=', 'in', 'instanceof'].includes(parent.operator));
+    // Any other use may hand the global object on to code that writes it: `(w || globalThis).NAME = x`,
+    // `cond ? globalThis : other`, a default value, an argument, a stored copy.
+    if (!onlyRead && certain) {
       all = true;
     }
   };
@@ -582,8 +583,14 @@ function globalWrites(sourceCode: SourceCode): GlobalWrites {
       ? []
       : globalScope.variables.filter((variable) => variable.defs.length === 0).flatMap((variable) => variable.references);
   for (const reference of [...unresolved, ...undeclared]) {
-    if (GLOBAL_OBJECTS.has(reference.identifier.name) && reference.identifier.type === AST_NODE_TYPES.Identifier) {
+    if (reference.identifier.type !== AST_NODE_TYPES.Identifier) {
+      continue;
+    }
+    if (GLOBAL_OBJECTS.has(reference.identifier.name)) {
       visit(reference.identifier, true);
+    } else if (GLOBAL_CODE.has(reference.identifier.name)) {
+      // `(0, eval)('this')`, `Function('return this')()`: code in the global scope, and a way to the global object.
+      all = true;
     }
   }
   walkSome(sourceCode.ast, sourceCode.visitorKeys, (node) => {
@@ -659,12 +666,11 @@ const STRING_FUNCTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
 ]);
 
 /** The module a `require('<name>')` call or an `import('<name>')` loads, without `node:`, else null. */
-function requiredModule(raw: TSESTree.Node): string | null {
+function requiredModule(raw: TSESTree.Node, sourceCode: SourceCode): string | null {
   const node = peel(raw);
   const source =
     node.type === AST_NODE_TYPES.CallExpression &&
-    node.callee.type === AST_NODE_TYPES.Identifier &&
-    node.callee.name === 'require' &&
+    isGlobalName(node.callee, 'require', sourceCode) &&
     node.arguments.length === 1
       ? node.arguments[0]
       : null;
@@ -673,12 +679,33 @@ function requiredModule(raw: TSESTree.Node): string | null {
     : null;
 }
 
+/** True when some member of what `variable` holds, at any depth, is written, updated or deleted through it. */
+function hasMemberWrite(variable: Variable): boolean {
+  return variable.references.some((reference) => {
+    let value: TSESTree.Node = reference.identifier;
+    for (let parent: TSESTree.Node | undefined = value.parent; parent != null; value = parent, parent = parent.parent) {
+      if (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === value) {
+        if (isWriteTarget(parent)) {
+          return true;
+        }
+        continue;
+      }
+      if (peelOnce(parent) !== value || parent.type === AST_NODE_TYPES.AwaitExpression) {
+        return false;
+      }
+    }
+    return false;
+  });
+}
+
 /**
  * What an expression is bound to in another module, by its import and not by
  * its text: `tmpdir` for `os.tmpdir` after `import os from 'node:os'`,
  * `app.getPath` for `app.getPath` after `import { app } from 'electron'` or
- * `const { app } = require('electron')`. Null for anything else: a local
- * binding, a parameter, a name written after its declaration.
+ * `const { app } = require('electron')` (the global `require`, not a local
+ * function of that name). Null for anything else: a local binding, a
+ * parameter, a name written after its declaration, and a module binding the
+ * file writes a member of (`os.tmpdir = () => x`).
  */
 function moduleExport(raw: TSESTree.Node, sourceCode: SourceCode, depth = 0): { module: string; path: string } | null {
   if (depth > MAX_DEPTH) {
@@ -692,7 +719,7 @@ function moduleExport(raw: TSESTree.Node, sourceCode: SourceCode, depth = 0): { 
       ? null
       : { module: owner.module, path: owner.path === '' ? name : `${owner.path}.${name}` };
   }
-  const required = requiredModule(node);
+  const required = requiredModule(node, sourceCode);
   if (required !== null) {
     return { module: required, path: '' };
   }
@@ -701,7 +728,8 @@ function moduleExport(raw: TSESTree.Node, sourceCode: SourceCode, depth = 0): { 
   }
   const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
   const def = variable?.defs[0];
-  if (variable == null || variable.defs.length !== 1 || def === undefined) {
+  // A module the file patches (`os.tmpdir = () => x`) is not the real one any more.
+  if (variable == null || variable.defs.length !== 1 || def === undefined || hasMemberWrite(variable)) {
     return null;
   }
   if (def.type === 'ImportBinding') {
@@ -1315,7 +1343,8 @@ export function isContainedBefore(sink: TSESTree.Node, context: PathContainmentC
  * of that binding decides something: a later read of it runs only when the
  * test passed, or an `if` that exits when the result is outside the base
  * follows the declaration as a statement of the same block, before any other
- * use of the result. This is how a path is checked against
+ * use of the result (a use inside that `if` beyond its test, or in another
+ * function, is such a use). This is how a path is checked against
  * symbolic links (`const real = fs.realpathSync(full); if (!real.startsWith(base + sep)) throw ...`):
  * such a `realpath` call is the check, not a use of the path. A result that
  * is not stored this way, or is never tested, gives false.
@@ -1369,34 +1398,124 @@ export function isContainmentTestedResult(
   }
   const guard = containmentGuard(tested);
   const body: readonly TSESTree.Node[] = list.body;
+  const reads = variable.references.filter((reference) => reference.isRead());
+  // A read in another function runs who knows when: a hoisted function may be called before the guard.
+  if (reads.some((reference) => reference.from.variableScope !== variable.scope.variableScope)) {
+    return false;
+  }
   return body.slice(body.indexOf(declaration) + 1).some(
     (statement) =>
       isExitGuard(statement, guard, sourceCode) &&
-      !variable.references.some(
-        (reference) => reference.isRead() && reference.identifier.range[0] < statement.range[0],
-      ),
+      reads.every((reference) => {
+        const read = reference.identifier;
+        if (read.range[0] < statement.range[0]) {
+          return false;
+        }
+        // Inside the guard, only the test may read it: as a receiver, or as an argument of a `path` function.
+        if (read.range[1] > statement.range[1]) {
+          return true;
+        }
+        const parent = read.parent;
+        return (
+          (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === read) ||
+          (parent.type === AST_NODE_TYPES.CallExpression &&
+            parent.callee !== read &&
+            context.pathFunction(parent.callee) !== null)
+        );
+      }),
   );
 }
 
-/** True for an identifier that names a property or a key, not a binding. */
-function isKeyName(node: TSESTree.Identifier): boolean {
-  const parent = node.parent;
-  return (
-    (parent.type === AST_NODE_TYPES.MemberExpression && parent.property === node && !parent.computed) ||
-    (parent.type === AST_NODE_TYPES.Property && parent.key === node && !parent.computed && parent.value !== node)
-  );
+/** The key a property of an object literal is written under, or null when it is computed, a method or an accessor. */
+function plainPropertyKey(property: TSESTree.ObjectLiteralElement): string | null {
+  if (property.type !== AST_NODE_TYPES.Property || property.computed || property.method || property.kind !== 'init') {
+    return null;
+  }
+  if (property.key.type === AST_NODE_TYPES.Identifier) {
+    return property.key.name;
+  }
+  return property.key.type === AST_NODE_TYPES.Literal ? String(property.key.value) : null;
 }
 
 /**
- * True when nothing an untrusted source produced can reach the value of
- * `raw`, read through its bindings: every part of the expression, and of the
- * initializer of every `const` (or binding written only by its declaration)
- * it names, is one `isUntrusted` rejects, and every name is a global, an
- * import, a function or class declaration, or such a binding. A parameter, a
- * binding written after its declaration, a `catch` or loop binding and
- * anything deeper than the walk goes is not known to be fixed. Use it for a
- * containment base where a base the input picks proves nothing:
- * `path.dirname(input)`, `input.slice(0, 4)`, `let b = BASE; b = input`.
+ * The value a `const` object or array literal holds under `key`, when nothing
+ * can have changed it: the binding is a plain `const`, every other reference
+ * to it is a read of a member under a fixed key that is not written, called,
+ * updated or deleted (so the holder is never handed on, spread, or mutated
+ * through a method), and the literal writes the key exactly once, with no
+ * spread, computed key, method or accessor in it. Null for anything else.
+ */
+function holderEntry(holder: TSESTree.Identifier, key: string, sourceCode: SourceCode): TSESTree.Node | null {
+  const variable = ASTUtils.findVariable(sourceCode.getScope(holder), holder);
+  const def = variable?.defs[0];
+  if (
+    variable == null ||
+    variable.defs.length !== 1 ||
+    def?.type !== 'Variable' ||
+    def.parent.kind !== 'const' ||
+    def.node.id.type !== AST_NODE_TYPES.Identifier ||
+    def.node.init == null
+  ) {
+    return null;
+  }
+  const onlyRead = variable.references.every((reference) => {
+    if (reference.init === true) {
+      return true;
+    }
+    const member = reference.identifier.parent;
+    return (
+      member.type === AST_NODE_TYPES.MemberExpression &&
+      member.object === reference.identifier &&
+      memberName(member) !== null &&
+      !isWriteTarget(member) &&
+      !(member.parent.type === AST_NODE_TYPES.CallExpression && member.parent.callee === member) &&
+      !(member.parent.type === AST_NODE_TYPES.MemberExpression && member.parent.object === member)
+    );
+  });
+  if (!onlyRead) {
+    return null;
+  }
+  const literal = def.node.init;
+  if (literal.type === AST_NODE_TYPES.ObjectExpression) {
+    if (literal.properties.some((property) => plainPropertyKey(property) === null)) {
+      return null;
+    }
+    const written = literal.properties.filter((property) => plainPropertyKey(property) === key);
+    const [only] = written;
+    return written.length === 1 && only?.type === AST_NODE_TYPES.Property ? only.value : null;
+  }
+  if (literal.type === AST_NODE_TYPES.ArrayExpression && /^(?:0|[1-9]\d*)$/u.test(key)) {
+    if (literal.elements.some((element) => element === null || element.type === AST_NODE_TYPES.SpreadElement)) {
+      return null;
+    }
+    return literal.elements[Number(key)] ?? null;
+  }
+  return null;
+}
+
+/**
+ * True when the value of `raw` is fixed text the author wrote, read through
+ * its bindings, so nothing an untrusted source produced can be in it. Fixed
+ * is an allow-list:
+ *
+ *  - a literal that is not a regex, and a template, a `+`, a `?:`, `||`,
+ *    `&&` or `??` of fixed parts;
+ *  - `process.cwd()`, `process.env.NAME`, `__dirname`, `__filename`,
+ *    `import.meta.dirname` / `filename` / `url`, `path.sep`;
+ *  - `String(x)` and a function known to return a string whose callee is
+ *    bound to the real module (`path.join`, `os.tmpdir`, `fileURLToPath`,
+ *    Electron's `app.getPath`: see `isPrimitiveValued`), with fixed arguments;
+ *  - a name whose one declaration is a plain `const` name (not a pattern)
+ *    with a fixed initializer. Such a value is a string, so no later use of
+ *    the name can change it;
+ *  - a member under a fixed key of a `const` object or array literal that
+ *    is only ever read by member (see `holderEntry`), when the literal
+ *    writes that key once with a fixed value.
+ *
+ * Everything else is not fixed: a call of a local function, a class member,
+ * `this.x`, a global, a parameter, an import, a `let`, a destructured
+ * binding (its default may be anything), a holder that is written, handed to
+ * a call or spread, and any part `isUntrusted` flags.
  */
 export function isFixedValue(
   raw: TSESTree.Node,
@@ -1405,35 +1524,81 @@ export function isFixedValue(
   seen: Set<Variable> = new Set(),
   depth = 0,
 ): boolean {
-  if (depth > MAX_DEPTH) {
+  if (depth > MAX_DEPTH || isUntrusted(raw)) {
     return false;
   }
-  return !walkSome(raw, sourceCode.visitorKeys, (node) => {
-    if (isUntrusted(node)) {
-      return true;
+  const fixed = (node: TSESTree.Node): boolean => isFixedValue(node, sourceCode, isUntrusted, seen, depth + 1);
+  // Type wrappers and optional chains only: an awaited value may be anything.
+  let node = raw;
+  while (node.type !== AST_NODE_TYPES.AwaitExpression && peelOnce(node) !== node) {
+    node = peelOnce(node);
+  }
+  if (node !== raw && isUntrusted(node)) {
+    return false;
+  }
+  switch (node.type) {
+    case AST_NODE_TYPES.Literal:
+      return !('regex' in node);
+    case AST_NODE_TYPES.TemplateLiteral:
+      return node.expressions.every(fixed);
+    case AST_NODE_TYPES.BinaryExpression:
+      return node.operator === '+' && fixed(node.left) && fixed(node.right);
+    case AST_NODE_TYPES.LogicalExpression:
+      return fixed(node.left) && fixed(node.right);
+    case AST_NODE_TYPES.ConditionalExpression:
+      return fixed(node.consequent) && fixed(node.alternate);
+    case AST_NODE_TYPES.CallExpression: {
+      if (isProcessCwd(node, sourceCode)) {
+        return true;
+      }
+      const bound = moduleExport(node.callee, sourceCode);
+      const known =
+        isGlobalName(peel(node.callee), 'String', sourceCode) ||
+        (bound !== null && STRING_FUNCTIONS.get(bound.module)?.has(bound.path) === true);
+      return known && node.arguments.every((arg) => arg.type !== AST_NODE_TYPES.SpreadElement && fixed(arg));
     }
-    if (node.type !== AST_NODE_TYPES.Identifier || isKeyName(node)) {
+    case AST_NODE_TYPES.MemberExpression: {
+      if (
+        isProcessEnvMember(node, sourceCode) ||
+        (node.object.type === AST_NODE_TYPES.MetaProperty && META_STRINGS.has(memberName(node) ?? ''))
+      ) {
+        return true;
+      }
+      const bound = moduleExport(node, sourceCode);
+      if (bound?.module === 'path' && (bound.path === 'sep' || bound.path === 'delimiter')) {
+        return true;
+      }
+      const key = memberName(node);
+      const holder = peel(node.object);
+      const entry =
+        key !== null && holder.type === AST_NODE_TYPES.Identifier ? holderEntry(holder, key, sourceCode) : null;
+      return entry !== null && fixed(entry);
+    }
+    case AST_NODE_TYPES.Identifier: {
+      const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+      if (variable === null || variable.defs.length === 0) {
+        return MODULE_STRINGS.has(node.name);
+      }
+      const def = variable.defs[0];
+      if (
+        variable.defs.length !== 1 ||
+        def?.type !== 'Variable' ||
+        def.parent.kind !== 'const' ||
+        def.node.id.type !== AST_NODE_TYPES.Identifier ||
+        def.node.init == null ||
+        seen.has(variable)
+      ) {
+        return false;
+      }
+      // `seen` holds the names being read right now: a name that leads back to itself is not fixed.
+      seen.add(variable);
+      try {
+        return fixed(def.node.init);
+      } finally {
+        seen.delete(variable);
+      }
+    }
+    default:
       return false;
-    }
-    const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
-    if (variable === null || variable.defs.length === 0 || seen.has(variable)) {
-      return false;
-    }
-    const def = variable.defs[0];
-    if (variable.defs.length !== 1 || def === undefined) {
-      return true;
-    }
-    if (def.type === 'ImportBinding' || def.type === 'FunctionName' || def.type === 'ClassName') {
-      return false;
-    }
-    if (
-      def.type !== 'Variable' ||
-      def.node.init == null ||
-      variable.references.some((reference) => reference.isWrite() && reference.init !== true)
-    ) {
-      return true;
-    }
-    seen.add(variable);
-    return !isFixedValue(def.node.init, sourceCode, isUntrusted, seen, depth + 1);
-  });
+  }
 }
