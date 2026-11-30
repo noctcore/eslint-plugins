@@ -62,6 +62,28 @@ ruleTester.run('no-allocation-in-frame-loop', noAllocationInFrameLoopRule, {
     `${R3F}useFrame(() => { function later() { return new THREE.Vector3(); } register(later); });`,
     // Outside the loop in the same component.
     `${R3F}function Box() { const onClick = () => new THREE.Vector3(); useFrame(() => {}); return null; }`,
+    // clone(): the fix, one object filled with copy().
+    `${R3F}const offset = new THREE.Vector3();
+    useFrame(() => { offset.copy(mesh.current.position).add(step); });`,
+    // clone() outside the loop.
+    `${R3F}const start = camera.position.clone();
+    function Box() { const home = useMemo(() => mesh.position.clone(), []); useFrame(() => {}); return null; }`,
+    // clone() under a condition: a snapshot taken when something happens.
+    `${R3F}useFrame(() => { if (pressed) start.current = camera.position.clone(); });`,
+    `${R3F}useFrame(() => { const from = dragging ? mesh.current.position.clone() : origin; });`,
+    `${R3F}useFrame(() => { moved && history.push(mesh.current.quaternion.clone()); });`,
+    `${R3F}useFrame(() => { switch (phase) { case 1: saved = mesh.current.matrixWorld.clone(); } });`,
+    // clone() as a once-only initialisation, also at the start of a chain.
+    `${R3F}useFrame(() => { home.current ??= mesh.current.position.clone(); });`,
+    `${R3F}useFrame(() => { home.current ??= mesh.current.position.clone().add(step).normalize(); });`,
+    `${R3F}useFrame(() => { if (home.current) return; home.current = mesh.current.position.clone().setY(0); });`,
+    // A clone() the rule cannot place: another field, a bare name, a call result, an argument.
+    `${R3F}useFrame(() => { const a = velocity.clone(); const b = state.target.clone(); const c = position.clone(); });`,
+    `${R3F}useFrame(() => { const a = pick().position.clone(); const b = items[i].position.clone(); });`,
+    `${R3F}useFrame(() => { const a = mesh.current.position.clone(true); const b = mesh.current.clone(); });`,
+    `${R3F}useFrame(() => { const a = mesh.current.position.copy(other); const b = clone(mesh.current.position); });`,
+    // A helper declared inside the loop is not run by it.
+    `${R3F}useFrame(() => { const snapshot = () => mesh.current.position.clone(); register(snapshot); });`,
     // Exempt file.
     {
       code: `${R3F}useFrame(() => { const v = new THREE.Vector3(); });`,
@@ -224,6 +246,59 @@ ruleTester.run('no-allocation-in-frame-loop', noAllocationInFrameLoopRule, {
         tick() { requestAnimationFrame(this.tick); if (!this.v) this.#v = new Vector3(); }
       }`,
       errors: [{ messageId: 'mathAllocation' }],
+    },
+    {
+      // clone() of a transform field allocates like `new`.
+      code: `${R3F}useFrame(() => { const target = mesh.current.position.clone().add(offset); });`,
+      errors: [{ messageId: 'cloneAllocation', data: { receiver: 'mesh.current.position' } }],
+    },
+    {
+      code: `${R3F}useFrame(({ camera }) => { const q = camera.quaternion.clone(); const e = this.pivot.rotation.clone(); });`,
+      errors: [
+        { messageId: 'cloneAllocation', data: { receiver: 'camera.quaternion' } },
+        { messageId: 'cloneAllocation', data: { receiver: 'this.pivot.rotation' } },
+      ],
+    },
+    {
+      // Every field the rule reads, through `?.` and `!`.
+      code: `${R3F}useFrame(() => {
+        use(a.scale.clone(), a.up.clone(), a.matrix.clone(), a.matrixWorld.clone());
+        use(cam.matrixWorldInverse.clone(), cam.projectionMatrix.clone(), cam.projectionMatrixInverse.clone());
+        use(ref.current!.position.clone(), ref.current?.position.clone());
+      });`,
+      errors: Array.from({ length: 9 }, () => ({ messageId: 'cloneAllocation' as const })),
+    },
+    {
+      // In the other loop kinds, and in an inline callback of the loop.
+      code: `${VANILLA}renderer.setAnimationLoop(() => { controls.target.copy(player.position.clone().setY(1)); });`,
+      errors: [{ messageId: 'cloneAllocation', data: { receiver: 'player.position' } }],
+    },
+    {
+      code: `${VANILLA}function animate() {
+        requestAnimationFrame(animate);
+        meshes.forEach((mesh) => { trail.push(mesh.position.clone()); });
+      }`,
+      errors: [{ messageId: 'cloneAllocation', data: { receiver: 'mesh.position' } }],
+    },
+    {
+      // After an early return that only guards a missing ref, the call still runs every frame.
+      code: `${R3F}useFrame(() => { if (!mesh.current) return; const p = mesh.current.position.clone(); });`,
+      errors: [{ messageId: 'cloneAllocation' }],
+    },
+    {
+      // A fallback that is not stored back, and a guard on another target.
+      code: `${R3F}useFrame(() => { home.current = other.current ?? mesh.current.position; const p = mesh.current.position.clone(); });`,
+      errors: [{ messageId: 'cloneAllocation' }],
+    },
+    {
+      // One step after a lazy chain: the clone is an argument, not the stored value.
+      code: `${R3F}useFrame(() => { home.current ??= origin.add(mesh.current.position.clone()); });`,
+      errors: [{ messageId: 'cloneAllocation' }],
+    },
+    {
+      // Next to an allocation the rule already reports.
+      code: `${R3F}useFrame(() => { const d = new THREE.Vector3().subVectors(a.position.clone(), b.position); });`,
+      errors: [{ messageId: 'mathAllocation' }, { messageId: 'cloneAllocation' }],
     },
   ],
 });
