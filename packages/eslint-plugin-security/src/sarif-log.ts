@@ -46,15 +46,16 @@ export const UNUSED_DIRECTIVE_RULE_ID = 'eslint/unused-disable-directive';
 export const CORE_RULE_ID = 'eslint/core';
 
 /** Descriptors for the problems ESLint reports with no rule id of its own. */
-const CORE_RULES: Readonly<Record<string, Omit<ReportingDescriptor, 'id'>>> = {
-  [UNUSED_DIRECTIVE_RULE_ID]: {
-    shortDescription: { text: 'An eslint-disable or eslint-enable comment that silences nothing.' },
-    helpUri: 'https://eslint.org/docs/latest/use/configure/rules#report-unused-eslint-disable-comments',
-  },
-  [CORE_RULE_ID]: {
-    shortDescription: { text: 'A problem ESLint reports itself, outside any rule.' },
-  },
-};
+const CORE_RULES: ReadonlyMap<string, Omit<ReportingDescriptor, 'id'>> = new Map([
+  [
+    UNUSED_DIRECTIVE_RULE_ID,
+    {
+      shortDescription: { text: 'An eslint-disable or eslint-enable comment that silences nothing.' },
+      helpUri: 'https://eslint.org/docs/latest/use/configure/rules#report-unused-eslint-disable-comments',
+    },
+  ],
+  [CORE_RULE_ID, { shortDescription: { text: 'A problem ESLint reports itself, outside any rule.' } }],
+]);
 
 /** The id a message with no rule is filed under. */
 function coreRuleId(message: Linter.LintMessage): string {
@@ -152,9 +153,17 @@ export function securitySeverity(docs: unknown): string | undefined {
   return score.toFixed(1);
 }
 
-/** Forward slashes, no trailing slash (a root keeps its slash). */
+/**
+ * Forward slashes, no trailing slash (a root keeps its slash), and no Windows
+ * extended-length prefix: `\\?\C:\repo` is `C:/repo` and
+ * `\\?\UNC\server\share` is `//server/share`. Left in, the `?` would be
+ * written as the host of the file URI.
+ */
 function normalisePath(path: string): string {
-  const forward = path.replace(/\\/gu, '/');
+  const forward = path
+    .replace(/\\/gu, '/')
+    .replace(/^\/\/\?\/UNC\//iu, '//')
+    .replace(/^\/\/\?\/(?=[A-Za-z]:(?:\/|$))/u, '');
   return forward.length > 1 && forward.endsWith('/') && !/^[A-Za-z]:\/$/u.test(forward)
     ? forward.slice(0, -1)
     : forward;
@@ -183,15 +192,9 @@ export function toFileUri(path: string, directory = false): string {
   return `file://${encodeSegments(withSlash)}`;
 }
 
-/** `text` in upper case, one UTF-16 unit at a time, never changing its length. */
-function upperUnits(text: string): string {
-  let result = '';
-  for (let index = 0; index < text.length; index += 1) {
-    const unit = text.charAt(index);
-    const upper = unit.toUpperCase();
-    result += upper.length === 1 ? upper : unit;
-  }
-  return result;
+/** `text` with its ASCII letters in upper case and every other unit as it is. */
+function foldAscii(text: string): string {
+  return text.replace(/[a-z]/gu, (letter) => letter.toUpperCase());
 }
 
 /**
@@ -199,9 +202,12 @@ function upperUnits(text: string): string {
  * null when the file is not inside it. Both are normalised paths.
  *
  * Compared segment by segment, so nothing is ever sliced at an offset taken
- * from another string. Windows paths compare without case, as the file system
- * does: one UTF-16 unit at a time, so two names of different lengths are never
- * equal (`toLowerCase` on the whole name turns `İ` into two units).
+ * from another string. Windows paths compare without case for ASCII letters
+ * only. The file system folds other letters with its own table, which is not
+ * the one JavaScript has (`ı` upper-cases to `I` here and is a different name
+ * on disk), so any other difference counts as a different folder. A file that
+ * is really inside then gets an absolute URI, which still points at it; a
+ * relative URI for a file that is not inside would point at another file.
  */
 function pathBelow(file: string, root: string): string | null {
   const rootSegments = (root.endsWith('/') ? root.slice(0, -1) : root).split('/');
@@ -209,7 +215,7 @@ function pathBelow(file: string, root: string): string | null {
   if (fileSegments.length <= rootSegments.length) {
     return null;
   }
-  const fold = isWindowsPath(root) ? upperUnits : (segment: string): string => segment;
+  const fold = isWindowsPath(root) ? foldAscii : (segment: string): string => segment;
   for (const [index, segment] of rootSegments.entries()) {
     if (fold(segment) !== fold(fileSegments[index] as string)) {
       return null;
@@ -292,14 +298,16 @@ export function buildSarifLog(
     if (known !== undefined) {
       return known;
     }
+    // Own keys only: a rule id such as `constructor` names nothing on a plain object.
+    const meta = Object.hasOwn(rulesMeta, id) ? rulesMeta[id] : undefined;
     // A real rule that happens to carry one of these ids keeps its own meta.
-    const core = rulesMeta[id] === undefined ? CORE_RULES[id] : undefined;
+    const core = meta === undefined ? CORE_RULES.get(id) : undefined;
     if (core !== undefined) {
       rules.push({ id, ...core });
       ruleIndex.set(id, rules.length - 1);
       return rules.length - 1;
     }
-    const docs = rulesMeta[id]?.docs as RuleDocs | undefined;
+    const docs = meta?.docs as RuleDocs | undefined;
     const descriptor: ReportingDescriptor = { id };
     if (typeof docs?.description === 'string' && docs.description.length > 0) {
       descriptor.shortDescription = { text: docs.description };
