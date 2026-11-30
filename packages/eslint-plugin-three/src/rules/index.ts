@@ -1,4 +1,5 @@
 import { capabilityProbePerformanceCaveatRule } from './capability-probe-performance-caveat';
+import { explicitShadowMapTypeRule } from './explicit-shadow-map-type';
 import { instancedMeshNeedsUpdateRule } from './instanced-mesh-needs-update';
 import { noAllocationInFrameLoopRule } from './no-allocation-in-frame-loop';
 import { noReactStateInFrameLoopRule } from './no-react-state-in-frame-loop';
@@ -11,6 +12,7 @@ import { updateProjectionMatrixAfterCameraChangeRule } from './update-projection
 /** Every rule this plugin exposes, keyed by its (unprefixed) rule id. */
 export const rules = {
   'capability-probe-performance-caveat': capabilityProbePerformanceCaveatRule,
+  'explicit-shadow-map-type': explicitShadowMapTypeRule,
   'instanced-mesh-needs-update': instancedMeshNeedsUpdateRule,
   'no-allocation-in-frame-loop': noAllocationInFrameLoopRule,
   'no-react-state-in-frame-loop': noReactStateInFrameLoopRule,

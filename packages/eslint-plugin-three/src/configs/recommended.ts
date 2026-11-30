@@ -9,6 +9,9 @@
  * - `capability-probe-performance-caveat`: failing a WebGL check on software
  *   renderers is a product decision; an app whose whole point is the scene may
  *   prefer to run slowly over not running.
+ * - `explicit-shadow-map-type`: the deprecated shadow type still renders, so
+ *   when to rename it is the project's call. The rule reads the three.js
+ *   version from disk and reports nothing below the release that deprecated it.
  * - `shadow-map-size-cap`: the right shadow budget depends on the devices a
  *   project targets, so its 2048 default is a starting point, not a fact.
  */
