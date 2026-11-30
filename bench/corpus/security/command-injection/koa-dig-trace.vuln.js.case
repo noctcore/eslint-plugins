@@ -1,0 +1,16 @@
+// @bench category=command-injection cwe=CWE-78 framework=koa pair=koa-dig-trace title="name from the query interpolated into sh -c args picked by a ternary and built with a spread"
+const Koa = require('koa');
+const { spawnSync } = require('node:child_process');
+
+const app = new Koa();
+
+const STRICT = ['-e', '-u'];
+
+app.use(async (ctx) => {
+  const name = ctx.query.name;
+  const args = ctx.query.trace ? [...STRICT, '-c', `dig +trace ${name}`] : [...STRICT, '-c', `dig +short ${name} A`];
+  const result = spawnSync('sh', args, { encoding: 'utf8' }); // expect: security/no-shell-interpolation
+  ctx.body = { records: result.stdout.split('\n').filter(Boolean) };
+});
+
+app.listen(3000);

@@ -1,0 +1,9 @@
+// @bench category=command-injection cwe=CWE-78 framework=node pair=node-npm-runner-windows title="npm path from the environment and caller arguments run through cmd.exe /c with execFileSync"
+import { execFileSync, type ExecFileSyncOptions } from 'node:child_process';
+
+type Run = (args: string[], options: ExecFileSyncOptions) => Buffer | string;
+
+export function makeNpmRunner(env: NodeJS.ProcessEnv): Run {
+  const npmPath = env.npm_execpath ?? 'npm.cmd';
+  return (args, options) => execFileSync('cmd.exe', ['/c', npmPath, ...args], options); // expect: security/no-shell-interpolation
+}

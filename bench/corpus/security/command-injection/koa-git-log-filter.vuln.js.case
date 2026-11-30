@@ -1,0 +1,16 @@
+// @bench category=command-injection cwe=CWE-78 framework=koa pair=koa-git-log-filter title="author filter from the query appended to a git log command held in a let, then execSync"
+const Koa = require('koa');
+const { execSync } = require('node:child_process');
+
+const app = new Koa();
+
+app.use(async (ctx) => {
+  const author = ctx.query.author;
+  let cmd = 'git -C /srv/acme/app log --oneline -n 20';
+  if (author) {
+    cmd += ` --author=${author}`;
+  }
+  ctx.body = { log: execSync(cmd, { encoding: 'utf8' }) }; // expect: security/no-shell-interpolation
+});
+
+app.listen(3000);

@@ -1,0 +1,23 @@
+// @bench category=command-injection cwe=CWE-78 framework=koa pair=koa-git-log-filter title="author filter checked against a list of committers before it is appended to the git log command"
+// ok
+const Koa = require('koa');
+const { execSync } = require('node:child_process');
+
+const app = new Koa();
+
+const COMMITTERS = ['alice', 'bob', 'carol'];
+
+app.use(async (ctx) => {
+  const author = ctx.query.author;
+  let cmd = 'git -C /srv/acme/app log --oneline -n 20';
+  if (author) {
+    if (!COMMITTERS.includes(author)) {
+      ctx.status = 400;
+      return;
+    }
+    cmd += ` --author=${author}`;
+  }
+  ctx.body = { log: execSync(cmd, { encoding: 'utf8' }) };
+});
+
+app.listen(3000);

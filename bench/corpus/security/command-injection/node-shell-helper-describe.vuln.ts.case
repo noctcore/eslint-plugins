@@ -1,0 +1,16 @@
+// @bench category=command-injection cwe=CWE-78 framework=node pair=node-shell-helper-describe title="exported handler passes a command built from a payload ref to a local execSync helper"
+import { execSync } from 'node:child_process';
+
+function sh(command: string): string {
+  return execSync(command, { encoding: 'utf8' }).trim();
+}
+
+interface ReleasePayload {
+  ref: string;
+}
+
+export function describeRelease(payload: ReleasePayload): { tag: string } {
+  const ref = payload.ref;
+  const tag = sh(`git -C /srv/acme/app describe --tags ${ref}`); // expect: security/no-shell-interpolation
+  return { tag };
+}

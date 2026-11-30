@@ -1,4 +1,4 @@
-// @bench category=command-injection cwe=CWE-78 framework=koa pair=koa-curl-fetch title="url escaped with shell-quote before the exec curl call"
+// @bench category=command-injection cwe=CWE-78 framework=koa pair=koa-curl-fetch title="url matched against an anchored pattern, then escaped with shell-quote before the exec curl call"
 // ok
 const Koa = require('koa');
 const { bodyParser } = require('@koa/bodyparser');
@@ -8,9 +8,18 @@ const { quote } = require('shell-quote');
 const app = new Koa();
 app.use(bodyParser());
 
+// shell-quote alone leaves a leading `-` alone (`-o/srv/app/index.js` is a
+// curl option) and does not quote for `cmd.exe`, so the url is also pinned to
+// a plain https address.
+const PREVIEW_URL = /^https:\/\/[a-z0-9][a-z0-9.-]*\/[a-z0-9/_-]*$/i;
+
 app.use(async (ctx) => {
   const { url } = ctx.request.body;
-  const command = `curl -sS --max-time 5 ${quote([String(url)])}`;
+  if (typeof url !== 'string' || !PREVIEW_URL.test(url)) {
+    ctx.status = 400;
+    return;
+  }
+  const command = `curl -sS --max-time 5 ${quote([url])}`;
   const output = await new Promise((resolve, reject) => {
     exec(command, (err, stdout) => (err ? reject(err) : resolve(stdout)));
   });
