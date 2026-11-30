@@ -1,4 +1,4 @@
-import { fsPathSink, isContainmentTestedResult, walkSome } from '@noctcore/eslint-utils';
+import { fsArgumentLabel, fsPathSink, isContainmentTestedResult, isFixedValue } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 
 import { createRule } from '../createRule';
@@ -199,23 +199,19 @@ export const noLlmOutputToSinkRule = createRule<[], MessageIds>({
       return member?.module === 'path' && member.path.length === 1 ? (member.path[0] ?? null) : null;
     }
 
-    /** True when the result of a `realpath` call is tested against a base the model does not pick. */
+    /**
+     * True when the result of a `realpath` call is tested against a base the
+     * model does not pick: nothing an SDK call returned reaches it, read
+     * through its bindings (`path.dirname(text)`, `text.slice(0, 4)` and a
+     * `let` written again are not fixed bases).
+     */
     function resultIsContainmentTested(call: TSESTree.CallExpression): boolean {
       return isContainmentTestedResult(call, {
         sourceCode: context.sourceCode,
         pathFunction: pathFunctionOf,
         isPathSep: (node) => pathFunctionOf(node) === 'sep',
-        fixedBase: (node) => !carriesOutput(node),
+        fixedBase: (node) => isFixedValue(node, context.sourceCode, (part) => analysis.flowOf(part) !== null),
       });
-    }
-
-    /** True when model output is anywhere in an expression (a base built from it proves nothing). */
-    function carriesOutput(node: TSESTree.Node): boolean {
-      return walkSome(
-        node,
-        context.sourceCode.visitorKeys,
-        (candidate) => analysis.flowOf(candidate)?.kind === 'output',
-      );
     }
 
     function checkModuleCall(node: TSESTree.CallExpression): void {
@@ -252,8 +248,12 @@ export const noLlmOutputToSinkRule = createRule<[], MessageIds>({
       if (REALPATH.has(method) && resultIsContainmentTested(node)) {
         return;
       }
-      const sink = `a path argument of \`fs.${method}\``;
-      for (const index of fsPathSink(method)?.paths ?? []) {
+      const row = fsPathSink(method);
+      if (row === null) {
+        return;
+      }
+      const sink = `${fsArgumentLabel(row)} of \`fs.${method}\``;
+      for (const index of row.paths) {
         check(node.arguments[index], sink);
       }
     }

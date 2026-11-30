@@ -127,8 +127,14 @@ keeps the array.
 - One exception: a `realpath` call whose result is kept in a `const` and tested for containment
   (`real.startsWith(base + path.sep)`, or a `path.relative(base, real)` result refused when it
   climbs and when it is absolute) against a base the model did not write is the check itself, not
-  a use of the path. The test has to decide something: an `if` after the call that returns or
-  throws, or an `if`, `?:`, `&&` or `||` around a later read of the result.
+  a use of the path. The test has to decide something: an `if` that returns or throws, as a
+  statement of the same block after the call and before any other use of the result, or an `if`,
+  `?:`, `&&` or `||` around a later read of the result. The base is read
+  through its bindings: a global, an import, or a `const` built only from those is fixed; a base
+  derived from an SDK response (`path.dirname(text)`, `text.slice(0, 4)`), a `let` written again
+  and a parameter are not, and the `realpath` call is reported.
+- The report names what the argument is: "a path argument", "the prefix argument" for `mkdtemp`,
+  "the pattern argument" for `glob`. The `cwd` option of `glob` is not read.
 
 ```ts bad
 import { generateText } from 'ai';
