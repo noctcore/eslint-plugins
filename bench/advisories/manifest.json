@@ -76,14 +76,15 @@
       "fixCommit": "5014c6d25cfce7363b937977327baa853cdba0bf",
       "files": [
         {
-          "path": "lib/processes.js"
+          "path": "lib/processes.js",
+          "lines": [[376, 385]]
         },
         {
           "path": "lib/util.js"
         }
       ],
       "scope": "in",
-      "note": "processes.js interpolates a service name into a PowerShell command string run through the powerShell helper in util.js; the fix filters the name inline and extends the shell string sanitizer in util.js."
+      "note": "processes.js interpolates a service name into a PowerShell command string run through the powerShell helper in util.js; the fix filters the name inline and extends the shell string sanitizer in util.js. The fix commit also turns let into const across processes.js, so the vulnerable lines are given: without them every command runner in a touched function would count as this advisory."
     },
     {
       "id": "GHSA-698v-4r3x-3vcv",
