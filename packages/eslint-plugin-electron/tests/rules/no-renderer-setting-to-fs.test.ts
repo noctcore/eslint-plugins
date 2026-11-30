@@ -497,12 +497,12 @@ ruleTester.run('no-renderer-setting-to-fs (shared fs table)', noRendererSettingT
     },
     // `realpath` whose result is tested against a fixed base is the check itself.
     {
-      code: `${FS}function f() {\n  const real = fs.realpathSync(path.resolve(BASE, store.get('x')));\n  if (!real.startsWith(BASE + path.sep)) throw new Error('outside');\n  return real;\n}`,
+      code: `${FS}const BASE = '/srv/data';\nfunction f() {\n  const real = fs.realpathSync(path.resolve(BASE, store.get('x')));\n  if (!real.startsWith(BASE + path.sep)) throw new Error('outside');\n  return real;\n}`,
       filename: MAIN,
       options: STORE,
     },
     {
-      code: `${FS}async function f() {\n  const real = await fs.promises.realpath(path.resolve(BASE, store.get('x')));\n  const rel = path.relative(BASE, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;\n  return real;\n}`,
+      code: `${FS}const BASE = '/srv/data';\nasync function f() {\n  const real = await fs.promises.realpath(path.resolve(BASE, store.get('x')));\n  const rel = path.relative(BASE, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;\n  return real;\n}`,
       filename: MAIN,
       options: STORE,
     },
@@ -648,7 +648,7 @@ ruleTester.run('no-renderer-setting-to-fs (containment bases)', noRendererSettin
   ],
 });
 
-const real = (body: string): string => `${FS}function f(root) {\n  const file = store.get('x');\n${body}\n  return real;\n}`;
+const real = (body: string): string => `${FS}const BASE = '/srv/data';\nconst DATA = path.join(__dirname, 'data');\nconst state = { root: BASE };\nconst cfg = { root: '/srv/data', other: 1 };\nfunction f(root) {\n  const file = store.get('x');\n${body}\n  return real;\n}`;
 
 // After review: the base of a tested `realpath` result is read through its bindings, and a write that only looks later counts.
 ruleTester.run('no-renderer-setting-to-fs (bases read through bindings)', noRendererSettingToFsRule, {
@@ -660,11 +660,6 @@ ruleTester.run('no-renderer-setting-to-fs (bases read through bindings)', noRend
       filename: MAIN,
       options: STORE,
     },
-    {
-      code: `import { AVATARS } from './dirs';\n${real(`  const real = fs.realpathSync(file);\n  const rel = path.relative(AVATARS, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`)}`,
-      filename: MAIN,
-      options: STORE,
-    },
   ],
   invalid: [
     // A base the renderer picks: derived from the setting by a call, a slice, a member, another setting.
@@ -673,6 +668,13 @@ ruleTester.run('no-renderer-setting-to-fs (bases read through bindings)', noRend
     { code: real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(path.dirname(file) + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
     { code: real(`  const b = store.get('root');\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
     { code: real(`  const parts = { b: path.dirname(file) };\n  const b = parts.b;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    // An import of unknown value is not a fixed base.
+    {
+      code: `import { AVATARS } from './dirs';\n${real(`  const real = fs.realpathSync(file);\n  const rel = path.relative(AVATARS, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`)}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
     // A base the rule cannot read as fixed: a `let` written again, a parameter.
     { code: real(`  let b = BASE;\n  b = file;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
     { code: real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(root + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
@@ -689,5 +691,31 @@ ruleTester.run('no-renderer-setting-to-fs (bases read through bindings)', noRend
       options: STORE,
       errors: [ERROR],
     },
+  ],
+});
+
+// After the second review: a fixed base is an allow-list, read through plain `const` names and holders that are only read.
+ruleTester.run('no-renderer-setting-to-fs (fixed bases are an allow-list)', noRendererSettingToFsRule, {
+  valid: [
+    { code: real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(BASE + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE },
+    { code: real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(DATA + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE },
+    { code: real(`  const b = BASE + '/sub';\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE },
+    { code: real(`  const b = path.join(__dirname, 'data');\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE },
+    { code: real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(cfg.root + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE },
+  ],
+  invalid: [
+    { code: real(`  const { root: r = file } = {};\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(r + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const [r = file] = [];\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(r + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  function pick() { return file; }\n  const b = pick();\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  function pick() { return file; }\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(pick() + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  class K { static root = file; }\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(K.root + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const b = [BASE];\n  b[0] = file;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b[0] + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const c = { root: BASE };\n  c.root = file;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(c.root + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const c = { root: BASE };\n  Object.assign(c, { root: file });\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(c.root + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const b = [BASE];\n  b.push(file);\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b[0] + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  state.root = file;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(state.root + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  globalThis.GROOT = file;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(GROOT + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(this.root + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const b = loadBase();\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
   ],
 });

@@ -419,11 +419,11 @@ ruleTester.run('no-llm-output-to-sink (shared fs table)', noLlmOutputToSinkRule,
     },
     // `realpath` whose result is tested against a base the model does not pick is the check itself.
     {
-      code: `import fs from 'node:fs';\nimport path from 'node:path';\n${fn(`${OPENAI}\nconst name = res.choices[0].message.content;\nconst real = fs.realpathSync(path.resolve(NOTES, name));\nif (!real.startsWith(NOTES + path.sep)) throw new Error('outside');\nreturn real;`)}`,
+      code: `import fs from 'node:fs';\nimport path from 'node:path';\nconst NOTES = '/srv/notes';\n${fn(`${OPENAI}\nconst name = res.choices[0].message.content;\nconst real = fs.realpathSync(path.resolve(NOTES, name));\nif (!real.startsWith(NOTES + path.sep)) throw new Error('outside');\nreturn real;`)}`,
       filename: TS,
     },
     {
-      code: `import { realpath } from 'node:fs/promises';\nimport { relative, isAbsolute, resolve } from 'node:path';\n${fn(`${OPENAI}\nconst name = res.choices[0].message.content;\nconst real = await realpath(resolve(NOTES, name));\nconst rel = relative(NOTES, real);\nif (rel.startsWith('..') || isAbsolute(rel)) return null;\nreturn real;`)}`,
+      code: `import { realpath } from 'node:fs/promises';\nimport { relative, isAbsolute, resolve } from 'node:path';\nconst NOTES = resolve(__dirname, 'notes');\n${fn(`${OPENAI}\nconst name = res.choices[0].message.content;\nconst real = await realpath(resolve(NOTES, name));\nconst rel = relative(NOTES, real);\nif (rel.startsWith('..') || isAbsolute(rel)) return null;\nreturn real;`)}`,
       filename: TS,
     },
     // A module that only looks like fs.
@@ -503,7 +503,7 @@ ruleTester.run('no-llm-output-to-sink (shared fs table)', noLlmOutputToSinkRule,
   ],
 });
 
-const REAL = `import fs from 'node:fs';\nimport path from 'node:path';\n`;
+const REAL = `import fs from 'node:fs';\nimport path from 'node:path';\nconst NOTES = '/srv/notes';\nconst DATA = path.join(__dirname, 'data');\nconst state = { root: NOTES };\nconst cfg = { root: '/srv/notes', other: 1 };\n`;
 const tested = (body: string): string =>
   `${REAL}async function handler(messages, root) {\n${OPENAI}\nconst out = res.choices[0].message.content;\n${body}\nreturn real;\n}`;
 
@@ -544,5 +544,40 @@ ruleTester.run('no-llm-output-to-sink (realpath bases read through bindings)', n
       filename: TS,
       errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')],
     },
+  ],
+});
+
+// After the second review: a fixed base is an allow-list, read through plain `const` names and holders that are only read.
+ruleTester.run('no-llm-output-to-sink (fixed bases are an allow-list)', noLlmOutputToSinkRule, {
+  valid: [
+    { code: tested(`const real = fs.realpathSync(out);\nif (!real.startsWith(NOTES + path.sep)) throw new Error('x');`), filename: TS },
+    { code: tested(`const real = fs.realpathSync(out);\nif (!real.startsWith(DATA + path.sep)) throw new Error('x');`), filename: TS },
+    { code: tested(`const b = NOTES + '/sub';\nconst real = fs.realpathSync(out);\nif (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: TS },
+    { code: tested(`const b = path.join(__dirname, 'data');\nconst real = fs.realpathSync(out);\nif (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: TS },
+    { code: tested(`const real = fs.realpathSync(out);\nif (!real.startsWith(cfg.root + path.sep)) throw new Error('x');`), filename: TS },
+    { code: tested(`const b = process.env.NOTES_DIR || '/srv/notes';\nconst real = fs.realpathSync(out);\nif (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: TS },
+  ],
+  invalid: [
+    // A pattern default, a local function, a class member.
+    { code: tested(`const { root = out } = {};\nconst real = fs.realpathSync(out);\nif (!real.startsWith(root + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`const [root = out] = [];\nconst real = fs.realpathSync(out);\nif (!real.startsWith(root + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`function pick() { return out; }\nconst b = pick();\nconst real = fs.realpathSync(out);\nif (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`function pick() { return out; }\nconst real = fs.realpathSync(out);\nif (!real.startsWith(pick() + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`class K { static root = out; }\nconst real = fs.realpathSync(out);\nif (!real.startsWith(K.root + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    // A holder written after its declaration, handed to a call, or shared with the module.
+    { code: tested(`const b = [NOTES];\nb[0] = out;\nconst real = fs.realpathSync(out);\nif (!real.startsWith(b[0] + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`const c = { root: NOTES };\nc.root = out;\nconst real = fs.realpathSync(out);\nif (!real.startsWith(c.root + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`const c = { root: NOTES };\nObject.assign(c, { root: out });\nconst real = fs.realpathSync(out);\nif (!real.startsWith(c.root + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`const b = [NOTES];\nb.push(out);\nconst real = fs.realpathSync(out);\nif (!real.startsWith(b[0] + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`state.root = out;\nconst real = fs.realpathSync(out);\nif (!real.startsWith(state.root + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`const c = { root: NOTES, ...extra };\nconst real = fs.realpathSync(out);\nif (!real.startsWith(c.root + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`const c = { root: NOTES, root: out };\nconst real = fs.realpathSync(out);\nif (!real.startsWith(c.root + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    // A global, `this`, a parameter, an import, an unknown call.
+    { code: tested(`globalThis.GROOT = out;\nconst real = fs.realpathSync(out);\nif (!real.startsWith(GROOT + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`const real = fs.realpathSync(out);\nif (!real.startsWith(GROOT + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`const real = fs.realpathSync(out);\nif (!real.startsWith(this.root + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`const real = fs.realpathSync(out);\nif (!real.startsWith(root + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`const b = loadBase();\nconst real = fs.realpathSync(out);\nif (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
+    { code: tested(`const b = path.join(NOTES, out);\nconst real = fs.realpathSync(out);\nif (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: TS, errors: [error(OPENAI_CHAT, 'a path argument of `fs.realpathSync`')], },
   ],
 });

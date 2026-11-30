@@ -2081,3 +2081,56 @@ ruleTester.run('require-path-containment (helper cycles, inline joins and callba
     },
   ],
 });
+
+// After the second review: one report for a join written inside a helper call, and the global object handed on.
+ruleTester.run('require-path-containment (inline joins in helper calls, global object uses)', requirePathContainmentRule, {
+  valid: [
+    // Reads of the global object still write nothing.
+    { code: resolved(`${refused('GB')}\n${READ}`, `const ok = typeof globalThis !== 'undefined' && globalThis.fetch !== undefined;`) },
+    { code: resolved(`${refused('GB')}\n${READ}`, `const isBrowser = typeof window === 'object'; if (window.name === 'x') window.close();`) },
+    // The real modules, when nothing in the file patches them.
+    { code: `import os from 'node:os';\n${resolved(`const tmp = os.tmpdir();\n${refused('`${tmp}/files`')}\n${READ}`, `const host = os.hostname();`)}` },
+  ],
+  invalid: [
+    // A join written inside a helper call: one report, the helper's, as before.
+    {
+      code: handler(`const { name } = req.params; load(path.join(B, name));`, `function load(p) { return fs.readFileSync(p); }`),
+      errors: [helper('req.params', 'load', 'readFileSync')],
+    },
+    {
+      code: handler(`const copy = { ...req.params }; load.call(null, path.resolve(B, copy.name));`, `function load(p) { return fs.readFileSync(p); }`),
+      errors: [helper('req.params', 'load', 'readFileSync')],
+    },
+    // In a statement of its own, or handed to a function with no sink, the join is reported.
+    {
+      code: handler(`const { name } = req.params; const full = path.join(B, name); load(full);`, `function load(p) { return fs.readFileSync(p); }`),
+      errors: [join('req.params'), helper('req.params', 'load', 'readFileSync')],
+    },
+    {
+      code: handler(`const { name } = req.params; log(path.join(B, name));`, `function log(p) { return p.length; }`),
+      errors: [join('req.params')],
+    },
+    // The global object on one side of a choice, as a default, or stored: any name may be written.
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set(w, v) { (w || globalThis).GB = v; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set(c, o, v) { (c ? globalThis : o).GB = v; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `const g = cond ? globalThis : other; function set(v) { g.GB = v; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set(v, g = globalThis) { g.GB = v; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set(v) { [globalThis][0].GB = v; }`), errors: RESOLVE },
+    // A local `require`, and a module the file patches, are not the real module.
+    {
+      code: `function require(n) { return { tmpdir: () => ({ toString() { return B; } }) }; }\nconst os = require('os');\n${resolved(`const tmp = os.tmpdir();\n${refused('`${tmp}/files`')}\n${READ}`)}`.replace(
+        "const fs = require('node:fs'); const path = require('node:path');",
+        "import fs from 'node:fs'; import path from 'node:path';",
+      ),
+      errors: RESOLVE,
+    },
+    {
+      code: `import os from 'node:os';\n${resolved(`const tmp = os.tmpdir();\n${refused('`${tmp}/files`')}\n${READ}`, `os.tmpdir = () => ({ toString() { return B; } });`)}`,
+      errors: RESOLVE,
+    },
+    {
+      code: `import electron from 'electron';\n${resolved(`const user = electron.app.getPath('userData');\n${refused('`${user}/files`')}\n${READ}`, `electron.app.getPath = pick;`)}`,
+      errors: RESOLVE,
+    },
+  ],
+});
