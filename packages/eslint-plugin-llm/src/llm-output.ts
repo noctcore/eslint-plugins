@@ -1,3 +1,4 @@
+import { FS_MODULE_SPECIFIERS, FS_PROMISES_MEMBER } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 /*
@@ -161,9 +162,11 @@ export interface ModuleMember {
 
 function normalizeModule(specifier: string): ModuleMember {
   const bare = specifier.startsWith('node:') ? specifier.slice('node:'.length) : specifier;
-  // `fs/promises` is `fs.promises`, so one method table covers both spellings.
-  if (bare === 'fs/promises') {
-    return { module: 'fs', path: ['promises'] };
+  // `fs/promises` is `fs.promises` and Electron's `original-fs` is `fs`, so one
+  // method table covers every spelling.
+  const fsNamespace = FS_MODULE_SPECIFIERS.get(specifier) ?? FS_MODULE_SPECIFIERS.get(bare);
+  if (fsNamespace !== undefined) {
+    return { module: 'fs', path: fsNamespace === 'promises' ? [FS_PROMISES_MEMBER] : [] };
   }
   return { module: bare, path: [] };
 }

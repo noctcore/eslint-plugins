@@ -116,8 +116,19 @@ keeps the array.
   Windows `ms-*` handlers (every scheme that starts with `ms-` counts), `search-ms`, `vscode`,
   application handlers such as `steam`, `zoommtg`, `jnlp`, `microsoft-edge`, `slack`, `mailto`,
   `tel`, `ssh` or `vnc`, and the like; it is a list, so a handler it does not name is not seen.
-- The path arguments of `fs` functions (`readFile`, `writeFile`, `unlink`, `rm`, `rename`, ...),
-  from `fs`, `fs.promises` or `fs/promises`.
+- The path arguments of every `fs` function that takes a path, in callback, `Sync` and promise
+  forms: `readFile`, `writeFile`, `unlink`, `rm`, `readdir`, `stat`, `exists`, `chmod`, `chown`,
+  `utimes`, `readlink`, `realpath`, `mkdtemp`, `statfs`, `openAsBlob`, `watch`, `glob` and the rest,
+  and both paths of `copyFile`, `cp`, `link`, `rename` and `symlink`. The functions come from
+  `fs`, `fs.promises`, `fs/promises` or Electron's `original-fs`. The list is one table shared
+  with `security/require-path-containment` and `electron/no-renderer-setting-to-fs`, so the three
+  rules read the same functions. A function that takes a file descriptor (`read`, `fstat`,
+  `close`) is not a path sink.
+- One exception: a `realpath` call whose result is kept in a `const` and tested for containment
+  (`real.startsWith(base + path.sep)`, or a `path.relative(base, real)` result refused when it
+  climbs and when it is absolute) against a base the model did not write is the check itself, not
+  a use of the path. The test has to decide something: an `if` after the call that returns or
+  throws, or an `if`, `?:`, `&&` or `||` around a later read of the result.
 
 ```ts bad
 import { generateText } from 'ai';
