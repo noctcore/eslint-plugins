@@ -1905,7 +1905,12 @@ ruleTester.run('no-shell-interpolation: validated DTO fields', noShellInterpolat
     // Decorators that only describe the route, a parameter that takes one named value, the class listed in a module.
     { route: "@HttpCode(200) @Header('Cache-Control', 'none') @UseGuards(AuthGuard) @Post('dig')", imports: "import { Body, Controller, Header, HttpCode, Post, UseGuards, ValidationPipe } from '@nestjs/common'; import { IsIn } from 'class-validator';" },
     { param: "@Param('zone') zone: string, @Body(new ValidationPipe()) dto: DigDto, @Query('page', ParsePage) page: number", imports: "import { Body, Controller, Param, Post, Query, ValidationPipe } from '@nestjs/common'; import { IsIn } from 'class-validator';" },
-    { post: '@Module({ controllers: [DnsController] }) export class DnsModule {}' },
+    {
+      imports: "import { Body, Controller, Module, Post, ValidationPipe } from '@nestjs/common'; import { IsIn } from 'class-validator';",
+      post: '@Module({ controllers: [DnsController], providers: [] }) export class DnsModule {}',
+    },
+    // The DTO class named again as a type only.
+    { post: 'export type Dig = DigDto; export function shape(v: DigDto): DigDto { return v; }' },
   ].map((parts) => ({ code: dtoHandler(parts), filename: TS })),
   invalid: [
     // No pipe the file can see, or one with something else beside or after it.
@@ -1981,6 +1986,24 @@ ruleTester.run('no-shell-interpolation: validated DTO fields', noShellInterpolat
     { post: 'export function again(c: any, k: string, v: DigDto) { return c[k](v); }' },
     { post: "export function again(c: any, v: DigDto) { return c['di' + 'g'](v); }" },
     { post: 'export function again(c: any, k: string, v: DigDto) { return c?.[k]?.(v); }' },
+    // An empty key hands over the whole body.
+    { param: "@Body(new ValidationPipe()) dto: DigDto, @Body('') raw: any", body: 'raw.domain = other; exec(`dig +short ${dto.domain} A`);' },
+    // A member read by a runtime name, however it is then called.
+    { post: 'export function again(c: any, k: string, v: DigDto) { return c[k].call(c, v); }' },
+    { post: 'export function again(c: any, k: string, v: DigDto) { const f = c[k]; return f(v); }' },
+    { post: 'export function again(c: any, k: string, v: DigDto) { return Reflect.apply(c[k], c, [v]); }' },
+    { post: 'export const pick = (c: any, k: string) => c[k];' },
+    // The controller listed anywhere but in a `@Module` decorator of the framework.
+    { post: 'const m = { controllers: [DnsController] }; export const C = m.controllers[0];' },
+    { post: '@Module({ controllers: [DnsController] }) export class DnsModule {}' },
+    { post: '@Module({ providers: [DnsController] }) export class DnsModule {}', imports: "import { Body, Controller, Module, Post, ValidationPipe } from '@nestjs/common'; import { IsIn } from 'class-validator';" },
+    { post: 'register({ controllers: [DnsController] });' },
+    // The DTO class used as a value.
+    { post: 'patch(DigDto);' },
+    { post: "Object.defineProperty(DigDto.prototype, 'domain', { get: () => other });" },
+    { post: 'export const Alias = DigDto;' },
+    { post: 'export class Wide extends DigDto {}' },
+    { pre: 'register(() => DigDto);' },
     // Not a handler only the framework calls.
     { controller: '' },
     { route: '' },
@@ -2012,7 +2035,8 @@ ruleTester.run('no-shell-interpolation: then callbacks that can be reached again
       "Promise.resolve(cmd).then(async function (c) { spawn('sh', ['-c', c]); });",
       "Promise.resolve(cmd).then(async (c): Promise<void> => { spawn('sh', ['-c', c]); }); return new Promise((resolve) => resolve(1));",
       "Promise.resolve(cmd)['then'](async (c) => { spawn('sh', ['-c', c]); });",
-    ].map((body) => ({ code: checkedCmd(body), filename: TS })),
+      "await Promise.all([Promise.reject(1).catch(noop)]); Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+    ].map((body) => ({ code: checkedCmd(body).replace('function run(', 'async function run('), filename: TS })),
   ],
   invalid: [
     ...[
@@ -2036,6 +2060,18 @@ ruleTester.run('no-shell-interpolation: then callbacks that can be reached again
       "Promise['resolve'] = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
       "Reflect.set(holder, 'Promise', Fake); Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
       "window[key].resolve = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      // A write one member deeper, a member handed on, the constructor reached without its name.
+      "Promise.prototype.then = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "delete Promise.prototype.then; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "Object.defineProperty(Promise.prototype, 'then', { value: fake }); Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "Object.setPrototypeOf(Promise.prototype, fake); Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "patch(Promise.resolve); Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "const all = Promise.all; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "(async () => {})().constructor.resolve = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "(async () => {})()['constructor'].resolve = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "Reflect.set(Reflect.getPrototypeOf(Promise.resolve(1)), 'then', fake); Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "Promise.resolve(1).__proto__.then = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "Object.setPrototypeOf(Promise.resolve(cmd), fake);  Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
     ].map((body) => ({
       code: checkedCmd(body).replace('function run(d: string) {', 'function run(d: string, e: string, key: string) {'),
       filename: TS,
@@ -2135,6 +2171,45 @@ ruleTester.run('no-shell-interpolation: later writes, the cap and runner aliases
       code: 'function sh(cmd: string) { const c = cmd; return execSync(`sudo ${c}`); } sh(`git ${x}`);',
       filename: TS,
       errors: [...error, ...error],
+    },
+  ],
+});
+
+/** A holder with a built command at the top, under `a` and under `1`, and a fixed list under `o`. */
+const keyed = (list: string): string =>
+  `function run(d: string, k: string) { const K = 'o'; const cmd = \`dig \${d}\`; const h = { args: ['-c', cmd], a: { args: ['-c', cmd] }, 1: { args: ['-c', cmd] }, o: { args: ['-c', 'ls'] } }; spawn('sh', ${list}); }`;
+
+// The reading under several keys is never less strict than the reading it
+// replaced, which took the last key of the chain in the top object: every
+// path that reading reported still reports, but the one the literals pin.
+ruleTester.run('no-shell-interpolation: sh -c args under keys the rule cannot fix', noShellInterpolationRule, {
+  valid: [{ code: keyed('h.o.args'), filename: TS }],
+  invalid: [
+    ...[
+      'h[k].args',
+      'h[K].args',
+      'h[1].args',
+      'h[`o`].args',
+      "h['o' + ''].args",
+      'h[k].o.args',
+      'h.o[k]',
+      'h.a.args',
+      'h.args',
+      'h.missing.args',
+      'h?.[k]?.args',
+      '(h as any)[k].args',
+    ].map((list) => ({ code: keyed(list), filename: TS, errors: error })),
+    // A key that is not a fixed name under a literal with no list at the top.
+    {
+      code: "function run(d: string, k: string) { const h = { a: { args: ['-c', `dig ${d}`] }, o: { args: ['-c', 'ls'] } }; spawn('sh', h[k].args); }",
+      filename: TS,
+      errors: error,
+    },
+    // A holder that is not a `const` literal is read by the last key of the chain.
+    {
+      code: "function run(d: string, k: string) { let h = { args: ['-c', `dig ${d}`], o: { args: ['-c', 'ls'] } }; h = { args: ['-c', 'ls'], o: { args: ['-c', 'ls'] } }; spawn('sh', h[k].args); }",
+      filename: TS,
+      errors: error,
     },
   ],
 });
