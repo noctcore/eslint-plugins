@@ -12,6 +12,7 @@ import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 import { createRule } from '../createRule';
 import { type GuardContext, isProvenSafeValue, peelStringWrappers } from '../guards';
 import { classifyShellParts, commandName, type ShellPart } from '../shell-words';
+import { fieldLiteralTexts } from '../validated-dto';
 import {
   callArguments,
   conventionalCallee,
@@ -446,8 +447,9 @@ function pathJoinTexts(node: TSESTree.Node, sourceCode: Readonly<TSESLint.Source
 /**
  * Every way the command can read. A value proven by literals is read as each
  * text it can hold (`A${e}1` with `e === '='` is an assignment, `${p}` with
- * `p` in `['sudo', 'ls']` may be a wrapper), and so is a `path.join` of fixed
- * text (see {@link fixedPathJoinTexts}); every reading must hold. A value
+ * `p` in `['sudo', 'ls']` may be a wrapper), and so are a `path.join` of fixed
+ * text (see {@link fixedPathJoinTexts}) and a request DTO field restricted to
+ * literals (see {@link fieldLiteralTexts}); every reading must hold. A value
  * proven some other way that a program name needs (a value from `process.env`
  * under `trustEnvironment`), or one with more texts than {@link MAX_READINGS}
  * allows, is opaque: its text is not known. So is each value in `before`, the
@@ -463,7 +465,9 @@ function commandReadings(
   const choices = segments.map((segment) =>
     typeof segment === 'string' || before.has(segment)
       ? null
-      : (fixedPathJoinTexts(segment, sourceCode) ?? literalTexts(segment, sink, sourceCode)),
+      : (fixedPathJoinTexts(segment, sourceCode) ??
+        fieldLiteralTexts(segment, sourceCode) ??
+        literalTexts(segment, sink, sourceCode)),
   );
   const opaque = new Set<TSESTree.Node>(before);
   segments.forEach((segment, index) => {
@@ -622,14 +626,79 @@ function isGlobalName(node: TSESTree.Node, name: string, sourceCode: Readonly<TS
 
 const consoleChecked = new WeakMap<object, boolean>();
 
+/** Names that hold the global object or run text as code. */
+const GLOBAL_REACH: readonly string[] = ['globalThis', 'global', 'window', 'self', 'eval', 'Function'];
+
+/** True for a `this` that can be the global object: outside every function, or in a plain function. */
+function isLooseThis(node: TSESTree.Node): boolean {
+  for (let current: TSESTree.Node | null | undefined = node.parent; current != null; current = current.parent) {
+    if (
+      current.type === AST_NODE_TYPES.PropertyDefinition ||
+      current.type === AST_NODE_TYPES.AccessorProperty ||
+      current.type === AST_NODE_TYPES.StaticBlock
+    ) {
+      return false;
+    }
+    if (current.type === AST_NODE_TYPES.FunctionDeclaration) {
+      return true;
+    }
+    if (current.type === AST_NODE_TYPES.FunctionExpression) {
+      const owner = current.parent;
+      // A method of a class or an object literal is called on that object.
+      return !(
+        owner.type === AST_NODE_TYPES.MethodDefinition ||
+        (owner.type === AST_NODE_TYPES.Property && (owner.method || owner.kind !== 'init'))
+      );
+    }
+  }
+  return true;
+}
+
+/** True when a string or template piece is only printed: an argument of a call on `console`, whole or joined with `+` or a template. */
+function isPrintedText(node: TSESTree.Node, called: ReadonlySet<number>): boolean {
+  if (node.type === AST_NODE_TYPES.TemplateLiteral && node.parent.type === AST_NODE_TYPES.TaggedTemplateExpression) {
+    return false;
+  }
+  let current: TSESTree.Node = node;
+  for (
+    let parent: TSESTree.Node | null | undefined = current.parent;
+    parent != null;
+    current = parent, parent = parent.parent
+  ) {
+    if (parent.type === AST_NODE_TYPES.TemplateLiteral) {
+      if (parent.parent.type === AST_NODE_TYPES.TaggedTemplateExpression) {
+        return false;
+      }
+    } else if (parent.type === AST_NODE_TYPES.CallExpression) {
+      const callee = parent.callee;
+      return (
+        parent.arguments.includes(current as TSESTree.CallExpressionArgument) &&
+        callee.type === AST_NODE_TYPES.MemberExpression &&
+        callee.object.type === AST_NODE_TYPES.Identifier &&
+        called.has(callee.object.range[0])
+      );
+    } else if (!(parent.type === AST_NODE_TYPES.BinaryExpression && parent.operator === '+')) {
+      return false;
+    }
+  }
+  return false;
+}
+
 /**
- * True when the file may change what a `console` method does: `console` is
- * used other than to call one of its methods (`console.log = f`,
- * `Object.assign(console, ...)`, `const c = console`), or reached through
- * another object, under its name as a key or by its name as text
- * (`globalThis.console`, `const { console: c } = globalThis`,
- * `Reflect.set(globalThis, 'console', ...)`). A name built from split text
- * (`globalThis['con' + 'sole']`) is not followed.
+ * True when the file may change what a `console` method does:
+ *
+ *  - `console` is used other than to call one of its methods (`console.log =
+ *    f`, `Object.assign(console, ...)`, `const c = console`);
+ *  - it is named some other way: as a member or a key (`globalThis.console`,
+ *    `const { console: c } = globalThis`), or in a string or template that is
+ *    not just printed by a `console` call (`Reflect.set(globalThis,
+ *    'console', ...)`, `require('node:console')`);
+ *  - the file can reach it without naming it, so a name built from split
+ *    text would do (`globalThis['con' + 'sole']`): it names the global object
+ *    (`globalThis`, `global`, `window`, `self`, a `this` outside every
+ *    function or in a plain function), runs text as code (`eval`,
+ *    `Function`), or loads a module whose name is not a string literal
+ *    (`require(name)`, `import(name)`).
  */
 function consoleMayChange(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
   const known = consoleChecked.get(sourceCode.ast);
@@ -637,10 +706,11 @@ function consoleMayChange(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
     return known;
   }
   const globalScope = sourceCode.scopeManager?.globalScope;
-  const references = [
-    ...(globalScope?.through ?? []).filter((reference) => reference.identifier.name === 'console'),
-    ...(globalScope?.set.get('console')?.references ?? []),
+  const globalReferences = (name: string): TSESLint.Scope.Reference[] => [
+    ...(globalScope?.through ?? []).filter((reference) => reference.identifier.name === name),
+    ...(globalScope?.set.get(name)?.references ?? []),
   ];
+  const references = globalReferences('console');
   const calledOnly = references.every((reference) => {
     const member = reference.identifier.parent;
     return (
@@ -650,16 +720,38 @@ function consoleMayChange(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
       member.parent.callee === member
     );
   });
-  // Every other `console` name (`globalThis.console`, a key in a pattern or
-  // an object as in `const { console: c } = globalThis`, a local binding) or
-  // text holding it may reach the same object.
   const called = new Set(references.map((reference) => reference.identifier.range[0]));
-  const byText = sourceCode.ast.tokens.some(
-    (token) =>
-      (token.type === 'Identifier' && token.value === 'console' && !called.has(token.range[0])) ||
-      ((token.type === 'String' || token.type === 'Template') && token.value.includes('console')),
-  );
-  const result = !calledOnly || byText;
+  const reached =
+    GLOBAL_REACH.some((name) => globalReferences(name).length > 0) ||
+    globalReferences('require').some((reference) => {
+      const call = reference.identifier.parent;
+      const [module] = call?.type === AST_NODE_TYPES.CallExpression ? call.arguments : [];
+      return !(
+        call?.type === AST_NODE_TYPES.CallExpression &&
+        call.callee === reference.identifier &&
+        call.arguments.length === 1 &&
+        module?.type === AST_NODE_TYPES.Literal &&
+        typeof module.value === 'string'
+      );
+    });
+  const named = sourceCode.ast.tokens.some((token) => {
+    if (token.type === 'Identifier') {
+      return token.value === 'console' && !called.has(token.range[0]);
+    }
+    if (token.type === 'String' || token.type === 'Template') {
+      const node = token.value.includes('console') ? sourceCode.getNodeByRangeIndex(token.range[0]) : null;
+      return node !== null && !isPrintedText(node, called);
+    }
+    if (token.type !== 'Keyword' || (token.value !== 'this' && token.value !== 'import')) {
+      return false;
+    }
+    const node = sourceCode.getNodeByRangeIndex(token.range[0]);
+    if (node?.type === AST_NODE_TYPES.ThisExpression) {
+      return isLooseThis(node);
+    }
+    return node?.type === AST_NODE_TYPES.ImportExpression && node.source.type !== AST_NODE_TYPES.Literal;
+  });
+  const result = !calledOnly || reached || named;
   consoleChecked.set(sourceCode.ast, result);
   return result;
 }
@@ -801,10 +893,27 @@ interface HeldArgs {
   readonly changed: boolean;
 }
 
+/** The fixed keys from the root of a member chain down to `node` (`o`, `args` for `h.o.args`), else null. */
+function chainPath(node: TSESTree.Node): string[] | null {
+  const path: string[] = [];
+  let current = unwrapTypeWrappers(node);
+  while (current.type === AST_NODE_TYPES.MemberExpression || current.type === AST_NODE_TYPES.ChainExpression) {
+    if (current.type === AST_NODE_TYPES.MemberExpression) {
+      const key = memberKey(current);
+      if (key === null) {
+        return null;
+      }
+      path.unshift(key);
+    }
+    current = unwrapTypeWrappers(current.type === AST_NODE_TYPES.MemberExpression ? current.object : current.expression);
+  }
+  return path;
+}
+
 /**
- * The array literal an args list is, or (as in `const args = ['-c', cmd]`)
- * holds, with the elements the runner can see, in a list of one. `changed`
- * when a binding
+ * Every array literal an args list can be, or (as in `const args = ['-c',
+ * cmd]`) hold, with the elements the runner can see: one, or one for each
+ * branch of a `?:`, `||`, `&&` or `??` on the way. `changed` when a binding
  * it passed through may change before the call (`args[1] = x`, `const a =
  * args`, `fill(args)`, see {@link argsUse}): the elements at the call may
  * then differ from the literal. Values added with `push` stand after the
@@ -839,6 +948,16 @@ function argsArrays(
         ? [{ array: value, elements: value.elements, changed: true }]
         : [{ array: value, elements, changed: false }];
     }
+    if (value.type === AST_NODE_TYPES.ConditionalExpression || value.type === AST_NODE_TYPES.LogicalExpression) {
+      // Each branch is a list of its own. Text added in place to the binding
+      // that holds them lands in whichever one it is, so nothing stays known.
+      const branches =
+        value.type === AST_NODE_TYPES.ConditionalExpression ? [value.consequent, value.alternate] : [value.left, value.right];
+      const uncertain = changed || pushed.length > 0 || placed;
+      return branches
+        .flatMap((branch) => argsArrays(branch, sourceCode, depth + 1))
+        .map((held) => (uncertain ? { ...held, changed: true } : held));
+    }
     const root = chainRoot(step.node);
     const variable = root === null ? null : ASTUtils.findVariable(sourceCode.getScope(root), root);
     if (root !== null && variable === null) {
@@ -871,9 +990,7 @@ function argsArrays(
   const last = steps.at(-1)?.node;
   const root = last === undefined ? null : chainRoot(last);
   const variable = root === null ? null : ASTUtils.findVariable(sourceCode.getScope(root), root);
-  const key = last?.type === AST_NODE_TYPES.MemberExpression && !last.computed && last.property.type === AST_NODE_TYPES.Identifier
-    ? last.property.name
-    : null;
+  const path = last === undefined ? null : chainPath(last);
   let found: TSESTree.ArrayExpression | null = null;
   let unknown = false;
   for (const reference of variable?.references ?? []) {
@@ -881,7 +998,7 @@ function argsArrays(
       continue;
     }
     const write = reference.writeExpr === null || reference.writeExpr === undefined ? null : unwrapTypeWrappers(reference.writeExpr);
-    const array = writtenArray(write, last === root ? null : key);
+    const array = path === null ? null : writtenArray(write, path);
     if (array === null) {
       unknown = true;
       continue;
@@ -895,23 +1012,26 @@ function argsArrays(
   return found === null || !unknown ? [] : [{ array: found, elements: found.elements, changed: true }];
 }
 
-/** The array a write puts in the binding, or under `key` of the object it puts there. */
-function writtenArray(write: TSESTree.Node | null, key: string | null): TSESTree.ArrayExpression | null {
-  if (key === null) {
-    return write?.type === AST_NODE_TYPES.ArrayExpression ? write : null;
+/**
+ * The array a write puts in the binding, or under the keys of `path` in the
+ * object it puts there (`o`, `args` for `{ o: { args: [...] } }`).
+ */
+function writtenArray(write: TSESTree.Node | null, path: readonly string[]): TSESTree.ArrayExpression | null {
+  let current = write;
+  for (const key of path) {
+    if (current?.type !== AST_NODE_TYPES.ObjectExpression) {
+      return null;
+    }
+    const entry: TSESTree.Property | undefined = current.properties.find(
+      (property): property is TSESTree.Property =>
+        property.type === AST_NODE_TYPES.Property &&
+        !property.computed &&
+        ((property.key.type === AST_NODE_TYPES.Identifier && property.key.name === key) ||
+          (property.key.type === AST_NODE_TYPES.Literal && property.key.value === key)),
+    );
+    current = entry === undefined ? null : unwrapTypeWrappers(entry.value);
   }
-  if (write?.type !== AST_NODE_TYPES.ObjectExpression) {
-    return null;
-  }
-  const entry = write.properties.find(
-    (property): property is TSESTree.Property =>
-      property.type === AST_NODE_TYPES.Property &&
-      !property.computed &&
-      ((property.key.type === AST_NODE_TYPES.Identifier && property.key.name === key) ||
-        (property.key.type === AST_NODE_TYPES.Literal && property.key.value === key)),
-  );
-  const value = entry === undefined ? null : unwrapTypeWrappers(entry.value);
-  return value?.type === AST_NODE_TYPES.ArrayExpression ? value : null;
+  return current?.type === AST_NODE_TYPES.ArrayExpression ? current : null;
 }
 
 /** True when `identifier` is the args list of another runner call, which only reads it. */
@@ -1008,7 +1128,8 @@ function spreadItems(
 /**
  * For `spawn('sh', ['-c', cmd])` (or `execFile`, `bash -lc`, `cmd /c`,
  * `powershell -Command`, `/usr/bin/env sh -c`) run without a shell option,
- * what the args tell the shell to run (see {@link argsArrays}). Empty when the program is not a known shell, the args
+ * what each list the args can be tells the shell to run (see
+ * {@link argsArrays}). Empty when the program is not a known shell, the args
  * are not such an array or no command element is found.
  */
 function shellProgramCommands(

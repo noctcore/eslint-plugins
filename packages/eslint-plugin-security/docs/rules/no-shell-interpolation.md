@@ -43,7 +43,9 @@ Precision is the whole point — this rule fires **only** on the genuinely dange
   `cmd` / `cmd.exe` with `/c` or `/k`, and `powershell` / `pwsh` with `-Command` (cut short down
   to `-c`, with `-` or `/`, in any case) or `-CommandWithArgs` / `-cwa`. A Windows program is
   also matched by the last part of a backslash path (`C:\Windows\System32\cmd.exe`). The args
-  may be an inline array or a binding that holds one (`const args = ['-c', cmd]`). A spread of such an
+  may be an inline array or a binding that holds one (`const args = ['-c', cmd]`), also under the
+  fixed keys of an object (`holder.args`, `h.o.args`), and each branch of a `?:`, `||`, `&&` or
+  `??` is a list of its own (`const args = fast ? ['-c', a] : ['-c', b]`). A spread of such an
   array is read in place (`spawn('sh', [...args])`). A spread the rule cannot read may hold
   options, so the words after it are still read (`[...flags, '-c', cmd]`); when the command of a
   POSIX shell would be the first value of such a spread (`['-c', ...rest]`) nothing is read. A
@@ -51,10 +53,15 @@ Precision is the whole point — this rule fires **only** on the genuinely dange
   `args.push(x)`, a write through an alias, another write of a `let` that is not all fixed words,
   or handed to a call other than a runner) is reported: the command is then whatever was put
   there. Uses that cannot change the array keep its command known: `.length`, an index read,
-  `includes`, `indexOf`, `lastIndexOf`, `join`, `at`, `console.*` (unless the file uses
-  `console` in any other way, such as `console.log = f`, or names it through another object, as
-  a key such as `const { console: c } = globalThis`, or as text; a name built from split text
-  such as `globalThis['con' + 'sole']` is not followed), `JSON.stringify` with no replacer, a plain template (not a tagged one, whose tag gets
+  `includes`, `indexOf`, `lastIndexOf`, `join`, `at`, `console.*` (unless the file may change
+  what a `console` method does: it uses `console` in any other way, such as `console.log = f`;
+  names it through another object, as a key such as `const { console: c } = globalThis`, or in a
+  string or template other than one a `console` call just prints, such as
+  `Reflect.set(globalThis, 'console', f)` or `require('node:console')`; or can reach it without
+  naming it, so that a name built from split text would do, as in
+  `globalThis['con' + 'sole']`: the file names `globalThis`, `global`, `window`, `self`, `eval`
+  or `Function`, uses `this` outside every function or in a plain function, or loads a module
+  whose name is not a string literal with `require(name)` or `import(name)`), `JSON.stringify` with no replacer, a plain template (not a tagged one, whose tag gets
   the array), `+` or `String(args)` use, and a spread into a new array literal. Fixed
   text added with `push` is read after the elements; fixed text added with `unshift` or `splice`
   keeps the command known only when every element is fixed text too. The element the shell runs is checked like an `exec` command when it is built from
@@ -246,6 +253,9 @@ function sync(target: string) {
 }
 ```
 
+A number is not treated as checked: `Number(x)` can be negative, and a leading `-` is an option
+(`head ${Number(n)}` with `n = '-5'`). Check the text you interpolate.
+
 ### Values the function already checked
 
 A runtime part is left alone when the function gave up on any other value before the call: an
@@ -302,6 +312,44 @@ the rule can read:
   (`const B = z.object({ m: S }); B.shape.m.parse = ...`). The zod or joi root may only be used
   through calls (`z.string()`, `z.coerce.number()`) and in types, so `extendZod(z)` or
   `z.ZodString.prototype.parse = ...` cancels every schema in the file.
+
+- a field of a NestJS request DTO that `class-validator` restricts to literals: `dto.field`, or
+  `field` from `const { field } = dto`, where the DTO class is declared in the file (no
+  superclass, never reassigned) and declares the field once with `@IsIn([...])` holding only
+  string literals and no options, next to nothing but `@IsString()`, `@IsNotEmpty()` or
+  `@IsDefined()` without arguments (`@ValidateIf`, `@IsOptional`, `each` and `groups` let other
+  values through). The parameter must be a plain one that is never written and whose every use
+  reads a field by a fixed name or is destructured by a `const`; its type must be that class; its
+  only decorator must be `@Body`, `@Query` or `@Param` whose arguments are all
+  `new ValidationPipe(...)`; every `@UsePipes` on the method and the class must hold only
+  `ValidationPipe` or `new ValidationPipe(...)` too, with at least one pipe in place; and each
+  pipe must have no options or only literal `whitelist`, `forbidNonWhitelisted`, `transform`,
+  `disableErrorMessages`, `errorHttpStatusCode`, `stopAtFirstError`, `dismissDefaultMessages` or
+  `enableDebugMessages` (`groups`, `skipMissingProperties`, `expectedType` and any other option
+  cancel it). The method must have a route decorator (`@Get`, `@Post` ...) in a class with
+  `@Controller`, and nothing else in the file may name it or use `this` other than to read a
+  member by a fixed name, so only the framework calls it. Every decorator and `ValidationPipe`
+  must be bound by an import of `class-validator` or `@nestjs/common` (a namespace import counts
+  when it is only used to read its members). The field is then read as each literal it can hold,
+  like a value checked against a list.
+
+```ts good
+import { Body, Controller, Post, ValidationPipe } from '@nestjs/common';
+import { IsIn } from 'class-validator';
+
+class DigDto {
+  @IsIn(['acme.example.com', 'api.example.com'])
+  domain!: string;
+}
+
+@Controller('dns')
+export class DnsController {
+  @Post('dig')
+  dig(@Body(new ValidationPipe()) dto: DigDto) {
+    return spawnSync('sh', ['-c', `dig +short ${dto.domain} A`]);
+  }
+}
+```
 
 A value in a word that runs as a program is proven only by a literal allowlist, a literal
 `enum` / `valid` schema or a constant. No regex or schema pattern proves it: `^[a-z]+$` admits
@@ -444,6 +492,10 @@ value of a spread the rule cannot read are not read, and neither is an `sh -c` c
 in a binding the rule cannot read as built text (a parameter, as with `exec(cmd)`). The checks on
 values are written for a POSIX shell and `cmd.exe`: a PowerShell command is read with the same
 word rules.
+
+For a request DTO field the rule cannot see a pipe registered with `app.useGlobalPipes` that
+runs after the validation and changes the value, a caller of the handler in another file, or a
+build that drops the parameter type the pipe reads (no `emitDecoratorMetadata`).
 
 A checked array changed in place after the check (`parts.push(y)`, `parts[0] = y`) cancels the
 check. Handing it to a function, or storing it in an array or object, after the check also cancels
