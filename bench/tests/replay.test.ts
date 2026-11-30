@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix, win32 } from 'node:path';
 
 import { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { loadCorpus } from '../src/corpus';
 import { loadPlugin } from '../src/score';
 import { fixCommitOf, sourceFiles } from '../src/replay/collect';
+import { bindMount, CONTAINER_CLI, CONTAINER_OUT, CONTAINER_REPO, CONTAINER_SOURCES, lintContainerArgs } from '../src/replay/container';
 import { cachePath, fetchManifest, fetchOne, fetchSummary, rawUrl, readCapped, type Fetcher } from '../src/replay/fetch';
 import { nearTouched, touchedLines } from '../src/replay/locate';
 import { isRepo, isSafeRelativePath, ManifestError, parseManifest, readManifest, type ManifestEntry } from '../src/replay/manifest';
@@ -639,5 +640,73 @@ describe('manifest edits and the replay ratchet', () => {
     const markdown = renderReplayMarkdown(edited, summarize(edited), compareReplay(committed, edited), '1.0.0');
     expect(markdown).toContain(`  - \`GHSA-a#${SHELL}\`: was TP before, TN after`);
     expect(markdown).toContain('  - `GHSA-b`: in -> out');
+  });
+});
+
+describe('the lint container', () => {
+  const OPTIONS = { image: 'oven/bun:pinned', marker: 'BENCH_REPLAY_CONTAINER', user: null };
+  const hostPaths = (path: typeof win32, repoRoot: string): { repoRoot: string; cache: string; out: string } => ({
+    repoRoot,
+    cache: path.join(repoRoot, 'bench', 'out', 'replay-cache'),
+    out: path.join(repoRoot, 'bench', 'out', 'replay'),
+  });
+  const WINDOWS = hostPaths(win32, 'C:\\Users\\dev\\Documents\\noctcore eslint');
+  const UNIX = hostPaths(posix, '/home/dev/noctcore');
+  /** The values of every `--flag` in the arguments. */
+  const valuesOf = (args: readonly string[], flag: string): string[] => args.flatMap((arg, i) => (arg === flag ? [args[i + 1] ?? ''] : []));
+  /** What the container runs: everything after the image. */
+  const command = (args: readonly string[]): string[] => args.slice(args.indexOf(OPTIONS.image) + 1);
+
+  it('mounts a Windows checkout at a fixed POSIX path, with the host path only as a mount source', () => {
+    const args = lintContainerArgs(WINDOWS, OPTIONS);
+    expect(valuesOf(args, '--mount')).toEqual([
+      'type=bind,source=C:\\Users\\dev\\Documents\\noctcore eslint,target=/repo,readonly',
+      'type=bind,source=C:\\Users\\dev\\Documents\\noctcore eslint\\bench\\out\\replay-cache,target=/replay/sources,readonly',
+      'type=bind,source=C:\\Users\\dev\\Documents\\noctcore eslint\\bench\\out\\replay,target=/replay/out',
+    ]);
+    // `--volume C:\repo:C:\repo:ro` is what the daemon refused ("too many colons"): no volume flag, no host path as a target.
+    expect(args).not.toContain('--volume');
+    expect(args).not.toContain('-v');
+    const outsideMounts = args.filter((arg) => !arg.startsWith('type=bind,'));
+    expect(outsideMounts.filter((arg) => arg.includes('\\') || /[A-Za-z]:[\\/]/u.test(arg))).toEqual([]);
+  });
+
+  it('hands the container only POSIX paths, the same ones from any host', () => {
+    for (const paths of [WINDOWS, UNIX]) {
+      const args = lintContainerArgs(paths, OPTIONS);
+      expect(valuesOf(args, '--workdir')).toEqual(['/repo']);
+      expect(command(args)).toEqual(['bun', '/repo/bench/src/replay/cli.ts', 'lint', '--sources', '/replay/sources', '--out', '/replay/out']);
+    }
+    expect([CONTAINER_REPO, CONTAINER_SOURCES, CONTAINER_OUT, CONTAINER_CLI].every((path) => posix.isAbsolute(path) && !path.includes('\\'))).toBe(true);
+    expect(valuesOf(lintContainerArgs(UNIX, OPTIONS), '--mount')[0]).toBe('type=bind,source=/home/dev/noctcore,target=/repo,readonly');
+  });
+
+  it('names a CLI path that exists in the repository it mounts', () => {
+    const relative = posix.relative(CONTAINER_REPO, CONTAINER_CLI).split('/');
+    expect(existsSync(join(import.meta.dirname, '..', '..', ...relative))).toBe(true);
+  });
+
+  it('keeps a host path with a comma or a quote one mount field', () => {
+    expect(bindMount('/srv/a,b', '/repo', 'ro')).toBe('type=bind,"source=/srv/a,b",target=/repo,readonly');
+    expect(bindMount('/srv/a"b', '/repo', 'rw')).toBe('type=bind,"source=/srv/a""b",target=/repo');
+    // A colon needs nothing: fields are named, so it cannot be read as a separator.
+    expect(bindMount('/srv/a:b', '/repo', 'ro')).toBe('type=bind,source=/srv/a:b,target=/repo,readonly');
+  });
+
+  it('refuses a mount target that is not an absolute POSIX path', () => {
+    for (const target of ['C:\\repo', 'repo', WINDOWS.repoRoot]) expect(() => bindMount('/srv/repo', target, 'ro')).toThrow();
+  });
+
+  it('keeps the container locked down, and sets the user only where the host has one', () => {
+    const args = lintContainerArgs(UNIX, { ...OPTIONS, user: '1000:1000' });
+    for (const flag of ['--rm', '--read-only']) expect(args).toContain(flag);
+    expect(valuesOf(args, '--network')).toEqual(['none']);
+    expect(valuesOf(args, '--cap-drop')).toEqual(['ALL']);
+    expect(valuesOf(args, '--security-opt')).toEqual(['no-new-privileges']);
+    expect(valuesOf(args, '--user')).toEqual(['1000:1000']);
+    expect(valuesOf(args, '--env')).toContain('BENCH_REPLAY_CONTAINER=1');
+    // Only the output directory is writable.
+    expect(valuesOf(args, '--mount').filter((mount) => !mount.endsWith(',readonly'))).toEqual(['type=bind,source=/home/dev/noctcore/bench/out/replay,target=/replay/out']);
+    expect(lintContainerArgs(WINDOWS, OPTIONS)).not.toContain('--user');
   });
 });
