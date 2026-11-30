@@ -85,23 +85,30 @@ function probe(format: 'esm' | 'cjs', peer: 'installed' | 'missing'): ProbeResul
   return JSON.parse(result.stdout) as ProbeResult;
 }
 
+// Each case starts a Node process, which takes seconds while the whole workspace suite runs in parallel.
+const PROBE_TIMEOUT_MS = 60_000;
+
 describe('typescript is loaded only when typed-event-names parses a module', () => {
   it('has a build to probe (run `bun run build` first)', () => {
     expect(existsSync(`${PACKAGE_ROOT}dist/index.js`)).toBe(true);
     expect(existsSync(`${PACKAGE_ROOT}dist/index.cjs`)).toBe(true);
   });
 
-  it.each(['esm', 'cjs'] as const)('%s build: not on import, not for other rules, on the first parse', (format) => {
-    const result = probe(format, 'installed');
-    expect(result.afterImport).toBe(false);
-    expect(result.otherRule).toEqual(['missingPayload']);
-    expect(result.noEventField).toEqual([]);
-    expect(result.beforeParse).toBe(false);
-    // The rule reports as it did when the compiler was imported up front.
-    expect(result.error).toBeUndefined();
-    expect(result.parsed).toEqual(['unknownEvent']);
-    expect(result.afterParse).toBe(true);
-  });
+  it.each(['esm', 'cjs'] as const)(
+    '%s build: not on import, not for other rules, on the first parse',
+    (format) => {
+      const result = probe(format, 'installed');
+      expect(result.afterImport).toBe(false);
+      expect(result.otherRule).toEqual(['missingPayload']);
+      expect(result.noEventField).toEqual([]);
+      expect(result.beforeParse).toBe(false);
+      // The rule reports as it did when the compiler was imported up front.
+      expect(result.error).toBeUndefined();
+      expect(result.parsed).toEqual(['unknownEvent']);
+      expect(result.afterParse).toBe(true);
+    },
+    PROBE_TIMEOUT_MS,
+  );
 
   it.each(['esm', 'cjs'] as const)(
     '%s build: without the peer the plugin loads, other rules run, and the parsing rule says what to install',
@@ -116,5 +123,6 @@ describe('typescript is loaded only when typed-event-names parses a module', () 
       expect(result.error).toContain('typed-event-names');
       expect(result.afterParse).toBe(false);
     },
+    PROBE_TIMEOUT_MS,
   );
 });
