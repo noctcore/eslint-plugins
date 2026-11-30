@@ -46,12 +46,11 @@ export default [
 
 ## Opt-in rules
 
-Five rules are left out of `recommended`. Two depend on the project: whether a slow software
+Four rules are left out of `recommended`. Two depend on the project: whether a slow software
 renderer is better than a fallback page, and how large a shadow map your target devices can
 afford. Two report an API that three.js has deprecated but still runs, and only from the release
 that deprecated it; they read the `three` version from the nearest `package.json` (or
-`node_modules`) and report nothing when they cannot. One is advice about frustum culling that the
-rule cannot prove.
+`node_modules`) and report nothing when they cannot.
 
 ```js
 // eslint.config.js
@@ -67,8 +66,6 @@ export default [
       'noctcore-three/explicit-shadow-map-type': 'error',
       // On three.js r183 or later: new Clock().
       'noctcore-three/no-deprecated-clock': 'error',
-      // setMatrixAt() in a frame loop with no computeBoundingSphere() or frustumCulled in the file.
-      'noctcore-three/instanced-mesh-bounding-sphere': 'error',
     },
   },
 ];
@@ -85,7 +82,6 @@ export default [
 | --- | --- | :-: | :-: | :-: | :-: | :-: |
 | [`capability-probe-performance-caveat`](https://noctcore.github.io/eslint-plugins/rules/three/capability-probe-performance-caveat/) | Require `failIfMajorPerformanceCaveat: true` on a WebGL `getContext()` call whose result is only tested, so a support check says no on software renderers. | 🔘 |  |  |  |  |
 | [`explicit-shadow-map-type`](https://noctcore.github.io/eslint-plugins/rules/three/explicit-shadow-map-type/) | Disallow the deprecated `PCFSoftShadowMap`, named directly or selected through R3F `<Canvas shadows>`, on three.js r182 or later. | 🔘 |  |  |  |  |
-| [`instanced-mesh-bounding-sphere`](https://noctcore.github.io/eslint-plugins/rules/three/instanced-mesh-bounding-sphere/) | Require a file that moves `InstancedMesh` instances in a frame loop to recompute the bounding sphere or turn frustum culling off. | 🔘 |  |  |  |  |
 | [`instanced-mesh-needs-update`](https://noctcore.github.io/eslint-plugins/rules/three/instanced-mesh-needs-update/) | Require `instanceMatrix.needsUpdate` (or `instanceColor.needsUpdate`) to be set in the function that calls `setMatrixAt()` (or `setColorAt()`) on an `InstancedMesh`. | ✅ |  |  |  |  |
 | [`no-allocation-in-frame-loop`](https://noctcore.github.io/eslint-plugins/rules/three/no-allocation-in-frame-loop/) | Disallow constructing three.js math objects or GPU resources, or cloning an object's transform fields, inside a frame loop (`useFrame`, `setAnimationLoop`, a self-scheduling `requestAnimationFrame` function). | ✅ |  |  |  |  |
 | [`no-deprecated-clock`](https://noctcore.github.io/eslint-plugins/rules/three/no-deprecated-clock/) | Disallow constructing the deprecated three.js `Clock` on three.js r183 or later, where `Timer` replaces it. | 🔘 |  |  |  |  |
