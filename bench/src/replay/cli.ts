@@ -6,8 +6,8 @@
  *   bun run bench:replay --check         also exit 1 on a regression, on anything the run could not lint
  *                                        (a parse error, more than a couple of failed downloads) or on a
  *                                        stale baseline (the nightly job)
- *   bun run bench:replay --update        rewrite bench/advisories/baseline.json; refuses to record a regression
- *                                        or a run that could not lint
+ *   bun run bench:replay --update        rewrite bench/advisories/baseline.json; refuses to record a regression,
+ *                                        a run that could not lint, a dropped TP or TN, or a scope flipped to out
  *   bun run bench:replay --update --allow-regressions   record one on purpose
  *   bun run bench:replay fetch           only fetch the pinned files into the cache
  *   bun run bench:replay collect --cwe CWE-78 --limit 10    print candidate manifest entries

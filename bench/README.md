@@ -196,7 +196,7 @@ at the commit before the fix must be reported, the code at the fix must not.
 bun run build
 bun run bench:replay                  # fetch, lint in a container, write out/replay/report.md and report.json
 bun run bench:replay --check          # what the nightly job runs: exit 1 on a regression, an unlinted advisory or a stale baseline
-bun run bench:replay --update         # rewrite advisories/baseline.json (refuses a regression without --allow-regressions)
+bun run bench:replay --update         # rewrite advisories/baseline.json (refuses a regression, an unlinted run or a dropped result without --allow-regressions)
 bun run bench:replay fetch            # only fetch the pinned files into out/replay-cache/
 bun run bench:replay collect --cwe CWE-78 --limit 10   # print candidate manifest entries
 ```
@@ -236,7 +236,9 @@ one anyway shows, and the tag cannot hide a result.
 **Safety.** Every manifest field is validated before any request or path join: `owner/repo` shape, 40-hex
 SHAs, relative `/`-separated paths with no `.` or `..` segment. `fetch` downloads one raw file per request from
 `raw.githubusercontent.com` at the pinned commit (no clone, no submodules, no hooks, no install) and stores it as
-`<path>.fetched` under `out/replay-cache/`, so no tool that picks files by extension treats it as source. The
+`<path>.fetched` under `out/replay-cache/`, so no tool that picks files by extension treats it as source. A
+redirect is refused, not followed (`redirect: 'error'`), and the body is read as a stream that stops at 2 MB, so a
+response without a `content-length` is never held in memory whole; both count as a failed download. The
 lint step then runs `bun bench/src/replay/cli.ts lint` in `oven/bun` (pinned by digest) with
 `--network none --read-only --cap-drop ALL --security-opt no-new-privileges`, the repository and the fetched
 files mounted read-only and one writable output directory; `lint` refuses to run outside that container. ESLint
@@ -255,7 +257,8 @@ scores TP and FP. Per CWE, any of the category's rules counts. An advisory with 
 or parsed has no outcome and is listed as not linted. Detection, false-alarm rate and J are computed over
 in-scope advisories.
 
-**The ratchet.** `advisories/baseline.json` records every outcome (`<GHSA>#<rule>`). The nightly
+**The ratchet.** `advisories/baseline.json` records every outcome (`<GHSA>#<rule>`) and the scope each advisory
+had when it was recorded (`scopes`). The nightly
 `bench replay` workflow (and a manual run) fails when an outcome got worse (TP to FN, TN to FP) or the
 baseline is out of date, and uploads `report.md` and `report.json` as the `bench-replay` artifact. A side that
 could not be fetched this run keeps its recorded value and is listed, so a flaky download is never a
@@ -272,7 +275,17 @@ and `--update` refuses to record it without `--allow-regressions`:
 
 The run prints how many downloads failed, and the report lists every such case under "What this run could not
 tell". One missing or unparsed file leaves its whole advisory without an outcome, on both sides and for every
-rule, because "near the fix" needs both versions of every file. The replay is not part of `bun run bench --check`: it needs the network
+rule, because "near the fix" needs both versions of every file.
+
+Editing the manifest is the other way to lose a result without any outcome getting worse, so `--update` refuses
+these too without `--allow-regressions`, and `--check` fails on them:
+
+- **a recorded TP or TN that the manifest no longer produces**: the advisory was dropped (or moved to
+  `excluded`), or its `rules` were narrowed away from the rule;
+- **a scope flipped from `in` to `out`**, which takes the case out of the rates whatever its outcome.
+
+Dropping an outcome that was neither TP nor TN, and moving a case from `out` to `in`, only make the baseline out
+of date. The report lists every removed outcome and scope change. The replay is not part of `bun run bench --check`: it needs the network
 and third-party hosts, and a pull request check must not fail because a repository moved. So a rule change that
 loses a replayed advisory surfaces in the next nightly run rather than on the PR; run `bun run bench:replay`
 locally when changing a rule's sink or source model.

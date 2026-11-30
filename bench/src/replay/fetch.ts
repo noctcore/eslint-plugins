@@ -1,7 +1,8 @@
 /**
  * Fetches the files a manifest names, at the two pinned commits, and nothing
  * else: one raw file per request from raw.githubusercontent.com. No clone, no
- * submodules, no hooks, no install. The bytes are written as `<path>.fetched`
+ * submodules, no hooks, no install, no redirect followed, and no more than
+ * {@link MAX_BYTES} read of any body. The bytes are written as `<path>.fetched`
  * so no tool that picks files by extension (the repo's own `eslint .`, code
  * scanners) treats them as source; the replay lints each under its real name.
  *
@@ -53,35 +54,77 @@ export function rawUrl(repo: string, commit: string, path: string): URL {
   return url;
 }
 
-async function fetchOne(entry: ManifestEntry, side: Side, path: string, root: string): Promise<FetchFailure | null> {
+/** The part of `fetch` the replay uses, so a test can stand in for the network. */
+export type Fetcher = (url: URL, init: RequestInit) => Promise<Response>;
+
+/**
+ * Reads a response body up to `max` bytes, or returns null when it is larger.
+ * The body is read as a stream and the download is cancelled at the cap, so a
+ * response with no (or a false) `content-length` never sits in memory whole.
+ */
+export async function readCapped(response: Response, max: number): Promise<Uint8Array | null> {
+  if (response.body === null) return new Uint8Array(0);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+/** Fetches one file into the cache. Exported for the tests; `maxBytes` is theirs to lower. */
+export async function fetchOne(
+  entry: ManifestEntry,
+  side: Side,
+  path: string,
+  root: string,
+  fetcher: Fetcher = fetch,
+  maxBytes = MAX_BYTES,
+): Promise<FetchFailure | null> {
   const target = cachePath(root, entry.id, side, path);
   if (existsSync(target)) return null;
   const commit = side === 'before' ? entry.vulnerableCommit : entry.fixCommit;
   const url = rawUrl(entry.repo, commit, path);
   const fail = (reason: string): FetchFailure => ({ id: entry.id, side, path, reason });
-  let response: Response;
+  let bytes: Uint8Array | null;
   try {
-    // The origin is the fixed raw host; owner, repo, commit and path were validated above.
+    // The origin is the fixed raw host; owner, repo, commit and path were validated above. A pinned
+    // commit's raw file is served directly, so any redirect is refused before it is followed.
     // eslint-disable-next-line noctcore-security/no-user-controlled-fetch-url -- rawUrl pins the origin and validates every part
-    response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(30_000) });
+    const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
+    // `redirect: 'error'` already rejects; this holds should a fetch implementation ignore it.
+    if (response.redirected || (response.url !== '' && new URL(response.url).host !== RAW_HOST)) return fail(`redirected off ${RAW_HOST}`);
+    if (!response.ok) return fail(`HTTP ${response.status}`);
+    const length = Number(response.headers.get('content-length') ?? '0');
+    if (length > maxBytes) return fail(`larger than ${maxBytes} bytes`);
+    bytes = await readCapped(response, maxBytes);
   } catch (error) {
     return fail((error as Error).message);
   }
-  if (new URL(response.url).host !== RAW_HOST) return fail(`redirected off ${RAW_HOST}`);
-  if (!response.ok) return fail(`HTTP ${response.status}`);
-  const length = Number(response.headers.get('content-length') ?? '0');
-  if (length > MAX_BYTES) return fail(`larger than ${MAX_BYTES} bytes`);
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > MAX_BYTES) return fail(`larger than ${MAX_BYTES} bytes`);
+  if (bytes === null) return fail(`larger than ${maxBytes} bytes`);
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, bytes);
   return null;
 }
 
 /** Fetches every file of every entry at both commits into `root`; returns what could not be fetched. */
-export async function fetchManifest(manifest: Manifest, root: string): Promise<FetchFailure[]> {
+export async function fetchManifest(manifest: Manifest, root: string, fetcher: Fetcher = fetch): Promise<FetchFailure[]> {
   const jobs = manifest.entries.flatMap((entry) =>
-    entry.files.flatMap((file) => SIDES.map((side) => () => fetchOne(entry, side, file.path, root))),
+    entry.files.flatMap((file) => SIDES.map((side) => () => fetchOne(entry, side, file.path, root, fetcher))),
   );
   const failures: FetchFailure[] = [];
   let next = 0;

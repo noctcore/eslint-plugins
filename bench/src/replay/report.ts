@@ -90,7 +90,24 @@ export interface ReplayBaseline {
   readonly plugin: string;
   /** `<GHSA>#<rule>`: the outcome of each side. */
   readonly outcomes: Readonly<Record<string, RuleOutcome>>;
+  /** `<GHSA>`: the scope the manifest gave the advisory when it was recorded. Absent from a baseline written before scopes were recorded. */
+  readonly scopes?: Readonly<Record<string, Scope>>;
   readonly summary: ReplaySummary;
+}
+
+type Scope = ReplayResult['scope'];
+
+/** A recorded outcome the manifest no longer produces: its advisory was dropped, or its `rules` no longer name the rule. */
+export interface RemovedOutcome {
+  readonly id: string;
+  readonly before: Outcome | null;
+  readonly after: Outcome | null;
+}
+
+export interface ScopeChange {
+  readonly id: string;
+  readonly from: Scope;
+  readonly to: Scope;
 }
 
 export interface ReplayChange {
@@ -108,6 +125,13 @@ export interface ReplayComparison {
   readonly unavailable: readonly ReplayChange[];
   readonly added: readonly string[];
   readonly removed: readonly string[];
+  /**
+   * The removed outcomes that were TP or TN: a detection, or a clean fix, the
+   * ratchet no longer holds. Dropping one is the other way to hide a regression.
+   */
+  readonly removedProtection: readonly RemovedOutcome[];
+  /** Advisories whose manifest scope differs from the recorded one. `in` to `out` takes a case out of the rates. */
+  readonly scopeChanges: readonly ScopeChange[];
   readonly upToDate: boolean;
 }
 
@@ -132,7 +156,8 @@ export function buildReplayBaseline(
     }
   }
   const sorted = Object.fromEntries(Object.entries(outcomes).sort(([a], [b]) => a.localeCompare(b)));
-  return { plugin, outcomes: sorted, summary: summarize(results) };
+  const scopes = Object.fromEntries(results.map((r) => [r.id, r.scope] as const).sort(([a], [b]) => a.localeCompare(b)));
+  return { plugin, outcomes: sorted, scopes, summary: summarize(results) };
 }
 
 const WORSE: Readonly<Record<string, Outcome>> = { TP: 'FN', TN: 'FP' };
@@ -160,13 +185,25 @@ export function compareReplay(committed: ReplayBaseline | null, results: readonl
   }
   const added = [...current.keys()].filter((id) => before[id] === undefined);
   const removed = Object.keys(before).filter((id) => !current.has(id));
+  const removedProtection = removed
+    .map((id) => ({ id, before: before[id]?.before ?? null, after: before[id]?.after ?? null }))
+    .filter((o) => o.before === 'TP' || o.after === 'TN');
+  const recordedScopes = committed?.scopes;
+  const scopeChanges = results.flatMap((r) => {
+    const from = recordedScopes?.[r.id];
+    return from === undefined || from === r.scope ? [] : [{ id: r.id, from, to: r.scope }];
+  });
+  const changes = regressions.length + improvements.length + added.length + removed.length + scopeChanges.length;
   return {
     regressions,
     improvements,
     unavailable,
     added,
     removed,
-    upToDate: committed !== null && regressions.length + improvements.length + added.length + removed.length === 0,
+    removedProtection,
+    scopeChanges,
+    // A baseline without scopes cannot show a scope flip, so it is out of date until it records them.
+    upToDate: committed !== null && recordedScopes !== undefined && changes === 0,
   };
 }
 
@@ -224,6 +261,18 @@ export function gateReplay(results: readonly ReplayResult[], committed: ReplayBa
   return { failures, tolerated: ids.length > UNAVAILABLE_TOLERANCE ? [] : ids };
 }
 
+/**
+ * Manifest edits that take a recorded result out of the ratchet without any
+ * outcome getting worse: a dropped advisory or a narrowed `rules` list whose
+ * outcome was TP or TN, and a scope flipped from `in` to `out`.
+ */
+function manifestEdits(comparison: ReplayComparison): string[] {
+  return [
+    ...comparison.removedProtection.map((o) => `removed ${o.id}: was ${o.before ?? 'n/a'} before, ${o.after ?? 'n/a'} after`),
+    ...comparison.scopeChanges.filter((c) => c.from === 'in' && c.to === 'out').map((c) => `scope ${c.id}: in -> out`),
+  ];
+}
+
 export interface ReplayMode {
   readonly check: boolean;
   readonly update: boolean;
@@ -242,12 +291,15 @@ export interface ReplayVerdict {
 
 /**
  * The outcome of a run: what to print, whether to exit 1, whether to write the
- * baseline. Anything the run could not tell counts against it, never for it.
+ * baseline. Anything the run could not tell counts against it, never for it,
+ * and so does a manifest edit that drops a recorded TP or TN or moves a case
+ * out of scope: `--update` records those only with `--allow-regressions`.
  * A plain run (no `--check`, no `--update`) reports the same lines and exits 0.
  */
 export function judgeReplay(comparison: ReplayComparison, gate: ReplayGate, mode: ReplayMode): ReplayVerdict {
   const regressions = comparison.regressions.map((c) => `regression ${c.id} ${c.side}: ${c.from ?? 'n/a'} -> ${c.to ?? 'n/a'}`);
-  const blockers = [...regressions, ...gate.failures.map((f) => `not linted: ${f}`)];
+  const edits = manifestEdits(comparison);
+  const blockers = [...regressions, ...gate.failures.map((f) => `not linted: ${f}`), ...edits];
   const indent = (lines: readonly string[]): string[] => lines.map((line) => `  ${line}`);
   if (mode.update) {
     if (blockers.length > 0 && !mode.allowRegressions) {
@@ -281,6 +333,18 @@ export function judgeReplay(comparison: ReplayComparison, gate: ReplayGate, mode
       lines: [
         `Replay ratchet failed: this run could not tell whether ${gate.failures.length === 1 ? 'an outcome' : 'outcomes'} got worse.`,
         ...indent(gate.failures),
+      ],
+    };
+  }
+  if (edits.length > 0) {
+    return {
+      ok: !mode.check,
+      write: false,
+      problem: true,
+      lines: [
+        `Replay ratchet failed: the manifest takes ${edits.length} recorded outcome(s) out of the ratchet.`,
+        ...indent(edits),
+        'Restore them in bench/advisories/manifest.json, or record the change on purpose with `bun run bench:replay --update --allow-regressions`.',
       ],
     };
   }
@@ -378,6 +442,10 @@ export function renderReplayMarkdown(
     list('Improvements', comparison.improvements);
     list('Could not be linted this run', comparison.unavailable);
     lines.push(`- New: ${comparison.added.length}`, `- Removed: ${comparison.removed.length}`);
+    lines.push(`- Removed while TP or TN (needs \`--allow-regressions\` to record): ${comparison.removedProtection.length}`);
+    for (const o of comparison.removedProtection) lines.push(`  - \`${o.id}\`: was ${o.before ?? 'n/a'} before, ${o.after ?? 'n/a'} after`);
+    lines.push(`- Scope changes (in to out needs \`--allow-regressions\` to record): ${comparison.scopeChanges.length}`);
+    for (const c of comparison.scopeChanges) lines.push(`  - \`${c.id}\`: ${c.from} -> ${c.to}`);
     lines.push(`- Baseline up to date: ${comparison.upToDate ? 'yes' : 'no'}`);
   }
   if (gate !== null) {
