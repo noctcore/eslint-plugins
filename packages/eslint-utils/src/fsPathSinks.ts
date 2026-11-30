@@ -10,6 +10,9 @@
  * `fs/promises`. A function that takes a file descriptor (`read`, `fstat`,
  * `close`) is not a path sink and has no row.
  *
+ * Only positional arguments are listed: the `cwd` option of `glob`, the
+ * directory its walk starts from, is not.
+ *
  * A rule looks a call up by the function's name alone (`fsPathSink`): a name
  * on a namespace that does not have it (`fs.promises.existsSync`) is not a
  * function at run time, so reading it as a sink can only add a report.
@@ -17,6 +20,9 @@
 
 /** How Node exposes an fs operation. */
 export type FsForm = 'callback' | 'sync' | 'promises';
+
+/** What a path argument of an fs function is. */
+export type FsArgumentKind = 'path' | 'prefix' | 'pattern';
 
 /** One fs function that takes a path. */
 export interface FsPathSink {
@@ -29,6 +35,12 @@ export interface FsPathSink {
   /** Indexes of the arguments that are filesystem paths. */
   readonly paths: readonly number[];
   /**
+   * What the argument is: a `path`, the `prefix` a temporary directory name is
+   * built from (`mkdtemp`), or the `pattern` a walk matches (`glob`). All
+   * three decide which part of the disk the call touches.
+   */
+  readonly takes: FsArgumentKind;
+  /**
    * True when the call acts on a directory as well as a file: removing,
    * listing, copying, moving, changing the mode or owner of, or linking to
    * `..` or the base directory itself does damage, so a single path segment
@@ -38,6 +50,13 @@ export interface FsPathSink {
 }
 
 type Row = readonly [operation: string, forms: string, paths: readonly number[], directory?: boolean];
+
+/** The operations whose argument is not a plain path. */
+const ARGUMENT_KINDS: Readonly<Record<string, FsArgumentKind>> = {
+  glob: 'pattern',
+  mkdtemp: 'prefix',
+  mkdtempDisposable: 'prefix',
+};
 
 const ONE: readonly number[] = [0];
 const TWO: readonly number[] = [0, 1];
@@ -88,15 +107,16 @@ const ROWS: readonly Row[] = [
 function buildTable(): Map<string, FsPathSink> {
   const table = new Map<string, FsPathSink>();
   for (const [operation, forms, paths, directory = false] of ROWS) {
+    const takes = ARGUMENT_KINDS[operation] ?? 'path';
     const named: FsForm[] = [];
     if (forms.includes('c')) named.push('callback');
     if (forms.includes('p')) named.push('promises');
     if (named.length > 0) {
-      table.set(operation, { name: operation, operation, forms: named, paths, directory });
+      table.set(operation, { name: operation, operation, forms: named, paths, takes, directory });
     }
     if (forms.includes('s')) {
       const name = `${operation}Sync`;
-      table.set(name, { name, operation, forms: ['sync'], paths, directory });
+      table.set(name, { name, operation, forms: ['sync'], paths, takes, directory });
     }
   }
   return table;
@@ -126,3 +146,8 @@ export const FS_MODULE_SPECIFIERS: ReadonlyMap<string, 'fs' | 'promises'> = new 
 
 /** The member of the `fs` module that holds the promise forms (`fs.promises.readFile`). */
 export const FS_PROMISES_MEMBER = 'promises';
+
+/** How a report names the argument of a sink: `a path argument`, `the prefix argument`, `the pattern argument`. */
+export function fsArgumentLabel(sink: FsPathSink): string {
+  return sink.takes === 'path' ? 'a path argument' : `the ${sink.takes} argument`;
+}

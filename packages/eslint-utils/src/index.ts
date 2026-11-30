@@ -39,7 +39,9 @@ export {
   FS_MODULE_SPECIFIERS,
   FS_PATH_SINKS,
   FS_PROMISES_MEMBER,
+  fsArgumentLabel,
   fsPathSink,
+  type FsArgumentKind,
   type FsForm,
   type FsPathSink,
 } from './fsPathSinks';
@@ -54,6 +56,7 @@ export {
   isContainedBefore,
   isContainmentTestedResult,
   isExitGuard,
+  isFixedValue,
   isGuardedByBranchBefore,
   isGuardedByLogicalBefore,
   isProcessCwd,
