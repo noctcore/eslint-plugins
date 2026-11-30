@@ -30,6 +30,19 @@ ruleTester.run('no-allocation-in-frame-loop', noAllocationInFrameLoopRule, {
     `${R3F}useFrame(() => { if (v.current) return; v.current = new THREE.Vector3(); });`,
     `${R3F}useFrame(() => { if (v.current !== null) return; v.current = new THREE.Vector3(); });`,
     `${R3F}useFrame(() => { if (paused || v.current) return; v.current = new THREE.Vector3(); });`,
+    // A typeof guard reads as unset.
+    `${R3F}useFrame(() => { if (typeof cache.v === 'undefined') cache.v = new THREE.Vector3(); });`,
+    `${R3F}useFrame(() => { if ('undefined' === typeof cache.v) { cache.v = new THREE.Vector3(); } });`,
+    `${R3F}useFrame(() => { if (typeof v.current !== 'undefined') return; v.current = new THREE.Vector3(); });`,
+    `${R3F}useFrame(() => { if (typeof cache.v != 'undefined') use(cache.v); else cache.v = new THREE.Vector3(); });`,
+    // An early return inside a bare block runs before what follows the block.
+    `${R3F}useFrame(() => { { if (v.current) return; } v.current = new THREE.Vector3(); });`,
+    `${R3F}useFrame(() => { { { if (v.current) { log(); { return; } } } } v.current = new THREE.Vector3(); });`,
+    // A private field guarded by its own name.
+    `${VANILLA}class Spin {
+      #v;
+      tick() { requestAnimationFrame(this.tick); if (!this.#v) this.#v = new Vector3(); }
+    }`,
     // A re-export of three.js the file names in extraModules, used outside the loop.
     {
       code: "import { Vector3, useFrame } from '@acme/engine';\nconst v = new Vector3();\nuseFrame(() => { v.set(0, 1, 0); });",
@@ -172,6 +185,45 @@ ruleTester.run('no-allocation-in-frame-loop', noAllocationInFrameLoopRule, {
         }
       }`,
       errors: [{ messageId: 'mathAllocation' }, { messageId: 'mathAllocation' }],
+    },
+    {
+      // A typeof guard on another name, with the opposite polarity, or against another type.
+      code: `${R3F}useFrame(() => { if (typeof other.v === 'undefined') cache.v = new THREE.Vector3(); });`,
+      errors: [{ messageId: 'mathAllocation' }],
+    },
+    {
+      code: `${R3F}useFrame(() => { if (typeof cache.v !== 'undefined') cache.v = new THREE.Vector3(); });`,
+      errors: [{ messageId: 'mathAllocation' }],
+    },
+    {
+      code: `${R3F}useFrame(() => { if (typeof cache.v === 'object') cache.v = new THREE.Vector3(); });`,
+      errors: [{ messageId: 'mathAllocation' }],
+    },
+    {
+      code: `${R3F}useFrame(() => { if (typeof v.current === 'undefined') return; v.current = new THREE.Vector3(); });`,
+      errors: [{ messageId: 'mathAllocation' }],
+    },
+    {
+      // A bare block's early return on another name, and one that only runs under a condition.
+      code: `${R3F}useFrame(() => { { if (other.current) return; } v.current = new THREE.Vector3(); });`,
+      errors: [{ messageId: 'mathAllocation' }],
+    },
+    {
+      code: `${R3F}useFrame(() => { if (paused) { if (v.current) return; } v.current = new THREE.Vector3(); });`,
+      errors: [{ messageId: 'mathAllocation' }],
+    },
+    {
+      // A bare block that does not end in the return leaves the guard open.
+      code: `${R3F}useFrame(() => { if (v.current) { { return; } log(); } v.current = new THREE.Vector3(); });`,
+      errors: [{ messageId: 'mathAllocation' }],
+    },
+    {
+      // A private field is not the public field of the same name.
+      code: `${VANILLA}class Spin {
+        #v;
+        tick() { requestAnimationFrame(this.tick); if (!this.v) this.#v = new Vector3(); }
+      }`,
+      errors: [{ messageId: 'mathAllocation' }],
     },
   ],
 });

@@ -18,6 +18,8 @@ ruleTester.run('no-resource-creation-in-render', noResourceCreationInRenderRule,
     { code: `${NS}function Box() { const ref = useRef(null); if (!ref.current) { ref.current = new THREE.TextureLoader(); } return null; }`, filename: TSX },
     { code: `${NS}function Box() { const ref = useRef(null); ref.current = ref.current ?? new THREE.BoxGeometry(); return <mesh geometry={ref.current} />; }`, filename: TSX },
     { code: `${NS}function Box() { const ref = useRef(null); if (ref.current === undefined) ref.current = new THREE.BoxGeometry(); return <mesh geometry={ref.current} />; }`, filename: TSX },
+    { code: `${NS}function Box() { const ref = useRef(); if (typeof ref.current === 'undefined') ref.current = new THREE.BoxGeometry(); return <mesh geometry={ref.current} />; }`, filename: TSX },
+    { code: `${NS}function Box() { const ref = useRef(null); { if (ref.current) return <mesh geometry={ref.current} />; } ref.current = new THREE.BoxGeometry(); return <mesh geometry={ref.current} />; }`, filename: TSX },
     // Module scope.
     { code: `${NS}const mat = new THREE.MeshBasicMaterial();\nfunction Box() { return <mesh material={mat} />; }`, filename: TSX },
     // Inside an effect or a handler.

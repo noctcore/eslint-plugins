@@ -78,6 +78,72 @@ ruleTester.run('instanced-mesh-needs-update', instancedMeshNeedsUpdateRule, inTh
       mesh = new THREE.BatchedMesh(10, 100, 300, material);
       tick() { this.mesh.setMatrixAt(0, m); }
     }`,
+    // A BatchedMesh in a private field.
+    `${IMPORT}class Props {
+      #mesh = new BatchedMesh(10, 100, 300, material);
+      tick() { this.#mesh.setMatrixAt(0, m); }
+    }`,
+    `${IMPORT}class Props {
+      #mesh;
+      build() { this.#mesh = new BatchedMesh(10, 100, 300, material); }
+      tick() { this.#mesh.setMatrixAt(0, m); }
+    }`,
+    // A BatchedMesh field of a parent class in the same file, one and two levels up.
+    `${IMPORT}class Base { mesh = new BatchedMesh(10, 100, 300, material); }
+    class Props extends Base { tick() { this.mesh.setMatrixAt(0, m); } }`,
+    `${IMPORT}class Root { build() { this.mesh = new BatchedMesh(10, 100, 300, material); } }
+    class Base extends Root {}
+    const Props = class extends Base { tick() { this.mesh.setMatrixAt(0, m); } };`,
+    // The parent holds the BatchedMesh and the child only clears the field.
+    `${IMPORT}class Base { mesh = new BatchedMesh(10, 100, 300, material); }
+    class Props extends Base {
+      tick() { this.mesh.setMatrixAt(0, m); }
+      dispose() { this.mesh = null; }
+    }`,
+    // A field typed as a BatchedMesh and filled from somewhere else.
+    `${IMPORT}import type { BatchedMesh } from 'three';
+    class Props {
+      mesh: BatchedMesh;
+      constructor(scene: Scene) { this.mesh = scene.getObjectByName('props') as BatchedMesh; }
+      tick() { this.mesh.setMatrixAt(0, m); }
+    }`,
+    // A constructor parameter property typed as a BatchedMesh.
+    `${IMPORT}import type { BatchedMesh } from 'three';
+    class Props {
+      constructor(private readonly mesh: BatchedMesh) {}
+      tick() { this.mesh.setMatrixAt(0, m); }
+    }`,
+    // A hook named after the class, read as an identifier.
+    `${IMPORT}function Props() {
+      const ref = useBatchedMeshRef();
+      useFrame(() => { ref.current.setMatrixAt(0, m); });
+      return null;
+    }`,
+    // An object literal that holds both: the BatchedMesh property is resolved by name.
+    `${IMPORT}const meshes = { props: new BatchedMesh(10, 100, 300, material), swarm: new InstancedMesh(geometry, material, 10) };
+    function update() { meshes.props.setMatrixAt(0, m); }`,
+    // Both branches build a BatchedMesh.
+    `${IMPORT}const mesh = large ? new BatchedMesh(100, 1000, 3000, material) : new BatchedMesh(10, 100, 300, material);
+    function update() { mesh.setMatrixAt(0, m); }`,
+    // A variable typed as a BatchedMesh, and one that starts empty.
+    `${IMPORT}import type { BatchedMesh } from 'three';
+    const mesh: BatchedMesh = scene.getObjectByName('props');
+    function update() { mesh.setMatrixAt(0, m); }`,
+    `${IMPORT}let mesh = null;
+    function build() { mesh ??= new BatchedMesh(10, 100, 300, material); }
+    function update() { mesh.setMatrixAt(0, m); }`,
+    // A typed parameter of the component around the loop.
+    `${IMPORT}import type { BatchedMesh } from 'three';
+    function useSpin(mesh: BatchedMesh) { useFrame(() => { mesh.setMatrixAt(0, m); }); }`,
+    // The inner block builds its own mesh and writes to it.
+    `${IMPORT}const mesh = new InstancedMesh(geometry, material, 10);
+    function build() {
+      {
+        const mesh = new InstancedMesh(geometry, material, 10);
+        mesh.setMatrixAt(0, m);
+        scene.add(mesh);
+      }
+    }`,
     // No InstancedMesh anywhere in the file: some other setMatrixAt.
     'function f() { grid.setMatrixAt(0, m); }',
     // Exempt file.
@@ -153,6 +219,159 @@ ruleTester.run('instanced-mesh-needs-update', instancedMeshNeedsUpdateRule, inTh
       class Swarm {
         tick() { this.mesh.setMatrixAt(0, m); }
       }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'this.mesh' } }],
+    },
+    {
+      // A conditional that mixes the two types is unknown.
+      code: `${IMPORT}const mesh = batched ? new BatchedMesh(10, 100, 300, material) : new InstancedMesh(geometry, material, 10);
+      function update() { mesh.setMatrixAt(0, m); }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'mesh' } }],
+    },
+    {
+      // An object literal that holds both: the InstancedMesh property is resolved by name.
+      code: `${IMPORT}const meshes = { props: new BatchedMesh(10, 100, 300, material), swarm: new InstancedMesh(geometry, material, 10) };
+      function update() { meshes.swarm.setMatrixAt(0, m); }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'meshes.swarm' } }],
+    },
+    {
+      // One step away: a property the literal does not spell out, and one behind a spread.
+      code: `${IMPORT}const meshes = { props: new BatchedMesh(10, 100, 300, material) };
+      function update() { meshes.swarm.setMatrixAt(0, m); }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'meshes.swarm' } }],
+    },
+    {
+      // A spread can fill any property.
+      code: `${IMPORT}const meshes = { ...defaults, props: new BatchedMesh(10, 100, 300, material) };
+      function update() { meshes.props.setMatrixAt(0, m); }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'meshes.props' } }],
+    },
+    {
+      // A ref typed as either mesh.
+      code: `${IMPORT}import type { BatchedMesh } from 'three';
+      function Grid() {
+        const ref = useRef<BatchedMesh | InstancedMesh>(null!);
+        useFrame(() => { ref.current.setMatrixAt(0, m); });
+        return null;
+      }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'ref.current' } }],
+    },
+    {
+      // A string that names the class says nothing about the value.
+      code: `${IMPORT}const mesh = scene.getObjectByName('BatchedMesh');
+      function update() { mesh.setMatrixAt(0, m); }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'mesh' } }],
+    },
+    {
+      // Declared as a BatchedMesh, then replaced by an InstancedMesh.
+      code: `${IMPORT}let mesh = new BatchedMesh(10, 100, 300, material);
+      mesh = new InstancedMesh(geometry, material, 10);
+      function update() { mesh.setMatrixAt(0, m); }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'mesh' } }],
+    },
+    {
+      // Declared as a BatchedMesh, then replaced by a value the file says nothing about.
+      code: `${IMPORT}let mesh = new BatchedMesh(10, 100, 300, material);
+      function swap() { mesh = pool.pop(); }
+      function update() { mesh.setMatrixAt(0, m); }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'mesh' } }],
+    },
+    {
+      // A name that only contains the class name is not a call that builds one.
+      code: `${IMPORT}const mesh = pick(defaultBatchedMeshes, swarm);
+      function update() { mesh.setMatrixAt(0, m); }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'mesh' } }],
+    },
+    {
+      // An inner block's own mesh is built there; the outer one is not.
+      code: `${IMPORT}const mesh = new InstancedMesh(geometry, material, 10);
+      function update() {
+        { const mesh = new InstancedMesh(geometry, material, 10); scene.add(mesh); }
+        mesh.setMatrixAt(0, m);
+      }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'mesh' } }],
+    },
+    {
+      // An inner block's own mesh is returned; the outer one is not.
+      code: `${IMPORT}const mesh = new InstancedMesh(geometry, material, 10);
+      function update(ready) {
+        if (ready) { const mesh = find(); return mesh; }
+        mesh.setMatrixAt(0, m);
+      }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'mesh' } }],
+    },
+    {
+      // A nested class builds its own this.mesh.
+      code: `${IMPORT}class Swarm {
+        tick() {
+          class Trail { build() { this.mesh = new InstancedMesh(geometry, material, 10); } }
+          this.mesh.setMatrixAt(0, m);
+        }
+      }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'this.mesh' } }],
+    },
+    {
+      // A private field is not the public field of the same name.
+      code: `${IMPORT}class Swarm {
+        #mesh = new BatchedMesh(10, 100, 300, material);
+        tick() { this.mesh.setMatrixAt(0, m); }
+      }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'this.mesh' } }],
+    },
+    {
+      // A private field of another class.
+      code: `${IMPORT}class Props { #mesh = new BatchedMesh(10, 100, 300, material); }
+      class Swarm {
+        #mesh;
+        tick() { this.#mesh.setMatrixAt(0, m); }
+      }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'this.#mesh' } }],
+    },
+    {
+      // A parent's private field is not inherited.
+      code: `${IMPORT}class Base { #mesh = new BatchedMesh(10, 100, 300, material); }
+      class Swarm extends Base {
+        #mesh;
+        tick() { this.#mesh.setMatrixAt(0, m); }
+      }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'this.#mesh' } }],
+    },
+    {
+      // The child declares its own InstancedMesh over the parent's BatchedMesh.
+      code: `${IMPORT}class Base { mesh = new BatchedMesh(10, 100, 300, material); }
+      class Swarm extends Base {
+        mesh = new InstancedMesh(geometry, material, 10);
+        tick() { this.mesh.setMatrixAt(0, m); }
+      }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'this.mesh' } }],
+    },
+    {
+      // The child refills the parent's field with a value the file says nothing about.
+      code: `${IMPORT}class Base { mesh = new BatchedMesh(10, 100, 300, material); }
+      class Swarm extends Base {
+        swap() { this.mesh = this.pool.pop(); }
+        tick() { this.mesh.setMatrixAt(0, m); }
+      }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'this.mesh' } }],
+    },
+    {
+      // A constructor parameter property of another type, or of none.
+      code: `${IMPORT}class Swarm {
+        constructor(private readonly mesh: InstancedMesh, private readonly props) {}
+        tick() { this.mesh.setMatrixAt(0, m); }
+      }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'this.mesh' } }],
+    },
+    {
+      // A parent class from another module is unknown.
+      code: `${IMPORT}import { Base } from './base';
+      class Swarm extends Base { tick() { this.mesh.setMatrixAt(0, m); } }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'this.mesh' } }],
+    },
+    {
+      // A sibling class with a BatchedMesh field is not a parent.
+      code: `${IMPORT}class Props { mesh = new BatchedMesh(10, 100, 300, material); }
+      class Base {}
+      class Swarm extends Base { tick() { this.mesh.setMatrixAt(0, m); } }`,
       errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'this.mesh' } }],
     },
     {

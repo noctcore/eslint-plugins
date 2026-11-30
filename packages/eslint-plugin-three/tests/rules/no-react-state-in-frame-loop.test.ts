@@ -34,6 +34,12 @@ ruleTester.run('no-react-state-in-frame-loop', noReactStateInFrameLoopRule, {
       useFrame(({ clock }) => { if (d || clock.elapsedTime < 2) return; setD(true); });
       return null;
     }`,
+    // An early return inside a bare block guards the call too.
+    `${R3F}function Intro() {
+      const [d, setD] = useState(false);
+      useFrame(({ clock }) => { { if (d || clock.elapsedTime < 2) return; } setD(true); });
+      return null;
+    }`,
     `${R3F}function Box() {
       const [t, setT] = React.useState(0);
       useFrame(({ clock }) => { if (paused) { return; } setT(clock.elapsedTime); });
