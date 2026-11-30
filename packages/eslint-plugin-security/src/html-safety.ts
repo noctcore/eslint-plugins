@@ -1810,6 +1810,43 @@ export class HtmlSafety {
     return list.type === AST_NODE_TYPES.ArrayExpression && literalOnly(list);
   }
 
+  /**
+   * True when the identifier is bound by `const { length } = list` (or
+   * `size`, also renamed: `{ length: n }`) at the top of the pattern, with no
+   * default value, on a value that is not request input or an object literal
+   * of this file: the same number as `list.length` read as a member.
+   */
+  private isCountBinding(node: TSESTree.Identifier): boolean {
+    const variable = this.variableOf(node);
+    const def = variable?.defs[0];
+    if (
+      variable?.defs.length !== 1 ||
+      def?.type !== 'Variable' ||
+      def.parent.kind !== 'const' ||
+      def.node.init === null ||
+      def.node.id.type !== AST_NODE_TYPES.ObjectPattern ||
+      variable.references.some((reference) => reference.isWrite() && !reference.init)
+    ) {
+      return false;
+    }
+    const property = def.name.parent;
+    if (property.type !== AST_NODE_TYPES.Property || property.parent !== def.node.id || property.value !== def.name) {
+      return false;
+    }
+    const key = propertyKey(property);
+    return (key === 'length' || key === 'size') && !this.isRequestInput(def.node.init) && !this.holdsObjectLiteral(def.node.init);
+  }
+
+  /** True when the value is an object literal, directly or through `const` bindings, whose `length` is whatever it says. */
+  private holdsObjectLiteral(node: TSESTree.Node, depth = 0): boolean {
+    const inner = unwrap(node);
+    if (inner.type === AST_NODE_TYPES.Identifier) {
+      const init = this.constInit(inner);
+      return depth > MAX_DEPTH || (init !== null && this.holdsObjectLiteral(init, depth + 1));
+    }
+    return inner.type === AST_NODE_TYPES.ObjectExpression;
+  }
+
   private isDate(node: TSESTree.Node): boolean {
     const inner = unwrap(node);
     if (inner.type === AST_NODE_TYPES.NewExpression) {
@@ -1834,7 +1871,8 @@ export class HtmlSafety {
       case AST_NODE_TYPES.Identifier:
         return (
           ['undefined', 'NaN', 'Infinity'].some((name) => this.isGlobal(inner, name)) ||
-          this.isLiteralLoopBinding(inner)
+          this.isLiteralLoopBinding(inner) ||
+          this.isCountBinding(inner)
         );
       case AST_NODE_TYPES.UnaryExpression:
         return ['-', '+', '!', '~', 'typeof', 'void'].includes(inner.operator);

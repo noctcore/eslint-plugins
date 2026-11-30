@@ -172,7 +172,9 @@ A number (`Number()`, `parseInt`, `Math.*`, `.toFixed()`, arithmetic, `Date.now(
 `new Date().toISOString()`), a boolean, a literal, an in-file `const` literal and a value bound by
 `for (const x of LIST)` over a literal array nothing changes are safe anywhere. `.length` and
 `.size` count as numbers unless read from request input (`req.query.q.length` can be a string sent
-as `q[length]=...`).
+as `q[length]=...`). The same holds for a name a `const` destructuring binds to one of them at the
+top of its pattern, with no default value (`const { length } = rows`, `const { size: n } = set`),
+unless the value destructured is request input or an object literal of this file.
 
 `JSON.stringify` inside a `<script>` is reported: a value of `</script><script>alert(1)//` closes
 the element. Use serialize-javascript or htmlescape there, as a JS expression, not inside a string:
@@ -283,6 +285,25 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   `q.replace(/[&<>"]/g, (c) => c)` and `'$&'` put the match back, so neither counts. A later step
   that writes a markup character (`.replace(/&lt;/g, '<')`) undoes the chain; `<br>` written for a
   newline keeps it, in element text and quoted attributes.
+- **A safe value that moves.** A value that is safe where it lands stays safe after a move the
+  rule can read exactly: a `const`, a TypeScript cast, `await Promise.resolve(x)`, a function of
+  this file that returns its parameter unchanged, a property or element read by a fixed key from an
+  object or array literal (`holder.value`, `items[0]`), a `const` destructuring of one
+  (`const { name } = safe`, `const [first] = items`, with no default value or rest element on the
+  way), the one parameter of a callback that is not `async` and runs in place
+  (`[x].forEach((v) => ...)`, `Promise.resolve(x).then((v) => ...)`), and a `let` declared empty
+  and assigned once by a statement before the read. An object or array held in a binding is read
+  only as a `const` literal of plain data (fixed keys; no method, getter, setter, function value,
+  spread or hole; no `__proto__`, `constructor` or `prototype` key) that is not exported and that
+  the file only reads: by a fixed key, by a `const` destructuring declaration of fixed keys
+  (`const { name, bio } = safe`; no default value, rest element or computed key, and a name bound
+  to a nested object or array is held to this same rule), by `{ ...holder }`, in an untagged
+  template, or in a test or comparison. A write anywhere in the file (`safe.name = raw`,
+  `Object.assign(safe, x)`, `safe` as a destructuring target), the holder given to a call or
+  aliased by anything but a `const` held to the same rule, or an `eval` that can reach it ends
+  this: the value read from it is judged as an unknown one and reported. A moved value is still
+  judged for the place it lands in, so an escaped value read from a holder into a `<script>` or an
+  unquoted attribute is reported.
 - **A guard** before the response, in the same function, with an `if` that exits (or an `if`
   around it): an allowlist (`includes` / `has` on in-file literals, `===` against literals) or a
   regex anchored at both ends, without the `m` flag or a `.`, that admits none of the characters the
