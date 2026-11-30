@@ -11,6 +11,8 @@ export interface ProjectShape {
   readonly peerDependencies?: Record<string, string>;
   /** Package name to version, written as `node_modules/<name>/package.json`. */
   readonly installed?: Record<string, string>;
+  /** False leaves out the `bun.lock` that marks the project as a workspace root. */
+  readonly lockfile?: boolean;
 }
 
 function writeJson(file: string, value: unknown): void {
@@ -21,13 +23,13 @@ function writeJson(file: string, value: unknown): void {
 /**
  * A throwaway project on disk for the rules that read the three.js version
  * from the manifest or from `node_modules`. A `bun.lock` marks it as the
- * workspace root, so the lookup never leaves it. Returns the project
- * directory; it is removed after the suite.
+ * workspace root (unless `lockfile` is false), so the lookup never leaves it.
+ * Returns the project directory; it is removed after the suite.
  */
 export function projectDir(shape: ProjectShape): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'three-version-'));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(path.join(dir, 'bun.lock'), '{}');
+  if (shape.lockfile !== false) writeFileSync(path.join(dir, 'bun.lock'), '{}');
   writeJson(path.join(dir, 'package.json'), {
     name: 'app',
     dependencies: shape.dependencies,

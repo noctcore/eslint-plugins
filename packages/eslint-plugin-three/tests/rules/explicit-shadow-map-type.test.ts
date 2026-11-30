@@ -66,6 +66,23 @@ ruleTester.run('explicit-shadow-map-type', explicitShadowMapTypeRule, {
       code: CANVAS,
       filename: projectFile({ dependencies: { three: '^0.187.0', '@react-three/fiber': 'next' }, installed: { '@react-three/fiber': '10.0.0-alpha.6' } }),
     },
+    // WebGPURenderer kept its own soft filter until r186.
+    { code: "import { PCFSoftShadowMap } from 'three/webgpu';\nrenderer.shadowMap.type = PCFSoftShadowMap;", options: [{ threeVersion: 185 }] },
+    { code: "import * as THREE from 'three/webgpu';\nrenderer.shadowMap.type = THREE.PCFSoftShadowMap;", options: [{ threeVersion: 182 }] },
+    // The constant from `three` in a file that renders through the WebGPU build.
+    { code: "import { PCFSoftShadowMap } from 'three';\nimport { WebGPURenderer } from 'three/webgpu';\nrenderer.shadowMap.type = PCFSoftShadowMap;", options: [{ threeVersion: 185 }] },
+    { code: "import { PCFSoftShadowMap } from 'three';\nimport { color } from 'three/tsl';\nrenderer.shadowMap.type = PCFSoftShadowMap;", options: [{ threeVersion: 185 }] },
+    { code: "import { Canvas } from '@react-three/fiber';\nimport { WebGPURenderer } from 'three/webgpu';\nexport const App = () => <Canvas shadows />;", filename: TSX, options: [{ threeVersion: 185, fiberVersion: 9 }] },
+    // A re-export may be either build, so it waits for r186 too.
+    { code: "import { PCFSoftShadowMap } from '@acme/engine';\nrenderer.shadowMap.type = PCFSoftShadowMap;", options: [{ threeVersion: 185, extraModules: ['@acme/engine'] }] },
+    // A fiber range that can reach 10 does not prove the project is below it.
+    { code: CANVAS, filename: projectFile({ dependencies: { three: '^0.186.0', '@react-three/fiber': '>=9' } }) },
+    { code: CANVAS, filename: projectFile({ dependencies: { three: '^0.186.0', '@react-three/fiber': '*' } }) },
+    { code: CANVAS, filename: projectFile({ dependencies: { three: '^0.186.0', '@react-three/fiber': '^9 || ^10' } }) },
+    {
+      code: CANVAS,
+      filename: projectFile({ dependencies: { three: '^0.186.0', '@react-three/fiber': '>=9' }, installed: { '@react-three/fiber': '10.0.0-alpha.6' } }),
+    },
     // Exempt file.
     { code: NAMED, filename: '/repo/src/legacy/renderer.ts', options: [{ threeVersion: 186, allowIn: ['**/legacy/**'] }] },
   ],
@@ -86,28 +103,68 @@ ruleTester.run('explicit-shadow-map-type', explicitShadowMapTypeRule, {
       errors: [{ messageId: 'deprecatedType' }],
     },
     {
-      // A project module that re-exports three.js.
+      // A project module that re-exports three.js: from r186, the release that covers both builds.
       code: "import { PCFSoftShadowMap } from '@acme/engine';\nrenderer.shadowMap.type = PCFSoftShadowMap;",
-      options: [{ threeVersion: 182, extraModules: ['@acme/engine'] }],
-      errors: [{ messageId: 'deprecatedType' }],
+      options: [{ threeVersion: 186, extraModules: ['@acme/engine'] }],
+      errors: [{ messageId: 'removedType', data: { revision: '186' } }],
+    },
+    {
+      // The WebGPU build from r186.
+      code: "import { PCFSoftShadowMap } from 'three/webgpu';\nrenderer.shadowMap.type = PCFSoftShadowMap;",
+      options: [{ threeVersion: 186 }],
+      errors: [{ messageId: 'removedType', data: { revision: '186' } }],
+    },
+    {
+      code: "import * as THREE from 'three/webgpu';\nrenderer.shadowMap.type = THREE.PCFSoftShadowMap;",
+      options: [{ threeVersion: 187 }],
+      errors: [{ messageId: 'removedType', data: { revision: '187' } }],
+    },
+    {
+      code: "import { PCFSoftShadowMap } from 'three';\nimport { color } from 'three/tsl';\nrenderer.shadowMap.type = PCFSoftShadowMap;",
+      options: [{ threeVersion: 186 }],
+      errors: [{ messageId: 'removedType' }],
+    },
+    {
+      code: "import { Canvas } from '@react-three/fiber';\nimport { WebGPURenderer } from 'three/webgpu';\nexport const App = () => <Canvas shadows />;",
+      filename: TSX,
+      options: [{ threeVersion: 186, fiberVersion: 9 }],
+      errors: [{ messageId: 'canvasShadows' }],
+    },
+    {
+      // One step away: an add-on import is not the WebGPU build.
+      code: "import { PCFSoftShadowMap } from 'three';\nimport { OrbitControls } from 'three/addons/controls/OrbitControls.js';\nrenderer.shadowMap.type = PCFSoftShadowMap;",
+      options: [{ threeVersion: 182 }],
+      errors: [{ messageId: 'deprecatedType', data: { revision: '182' } }],
+    },
+    {
+      // An open fiber range falls to the installed copy.
+      code: CANVAS,
+      filename: projectFile({ dependencies: { three: '^0.186.0', '@react-three/fiber': '>=9' }, installed: { '@react-three/fiber': '9.8.2' } }),
+      errors: [{ messageId: 'canvasShadows', data: { written: 'shadows', revision: '186' } }],
+    },
+    {
+      // A range bounded below 10 decides by itself.
+      code: CANVAS,
+      filename: projectFile({ dependencies: { three: '^0.186.0', '@react-three/fiber': '>=8 <10' } }),
+      errors: [{ messageId: 'canvasShadows' }],
     },
     {
       code: CANVAS,
       filename: TSX,
       options: R182,
-      errors: [{ messageId: 'canvasShadows', data: { written: 'shadows', fiber: '9', revision: '182' } }],
+      errors: [{ messageId: 'canvasShadows', data: { written: 'shadows', revision: '182' } }],
     },
     {
       code: canvas('shadows={true}'),
       filename: TSX,
       options: R182,
-      errors: [{ messageId: 'canvasShadows', data: { written: 'shadows={true}', fiber: '9', revision: '182' } }],
+      errors: [{ messageId: 'canvasShadows', data: { written: 'shadows={true}', revision: '182' } }],
     },
     {
       code: canvas('shadows="soft"'),
       filename: TSX,
       options: [{ threeVersion: 187, fiberVersion: 8 }],
-      errors: [{ messageId: 'canvasShadows', data: { written: 'shadows="soft"', fiber: '8', revision: '187' } }],
+      errors: [{ messageId: 'canvasShadows', data: { written: 'shadows="soft"', revision: '187' } }],
     },
     { code: canvas("shadows={'soft'}"), filename: TSX, options: R182, errors: [{ messageId: 'canvasShadows' }] },
     { code: canvas('shadows={`soft`}'), filename: TSX, options: R182, errors: [{ messageId: 'canvasShadows' }] },
@@ -127,7 +184,7 @@ ruleTester.run('explicit-shadow-map-type', explicitShadowMapTypeRule, {
     {
       code: CANVAS,
       filename: projectFile({ dependencies: { three: '^0.186.0', '@react-three/fiber': '^9.8.2' } }),
-      errors: [{ messageId: 'canvasShadows', data: { written: 'shadows', fiber: '9', revision: '186' } }],
+      errors: [{ messageId: 'canvasShadows', data: { written: 'shadows', revision: '186' } }],
     },
     // The installed copies, when the ranges are not version ranges.
     {
@@ -136,7 +193,7 @@ ruleTester.run('explicit-shadow-map-type', explicitShadowMapTypeRule, {
         dependencies: { three: 'catalog:', '@react-three/fiber': 'catalog:' },
         installed: { three: '0.183.0', '@react-three/fiber': '9.8.2' },
       }),
-      errors: [{ messageId: 'canvasShadows', data: { written: 'shadows', fiber: '9', revision: '183' } }],
+      errors: [{ messageId: 'canvasShadows', data: { written: 'shadows', revision: '183' } }],
     },
     // The options win over the disk.
     {
