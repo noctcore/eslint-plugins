@@ -245,7 +245,8 @@ describe('transforms', () => {
   });
 
   it('moves the object of a with and a never-reassigned name out of a loop test, and nothing else out of a loop', () => {
-    const hoisting = [viaVariable, viaObject, viaArray, viaDestructuring, promiseAwait, promiseThen, callback];
+    // `callback` and `promise-then` never rewrite a with or a loop statement, so they could not fail here.
+    const hoisting = [viaVariable, viaObject, viaArray, viaDestructuring, promiseAwait];
     const sink = (line: string, before = ''): CorpusCase =>
       demoPair(
         `import { exec } from 'node:child_process';\nimport { ENABLED, api } from './flags';\nasync function run(req, cmd) {\n  ${before}${line} // expect: security/no-shell-interpolation\n}\n`,
@@ -264,6 +265,12 @@ describe('transforms', () => {
       'do cmd = api.next(); while (exec(cmd));',
       // A stable name the test may skip.
       'while (ENABLED && exec(cmd)) api.log();',
+      // A write the scope analysis cannot see: a direct eval or a with in the loop, or `arguments`.
+      "while (exec(cmd)) eval('cmd = api.next()');",
+      'while (exec(cmd)) with (api) reset();',
+      'do eval(api.code); while (exec(cmd));',
+      'while (exec(cmd)) arguments[1] = api.next();',
+      'do arguments[1] = api.next(); while (exec(cmd));',
     ];
     for (const line of refused) {
       for (const transform of hoisting) expect(rewrite(sink(line), transform), `${transform.name}: ${line}`).toBeNull();
@@ -276,6 +283,20 @@ describe('transforms', () => {
     expect(body(rewrite(sink('while (exec(cmd)) api.log();'), viaVariable))).toContain('  const relay = cmd;\n  while (exec(relay)) api.log();');
     expect(body(rewrite(sink('do api.log(); while (exec(cmd));'), viaArray))).toContain(
       '  const items = [cmd];\n  do api.log(); while (exec(items[0]));',
+    );
+    // An eval in a helper the loop calls hides a write just as well; an eval the code does not call directly is not one.
+    const helper = (call: string): CorpusCase =>
+      demoPair(
+        `import { exec } from 'node:child_process';\nimport { api } from './flags';\nfunction run(req, cmd) {\n  const step = () => ${call};\n  while (exec(cmd)) step(); // expect: security/no-shell-interpolation\n}\n`,
+        '',
+      ).vuln;
+    for (const transform of hoisting.filter((t) => t !== promiseAwait)) {
+      expect(rewrite(helper("eval('cmd = api.next()')"), transform), transform.name).toBeNull();
+      expect(rewrite(helper('api.eval(cmd)'), transform), transform.name).not.toBeNull();
+    }
+    // A local that is not a parameter is not aliased by `arguments`.
+    expect(body(rewrite(sink('while (exec(first)) arguments[1] = api.next();', 'const first = req.query.cmd;\n  '), viaVariable))).toContain(
+      '  const relay = first;\n  while (exec(relay)) arguments[1] = api.next();',
     );
     expect(body(rewrite(sink('while (exec(first)) api.log();', 'const first = req.query.cmd;\n  '), promiseAwait))).toContain(
       '  const relay = await Promise.resolve(first);\n  while (exec(relay)) api.log();',
