@@ -2,9 +2,11 @@ import {
   calleeName,
   enclosingFunction,
   fileMatchesAnyGlob,
+  fsPathSink,
   globToRegExp,
   isContainedBefore,
   resolveAllowIn,
+  type FsPathSink,
 } from '@noctcore/eslint-utils';
 import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
@@ -78,81 +80,51 @@ type MessageIds = 'settingToFs';
  * takes any binding of the chain, before the sink in the same function.
  */
 
-/** `fs` functions whose first argument is a path. */
-const FS_ONE_PATH: ReadonlySet<string> = new Set([
-  'access',
-  'accessSync',
-  'appendFile',
-  'appendFileSync',
-  'chmod',
-  'chmodSync',
-  'createReadStream',
-  'createWriteStream',
-  'existsSync',
-  'lstat',
-  'lstatSync',
-  'mkdir',
-  'mkdirSync',
-  'open',
-  'openSync',
-  'opendir',
-  'opendirSync',
-  'readdir',
-  'readdirSync',
-  'readFile',
-  'readFileSync',
-  'rm',
-  'rmdir',
-  'rmdirSync',
-  'rmSync',
-  'stat',
-  'statSync',
-  'truncate',
-  'truncateSync',
-  'unlink',
-  'unlinkSync',
-  'writeFile',
-  'writeFileSync',
-]);
-/** `fs` functions whose first two arguments are both paths. */
-const FS_TWO_PATHS: ReadonlySet<string> = new Set([
-  'copyFile',
-  'copyFileSync',
-  'cp',
-  'cpSync',
-  'link',
-  'linkSync',
-  'rename',
-  'renameSync',
-  'symlink',
-  'symlinkSync',
-]);
 /**
- * Sinks that act on a directory as well as a file: removing, listing, copying,
- * moving, changing the mode of, linking to, trashing or opening `..` or the
- * base itself does damage, so a `path.basename` does not contain a value that
+ * Functions of the shared fs table (`@noctcore/eslint-utils`) this rule does
+ * not read as sinks.
+ */
+const UNREAD_FS: ReadonlySet<string> = new Set([
+  'chown',
+  'chownSync',
+  'exists',
+  'glob',
+  'globSync',
+  'lchmod',
+  'lchmodSync',
+  'lchown',
+  'lchownSync',
+  'lutimes',
+  'lutimesSync',
+  'mkdtemp',
+  'mkdtempSync',
+  'openAsBlob',
+  'readlink',
+  'readlinkSync',
+  'realpath',
+  'realpathSync',
+  'statfs',
+  'statfsSync',
+  'unwatchFile',
+  'utimes',
+  'utimesSync',
+  'watch',
+  'watchFile',
+]);
+
+/** The row of the shared table for an `fs` function this rule reads, else null. */
+function fsSink(method: string): FsPathSink | null {
+  return UNREAD_FS.has(method) ? null : fsPathSink(method);
+}
+
+/**
+ * Electron `shell` sinks that act on a directory as well as a file, like the
+ * `fs` functions the shared table marks: removing, listing, copying, moving,
+ * changing the mode of, linking to, trashing or opening `..` or the base
+ * itself does damage, so a `path.basename` does not contain a value that
  * reaches them.
  */
-const DIRECTORY_SINKS: ReadonlySet<string> = new Set([
-  'rm',
-  'rmSync',
-  'rmdir',
-  'rmdirSync',
-  'readdir',
-  'readdirSync',
-  'opendir',
-  'opendirSync',
-  'cp',
-  'cpSync',
-  'rename',
-  'renameSync',
-  'chmod',
-  'chmodSync',
-  'symlink',
-  'symlinkSync',
-  'shell.trashItem',
-  'shell.openPath',
-]);
+const SHELL_DIRECTORY_SINKS: ReadonlySet<string> = new Set(['trashItem', 'openPath']);
 /** Electron `shell` functions that take a filesystem path. */
 const SHELL_PATH: ReadonlySet<string> = new Set(['openPath', 'showItemInFolder', 'trashItem']);
 /** `path` functions whose result still carries every part of their arguments. */
@@ -574,12 +546,12 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
       CallExpression(node): void {
         const member = moduleMemberOf(node.callee, sourceCode);
         if (member === null) return;
-        const [first, second] = node.arguments;
+        const [first] = node.arguments;
         const { module, path } = member;
         if (module === 'electron') {
           const method = path[1];
           if (path.length === 2 && path[0] === 'shell' && method !== undefined && SHELL_PATH.has(method)) {
-            check(node, first, `\`shell.${method}\``, DIRECTORY_SINKS.has(`shell.${method}`));
+            check(node, first, `\`shell.${method}\``, SHELL_DIRECTORY_SINKS.has(method));
           }
           return;
         }
@@ -587,13 +559,11 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
         const method =
           path.length === 1 || (path.length === 2 && path[0] === 'promises') ? path.at(-1) : undefined;
         if (method === undefined) return;
+        const sink = fsSink(method);
+        if (sink === null) return;
         const sinkName = `a path argument of \`fs.${method}\``;
-        const directory = DIRECTORY_SINKS.has(method);
-        if (FS_ONE_PATH.has(method)) {
-          check(node, first, sinkName, directory);
-        } else if (FS_TWO_PATHS.has(method)) {
-          check(node, first, sinkName, directory);
-          check(node, second, sinkName, directory);
+        for (const index of sink.paths) {
+          check(node, node.arguments[index], sinkName, sink.directory);
         }
       },
     };
