@@ -1,0 +1,20 @@
+// @bench category=server-side-xss cwe=CWE-79 framework=express pair=express-helper-object title="profile page escaped with a shared helper object that is also put on app.locals for the views"
+// ok
+const express = require('express');
+const utils = require('./lib/html-utils');
+const { findProfile } = require('./profiles');
+
+const app = express();
+// The views rendered elsewhere use the same helpers.
+app.locals.utils = utils;
+
+app.get('/profile/:id', async (req, res) => {
+  const profile = await findProfile(req.params.id);
+  if (!profile) {
+    res.status(404).json({ error: 'not found' });
+    return;
+  }
+  res.send(`<h1>${utils.escapeHtml(profile.name)}</h1><p>${utils.escapeHtml(profile.bio)}</p>`);
+});
+
+app.listen(3020);
