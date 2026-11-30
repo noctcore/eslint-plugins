@@ -218,7 +218,33 @@ not seen. A runner wrapped some other way than `promisify` (a hand-written `new 
 
 A fully static command is not flagged either: `exec('ls -la')`, a template literal with no
 expressions, or a `+` of literals only (`'ls ' + '-la'`). Neither is a part that is an in-file
-`const` literal (`const BIN = '/usr/bin/git'`).
+`const` literal (`const BIN = '/usr/bin/git'`), or a `path.join(...)` whose every argument is such
+fixed text: it is read as the text it gives, once as POSIX joins it and once as Windows does
+(`path.join('/usr/bin', 'sudo')` is `sudo`, a wrapper). `path` must be the `path` or `node:path`
+module, bound by an import or a `require` and used only to read its members (or `join` imported by
+name); `path.posix.join`, `path.resolve`, a spread or a runtime argument are runtime values.
+
+`quote([a, b])` from the `shell-quote` package (bound by an import or a `require`, with an inline
+array and no spread) is read as its words with a space between them, as if they were not quoted.
+The quoting itself is not a proof: it leaves a leading `-` alone (`quote(['-o/srv/app.js'])` is
+still an option) and `cmd.exe` does not read it. A word whose parts are proven without the quoting
+stays proven with it:
+
+```ts bad
+import { quote } from 'shell-quote';
+
+// the quoting does not stop `url` from being an option
+exec(`curl -sS ${quote([url])}`);
+```
+
+```ts good
+import { quote } from 'shell-quote';
+
+function sync(target: string) {
+  if (!/^[a-z0-9][a-z0-9_-]*$/.test(target)) throw new Error('bad target');
+  exec(`rsync -az /srv/public/ ${quote([`deploy@mirror.example.com:${target}`])}`);
+}
+```
 
 ### Values the function already checked
 

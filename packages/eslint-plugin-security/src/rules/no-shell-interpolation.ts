@@ -1,3 +1,5 @@
+import { posix, win32 } from 'node:path';
+
 import {
   AST_NODE_TYPES,
   unwrapTypeWrappers,
@@ -14,6 +16,7 @@ import {
   callArguments,
   conventionalCallee,
   flowSteps,
+  importedBinding,
   localFunction,
   stringPieces,
 } from '../value-flow';
@@ -161,8 +164,9 @@ function isDynamicCommandString(
   node: TSESTree.Node,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): boolean {
-  // `'git log '.concat(x)` and `['git log ', x].join('')` build it by method.
-  const pieces = stringPieces(node, sourceCode);
+  // `'git log '.concat(x)` and `['git log ', x].join('')` build it by method,
+  // and so does `quote(['git', 'log', x])` from shell-quote.
+  const pieces = stringPieces(node, sourceCode) ?? quotedWords(node, sourceCode);
   if (pieces !== null) {
     return pieces.some(
       (piece) =>
@@ -183,12 +187,85 @@ function isDynamicCommandString(
 /** How deep `const` string bindings are followed when the command is read. */
 const MAX_CONST_DEPTH = 8;
 
+const SHELL_QUOTE = /^shell-quote$/u;
+const PATH_MODULE = /^(?:node:)?path$/u;
+
+/** True when every use of a module binding reads one of its members by a fixed name. */
+function onlyMembersRead(identifier: TSESTree.Identifier, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+  const variable = ASTUtils.findVariable(sourceCode.getScope(identifier), identifier);
+  return (
+    variable !== null &&
+    variable.references.every((reference) => {
+      const member = reference.identifier.parent;
+      return (
+        reference.init === true ||
+        (member?.type === AST_NODE_TYPES.MemberExpression &&
+          member.object === reference.identifier &&
+          !member.computed &&
+          !isWriteTarget(member))
+      );
+    })
+  );
+}
+
+/** True when `identifier` is bound to one of `imported` of a module by an import or a `require`. */
+function isModuleBinding(
+  identifier: TSESTree.Node,
+  module: RegExp,
+  imported: readonly string[],
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): identifier is TSESTree.Identifier {
+  if (identifier.type !== AST_NODE_TYPES.Identifier) {
+    return false;
+  }
+  const binding = importedBinding(identifier, sourceCode);
+  return binding !== null && module.test(binding.module) && imported.includes(binding.imported);
+}
+
+/**
+ * The words of `quote([a, b])` from the `shell-quote` package, bound by an
+ * import or a `require` (by name, or as a member of the module when the
+ * module binding is only used to read its members): an inline array with no
+ * spread or hole. Null for anything else.
+ */
+function quotedWords(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Expression[] | null {
+  if (node.type !== AST_NODE_TYPES.CallExpression || node.optional || node.arguments.length !== 1) {
+    return null;
+  }
+  const callee = node.callee;
+  const named = isModuleBinding(callee, SHELL_QUOTE, ['quote'], sourceCode);
+  const member =
+    callee.type === AST_NODE_TYPES.MemberExpression &&
+    !callee.optional &&
+    !callee.computed &&
+    memberKey(callee) === 'quote' &&
+    isModuleBinding(callee.object, SHELL_QUOTE, ['*', 'default'], sourceCode) &&
+    onlyMembersRead(callee.object, sourceCode);
+  const list = unwrapTypeWrappers(node.arguments[0] as TSESTree.Node);
+  if ((!named && !member) || list.type !== AST_NODE_TYPES.ArrayExpression) {
+    return null;
+  }
+  const words: TSESTree.Expression[] = [];
+  for (const element of list.elements) {
+    if (element === null || element.type === AST_NODE_TYPES.SpreadElement) {
+      return null;
+    }
+    words.push(element);
+  }
+  return words;
+}
+
 /**
  * The static text and runtime values of a command string, in order. An
  * in-file `const` bound to a string literal (or to a template or `+` of such
  * parts) is read as the text it holds, so `const P = 'sudo'` or
  * `const SEP = ';'` changes where the next value lands. Wrappers that keep
  * the text (`String(x)`, `as`, `satisfies`, `!`) are read through.
+ *
+ * `quote([a, b])` from `shell-quote` is read as its words with a space
+ * between them, as if they were not quoted: the quoting is not counted as a
+ * proof (it leaves a leading `-` alone, and `cmd.exe` does not read it), but
+ * a word whose parts are proven without it stays proven with it.
  */
 function commandSegments(
   node: TSESTree.Node,
@@ -198,7 +275,15 @@ function commandSegments(
   const collect = (raw: TSESTree.Node, depth: number): void => {
     const part = peelStringWrappers(raw, sourceCode);
     const pieces = stringPieces(part, sourceCode);
-    if (pieces !== null) {
+    const words = pieces === null ? quotedWords(part, sourceCode) : null;
+    if (words !== null) {
+      words.forEach((word, index) => {
+        if (index > 0) {
+          segments.push(' ');
+        }
+        collect(word, depth + 1);
+      });
+    } else if (pieces !== null) {
       for (const piece of pieces) {
         if (typeof piece === 'string') {
           segments.push(piece);
@@ -311,9 +396,58 @@ function literalTexts(
 }
 
 /**
+ * The texts `path.join(...)` gives when every argument is fixed text (a
+ * literal or an in-file `const` string), as POSIX joins them and as Windows
+ * does. `path` must be the `path` or `node:path` module, bound by an import or
+ * a `require` and used only to read its members (`join` imported by name
+ * counts too). The call is also read through exact moves (`const dir =
+ * path.join(...)`). Null for anything else: a runtime argument, a spread,
+ * another `join`.
+ */
+function fixedPathJoinTexts(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): string[] | null {
+  for (const step of flowSteps(node, node, sourceCode)) {
+    const texts = pathJoinTexts(step.node, sourceCode);
+    if (texts !== null) {
+      return texts;
+    }
+  }
+  return null;
+}
+
+/** {@link fixedPathJoinTexts} for the call itself. */
+function pathJoinTexts(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): string[] | null {
+  const call = unwrapTypeWrappers(node);
+  if (call.type !== AST_NODE_TYPES.CallExpression || call.optional) {
+    return null;
+  }
+  const callee = call.callee;
+  const named = isModuleBinding(callee, PATH_MODULE, ['join'], sourceCode);
+  const member =
+    callee.type === AST_NODE_TYPES.MemberExpression &&
+    !callee.optional &&
+    memberKey(callee) === 'join' &&
+    !callee.computed &&
+    isModuleBinding(callee.object, PATH_MODULE, ['*', 'default'], sourceCode) &&
+    onlyMembersRead(callee.object, sourceCode);
+  if (!named && !member) {
+    return null;
+  }
+  const words: string[] = [];
+  for (const argument of call.arguments) {
+    const word = argument.type === AST_NODE_TYPES.SpreadElement ? null : staticWord(argument, sourceCode);
+    if (word === null) {
+      return null;
+    }
+    words.push(word);
+  }
+  return [...new Set([posix.join(...words), win32.join(...words)])];
+}
+
+/**
  * Every way the command can read. A value proven by literals is read as each
  * text it can hold (`A${e}1` with `e === '='` is an assignment, `${p}` with
- * `p` in `['sudo', 'ls']` may be a wrapper), and every reading must hold. A value
+ * `p` in `['sudo', 'ls']` may be a wrapper), and so is a `path.join` of fixed
+ * text (see {@link fixedPathJoinTexts}); every reading must hold. A value
  * proven some other way that a program name needs (a value from `process.env`
  * under `trustEnvironment`), or one with more texts than {@link MAX_READINGS}
  * allows, is opaque: its text is not known. So is each value in `before`, the
@@ -329,7 +463,7 @@ function commandReadings(
   const choices = segments.map((segment) =>
     typeof segment === 'string' || before.has(segment)
       ? null
-      : literalTexts(segment, sink, sourceCode),
+      : (fixedPathJoinTexts(segment, sourceCode) ?? literalTexts(segment, sink, sourceCode)),
   );
   const opaque = new Set<TSESTree.Node>(before);
   segments.forEach((segment, index) => {
