@@ -2,10 +2,12 @@ import {
   calleeName,
   enclosingFunction,
   fileMatchesAnyGlob,
+  fsArgumentLabel,
   fsPathSink,
   globToRegExp,
   isContainedBefore,
   isContainmentTestedResult,
+  isFixedValue,
   resolveAllowIn,
 } from '@noctcore/eslint-utils';
 import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
@@ -483,13 +485,23 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
       return flows(node, { depth: 0, throughBasename: true }).length === 0;
     }
 
-    /** True when the result of a `realpath` call is tested against a base the renderer cannot write. */
+    /**
+     * True when the result of a `realpath` call is tested against a base the
+     * renderer cannot write: no setting reaches it, read through its bindings
+     * (`path.dirname(setting)`, `setting.slice(0, 4)` and a `let` written
+     * again are not fixed bases).
+     */
     function resultIsContainmentTested(call: TSESTree.CallExpression): boolean {
       return isContainmentTestedResult(call, {
         sourceCode,
         pathFunction: pathFunctionOf,
         isPathSep: (node) => pathFunctionOf(node) === 'sep',
-        fixedBase,
+        fixedBase: (node) =>
+          isFixedValue(
+            node,
+            sourceCode,
+            (part) => part.type === AST_NODE_TYPES.CallExpression && sourceFlow(part) !== null,
+          ),
       });
     }
 
@@ -549,7 +561,7 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
         if (sink === null) return;
         // `realpath` whose result is then tested for containment is the check, not a use of the path.
         if (REALPATH.has(method) && resultIsContainmentTested(node)) return;
-        const sinkName = `a path argument of \`fs.${method}\``;
+        const sinkName = `${fsArgumentLabel(sink)} of \`fs.${method}\``;
         for (const index of sink.paths) {
           check(node, node.arguments[index], sinkName, sink.directory);
         }

@@ -53,7 +53,8 @@ In one function, a value returned by a call listed in `sources` that reaches:
   `symlink`. `fs`, `node:fs`, `fs/promises` and Electron's `original-fs` count, imported or
   required under any name, `fs.promises` and named imports included. The list is one table shared
   with `security/require-path-containment` and `llm/no-llm-output-to-sink`; a function that takes a
-  file descriptor (`read`, `fstat`, `close`) is not in it;
+  file descriptor (`read`, `fstat`, `close`) is not in it. The report says "the prefix argument"
+  for `mkdtemp` and "the pattern argument" for `glob`; the `cwd` option of `glob` is not read;
 - `shell.openPath`, `shell.showItemInFolder` and `shell.trashItem` from `electron`.
 
 The value is followed through `const` bindings, destructuring, member reads, template literals,
@@ -124,8 +125,9 @@ check that comes after the call.
   (`rel.startsWith('..')`) and when it is absolute (`path.isAbsolute(rel)`), every refusal on the
   same result: one binding, or inline `path.relative(...)` calls with the same arguments that
   cannot differ from one call to the next. They read no member and call nothing, name no binding
-  that may be written in between (a write that can only run after the test, later in the same
-  function, does not count) and no global the file writes, also through `globalThis`, and a name
+  that may be written in between (only a write in a later statement of the block that holds the
+  test's statement, in the same function, outside any closure or loop, does not count) and no
+  global the file writes, also through `globalThis`, and a name
   converted on the way (`` `${base}/sub` ``) has to hold a primitive: an object's `toString` may
   answer differently each time. A test whose result is ignored, one that guards another statement,
   one in a nested function, and one against a base every path is under (`'/'`, `path.sep`,
@@ -134,8 +136,12 @@ check that comes after the call.
 - A `realpath` call whose result is kept in a `const` and tested for containment against a base
   the renderer cannot write (`const real = fs.realpathSync(full); if (!real.startsWith(BASE + path.sep)) throw ...`):
   that call is how a path is checked against symbolic links, not a use of it. The test has to
-  decide something (an `if` after the call that returns or throws, or an `if`, `?:`, `&&` or `||`
-  around a later read of the result); a `realpath` whose result is not tested is flagged.
+  decide something (an `if` that returns or throws, as a statement of the same block after the
+  call and before any other use of the result, or an `if`, `?:`, `&&` or `||` around a later read
+  of the result); a `realpath` whose result is not tested is flagged. The base
+  is read through its bindings: a global, an import, or a `const` built only from those is fixed;
+  a base derived from a setting (`path.dirname(file)`, `file.slice(0, 4)`), a `let` written again
+  and a parameter are not, and the `realpath` call is flagged.
 - A call to a function in `sanitizers` that takes a binding the setting went through, before the
   sink (`assertInside(base, file)`).
 - `path.basename(value)` reaching a sink that acts on a file (`readFile`, `writeFile`, `stat`,
