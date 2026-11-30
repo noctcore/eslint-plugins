@@ -1460,3 +1460,244 @@ ruleTester.run('no-shell-interpolation: sh -c args handed to a tag or a written 
     "function f({ console: c } = globalThis) { c.log = mutate; } f(); const args = ['-c', 'ls']; console.log(args); spawn('sh', args);",
   ].map((body) => ({ code: `function run(d: string) { ${body} }`, filename: TS, errors: error })),
 });
+
+// A command held in a binding reaches `exec` the way it reaches `sh -c`: a
+// `const`, a holder, an element, destructuring, a local identity function or
+// a callback.
+ruleTester.run('no-shell-interpolation: exec command flows', noShellInterpolationRule, {
+  valid: [
+    ...[
+      'exec(cmd);',
+      'execSync(cmd as string);',
+      'const holder = { value: cmd }; exec(holder.value);',
+      'const items = [cmd]; exec(items[0]);',
+      'const { value: picked } = { value: cmd }; exec(picked);',
+      'exec(forward(cmd));',
+      '[cmd].forEach((relay) => { exec(relay); });',
+      'spawn(cmd, { shell: true });',
+      // Text built after the check is proven where it was built, wherever it runs.
+      'return new Promise((resolve) => { exec(cmd, resolve); });',
+      'Promise.resolve(cmd).then(async (relay) => { exec(relay); });',
+      "return new Promise((resolve) => { spawn('sh', ['-c', cmd]).on('close', resolve); });",
+      "Promise.resolve(cmd).then(async (relay) => { spawn('sh', ['-c', relay]); });",
+    ].map((body) => ({ code: checkedCmd(body), filename: TS })),
+    // Fixed text and values the rule cannot read as built text.
+    { code: "const cmd = 'ls -la'; exec(cmd);", filename: TS },
+    { code: "const o = { c: 'dig example.com' }; exec(o.c);", filename: TS },
+    { code: 'function run(cmd: string) { exec(cmd); }', filename: TS },
+  ],
+  invalid: [
+    ...[
+      'exec(cmd);',
+      'execSync(cmd as string);',
+      'const holder = { value: cmd }; exec(holder.value);',
+      'const o = { c: `dig ${d}` }; exec(o.c);',
+      'const items = [cmd]; execSync(items[0]);',
+      'const { value: picked } = { value: cmd }; exec(picked);',
+      'exec(forward(cmd));',
+      '[cmd].forEach((relay) => { exec(relay); });',
+      'spawn(cmd, { shell: true });',
+      'return new Promise((resolve) => { exec(cmd, resolve); });',
+      'Promise.resolve(cmd).then(async (relay) => { exec(relay); });',
+      "const sync = require('child_process').execSync; sync(cmd, opts);",
+      "require('node:child_process').exec(cmd);",
+    ].map((body) => ({ code: builtCmd(body), filename: TS, errors: error })),
+    // A number can be negative, and a leading `-` is an option: both paths report it.
+    { code: 'function run(d: string) { const n = Number(d); const c = `ls ${n}`; exec(c); }', filename: TS, errors: error },
+    {
+      code: "function run(d: string) { const n = Number(d); const args = ['-c', `ls ${n}`]; spawn('sh', args); }",
+      filename: TS,
+      errors: error,
+    },
+    // The check must come before the text is built or before it runs, in a function that reaches it.
+    {
+      code: 'function run(d: string) { const cmd = `dig ${d}`; return new Promise((resolve) => { if (!/^[a-z.]+$/.test(d)) return; later(() => exec(cmd, resolve)); }); }',
+      filename: TS,
+      errors: error,
+    },
+    {
+      code: 'function run(d: string) { let x = d; const cmd = `dig ${x}`; x = other; if (!/^[a-z.]+$/.test(x)) return; exec(cmd); }',
+      filename: TS,
+      errors: error,
+    },
+    {
+      code: "function run(d: string) { const cmd = `dig ${d}`; if (!/^[a-z.]+$/.test(d)) return; later(() => spawn('sh', ['-c', cmd])); }",
+      filename: TS,
+      errors: error,
+    },
+    // Text after the command is read at the call, so a check before the command was built does not cover it.
+    {
+      code: "function run(d: string, f: string) { if (!/^[a-z.]+$/.test(d)) return; const cmd = `type ${d}`; later(() => spawn('cmd', ['/c', cmd, f])); }",
+      filename: TS,
+      errors: error,
+    },
+    // A `then` callback that writes its parameter runs what it wrote.
+    {
+      code: 'function run(d: string, other: string) { if (!/^[a-z.]+$/.test(d)) return; const cmd = `dig ${d}`; Promise.resolve(cmd).then(async (relay) => { relay = `x ${other}`; exec(relay); }); }',
+      filename: TS,
+      errors: error,
+    },
+  ],
+});
+
+// A command in a `?:` or `||`, and one written to a `let`, a `var` or a
+// parameter more than once.
+ruleTester.run('no-shell-interpolation: commands with several values', noShellInterpolationRule, {
+  valid: [
+    ...[
+      "let cmd = 'npm install'; if (d) cmd += ' --save-dev'; exec(cmd);",
+      "let cmd = 'git log'; cmd = cmd + ' --oneline'; cmd = `${cmd} -n 5`; exec(cmd);",
+      "exec(d ? 'ls -la' : 'ls');",
+      // Proven where each value is written.
+      'let cmd = "ls"; if (/^[a-z]+$/.test(d)) { cmd = `ls ${d}`; } exec(cmd);',
+      "if (!/^[a-z]+$/.test(d)) return; const cmd = isWin ? `dir ${d}` : `ls ${d}`; exec(cmd);",
+      "if (!/^[a-z]+$/.test(d)) return; exec(isWin ? `dir ${d}` : `ls ${d}`);",
+      // Text added to a binding follows text that is not known here, so only a literal allowlist proves it.
+      "let cmd = 'ls'; if (!['-l', '-a'].includes(d)) return; cmd += ` ${d}`; exec(cmd);",
+      // A `let` that keeps its first value is read like a `const`.
+      'if (!/^[a-z]+$/.test(d)) return; let cmd = `ls ${d}`; exec(cmd);',
+    ].map((body) => ({ code: `function run(d: string) { ${body} }`, filename: TS })),
+  ],
+  invalid: [
+    ...[
+      'const cmd = isWin ? `del ${d}` : `rm ${d}`; exec(cmd);',
+      'exec(isWin ? `del ${d}` : `rm ${d}`);',
+      "exec(fallback || `ls ${d}`);",
+      'let cmd; if (isWin) { cmd = `del ${d}`; } else { cmd = `rm ${d}`; } exec(cmd);',
+      "let cmd; if (isWin) { cmd = `Invoke-Item '${d}'`; return execSync(cmd); } return 0;",
+      "let cmd = 'git log'; if (d) cmd += ` --author=${d}`; exec(cmd);",
+      "let cmd = 'git log'; cmd += d; exec(cmd);",
+      "var cmd = 'git log'; cmd = `${cmd} --author=${d}`; exec(cmd);",
+      'let cmd = `ls ${d}`; exec(cmd);',
+      "let cmd = 'ls'; cmd ||= `ls ${d}`; spawn('sh', ['-c', cmd]);",
+      // Regex-proven text added to a binding lands after text that is not known here.
+      "let cmd = 'ls'; if (!/^[a-z]+$/.test(d)) return; cmd += ` ${d}`; exec(cmd);",
+      // A check after the write says nothing about a value written in a loop.
+      "let x; let cmd = 'ls'; for (x of d.split(',')) { cmd += ` ${x}`; } if (!['a'].includes(x)) return; exec(cmd);",
+      "let cmd = 'ls'; if (isWin) cmd = `dir ${d}`; if (!/^[a-z]+$/.test(d)) return; exec(cmd);",
+    ].map((body) => ({ code: `function run(d: string) { ${body} }`, filename: TS, errors: error })),
+    // Every value written to the binding is read at every call that runs it.
+    {
+      code: "function run(d: string) { let cmd; if (isWin) { cmd = `del ${d}`; return execSync(cmd); } cmd = 'ls'; return execSync(cmd); }",
+      filename: TS,
+      errors: [...error, ...error],
+    },
+    // A parameter the function adds to.
+    {
+      code: 'function run(cmd: string, d: string) { if (d) cmd += ` ${d}`; exec(cmd); }',
+      filename: TS,
+      errors: error,
+    },
+    // A helper in another module, named in `extraCallees`, given text built in a callback.
+    {
+      code: "function services(srvs: string[]) { let c = 'Get-CimInstance Win32_Service -Filter \"'; srvs.forEach((srv) => { c += `Name='${srv}' or `; }); c += '\" | fl'; return util.powerShell(c); }",
+      filename: TS,
+      options: [{ extraCallees: ['powerShell'] }],
+      errors: error,
+    },
+  ],
+});
+
+// A local function that hands its parameter to a shell is a runner itself.
+ruleTester.run('no-shell-interpolation: local runners', noShellInterpolationRule, {
+  valid: [
+    // Fixed text, a checked value, a value the rule cannot read as built text.
+    { code: "function sh(cmd: string) { return execSync(cmd); } sh('git status');", filename: TS },
+    {
+      code: 'function sh(cmd: string) { return execSync(cmd); } function tag(t: string) { if (!/^[a-z0-9.]+$/.test(t)) return; return sh(`git describe ${t}`); }',
+      filename: TS,
+    },
+    { code: 'function sh(cmd: string) { return execSync(cmd); } function tag(t: string) { return sh(t); }', filename: TS },
+    // The helper checks its parameter, writes it, or uses it as an argument only.
+    {
+      code: "function tool(bin: string) { if (!['git', 'ls'].includes(bin)) return; exec(bin); } tool(`g${x}`);",
+      filename: TS,
+    },
+    { code: "function sh(cmd: string) { cmd = 'ls'; return execSync(cmd); } sh(`x ${y}`);", filename: TS },
+    {
+      code: 'function ping(h: string) { if (!/^[a-z.]+$/.test(h)) return; exec(`ping -c 1 ${h}`); } ping(`${a}.example.com`);',
+      filename: TS,
+    },
+    // A parameter of the same name in another function, a reassigned helper, a spread before the command.
+    { code: 'function sh(cmd: string) { return (cmd: string) => exec(cmd); } sh(`x ${y}`);', filename: TS },
+    { code: 'let sh = (cmd: string) => execSync(cmd); sh = log; sh(`x ${y}`);', filename: TS },
+    { code: 'function sh(a: string, cmd: string) { return execSync(cmd); } sh(...rest, `x ${y}`);', filename: TS },
+  ],
+  invalid: [
+    { code: 'function sh(cmd: string) { return execSync(cmd, opts); } function tag(ref: string) { return sh(`git describe ${ref}`); }', filename: TS, errors: error },
+    { code: 'const sh = (cmd: string) => execSync(cmd); const tag = (ref: string) => sh("git describe " + ref);', filename: TS, errors: error },
+    {
+      code: 'function run(cmd: string) { return new Promise((resolve) => { exec(cmd, resolve); }); } run(`git checkout ${b}`);',
+      filename: TS,
+      errors: error,
+    },
+    { code: "function sh(cmd: string) { return spawn('sh', ['-c', cmd]); } sh(`dig ${d}`);", filename: TS, errors: error },
+    { code: 'function sh(a: number, cmd: string) { return spawn(cmd, { shell: true }); } sh(1, `dig ${d}`);', filename: TS, errors: error },
+    // The command held in a binding or a branch at the call.
+    {
+      code: 'function sh(cmd: string) { return execSync(cmd); } function rm(p: string) { const cmd = isWin ? `del ${p}` : `rm -rf "${p}"`; return sh(cmd); }',
+      filename: TS,
+      errors: error,
+    },
+    // A parameter that runs as a program inside a longer command: the helper and the call report.
+    {
+      code: "const { promisify } = require('util'); const { exec } = require('child_process'); const execAsync = promisify(exec); const runWinCmd = (cmd) => execAsync(`powershell.exe -Command \"${cmd}\"`); const rmrf = (p) => { const cmd = isWin ? `Remove-Item '${p}' -Force -Recurse` : `rm -rf \"${p}\"`; return isWin ? runWinCmd(cmd) : run(cmd); };",
+      filename: TS,
+      errors: [...error, ...error],
+    },
+    {
+      code: "const { promisify } = require('util'); const execAsync = promisify(require('child_process').exec); const runWinCmd = (cmd) => execAsync(`powershell.exe -Command \"${cmd}\"`); function open(f) { let cmd; if (isWin) { cmd = `Invoke-Item '${f}'`; return runWinCmd(cmd); } }",
+      filename: TS,
+      errors: [...error, ...error],
+    },
+    {
+      code: 'const tool = (bin: string, f: string) => exec(`${bin} --check ${f}`); tool(`/opt/${name}`, file);',
+      filename: TS,
+      errors: [...error, ...error],
+    },
+  ],
+});
+
+// PowerShell and `cmd.exe`, as the program or inside a command string.
+ruleTester.run('no-shell-interpolation: Windows shells', noShellInterpolationRule, {
+  valid: [
+    { code: "spawn('powershell.exe', ['-NoProfile', '-Command', 'Get-Date']);", filename: TS },
+    { code: "function run(d: string) { spawn('powershell', ['-File', 'report.ps1', d]); }", filename: TS },
+    { code: "function run(d: string) { spawn('pwsh', ['-CommandWithArgs', 'Get-Item $args[0]', d]); }", filename: TS },
+    { code: "function run(d: string) { spawn('pwsh', ['-NoProfile', d]); }", filename: TS },
+    { code: "const extra = ['/b']; spawn('cmd', ['/c', 'dir', ...extra]);", filename: TS },
+    { code: checked("spawn('powershell', ['-Command', 'Get-Item', t]);"), filename: TS },
+    // `cmd` with no `/c` is a program like any other.
+    { code: checked('exec(`cmd ${t}`);'), filename: TS },
+  ],
+  invalid: [
+    ...[
+      "spawn('powershell.exe', ['-NoProfile', '-Command', `Get-Item ${d}`]);",
+      "execFile('pwsh', ['-c', 'Get-Item', d]);",
+      "spawn('PowerShell.EXE', ['/Command', `Get-Item ${d}`]);",
+      "spawn('pwsh', ['-NoLogo', '-com', 'Get-Item ' + d]);",
+      "spawn('pwsh', ['-CommandWithArgs', `Get-Item ${d}`, 'x']);",
+      "spawn('C:\\\\Windows\\\\System32\\\\cmd.exe', ['/c', `type ${d}`]);",
+      "spawn('powershell', ['-Command', 'Get-Item', ...more]);",
+    ].map((body) => ({ code: `function run(d: string, more: string[]) { ${body} }`, filename: TS, errors: error })),
+    // A request value in the args array of a runner with a shell.
+    {
+      code: "function install(agentName: string) { return spawn('npx', ['claude-code-templates@latest', '--agent', agentName, '--yes'], { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'], shell: true }); }",
+      filename: TS,
+      errors: error,
+    },
+    // `cmd /c` with a program path and a spread of its arguments.
+    {
+      code: "function make(npm: string) { return (args: string[], options: object) => execFileSync('cmd.exe', ['/c', npm, ...args], options); }",
+      filename: TS,
+      errors: error,
+    },
+    { code: "function run(more: string[]) { execFileSync('cmd', ['/c', ...more]); }", filename: TS, errors: error },
+    // The words after the flag run as a command, so no regex proves them.
+    { code: checked('exec(`powershell -NoProfile -Command ${t}`);'), filename: TS, errors: error },
+    { code: checked('exec(`pwsh ${t}`);'), filename: TS, errors: error },
+    { code: checked('exec(`cmd /c ${t}`);'), filename: TS, errors: error },
+    { code: checked('exec(`CMD.EXE /D /C ${t}`);'), filename: TS, errors: error },
+    { code: checked('exec(`ls; cmd.exe /k ${t}`);'), filename: TS, errors: error },
+  ],
+});
