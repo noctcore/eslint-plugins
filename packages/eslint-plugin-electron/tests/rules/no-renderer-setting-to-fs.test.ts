@@ -660,6 +660,12 @@ ruleTester.run('no-renderer-setting-to-fs (bases read through bindings)', noRend
       filename: MAIN,
       options: STORE,
     },
+    // A base another module exports, read as it is.
+    {
+      code: `import { AVATARS } from './dirs';\n${real(`  const real = fs.realpathSync(file);\n  const rel = path.relative(AVATARS, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`)}`,
+      filename: MAIN,
+      options: STORE,
+    },
   ],
   invalid: [
     // A base the renderer picks: derived from the setting by a call, a slice, a member, another setting.
@@ -668,13 +674,6 @@ ruleTester.run('no-renderer-setting-to-fs (bases read through bindings)', noRend
     { code: real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(path.dirname(file) + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
     { code: real(`  const b = store.get('root');\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
     { code: real(`  const parts = { b: path.dirname(file) };\n  const b = parts.b;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
-    // An import of unknown value is not a fixed base.
-    {
-      code: `import { AVATARS } from './dirs';\n${real(`  const real = fs.realpathSync(file);\n  const rel = path.relative(AVATARS, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`)}`,
-      filename: MAIN,
-      options: STORE,
-      errors: [ERROR],
-    },
     // A base the rule cannot read as fixed: a `let` written again, a parameter.
     { code: real(`  let b = BASE;\n  b = file;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
     { code: real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(root + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
@@ -717,5 +716,29 @@ ruleTester.run('no-renderer-setting-to-fs (fixed bases are an allow-list)', noRe
     { code: real(`  globalThis.GROOT = file;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(GROOT + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
     { code: real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(this.root + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
     { code: real(`  const b = loadBase();\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+  ],
+});
+
+// Third review: the environment, the branch of the guard, and a base another module exports.
+ruleTester.run('no-renderer-setting-to-fs (environment bases, guard branches, imported bases)', noRendererSettingToFsRule, {
+  valid: [
+    { code: `${real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(process.env.WORKDIR + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE },
+    { code: `import { ROOT } from './config';\nimport * as NS from './all';\n${real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(ROOT + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE },
+    { code: `const { ROOT } = require('./config');\n${real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(ROOT + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE },
+    { code: `${real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(BASE + path.sep)) { throw new Error('outside: ' + real); }`)}`, filename: MAIN, options: STORE },
+  ],
+  invalid: [
+    { code: `${real(`  process.env.WORKDIR = file;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(process.env.WORKDIR + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: `${real(`  process.env.WORKDIR = file;\n  const b = process.env.WORKDIR;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(b + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: `${real(`  Object.assign(process.env, { WORKDIR: file });\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(process.env.WORKDIR + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: `${real(`  populate(process.env, { WORKDIR: file });\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(process.env.WORKDIR + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: `${real(`  delete process.env.OTHER;\n  const real = fs.realpathSync(file);\n  if (!real.startsWith(process.env.WORKDIR + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: `${real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(process.env[file] + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: `${real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(BASE + path.sep)) { fs.rmSync(path.dirname(real), { recursive: true }); return; }`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: `${real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(BASE + path.sep)) { console.error(real); return; }`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: `import { ROOT } from './config';\nimport * as NS from './all';\n${real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(ROOT.uploads + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: `import { ROOT } from './config';\nimport * as NS from './all';\n${real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(NS.root + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: `${real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(this.baseDir + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: `export const cfgx = { root: '/srv/data' };\n${real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(cfgx.root + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
   ],
 });
