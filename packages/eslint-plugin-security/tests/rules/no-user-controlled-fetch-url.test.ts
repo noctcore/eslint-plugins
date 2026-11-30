@@ -812,6 +812,35 @@ ruleTester.run('no-user-controlled-fetch-url: protocol handler schemes', noUserC
   ],
 });
 
+// `void` of a literal is `undefined` whatever is in scope, so it is no replacer.
+ruleTester.run('no-user-controlled-fetch-url: void replacer', noUserControlledFetchUrlRule, {
+  valid: [
+    ...[
+      'JSON.stringify(config, void 0);',
+      'JSON.stringify(config, void 0, 2);',
+      "function dump(undefined) { JSON.stringify(config, void 'x'); }",
+    ].map((setup) => ({
+      code: `${setup} fetch(config.url); https.get({ hostname: config.host, path: '/x' });`,
+      filename: TS,
+      options: [{ trustedSources: ['config'] }],
+    })),
+  ],
+  invalid: [
+    ...[
+      'JSON.stringify(config, void 0 || replacer);',
+      'JSON.stringify(config, void 0 ?? replacer);',
+      'JSON.stringify(config, (void 0, replacer));',
+      'JSON.stringify(config, typeof 0 ? replacer : void 0);',
+      'JSON.stringify(config, +0 || replacer);',
+    ].map((setup) => ({
+      code: `${setup} fetch(config.url); https.get({ hostname: config.host, path: '/x' });`,
+      filename: TS,
+      options: [{ trustedSources: ['config'] }],
+      errors: [error, host],
+    })),
+  ],
+});
+
 // `undefined` as a replacer counts only when no binding shadows it.
 ruleTester.run('no-user-controlled-fetch-url: shadowed undefined replacer', noUserControlledFetchUrlRule, {
   valid: [

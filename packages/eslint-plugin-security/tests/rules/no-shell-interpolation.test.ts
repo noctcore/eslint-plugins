@@ -1768,3 +1768,200 @@ ruleTester.run('no-shell-interpolation: fixed paths and quoted words', noShellIn
     },
   ],
 });
+
+// `sh -c` args in a nested holder, a `?:` and a spread.
+ruleTester.run('no-shell-interpolation: sh -c args in holders, branches and spreads', noShellInterpolationRule, {
+  valid: [
+    ...[
+      "const h = { o: { args: ['-c', 'ls'] } }; spawn('sh', h.o.args);",
+      "const args = d ? ['-c', 'ls'] : ['-c', 'pwd']; spawn('sh', args);",
+      "spawn('sh', d ? ['-c', 'ls'] : ['./run.sh', d]);",
+      "const args = ['-c', 'ls']; spawn('sh', [...args]);",
+      "const flags = ['-e']; spawn('sh', [...flags, '-c', 'ls']);",
+      // The words after a POSIX shell's command are its `$0`, `$1` ...
+      "spawn('sh', ['-c', 'ls', ...more]);",
+      // A command that is the first value of a list the rule cannot read, and a program that is not a shell.
+      "spawn('sh', ['-c', ...more]);",
+      "spawn('node', [...more, '-c', `x ${d}`]);",
+      "const script = ['./run.sh']; spawn('sh', [...script, '-c', `x ${d}`]);",
+    ].map((body) => ({ code: `function run(d: string, more: string[]) { ${body} }`, filename: TS })),
+    ...[
+      "const args = d ? ['-c', cmd] : ['-c', 'ls']; spawn('sh', args);",
+      "const args = ['-c', cmd]; spawn('sh', [...args]);",
+    ].map((body) => ({ code: checkedCmd(body), filename: TS })),
+  ],
+  invalid: [
+    ...[
+      "const h = { o: { args: ['-c', `dig ${d}`] } }; spawn('sh', h.o.args);",
+      "const h = { o: { args: ['-c', 'ls'] } }; h.o.args[1] = d; spawn('sh', h.o.args);",
+      "const args = d ? ['-c', 'ls'] : ['-c', `dig ${d}`]; spawn('sh', args);",
+      "spawn('sh', d ? ['-c', `dig ${d}`] : ['-c', 'ls']);",
+      "const args = more || ['-c', `dig ${d}`]; spawn('sh', args);",
+      "const args = d ? ['-c', 'ls'] : ['-c', 'pwd']; args[1] = d; spawn('sh', args);",
+      "const args = d ? ['-c'] : ['-ec']; args.push(`dig ${d}`); spawn('sh', args);",
+      "const args = ['-c', `dig ${d}`]; spawn('sh', [...args]);",
+      "const args = ['-c', `dig ${d}`]; const all = [...args]; spawn('sh', [...all]);",
+      "const flags = ['-e']; spawn('sh', [...flags, '-c', `dig ${d}`]);",
+      "spawn('sh', [...more, '-c', `dig ${d}`]);",
+      "const args = ['-c', 'ls']; args[1] = d; spawn('sh', [...args]);",
+      "const tail = [`dig ${d}`]; spawn('cmd', ['/c', 'echo', ...tail]);",
+    ].map((body) => ({ code: `function run(d: string, more: string[]) { ${body} }`, filename: TS, errors: error })),
+  ],
+});
+
+// A `console` method reached by a name the file never writes out, and text
+// that only mentions `console`.
+ruleTester.run('no-shell-interpolation: sh -c args logged where console can be reached', noShellInterpolationRule, {
+  valid: [
+    ...[
+      // Text a `console` call prints cannot name anything.
+      "const args = ['-c', 'ls']; console.log('console output follows', args); spawn('sh', args);",
+      "const args = ['-c', 'ls']; console.error(`console: ${args}`); console.warn('to console ' + d, args); spawn('sh', args);",
+    ].map((body) => ({ code: `function run(d: string) { ${body} }`, filename: TS })),
+    // `this` in a method is the instance.
+    {
+      code: "class Runner { name = 'x'; run() { const args = ['-c', 'ls']; console.log(args, this.name); spawn('sh', args); } }",
+      filename: TS,
+    },
+    { code: "const tools = { run() { const args = ['-c', 'ls']; console.log(args, this); spawn('sh', args); } };", filename: TS },
+    { code: "const os = require('os'); function run() { const args = ['-c', 'ls']; console.log(args); spawn('sh', args); }", filename: TS },
+  ],
+  invalid: [
+    ...[
+      "globalThis['con' + 'sole'].log = mutate;",
+      "const g = globalThis; g[key].log = mutate;",
+      "window[key].log = mutate;",
+      "self[key].log = mutate;",
+      "global[key].log = mutate;",
+      'eval(code);',
+      "new Function(code)();",
+      'require(name).log = mutate;',
+      '(await import(name)).log = mutate;',
+      "const load = require; load(name).log = mutate;",
+      "function loose() { this[key].log = mutate; } loose();",
+      "const loose = function () { this[key].log = mutate; }; loose();",
+      // Text that is not just printed still counts: a key, a module name, code.
+      "const note = 'see the console';",
+      "log('console');",
+      "tag`console`;",
+    ].map((body) => ({
+      code: `async function run(d: string, key: string, name: string, code: string) { ${body} const args = ['-c', 'ls']; console.log(args); spawn('sh', args); }`,
+      filename: TS,
+      errors: error,
+    })),
+    { code: "this[key].log = mutate; function run() { const args = ['-c', 'ls']; console.log(args); spawn('sh', args); }", filename: TS, errors: error },
+  ],
+});
+
+/** A NestJS handler whose DTO field `domain` goes into an `sh -c` command. */
+const dtoHandler = ({
+  imports = "import { Body, Controller, Post, UsePipes, ValidationPipe } from '@nestjs/common'; import { IsIn, IsOptional, IsString, ValidateIf } from 'class-validator';",
+  field = "@IsIn(['a.example.com', 'b.example.com']) domain!: string;",
+  dto = (members: string): string => `class DigDto { ${members} }`,
+  controller = "@Controller('dns')",
+  route = "@Post('dig')",
+  param = '@Body(new ValidationPipe()) dto: DigDto',
+  body = "const cmd = `dig +short ${dto.domain} A`; spawn('sh', ['-c', cmd]);",
+  more = '',
+}: {
+  imports?: string;
+  field?: string;
+  dto?: (members: string) => string;
+  controller?: string;
+  route?: string;
+  param?: string;
+  body?: string;
+  more?: string;
+} = {}): string =>
+  `${imports} const LIST = ['a.example.com']; ${dto(field)} ${controller} export class DnsController { ${route} dig(${param}) { ${body} } ${more} }`;
+
+// A request DTO field that class-validator restricts to literals, under a
+// ValidationPipe the file puts in place.
+ruleTester.run('no-shell-interpolation: validated DTO fields', noShellInterpolationRule, {
+  valid: [
+    {},
+    { body: 'exec(`dig +short ${dto.domain} A`);' },
+    { body: 'const { domain } = dto; exec(`dig +short ${domain} A`);' },
+    { body: 'const { domain: name } = dto; const relay = name; exec(`dig +short ${relay as string} A`);' },
+    { field: "@IsString() @IsIn(['a.example.com']) domain!: string;" },
+    { param: '@Body() dto: DigDto', route: "@UsePipes(new ValidationPipe({ whitelist: true, transform: true })) @Post('dig')" },
+    { param: '@Body() dto: DigDto', controller: "@UsePipes(ValidationPipe) @Controller('dns')" },
+    {
+      imports: "import * as common from '@nestjs/common'; import * as validators from 'class-validator';",
+      field: "@validators.IsIn(['a.example.com']) domain!: string;",
+      controller: "@common.Controller('dns')",
+      route: "@common.Post('dig')",
+      param: '@common.Body(new common.ValidationPipe()) dto: DigDto',
+    },
+    // Other uses that only read a field.
+    { body: 'log(dto.domain.length, dto.other); this.dns.count(dto.domain); exec(`dig +short ${dto.domain} A`);' },
+  ].map((parts) => ({ code: dtoHandler(parts), filename: TS })),
+  invalid: [
+    // No pipe the file can see, or one with something else beside or after it.
+    { param: '@Body() dto: DigDto' },
+    { param: '@Body(new ValidationPipe(), new TrimPipe()) dto: DigDto' },
+    { route: "@UsePipes(new TrimPipe()) @Post('dig')" },
+    { param: "@Body('dig') dto: DigDto" },
+    { param: '@Body(new ValidationPipe()) @Extra() dto: DigDto' },
+    { param: '@Custom(new ValidationPipe()) dto: DigDto' },
+    // Pipe options that switch checks off or change the type that is checked.
+    { param: "@Body(new ValidationPipe({ groups: ['admin'] })) dto: DigDto" },
+    { param: '@Body(new ValidationPipe({ skipMissingProperties: true })) dto: DigDto' },
+    { param: '@Body(new ValidationPipe({ expectedType: OtherDto })) dto: DigDto' },
+    { param: '@Body(new ValidationPipe(options)) dto: DigDto' },
+    { param: '@Body(new ValidationPipe({ ...options })) dto: DigDto' },
+    { param: '@Body(new ValidationPipe({ transform: flag })) dto: DigDto' },
+    // A type the pipe does not check as this class.
+    { param: '@Body(new ValidationPipe()) dto: Partial<DigDto>' },
+    { param: '@Body(new ValidationPipe()) dto: DigDto[]' },
+    { param: '@Body(new ValidationPipe()) dto: any' },
+    { param: '@Body(new ValidationPipe()) dto: ImportedDto' },
+    { param: '@Body(new ValidationPipe()) { domain }: DigDto', body: 'exec(`dig +short ${domain} A`);' },
+    { dto: (members) => `class Base {} class DigDto extends Base { ${members} }` },
+    { dto: (members) => `let DigDto = class { ${members} };` },
+    // Checks that let another value through.
+    { field: "@IsIn(['a.example.com'], { each: true }) domain!: string;" },
+    { field: "@IsIn(['a.example.com'], { groups: ['admin'] }) domain!: string;" },
+    { field: "@ValidateIf((o) => o.strict) @IsIn(['a.example.com']) domain!: string;" },
+    { field: "@IsOptional() @IsIn(['a.example.com']) domain!: string;" },
+    { field: "@IsString({ groups: ['x'] }) @IsIn(['a.example.com']) domain!: string;" },
+    { field: '@IsIn(LIST) domain!: string;' },
+    { field: "@IsIn(['a.example.com', other]) domain!: string;" },
+    { field: "@IsIn([...LIST, 'a.example.com']) domain!: string;" },
+    { field: "@IsIn([]) domain!: string;" },
+    { field: '@IsString() domain!: string;' },
+    { field: "@IsIn(['a.example.com']) other!: string; domain!: string;" },
+    { field: "@IsIn(['a.example.com']) domain!: string; @ValidateIf(() => false) ['domain']!: string;" },
+    { field: "@IsIn(['a.example.com']) static domain: string;" },
+    // Decorators that are not the packages' own.
+    { imports: "import { Body, Controller, Post, ValidationPipe } from '@nestjs/common'; import { IsIn } from './validators';" },
+    { imports: "import { Body, Controller, Post } from '@nestjs/common'; import { ValidationPipe } from './pipes'; import { IsIn } from 'class-validator';" },
+    {
+      imports: "import * as common from '@nestjs/common'; import * as validators from 'class-validator'; validators.IsIn = other;",
+      field: "@validators.IsIn(['a.example.com']) domain!: string;",
+      controller: "@common.Controller('dns')",
+      route: "@common.Post('dig')",
+      param: '@common.Body(new common.ValidationPipe()) dto: DigDto',
+    },
+    // Not a handler only the framework calls.
+    { controller: '' },
+    { route: '' },
+    { more: "retry(body: DigDto) { return this.dig(body); }" },
+    { more: "retry(body: DigDto, action: string) { return this[action](body); }" },
+    { more: "retry(body: DigDto) { const self = this; return self['di' + 'g'](body); }" },
+    { more: "retry(body: DigDto) { return this['dig'](body); }" },
+    // The object is written, handed on or read by a runtime name before the command.
+    { body: 'dto.domain = other; exec(`dig +short ${dto.domain} A`);' },
+    { body: 'dto = other; exec(`dig +short ${dto.domain} A`);' },
+    { body: 'fill(dto); exec(`dig +short ${dto.domain} A`);' },
+    { body: 'const alias = dto; alias.domain = other; exec(`dig +short ${dto.domain} A`);' },
+    { body: 'Object.assign(dto, other); exec(`dig +short ${dto.domain} A`);' },
+    { body: 'exec(`dig +short ${dto[key]} A`);' },
+    { body: 'exec(`dig +short ${dto.other} A`);' },
+    { body: 'exec(`dig +short ${dto.domain.trim()} A`);' },
+    { body: "const { domain = other } = dto; exec(`dig +short ${domain} A`);" },
+    { body: 'let { domain } = dto; domain = other; exec(`dig +short ${domain} A`);' },
+    // The text is read: a value after an allowed `sudo` is a program.
+    { field: "@IsIn(['sudo', 'ls']) domain!: string;", body: 'exec(`${dto.domain} ${dto.other}`);' },
+  ].map((parts) => ({ code: dtoHandler(parts), filename: TS, errors: error })),
+});
