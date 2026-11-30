@@ -145,16 +145,32 @@ function declaredBefore(p: Parsed, expression: Node, at: number): boolean {
 
 const LOGICAL_ASSIGNMENTS = new Set(['&&=', '||=', '??=']);
 
+/** Whether the node is a direct `eval(...)` call or a `with`: code that can assign a name without a write the scope analysis sees. */
+function hidesWrites(node: Node): boolean {
+  return node.type === 'WithStatement' || (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval');
+}
+
 /**
  * Whether the leaf is a plain local name whose value never changes after its
  * declaration: nothing in the file assigns it again. Reading it once before a
  * loop gives what every pass of the loop would read. A property chain is never
  * stable: the loop body, or anything it calls, may change the property.
+ *
+ * Only writes the scope analysis can see are counted, so a name is not stable
+ * where a write can hide from it: anywhere in a file that holds a direct
+ * `eval` call or a `with` (inside the loop, or in a function the loop calls),
+ * for `arguments` itself, and for a parameter of a function that mentions
+ * `arguments`, since `arguments[0] = x` assigns the first parameter.
  */
 function isStableName(p: Parsed, leaf: Node): boolean {
-  if (leaf.type !== 'Identifier') return false;
+  if (leaf.type !== 'Identifier' || leaf.name === 'arguments') return false;
   const variable = p.references.get(leaf)?.resolved;
-  return variable !== null && variable !== undefined && variable.references.every((r) => !r.isWrite() || r.init === true);
+  if (variable === null || variable === undefined) return false;
+  if (!variable.references.every((r) => !r.isWrite() || r.init === true)) return false;
+  if (p.nodes.some(hidesWrites)) return false;
+  if (!variable.defs.some((d) => d.type === 'Parameter')) return true;
+  const [from, to] = variable.scope.block.range;
+  return !p.nodes.some((n) => n.type === 'Identifier' && n.name === 'arguments' && n.range[0] >= from && n.range[1] <= to);
 }
 
 /**
