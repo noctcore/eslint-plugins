@@ -122,10 +122,15 @@ check that comes after the call.
   `full.startsWith(base + path.sep)` (the base must end in a separator, or `/srv/app-evil` passes
   a test for `/srv/app`), or a `path.relative(base, full)` result refused both when it climbs
   (`rel.startsWith('..')`) and when it is absolute (`path.isAbsolute(rel)`), every refusal on the
-  same result (one binding, or inline `path.relative(...)` calls with the same arguments that read
-  no member and no binding written after its declaration). A test whose result is
-  ignored, one that guards another statement, one in a nested function, and one against `'/'`,
-  `path.sep` or `process.cwd()` (every path is under those) do not count.
+  same result: one binding, or inline `path.relative(...)` calls with the same arguments that
+  cannot differ from one call to the next. They read no member and call nothing, name no binding
+  that may be written in between (a write that can only run after the test, later in the same
+  function, does not count) and no global the file writes, also through `globalThis`, and a name
+  converted on the way (`` `${base}/sub` ``) has to hold a primitive: an object's `toString` may
+  answer differently each time. A test whose result is ignored, one that guards another statement,
+  one in a nested function, and one against a base every path is under (`'/'`, `path.sep`,
+  `process.cwd()`, `path.join()`, or a template, a `+` or a `path.resolve` of such parts only)
+  do not count.
 - A `realpath` call whose result is kept in a `const` and tested for containment against a base
   the renderer cannot write (`const real = fs.realpathSync(full); if (!real.startsWith(BASE + path.sep)) throw ...`):
   that call is how a path is checked against symbolic links, not a use of it. The test has to
