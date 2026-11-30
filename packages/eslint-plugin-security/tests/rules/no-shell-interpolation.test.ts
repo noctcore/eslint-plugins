@@ -1825,6 +1825,7 @@ ruleTester.run('no-shell-interpolation: sh -c args logged where console can be r
     },
     { code: "const tools = { run() { const args = ['-c', 'ls']; console.log(args, this); spawn('sh', args); } };", filename: TS },
     { code: "const os = require('os'); function run() { const args = ['-c', 'ls']; console.log(args); spawn('sh', args); }", filename: TS },
+    { code: "function run() { const args = ['-c', 'ls']; console.log(args); spawn('sh', args); } module.exports = { run };", filename: TS },
   ],
   invalid: [
     ...[
@@ -1838,6 +1839,8 @@ ruleTester.run('no-shell-interpolation: sh -c args logged where console can be r
       'require(name).log = mutate;',
       '(await import(name)).log = mutate;',
       "const load = require; load(name).log = mutate;",
+      "module.require(name).log = mutate;",
+      "createRequire(import.meta.url)(name).log = mutate;",
       "function loose() { this[key].log = mutate; } loose();",
       "const loose = function () { this[key].log = mutate; }; loose();",
       // Text that is not just printed still counts: a key, a module name, code.
@@ -1863,6 +1866,8 @@ const dtoHandler = ({
   param = '@Body(new ValidationPipe()) dto: DigDto',
   body = "const cmd = `dig +short ${dto.domain} A`; spawn('sh', ['-c', cmd]);",
   more = '',
+  pre = '',
+  post = '',
 }: {
   imports?: string;
   field?: string;
@@ -1872,8 +1877,10 @@ const dtoHandler = ({
   param?: string;
   body?: string;
   more?: string;
+  pre?: string;
+  post?: string;
 } = {}): string =>
-  `${imports} const LIST = ['a.example.com']; ${dto(field)} ${controller} export class DnsController { ${route} dig(${param}) { ${body} } ${more} }`;
+  `${imports} const LIST = ['a.example.com']; ${pre} ${dto(field)} ${controller} export class DnsController { ${route} dig(${param}) { ${body} } ${more} } ${post}`;
 
 // A request DTO field that class-validator restricts to literals, under a
 // ValidationPipe the file puts in place.
@@ -1895,6 +1902,10 @@ ruleTester.run('no-shell-interpolation: validated DTO fields', noShellInterpolat
     },
     // Other uses that only read a field.
     { body: 'log(dto.domain.length, dto.other); this.dns.count(dto.domain); exec(`dig +short ${dto.domain} A`);' },
+    // Decorators that only describe the route, a parameter that takes one named value, the class listed in a module.
+    { route: "@HttpCode(200) @Header('Cache-Control', 'none') @UseGuards(AuthGuard) @Post('dig')", imports: "import { Body, Controller, Header, HttpCode, Post, UseGuards, ValidationPipe } from '@nestjs/common'; import { IsIn } from 'class-validator';" },
+    { param: "@Param('zone') zone: string, @Body(new ValidationPipe()) dto: DigDto, @Query('page', ParsePage) page: number", imports: "import { Body, Controller, Param, Post, Query, ValidationPipe } from '@nestjs/common'; import { IsIn } from 'class-validator';" },
+    { post: '@Module({ controllers: [DnsController] }) export class DnsModule {}' },
   ].map((parts) => ({ code: dtoHandler(parts), filename: TS })),
   invalid: [
     // No pipe the file can see, or one with something else beside or after it.
@@ -1943,6 +1954,33 @@ ruleTester.run('no-shell-interpolation: validated DTO fields', noShellInterpolat
       route: "@common.Post('dig')",
       param: '@common.Body(new common.ValidationPipe()) dto: DigDto',
     },
+    // A decorator the rule cannot name may have the method called without the pipes.
+    { route: "@OnEvent('dig') @Post('dig')" },
+    { route: "@Cron('* * * * *') @Post('dig')" },
+    { route: "@Post('dig') @Get('dig')" },
+    { controller: "@Injectable() @Controller('dns')" },
+    { controller: "@Controller('dns') @Controller('dig')" },
+    { dto: (members) => `@Mixin() class DigDto { ${members} }` },
+    // The class the pipe reads must exist when the controller is declared.
+    { dto: () => '', post: "class DigDto { @IsIn(['a.example.com']) domain!: string; }" },
+    // Another parameter that is the request, or the same part of it, is another name for the object.
+    { param: '@Body(new ValidationPipe()) dto: DigDto, @Req() req: Request', body: 'req.body.domain = other; exec(`dig +short ${dto.domain} A`);' },
+    { param: '@Body(new ValidationPipe()) dto: DigDto, @Body() raw: any', body: 'raw.domain = other; exec(`dig +short ${dto.domain} A`);' },
+    { param: '@Body(new ValidationPipe()) dto: DigDto, @Query() query: any' },
+    { param: '@Body(new ValidationPipe()) dto: DigDto, @Param(key) id: string' },
+    { param: '@Body(new ValidationPipe()) dto: DigDto, extra: unknown' },
+    { param: '@Body(new ValidationPipe()) dto: DigDto, ...rest: unknown[]' },
+    { body: 'arguments[0].domain = other; exec(`dig +short ${dto.domain} A`);' },
+    { body: 'arguments[0] = other; exec(`dig +short ${dto.domain} A`);' },
+    // The controller class used some other way, or a member called by a runtime name.
+    { post: 'export function again(k: string, v: DigDto) { return new DnsController()[k](v); }' },
+    { post: 'export function again(v: DigDto) { for (const f of Object.values(DnsController.prototype)) f(v); }' },
+    { post: 'export class Sub extends DnsController { go(k: string, v: DigDto) { return super[k](v); } }' },
+    { post: 'export function again(c: DnsController, v: DigDto) { return act(c, v); }' },
+    { post: 'export const Alias = DnsController;' },
+    { post: 'export function again(c: any, k: string, v: DigDto) { return c[k](v); }' },
+    { post: "export function again(c: any, v: DigDto) { return c['di' + 'g'](v); }" },
+    { post: 'export function again(c: any, k: string, v: DigDto) { return c?.[k]?.(v); }' },
     // Not a handler only the framework calls.
     { controller: '' },
     { route: '' },
@@ -1964,4 +2002,139 @@ ruleTester.run('no-shell-interpolation: validated DTO fields', noShellInterpolat
     // The text is read: a value after an allowed `sudo` is a program.
     { field: "@IsIn(['sudo', 'ls']) domain!: string;", body: 'exec(`${dto.domain} ${dto.other}`);' },
   ].map((parts) => ({ code: dtoHandler(parts), filename: TS, errors: error })),
+});
+
+// A `.then` callback on `Promise.resolve(cmd)` is an exact move only when
+// nothing else can call it or give its parameter another value.
+ruleTester.run('no-shell-interpolation: then callbacks that can be reached again', noShellInterpolationRule, {
+  valid: [
+    ...[
+      "Promise.resolve(cmd).then(async function (c) { spawn('sh', ['-c', c]); });",
+      "Promise.resolve(cmd).then(async (c): Promise<void> => { spawn('sh', ['-c', c]); }); return new Promise((resolve) => resolve(1));",
+      "Promise.resolve(cmd)['then'](async (c) => { spawn('sh', ['-c', c]); });",
+    ].map((body) => ({ code: checkedCmd(body), filename: TS })),
+  ],
+  invalid: [
+    ...[
+      // A named callback can call itself or be handed on.
+      "Promise.resolve(cmd).then(async function next(c) { spawn('sh', ['-c', c]); if (e) next(`dig ${e}`); });",
+      "Promise.resolve(cmd).then(async function next(c) { spawn('sh', ['-c', c]); if (e) next.call(null, `dig ${e}`); });",
+      "Promise.resolve(cmd).then(async function next(c) { spawn('sh', ['-c', c]); later(next); });",
+      "Promise.resolve(cmd).then(async function next(c) { exec(c); });",
+      // `arguments`, another parameter, a second argument to `then`, a generator.
+      "Promise.resolve(cmd).then(async function (c) { arguments[0] = e; spawn('sh', ['-c', c]); });",
+      "Promise.resolve(cmd).then(async (c, extra) => { spawn('sh', ['-c', c]); });",
+      "Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); }, e);",
+      "Promise.resolve(cmd).then(async function* (c) { spawn('sh', ['-c', c]); });",
+      "Promise.resolve(cmd)?.then(async (c) => { spawn('sh', ['-c', c]); });",
+      "Promise.resolve(cmd, e).then(async (c) => { spawn('sh', ['-c', c]); });",
+      // A `Promise` the file changes or can reach some other way.
+      "Promise.resolve = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "globalThis.Promise = Fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "const P = Promise; P.resolve = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "Object.assign(Promise, { resolve: fake }); Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "Promise['resolve'] = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "Reflect.set(holder, 'Promise', Fake); Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "window[key].resolve = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+    ].map((body) => ({
+      code: checkedCmd(body).replace('function run(d: string) {', 'function run(d: string, e: string, key: string) {'),
+      filename: TS,
+      errors: error,
+    })),
+  ],
+});
+
+// A list under two or more keys is read from the literals alone: every
+// object on the way has one use, and every key is written once and plainly.
+ruleTester.run('no-shell-interpolation: sh -c args under several keys', noShellInterpolationRule, {
+  valid: [
+    ...[
+      "const h = { args: ['-c', cmd], o: { args: ['-c', 'ls'] } }; spawn('sh', h.o.args);",
+      "const inner = { args: ['-c', 'ls'] }; const h = { args: ['-c', cmd], o: inner }; spawn('sh', h.o.args);",
+      "const list = ['-c', 'ls']; const h = { args: ['-c', cmd], o: { args: list } }; spawn('sh', h.o.args);",
+      "const h = { a: { b: { args: ['-c', 'ls'] } } }; spawn('sh', h.a.b.args);",
+    ].map((body) => ({ code: builtCmd(body), filename: TS })),
+  ],
+  invalid: [
+    ...[
+      // A write or another use of an object on the way.
+      "const base = { args: ['-c', 'ls'] }; const h = { args: ['-c', cmd], o: base }; base.args[1] = cmd; spawn('sh', h.o.args);",
+      "const base = { args: ['-c', 'ls'] }; const h = { o: base }; base.args[1] = cmd; spawn('sh', h.o.args);",
+      "const base = { args: ['-c', 'ls'] }; const h = { o: base }; base.args = ['-c', cmd]; spawn('sh', h.o.args);",
+      "const base = { args: ['-c', 'ls'] }; const h = { o: base }; fill(base); spawn('sh', h.o.args);",
+      "const inner = { args: ['-c', 'ls'] }; const h = { args: ['-c', cmd], o: inner }; inner.args = h.args; spawn('sh', h.o.args);",
+      "const h = { o: { args: ['-c', 'ls'] } }; h.o.args[1] = cmd; spawn('sh', h.o.args);",
+      "const h = { o: { args: ['-c', 'ls'] } }; const g = h; g.o.args[1] = cmd; spawn('sh', h.o.args);",
+      "const h = { o: { args: ['-c', 'ls'] } }; fill(h.o); spawn('sh', h.o.args);",
+      "const list = ['-c', 'ls']; const h = { o: { args: list } }; list[1] = cmd; spawn('sh', h.o.args);",
+      "const h = { o: more }; spawn('sh', h.o.args);",
+      // A key that something else in the literal may stand for.
+      "const h = { args: ['-c', cmd], o: { args: ['-c', 'ls'], ...more } }; spawn('sh', h.o.args);",
+      "const h = { args: ['-c', cmd], o: { ...more, args: ['-c', 'ls'] } }; spawn('sh', h.o.args);",
+      "const h = { args: ['-c', cmd], o: { args: ['-c', 'ls'] }, ...more }; spawn('sh', h.o.args);",
+      "const h = { args: ['-c', cmd], o: { args: ['-c', 'ls'] }, o: { args: ['-c', cmd] } }; spawn('sh', h.o.args);",
+      "const h = { args: ['-c', cmd], o: { args: ['-c', 'ls'], args: ['-c', cmd] } }; spawn('sh', h.o.args);",
+      "const h = { args: ['-c', cmd], o: { args: ['-c', 'ls'], ['args']: ['-c', cmd] } }; spawn('sh', h.o.args);",
+      "const h = { args: ['-c', cmd], o: { args: ['-c', 'ls'], [d]: ['-c', cmd] } }; spawn('sh', h.o.args);",
+      "const h = { args: ['-c', cmd], o: { args: ['-c', 'ls'], get args() { return ['-c', cmd]; } } }; spawn('sh', h.o.args);",
+      "const h = { o: { args: ['-c', 'ls'] }, o() { return { args: ['-c', cmd] }; } }; spawn('sh', h.o.args);",
+      // One key deep, a write through the list's own name reports as it did.
+      "const list = ['-c', 'ls']; const h = { args: list }; list[1] = cmd; spawn('sh', h.args);",
+    ].map((body) => ({
+      code: builtCmd(body).replace('function run(d: string) {', 'function run(d: string, more: any) {'),
+      filename: TS,
+      errors: error,
+    })),
+  ],
+});
+
+/** A fixed word nested in `depth` conditionals, each with a fixed first branch. */
+const nested = (depth: number, leaf: string): string =>
+  Array.from({ length: depth }).reduce<string>((inner, _, index) => `(f${index} ? 'ls' : ${inner})`, leaf);
+
+// A write that can only run after the call is not what the call runs; a
+// value past the cap is read as it stands; an alias of a runner's parameter.
+ruleTester.run('no-shell-interpolation: later writes, the cap and runner aliases', noShellInterpolationRule, {
+  valid: [
+    ...[
+      "let cmd = 'ps -ax'; exec(cmd); cmd = `cat /proc/${d}/stat`;",
+      "let cmd = 'ps -ax'; exec(cmd); cmd += d;",
+      "let cmd = 'ps -ax'; while (more()) { exec(cmd); } cmd += d;",
+      "let cmd = 'ps -ax'; const first = cmd; cmd += d; exec(first);",
+      "let cmd = 'ps -ax'; try { exec(cmd); } finally { cmd += d; }",
+      `exec(${nested(12, "'pwd'")});`,
+    ].map((body) => ({ code: `function run(d: string, cmd0: string) { ${body} }`, filename: TS })),
+    { code: 'function run(cmd: string, d: string) { exec(cmd); cmd += d; }', filename: TS },
+    { code: "function sh(cmd: string) { let c = cmd; c = 'ls'; return execSync(c); } sh(`git ${x}`);", filename: TS },
+  ],
+  invalid: [
+    // Only the call after the write reports.
+    {
+      code: "function run(d: string) { let cmd = 'ps -ax'; exec(cmd); cmd = 'cat /proc/stat'; cmd += ';cat /proc/' + d; exec(cmd); }",
+      filename: TS,
+      errors: [{ messageId: 'shellInterpolation' as const, column: 113 }],
+    },
+    ...[
+      // A loop holds both, a closure uses the binding, a `var`.
+      "let cmd = 'ps -ax'; for (const p of d) { exec(cmd); cmd += p; }",
+      "let cmd = 'ps -ax'; do { exec(cmd); cmd += d; } while (more());",
+      "let cmd = 'ps -ax'; outer: for (;;) { exec(cmd); for (;;) { cmd += d; continue outer; } }",
+      "let cmd = 'ps -ax'; const go = () => exec(cmd); cmd += d; go();",
+      "let cmd = 'ps -ax'; later(() => { cmd += d; }); exec(cmd); cmd = 'ls';",
+      "let cmd = 'ps -ax'; exec(cmd, () => { cmd += d; });",
+      "var cmd = 'ps -ax'; exec(cmd); cmd += d;",
+      // Past the cap a value that is not fixed text is read as it stands.
+      `exec(${nested(9, '`dig ${d}`')});`,
+      `exec(${nested(14, '`dig ${d}`')});`,
+      `exec(${nested(12, 'd')});`,
+    ].map((body) => ({ code: `function run(d: string) { ${body} }`, filename: TS, errors: error })),
+    // A `const` alias of the parameter inside a local runner.
+    { code: 'function sh(cmd: string) { const c = cmd; return execSync(c); } sh(`git ${x}`);', filename: TS, errors: error },
+    { code: 'function sh(cmd: string) { const c = [cmd]; return execSync(c[0]); } sh(`git ${x}`);', filename: TS, errors: error },
+    {
+      code: 'function sh(cmd: string) { const c = cmd; return execSync(`sudo ${c}`); } sh(`git ${x}`);',
+      filename: TS,
+      errors: [...error, ...error],
+    },
+  ],
 });
