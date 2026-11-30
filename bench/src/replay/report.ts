@@ -106,7 +106,8 @@ export interface RemovedOutcome {
 
 export interface ScopeChange {
   readonly id: string;
-  readonly from: Scope;
+  /** Null when the baseline holds outcomes for the advisory but no scope: the scope it had cannot be shown. */
+  readonly from: Scope | null;
   readonly to: Scope;
 }
 
@@ -126,18 +127,25 @@ export interface ReplayComparison {
   readonly added: readonly string[];
   readonly removed: readonly string[];
   /**
-   * The removed outcomes that were TP or TN: a detection, or a clean fix, the
-   * ratchet no longer holds. Dropping one is the other way to hide a regression.
+   * The removed outcomes that were ever linted (a side is not null). Dropping
+   * a TP or a TN ends a protection, and dropping an FN or an FP lifts the
+   * rates, so each is the other way to hide a result.
    */
-  readonly removedProtection: readonly RemovedOutcome[];
-  /** Advisories whose manifest scope differs from the recorded one. `in` to `out` takes a case out of the rates. */
+  readonly removedOutcomes: readonly RemovedOutcome[];
+  /**
+   * Advisories whose manifest scope differs from the recorded one, or whose
+   * recorded scope is missing while their outcomes are not. A change to `out`
+   * takes a case out of the rates.
+   */
   readonly scopeChanges: readonly ScopeChange[];
   readonly upToDate: boolean;
 }
 
 /**
  * The outcomes to record: this run's, except that a side this run could not
- * lint keeps its committed value, so a flaky fetch never erases a result.
+ * lint keeps its committed value, so a flaky fetch never erases a result. The
+ * summary is computed from the outcomes written, carried-over ones included,
+ * so the recorded totals never describe a run that linted less.
  */
 export function buildReplayBaseline(
   plugin: string,
@@ -145,19 +153,21 @@ export function buildReplayBaseline(
   committed: ReplayBaseline | null,
 ): ReplayBaseline {
   const outcomes: Record<string, RuleOutcome> = {};
-  for (const result of results) {
+  const written = results.map((result) => {
+    const rules: Record<string, RuleOutcome> = {};
     for (const [rule, outcome] of Object.entries(result.rules)) {
       const id = `${result.id}#${rule}`;
       const previous = committed?.outcomes[id];
-      outcomes[id] = {
+      rules[rule] = outcomes[id] = {
         before: outcome.before ?? previous?.before ?? null,
         after: outcome.after ?? previous?.after ?? null,
       };
     }
-  }
+    return { ...result, rules };
+  });
   const sorted = Object.fromEntries(Object.entries(outcomes).sort(([a], [b]) => a.localeCompare(b)));
   const scopes = Object.fromEntries(results.map((r) => [r.id, r.scope] as const).sort(([a], [b]) => a.localeCompare(b)));
-  return { plugin, outcomes: sorted, scopes, summary: summarize(results) };
+  return { plugin, outcomes: sorted, scopes, summary: summarize(written) };
 }
 
 const WORSE: Readonly<Record<string, Outcome>> = { TP: 'FN', TN: 'FP' };
@@ -185,14 +195,18 @@ export function compareReplay(committed: ReplayBaseline | null, results: readonl
   }
   const added = [...current.keys()].filter((id) => before[id] === undefined);
   const removed = Object.keys(before).filter((id) => !current.has(id));
-  const removedProtection = removed
-    .map((id) => ({ id, before: before[id]?.before ?? null, after: before[id]?.after ?? null }))
-    .filter((o) => o.before === 'TP' || o.after === 'TN');
-  const recordedScopes = committed?.scopes;
+  const linted = (o: RuleOutcome | undefined): boolean => o !== undefined && (o.before !== null || o.after !== null);
+  const removedOutcomes = removed
+    .filter((id) => linted(before[id]))
+    .map((id) => ({ id, before: before[id]?.before ?? null, after: before[id]?.after ?? null }));
+  const recordedScopes = committed?.scopes ?? {};
+  // Advisories the baseline has linted before: one of these without a recorded scope is not a new advisory.
+  const known = new Set(Object.keys(before).filter((id) => linted(before[id])).map((id) => id.slice(0, id.indexOf('#'))));
   const scopeChanges = results.flatMap((r) => {
-    const from = recordedScopes?.[r.id];
-    return from === undefined || from === r.scope ? [] : [{ id: r.id, from, to: r.scope }];
+    const from = recordedScopes[r.id] ?? null;
+    return from === r.scope || (from === null && !known.has(r.id)) ? [] : [{ id: r.id, from, to: r.scope }];
   });
+  const scopesRecorded = results.every((r) => recordedScopes[r.id] !== undefined);
   const changes = regressions.length + improvements.length + added.length + removed.length + scopeChanges.length;
   return {
     regressions,
@@ -200,10 +214,10 @@ export function compareReplay(committed: ReplayBaseline | null, results: readonl
     unavailable,
     added,
     removed,
-    removedProtection,
+    removedOutcomes,
     scopeChanges,
-    // A baseline without scopes cannot show a scope flip, so it is out of date until it records them.
-    upToDate: committed !== null && recordedScopes !== undefined && changes === 0,
+    // A baseline that lacks the scope of any advisory cannot show a flip of it, so it is out of date until it records them all.
+    upToDate: committed !== null && scopesRecorded && changes === 0,
   };
 }
 
@@ -264,12 +278,14 @@ export function gateReplay(results: readonly ReplayResult[], committed: ReplayBa
 /**
  * Manifest edits that take a recorded result out of the ratchet without any
  * outcome getting worse: a dropped advisory or a narrowed `rules` list whose
- * outcome was TP or TN, and a scope flipped from `in` to `out`.
+ * outcome was ever linted, and a scope changed to `out` from `in` or from a
+ * scope the baseline does not record (deleting the recorded scope must not be
+ * a way around the flip).
  */
 function manifestEdits(comparison: ReplayComparison): string[] {
   return [
-    ...comparison.removedProtection.map((o) => `removed ${o.id}: was ${o.before ?? 'n/a'} before, ${o.after ?? 'n/a'} after`),
-    ...comparison.scopeChanges.filter((c) => c.from === 'in' && c.to === 'out').map((c) => `scope ${c.id}: in -> out`),
+    ...comparison.removedOutcomes.map((o) => `removed ${o.id}: was ${o.before ?? 'n/a'} before, ${o.after ?? 'n/a'} after`),
+    ...comparison.scopeChanges.filter((c) => c.to === 'out').map((c) => `scope ${c.id}: ${c.from ?? 'not recorded'} -> out`),
   ];
 }
 
@@ -292,7 +308,7 @@ export interface ReplayVerdict {
 /**
  * The outcome of a run: what to print, whether to exit 1, whether to write the
  * baseline. Anything the run could not tell counts against it, never for it,
- * and so does a manifest edit that drops a recorded TP or TN or moves a case
+ * and so does a manifest edit that drops a recorded outcome or moves a case
  * out of scope: `--update` records those only with `--allow-regressions`.
  * A plain run (no `--check`, no `--update`) reports the same lines and exits 0.
  */
@@ -442,10 +458,10 @@ export function renderReplayMarkdown(
     list('Improvements', comparison.improvements);
     list('Could not be linted this run', comparison.unavailable);
     lines.push(`- New: ${comparison.added.length}`, `- Removed: ${comparison.removed.length}`);
-    lines.push(`- Removed while TP or TN (needs \`--allow-regressions\` to record): ${comparison.removedProtection.length}`);
-    for (const o of comparison.removedProtection) lines.push(`  - \`${o.id}\`: was ${o.before ?? 'n/a'} before, ${o.after ?? 'n/a'} after`);
-    lines.push(`- Scope changes (in to out needs \`--allow-regressions\` to record): ${comparison.scopeChanges.length}`);
-    for (const c of comparison.scopeChanges) lines.push(`  - \`${c.id}\`: ${c.from} -> ${c.to}`);
+    lines.push(`- Removed with a recorded outcome (needs \`--allow-regressions\` to record): ${comparison.removedOutcomes.length}`);
+    for (const o of comparison.removedOutcomes) lines.push(`  - \`${o.id}\`: was ${o.before ?? 'n/a'} before, ${o.after ?? 'n/a'} after`);
+    lines.push(`- Scope changes (a change to out needs \`--allow-regressions\` to record): ${comparison.scopeChanges.length}`);
+    for (const c of comparison.scopeChanges) lines.push(`  - \`${c.id}\`: ${c.from ?? 'not recorded'} -> ${c.to}`);
     lines.push(`- Baseline up to date: ${comparison.upToDate ? 'yes' : 'no'}`);
   }
   if (gate !== null) {

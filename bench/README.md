@@ -287,13 +287,20 @@ rule, because "near the fix" needs both versions of every file.
 Editing the manifest is the other way to lose a result without any outcome getting worse, so `--update` refuses
 these too without `--allow-regressions`, and `--check` fails on them:
 
-- **a recorded TP or TN that the manifest no longer produces**: the advisory was dropped (or moved to
-  `excluded`), or its `rules` were narrowed away from the rule;
-- **a scope flipped from `in` to `out`**, which takes the case out of the rates whatever its outcome.
+- **a recorded outcome that the manifest no longer produces**: the advisory was dropped (or moved to
+  `excluded`), or its `rules` were narrowed away from the rule. Dropping a TP or a TN ends a protection; dropping
+  an FN or an FP lifts the rates. Only an outcome that was never linted (both sides empty) may go freely;
+- **a scope changed to `out`**, which takes the case out of the rates whatever its outcome. That holds from `in`
+  and also when the baseline has outcomes for the advisory but no recorded scope, so deleting a `scopes` entry
+  (or the whole map) is not a way around it.
 
-Dropping an outcome that was neither TP nor TN, and moving a case from `out` to `in`, only make the baseline out
-of date. The report lists every removed outcome and scope change. The replay is not part of `bun run bench --check`: it needs the network
-and third-party hosts, and a pull request check must not fail because a repository moved. So a rule change that
+Moving a case from `out` to `in` only makes the baseline out of date, and so does a baseline that lacks the scope
+of any advisory. The report lists every removed outcome and scope change.
+
+When `--update` runs while a download or two failed, the carried-over outcomes are written and the recorded
+`summary` is computed from what was written, not from the run that linted less.
+
+The replay is not part of `bun run bench --check`: it needs the network and third-party hosts, and a pull request check must not fail because a repository moved. So a rule change that
 loses a replayed advisory surfaces in the next nightly run rather than on the PR; run `bun run bench:replay`
 locally when changing a rule's sink or source model.
 
