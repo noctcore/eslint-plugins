@@ -742,9 +742,10 @@ const reachChecked = new WeakMap<object, boolean>();
  * True when the file can reach a global without naming it, so a name built
  * from split text would do: it names the global object (`globalThis`,
  * `global`, `window`, `self`, a `this` outside every function or in a plain
- * function), runs text as code (`eval`, `Function`), or loads a module by a
- * name that is not a string literal (`require(name)`, `import(name)`,
- * `createRequire`, `module` used for anything but `module.exports`).
+ * function, the `constructor` member of any value), runs text as code
+ * (`eval`, `Function`), or loads a module by a name that is not a string
+ * literal (`require(name)`, `import(name)`, `createRequire`, `module` used
+ * for anything but `module.exports`).
  */
 function reachesGlobals(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
   const known = reachChecked.get(sourceCode.ast);
@@ -773,6 +774,14 @@ function reachesGlobals(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
       );
     }) ||
     sourceCode.ast.tokens.some((token) => {
+      if (
+        (token.type === 'Identifier' && token.value === 'constructor') ||
+        (token.type === 'String' && token.value.slice(1, -1) === 'constructor')
+      ) {
+        // `value.constructor` is the global that built the value.
+        const key = sourceCode.getNodeByRangeIndex(token.range[0]);
+        return key?.parent?.type === AST_NODE_TYPES.MemberExpression && key.parent.property === key;
+      }
       if (token.type !== 'Keyword' || (token.value !== 'this' && token.value !== 'import')) {
         return false;
       }
@@ -788,13 +797,19 @@ function reachesGlobals(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
 
 const promiseChecked = new WeakMap<object, boolean>();
 
+/** Names that lead from a value to the prototype it shares with every promise. */
+const PROTOTYPE_NAMES: ReadonlySet<string> = new Set(['prototype', '__proto__', 'getPrototypeOf', 'setPrototypeOf']);
+
 /**
  * True when the file leaves the global `Promise` as it is: every use of the
- * name reads one of its members by a fixed name (`Promise.resolve(x)`,
- * `Promise.all`), builds one (`new Promise(...)`) or is a type, and the file
- * cannot reach it some other way (see {@link reachesGlobals}). A write
- * (`Promise.resolve = f`), an alias (`const P = Promise`), the name as a key
- * (`globalThis.Promise = Fake`) or as text is not that.
+ * name calls one of its members by a fixed name (`Promise.resolve(x)`,
+ * `Promise.all(list)`), builds one (`new Promise(...)`) or is a type, and the
+ * file cannot reach it some other way (see {@link reachesGlobals}). A write
+ * (`Promise.resolve = f`, `Promise.prototype.then = f`), a member handed on
+ * (`patch(Promise.prototype)`), an alias (`const P = Promise`), the name as a
+ * key (`globalThis.Promise = Fake`) or as text is not that, and neither is a
+ * file that names a way to a prototype at all (`prototype`, `__proto__`,
+ * `getPrototypeOf`, `setPrototypeOf`): a promise's own prototype holds `then`.
  */
 function promiseUntouched(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
   const known = promiseChecked.get(sourceCode.ast);
@@ -804,11 +819,15 @@ function promiseUntouched(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
   const read = new Set<number>();
   for (const reference of globalReferences('Promise', sourceCode)) {
     const use = reference.identifier.parent;
+    // `Promise.resolve(x)`: a member read by a fixed name and called right
+    // there. A member read any other way (`Promise.prototype.then = f`,
+    // `patch(Promise.resolve)`) may be written or handed on.
     const member =
       use?.type === AST_NODE_TYPES.MemberExpression &&
       use.object === reference.identifier &&
       !use.computed &&
-      !isWriteTarget(use);
+      use.parent.type === AST_NODE_TYPES.CallExpression &&
+      use.parent.callee === use;
     const built = use?.type === AST_NODE_TYPES.NewExpression && use.callee === reference.identifier;
     const typed = use?.type === AST_NODE_TYPES.TSTypeReference;
     if (member || built || typed) {
@@ -819,9 +838,12 @@ function promiseUntouched(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
     !reachesGlobals(sourceCode) &&
     sourceCode.ast.tokens.every((token) => {
       if (token.type === 'Identifier') {
-        return token.value !== 'Promise' || read.has(token.range[0]);
+        return !PROTOTYPE_NAMES.has(token.value) && (token.value !== 'Promise' || read.has(token.range[0]));
       }
-      return (token.type !== 'String' && token.type !== 'Template') || !token.value.includes('Promise');
+      return (
+        (token.type !== 'String' && token.type !== 'Template') ||
+        !['Promise', ...PROTOTYPE_NAMES].some((name) => token.value.includes(name))
+      );
     });
   promiseChecked.set(sourceCode.ast, result);
   return result;
@@ -1067,6 +1089,17 @@ function chainPath(node: TSESTree.Node): string[] | null {
   return path;
 }
 
+/** True when a binding is a `const` whose initializer is an object literal. */
+function holdsObjectLiteral(identifier: TSESTree.Identifier, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+  const def = ASTUtils.findVariable(sourceCode.getScope(identifier), identifier)?.defs[0];
+  return (
+    def?.type === 'Variable' &&
+    def.parent.kind === 'const' &&
+    def.node.init !== null &&
+    unwrapTypeWrappers(def.node.init).type === AST_NODE_TYPES.ObjectExpression
+  );
+}
+
 /**
  * Every array literal an args list can be, or (as in `const args = ['-c',
  * cmd]`) hold, with the elements the runner can see: one, or one for each
@@ -1154,10 +1187,22 @@ function argsArrays(
       return under;
     }
   }
+  // A key on the way that is not a fixed name (`h[k].args`, `h[1].args`) can
+  // pick any object under a literal the binding holds: the list is unreadable.
+  const whole = last === undefined ? null : unwrapTypeWrappers(last);
+  const member = whole?.type === AST_NODE_TYPES.ChainExpression ? unwrapTypeWrappers(whole.expression) : whole;
+  const deep =
+    member?.type === AST_NODE_TYPES.MemberExpression &&
+    chainRoot(member.object) !== null &&
+    chainRoot(member.object) !== unwrapTypeWrappers(member.object);
+  if (root !== null && path === null && deep && holdsObjectLiteral(root, sourceCode)) {
+    return [UNREADABLE_ARGS];
+  }
   // One key deep, or an object the rule cannot read as literals: the list
-  // is looked up under the last key of the object written to the binding.
-  const key = path?.at(-1);
-  const top = path === null || key === undefined ? path : [key];
+  // is looked up under the last key of the chain in the object written to
+  // the binding, whatever the keys before it are.
+  const key = member?.type === AST_NODE_TYPES.MemberExpression ? memberKey(member) : null;
+  const top = last === root ? [] : key === null ? null : [key];
   let found: TSESTree.ArrayExpression | null = null;
   let unknown = false;
   for (const reference of variable?.references ?? []) {

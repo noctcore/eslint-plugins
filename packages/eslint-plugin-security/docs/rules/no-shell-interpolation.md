@@ -51,7 +51,8 @@ Precision is the whole point — this rule fires **only** on the genuinely dange
   each key must be written once in its literal as a plain property. Any other use of such an
   object (a write under it, an alias, a call that gets it), a spread, a computed key, a getter, a
   setter, a method or a second property of the same name beside the key makes the list unknown,
-  and the call is reported. A spread of such an
+  and the call is reported. So does a key on the way that is not a fixed name (`h[k].args`,
+  `h[1].args`) when the binding holds an object literal. A spread of such an
   array is read in place (`spawn('sh', [...args])`). A spread the rule cannot read may hold
   options, so the words after it are still read (`[...flags, '-c', cmd]`); when the command of a
   POSIX shell would be the first value of such a spread (`['-c', ...rest]`) nothing is read. A
@@ -66,7 +67,7 @@ Precision is the whole point — this rule fires **only** on the genuinely dange
   `Reflect.set(globalThis, 'console', f)` or `require('node:console')`; or can reach it without
   naming it, so that a name built from split text would do, as in
   `globalThis['con' + 'sole']`: the file names `globalThis`, `global`, `window`, `self`, `eval`,
-  `Function` or `createRequire`, uses `this` outside every function or in a plain function, uses
+  `Function` or `createRequire`, reads the `constructor` member of any value, uses `this` outside every function or in a plain function, uses
   `module` for anything but `module.exports`, or loads a module whose name is not a string
   literal with `require(name)` or `import(name)`), `JSON.stringify` with no replacer, a plain template (not a tagged one, whose tag gets
   the array), `+` or `String(args)` use, and a spread into a new array literal. Fixed
@@ -111,9 +112,10 @@ runner) is read the same way. Its text may be written at the call or reach it:
   function expression without a name, written in place as the only argument of `.then`, not a
   generator, with exactly that one plain parameter, which it never writes, and (unless it is an
   arrow) no mention of `arguments`; and the file leaves the global `Promise` as it is (every use
-  of the name reads a member by a fixed name, is `new Promise(...)` or is a type, no string
-  mentions it, and the file cannot reach globals some other way, as described for `console`
-  above). A `.then` callback that fails one of these is a looser move. Its runtime parts can be
+  of the name calls a member by a fixed name, as in `Promise.all(list)`, is `new Promise(...)` or
+  is a type; no string mentions it; the file names no way to a prototype, so no `prototype`,
+  `__proto__`, `getPrototypeOf` or `setPrototypeOf`; and it cannot reach globals some other way,
+  as described for `console` above). A `.then` callback that fails one of these is a looser move. Its runtime parts can be
   proven (see below) where the call is, or where the text was built when nothing is read after the command
   (no joined args array, no rest of a `cmd.exe` line): a string does not change after it is built,
   so `const cmd = ...` built after a check stays checked inside a later callback;
@@ -338,7 +340,7 @@ the rule can read:
 
 - a field of a NestJS request DTO that `class-validator` restricts to literals: `dto.field`, or
   `field` from `const { field } = dto`, where the DTO class is declared in the file (no
-  superclass, no decorator, never reassigned, declared before the controller) and declares the field once with `@IsIn([...])` holding only
+  superclass, no decorator, declared before the controller, named nowhere else but in types) and declares the field once with `@IsIn([...])` holding only
   string literals and no options, next to nothing but `@IsString()`, `@IsNotEmpty()` or
   `@IsDefined()` without arguments (`@ValidateIf`, `@IsOptional`, `each` and `groups` let other
   values through). The parameter must be a plain one that is never written and whose every use
@@ -353,12 +355,12 @@ the rule can read:
   otherwise only `@HttpCode`, `@Header`, `@Version`, `@UseGuards` or `@UsePipes`, in a class
   declaration with one `@Controller` and otherwise only `@UseGuards` or `@UsePipes`: any other
   decorator (`@OnEvent`, `@Cron`) may have the method called without the pipes. Nothing else in
-  the file may name the method, call a member picked by a runtime name on any object (`c[k](v)`),
+  the file may name the method, read a member by a runtime name on any object (`c[k]`),
   use `this` other than to read a member by a fixed name, or use the controller class other than
-  in a module's `controllers: [...]` (no `new`, `extends`, type or alias), and the handler must
+  in the `controllers: [...]` of a `@Module({...})` decorator from `@nestjs/common` (no `new`, `extends`, type or alias), and the handler must
   not mention `arguments`, so only the framework calls it. Without `transform` the pipe hands the
   handler the request's own object, so every other parameter of the handler must take one named
-  value of the request (`@Param('id')`, `@Query('page')`, `@Body('note')`, `@Headers('x')`);
+  value of the request by a key that is not empty (`@Param('id')`, `@Query('page')`, `@Body('note')`, `@Headers('x')`);
   `@Req()` or a second `@Body()` would be another name for the checked object and keeps the
   report. Every decorator and `ValidationPipe`
   must be bound by an import of `class-validator` or `@nestjs/common` (a namespace import counts
