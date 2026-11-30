@@ -43,9 +43,15 @@ Precision is the whole point — this rule fires **only** on the genuinely dange
   `cmd` / `cmd.exe` with `/c` or `/k`, and `powershell` / `pwsh` with `-Command` (cut short down
   to `-c`, with `-` or `/`, in any case) or `-CommandWithArgs` / `-cwa`. A Windows program is
   also matched by the last part of a backslash path (`C:\Windows\System32\cmd.exe`). The args
-  may be an inline array or a binding that holds one (`const args = ['-c', cmd]`), also under the
-  fixed keys of an object (`holder.args`, `h.o.args`), and each branch of a `?:`, `||`, `&&` or
-  `??` is a list of its own (`const args = fast ? ['-c', a] : ['-c', b]`). A spread of such an
+  may be an inline array or a binding that holds one (`const args = ['-c', cmd]`), also under a
+  fixed key of an object (`holder.args`), and each branch of a `?:`, `||`, `&&` or `??` is a list
+  of its own (`const args = fast ? ['-c', a] : ['-c', b]`). Under two or more keys (`h.o.args`)
+  the list is read from the literals alone: each object on the way must be an object literal,
+  written in place or held in a `const` whose only uses are its declaration and this read, and
+  each key must be written once in its literal as a plain property. Any other use of such an
+  object (a write under it, an alias, a call that gets it), a spread, a computed key, a getter, a
+  setter, a method or a second property of the same name beside the key makes the list unknown,
+  and the call is reported. A spread of such an
   array is read in place (`spawn('sh', [...args])`). A spread the rule cannot read may hold
   options, so the words after it are still read (`[...flags, '-c', cmd]`); when the command of a
   POSIX shell would be the first value of such a spread (`['-c', ...rest]`) nothing is read. A
@@ -59,9 +65,10 @@ Precision is the whole point — this rule fires **only** on the genuinely dange
   string or template other than one a `console` call just prints, such as
   `Reflect.set(globalThis, 'console', f)` or `require('node:console')`; or can reach it without
   naming it, so that a name built from split text would do, as in
-  `globalThis['con' + 'sole']`: the file names `globalThis`, `global`, `window`, `self`, `eval`
-  or `Function`, uses `this` outside every function or in a plain function, or loads a module
-  whose name is not a string literal with `require(name)` or `import(name)`), `JSON.stringify` with no replacer, a plain template (not a tagged one, whose tag gets
+  `globalThis['con' + 'sole']`: the file names `globalThis`, `global`, `window`, `self`, `eval`,
+  `Function` or `createRequire`, uses `this` outside every function or in a plain function, uses
+  `module` for anything but `module.exports`, or loads a module whose name is not a string
+  literal with `require(name)` or `import(name)`), `JSON.stringify` with no replacer, a plain template (not a tagged one, whose tag gets
   the array), `+` or `String(args)` use, and a spread into a new array literal. Fixed
   text added with `push` is read after the elements; fixed text added with `unshift` or `splice`
   keeps the command known only when every element is fixed text too. The element the shell runs is checked like an `exec` command when it is built from
@@ -98,9 +105,16 @@ runner) is read the same way. Its text may be written at the call or reach it:
 
 - along an exact move: a `const`, a holder (`holder.value`), an element (`items[0]`),
   destructuring, a local function that returns its parameter, a callback
-  (`[cmd].forEach((c) => exec(c))`), or the first parameter of a callback handed to `.then` on
-  `Promise.resolve(cmd)` when the callback never writes it. Its runtime parts can be proven (see
-  below) where the call is, or where the text was built when nothing is read after the command
+  (`[cmd].forEach((c) => exec(c))`), or the parameter of a callback handed to `.then` on
+  `Promise.resolve(cmd)`. That last move is exact, also for an `async` callback, only when nothing
+  else can call the callback or give its parameter another value: the callback is an arrow or a
+  function expression without a name, written in place as the only argument of `.then`, not a
+  generator, with exactly that one plain parameter, which it never writes, and (unless it is an
+  arrow) no mention of `arguments`; and the file leaves the global `Promise` as it is (every use
+  of the name reads a member by a fixed name, is `new Promise(...)` or is a type, no string
+  mentions it, and the file cannot reach globals some other way, as described for `console`
+  above). A `.then` callback that fails one of these is a looser move. Its runtime parts can be
+  proven (see below) where the call is, or where the text was built when nothing is read after the command
   (no joined args array, no rest of a `cmd.exe` line): a string does not change after it is built,
   so `const cmd = ...` built after a check stays checked inside a later callback;
 - along a looser move (a `let` written once in a branch, a holder the rule cannot show to be
@@ -108,15 +122,23 @@ runner) is read the same way. Its text may be written at the call or reach it:
 - in each branch of a `?:`, `||`, `&&` or `??` (`exec(isWin ? winCmd : cmd)`);
 - in each value given to a `let`, a `var` or a parameter that is written more than once
   (`let cmd = 'git log'; if (author) cmd += ` --author=${author}`;`). Every value written
-  anywhere is read at every call that runs the binding, whatever the order. A runtime part there
+  anywhere is read at every call that runs the binding, whatever the order, with one exception:
+  a write that can only run after the call has read the binding is not counted. That is a write
+  later in the text to a `let`, a `const` or a parameter (not a `var`) that only the function
+  declaring it uses, so no closure reads or writes it, with no loop around both the read and the
+  write (`let cmd = 'ps'; exec(cmd); cmd = `cat ${file}`;` reports nothing for the first call).
+  A binding a callback also uses, or a write in the same loop, is read at every call. A runtime part there
   must be proven where it is written, not at the call: the binding may be written again before
   the call runs, in a loop for one. Text added with `+=`, or built from the binding itself
   (`cmd = `${cmd} ${x}``), follows text the rule does not know at that point, so a value in it is
   proven only by a literal allowlist or a constant. A `let` that keeps its first value is read
   like a `const`.
 
+Past eight branches or bindings a value is not followed further: unless every branch left is
+written as fixed text, it is read as it stands, which reports unless the value is proven itself.
+
 A command the rule cannot read as built text is not reported: a parameter (`exec(cmd)`), the
-result of a call, a property written piece by piece (`opts.cmd += x`).
+result of a call, a property written piece by piece (`opts.cmd += x`), a sequence expression.
 
 ```ts bad
 function leases(file: string) {
@@ -139,7 +161,8 @@ A function in the file that hands its parameter to a shell is a runner itself, a
 is checked like `exec`: a function declaration that is never reassigned, or a `const` bound to an
 arrow or a function expression, with a plain parameter that is never written and is the whole
 command of a runner call in its body (`(cmd) => exec(cmd)`, also inside a nested function such as
-a `new Promise` callback) or a word of it that runs as a program
+a `new Promise` callback, and through an exact move such as `const c = cmd; exec(c)`) or a word
+of it that runs as a program
 (`` exec(`powershell.exe -Command "${cmd}"`) ``, `` exec(`${tool} --version`) ``). A parameter
 the function proves as a program name before the call (a literal allowlist) is not one. The
 runner call in the body is reported as before; so is each call that passes text built from
@@ -315,7 +338,7 @@ the rule can read:
 
 - a field of a NestJS request DTO that `class-validator` restricts to literals: `dto.field`, or
   `field` from `const { field } = dto`, where the DTO class is declared in the file (no
-  superclass, never reassigned) and declares the field once with `@IsIn([...])` holding only
+  superclass, no decorator, never reassigned, declared before the controller) and declares the field once with `@IsIn([...])` holding only
   string literals and no options, next to nothing but `@IsString()`, `@IsNotEmpty()` or
   `@IsDefined()` without arguments (`@ValidateIf`, `@IsOptional`, `each` and `groups` let other
   values through). The parameter must be a plain one that is never written and whose every use
@@ -326,9 +349,18 @@ the rule can read:
   pipe must have no options or only literal `whitelist`, `forbidNonWhitelisted`, `transform`,
   `disableErrorMessages`, `errorHttpStatusCode`, `stopAtFirstError`, `dismissDefaultMessages` or
   `enableDebugMessages` (`groups`, `skipMissingProperties`, `expectedType` and any other option
-  cancel it). The method must have a route decorator (`@Get`, `@Post` ...) in a class with
-  `@Controller`, and nothing else in the file may name it or use `this` other than to read a
-  member by a fixed name, so only the framework calls it. Every decorator and `ValidationPipe`
+  cancel it). The method must have exactly one route decorator (`@Get`, `@Post` ...) and
+  otherwise only `@HttpCode`, `@Header`, `@Version`, `@UseGuards` or `@UsePipes`, in a class
+  declaration with one `@Controller` and otherwise only `@UseGuards` or `@UsePipes`: any other
+  decorator (`@OnEvent`, `@Cron`) may have the method called without the pipes. Nothing else in
+  the file may name the method, call a member picked by a runtime name on any object (`c[k](v)`),
+  use `this` other than to read a member by a fixed name, or use the controller class other than
+  in a module's `controllers: [...]` (no `new`, `extends`, type or alias), and the handler must
+  not mention `arguments`, so only the framework calls it. Without `transform` the pipe hands the
+  handler the request's own object, so every other parameter of the handler must take one named
+  value of the request (`@Param('id')`, `@Query('page')`, `@Body('note')`, `@Headers('x')`);
+  `@Req()` or a second `@Body()` would be another name for the checked object and keeps the
+  report. Every decorator and `ValidationPipe`
   must be bound by an import of `class-validator` or `@nestjs/common` (a namespace import counts
   when it is only used to read its members). The field is then read as each literal it can hold,
   like a value checked against a list.

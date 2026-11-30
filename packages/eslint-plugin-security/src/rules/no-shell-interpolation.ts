@@ -626,8 +626,8 @@ function isGlobalName(node: TSESTree.Node, name: string, sourceCode: Readonly<TS
 
 const consoleChecked = new WeakMap<object, boolean>();
 
-/** Names that hold the global object or run text as code. */
-const GLOBAL_REACH: readonly string[] = ['globalThis', 'global', 'window', 'self', 'eval', 'Function'];
+/** Names that hold the global object, run text as code or load a module by a runtime name. */
+const GLOBAL_REACH: readonly string[] = ['globalThis', 'global', 'window', 'self', 'eval', 'Function', 'createRequire'];
 
 /** True for a `this` that can be the global object: outside every function, or in a plain function. */
 function isLooseThis(node: TSESTree.Node): boolean {
@@ -694,23 +694,14 @@ function isPrintedText(node: TSESTree.Node, called: ReadonlySet<number>): boolea
  *    not just printed by a `console` call (`Reflect.set(globalThis,
  *    'console', ...)`, `require('node:console')`);
  *  - the file can reach it without naming it, so a name built from split
- *    text would do (`globalThis['con' + 'sole']`): it names the global object
- *    (`globalThis`, `global`, `window`, `self`, a `this` outside every
- *    function or in a plain function), runs text as code (`eval`,
- *    `Function`), or loads a module whose name is not a string literal
- *    (`require(name)`, `import(name)`).
+ *    text would do (`globalThis['con' + 'sole']`, see {@link reachesGlobals}).
  */
 function consoleMayChange(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
   const known = consoleChecked.get(sourceCode.ast);
   if (known !== undefined) {
     return known;
   }
-  const globalScope = sourceCode.scopeManager?.globalScope;
-  const globalReferences = (name: string): TSESLint.Scope.Reference[] => [
-    ...(globalScope?.through ?? []).filter((reference) => reference.identifier.name === name),
-    ...(globalScope?.set.get(name)?.references ?? []),
-  ];
-  const references = globalReferences('console');
+  const references = globalReferences('console', sourceCode);
   const calledOnly = references.every((reference) => {
     const member = reference.identifier.parent;
     return (
@@ -721,9 +712,48 @@ function consoleMayChange(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
     );
   });
   const called = new Set(references.map((reference) => reference.identifier.range[0]));
-  const reached =
-    GLOBAL_REACH.some((name) => globalReferences(name).length > 0) ||
-    globalReferences('require').some((reference) => {
+  const named = sourceCode.ast.tokens.some((token) => {
+    if (token.type === 'Identifier') {
+      return token.value === 'console' && !called.has(token.range[0]);
+    }
+    if (token.type === 'String' || token.type === 'Template') {
+      const node = token.value.includes('console') ? sourceCode.getNodeByRangeIndex(token.range[0]) : null;
+      return node !== null && !isPrintedText(node, called);
+    }
+    return false;
+  });
+  const result = !calledOnly || named || reachesGlobals(sourceCode);
+  consoleChecked.set(sourceCode.ast, result);
+  return result;
+}
+
+/** The uses of a global name the file does not declare. */
+function globalReferences(name: string, sourceCode: Readonly<TSESLint.SourceCode>): TSESLint.Scope.Reference[] {
+  const globalScope = sourceCode.scopeManager?.globalScope;
+  return [
+    ...(globalScope?.through ?? []).filter((reference) => reference.identifier.name === name),
+    ...(globalScope?.set.get(name)?.references ?? []),
+  ];
+}
+
+const reachChecked = new WeakMap<object, boolean>();
+
+/**
+ * True when the file can reach a global without naming it, so a name built
+ * from split text would do: it names the global object (`globalThis`,
+ * `global`, `window`, `self`, a `this` outside every function or in a plain
+ * function), runs text as code (`eval`, `Function`), or loads a module by a
+ * name that is not a string literal (`require(name)`, `import(name)`,
+ * `createRequire`, `module` used for anything but `module.exports`).
+ */
+function reachesGlobals(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+  const known = reachChecked.get(sourceCode.ast);
+  if (known !== undefined) {
+    return known;
+  }
+  const result =
+    GLOBAL_REACH.some((name) => globalReferences(name, sourceCode).length > 0) ||
+    globalReferences('require', sourceCode).some((reference) => {
       const call = reference.identifier.parent;
       const [module] = call?.type === AST_NODE_TYPES.CallExpression ? call.arguments : [];
       return !(
@@ -733,26 +763,67 @@ function consoleMayChange(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
         module?.type === AST_NODE_TYPES.Literal &&
         typeof module.value === 'string'
       );
+    }) ||
+    globalReferences('module', sourceCode).some((reference) => {
+      const member = reference.identifier.parent;
+      return !(
+        member?.type === AST_NODE_TYPES.MemberExpression &&
+        member.object === reference.identifier &&
+        memberKey(member) === 'exports'
+      );
+    }) ||
+    sourceCode.ast.tokens.some((token) => {
+      if (token.type !== 'Keyword' || (token.value !== 'this' && token.value !== 'import')) {
+        return false;
+      }
+      const node = sourceCode.getNodeByRangeIndex(token.range[0]);
+      if (node?.type === AST_NODE_TYPES.ThisExpression) {
+        return isLooseThis(node);
+      }
+      return node?.type === AST_NODE_TYPES.ImportExpression && node.source.type !== AST_NODE_TYPES.Literal;
     });
-  const named = sourceCode.ast.tokens.some((token) => {
-    if (token.type === 'Identifier') {
-      return token.value === 'console' && !called.has(token.range[0]);
+  reachChecked.set(sourceCode.ast, result);
+  return result;
+}
+
+const promiseChecked = new WeakMap<object, boolean>();
+
+/**
+ * True when the file leaves the global `Promise` as it is: every use of the
+ * name reads one of its members by a fixed name (`Promise.resolve(x)`,
+ * `Promise.all`), builds one (`new Promise(...)`) or is a type, and the file
+ * cannot reach it some other way (see {@link reachesGlobals}). A write
+ * (`Promise.resolve = f`), an alias (`const P = Promise`), the name as a key
+ * (`globalThis.Promise = Fake`) or as text is not that.
+ */
+function promiseUntouched(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+  const known = promiseChecked.get(sourceCode.ast);
+  if (known !== undefined) {
+    return known;
+  }
+  const read = new Set<number>();
+  for (const reference of globalReferences('Promise', sourceCode)) {
+    const use = reference.identifier.parent;
+    const member =
+      use?.type === AST_NODE_TYPES.MemberExpression &&
+      use.object === reference.identifier &&
+      !use.computed &&
+      !isWriteTarget(use);
+    const built = use?.type === AST_NODE_TYPES.NewExpression && use.callee === reference.identifier;
+    const typed = use?.type === AST_NODE_TYPES.TSTypeReference;
+    if (member || built || typed) {
+      read.add(reference.identifier.range[0]);
     }
-    if (token.type === 'String' || token.type === 'Template') {
-      const node = token.value.includes('console') ? sourceCode.getNodeByRangeIndex(token.range[0]) : null;
-      return node !== null && !isPrintedText(node, called);
-    }
-    if (token.type !== 'Keyword' || (token.value !== 'this' && token.value !== 'import')) {
-      return false;
-    }
-    const node = sourceCode.getNodeByRangeIndex(token.range[0]);
-    if (node?.type === AST_NODE_TYPES.ThisExpression) {
-      return isLooseThis(node);
-    }
-    return node?.type === AST_NODE_TYPES.ImportExpression && node.source.type !== AST_NODE_TYPES.Literal;
-  });
-  const result = !calledOnly || reached || named;
-  consoleChecked.set(sourceCode.ast, result);
+  }
+  const result =
+    !reachesGlobals(sourceCode) &&
+    sourceCode.ast.tokens.every((token) => {
+      if (token.type === 'Identifier') {
+        return token.value !== 'Promise' || read.has(token.range[0]);
+      }
+      return (token.type !== 'String' && token.type !== 'Template') || !token.value.includes('Promise');
+    });
+  promiseChecked.set(sourceCode.ast, result);
   return result;
 }
 
@@ -887,10 +958,96 @@ function allFixedWords(
 
 /** An array literal an args list holds, with the elements the runner can see. */
 interface HeldArgs {
-  readonly array: TSESTree.ArrayExpression;
+  /** The literal, or null when the list is known to be there but cannot be read. */
+  readonly array: TSESTree.ArrayExpression | null;
   readonly elements: readonly (TSESTree.Node | null)[];
   /** A binding the list passed through may change before the call. */
   readonly changed: boolean;
+}
+
+/** A list that is there but cannot be read: the command is whatever it holds. */
+const UNREADABLE_ARGS: HeldArgs = { array: null, elements: [], changed: true };
+
+/** The name of a plain property key: `{ args: x }`, `{ 'args': x }`; null when computed. */
+function plainKey(property: TSESTree.Property): string | null {
+  if (property.computed) {
+    return null;
+  }
+  if (property.key.type === AST_NODE_TYPES.Identifier) {
+    return property.key.name;
+  }
+  return property.key.type === AST_NODE_TYPES.Literal ? String(property.key.value) : null;
+}
+
+/**
+ * The lists an object holds under two or more fixed keys (`h.o.args`), read
+ * from the literals alone:
+ *
+ *  - each object on the way is an object literal, written in place or held
+ *    in a `const` whose only uses are its declaration and this read: any
+ *    other use (a write under it, an alias, a call that gets it) may change
+ *    what the path leads to;
+ *  - each key is written once in its literal as a plain property, with no
+ *    spread, computed key, getter, setter or method beside it that could
+ *    stand for it.
+ *
+ * Where that fails past the first object, the list is unreadable (see
+ * {@link UNREADABLE_ARGS}). Null when `node` is not such an object at all, or
+ * the path ends in something that is not a list the rule reads.
+ */
+function argsUnderKeys(
+  node: TSESTree.Node,
+  keys: readonly string[],
+  sourceCode: Readonly<TSESLint.SourceCode>,
+  depth: number,
+): HeldArgs[] | null {
+  const nested = depth > 0;
+  let value = unwrapTypeWrappers(node);
+  let changed = false;
+  if (value.type === AST_NODE_TYPES.Identifier) {
+    const holder = value;
+    const variable = ASTUtils.findVariable(sourceCode.getScope(holder), holder);
+    const def = variable?.defs[0];
+    if (
+      variable === null ||
+      variable.defs.length !== 1 ||
+      def?.type !== 'Variable' ||
+      def.parent.kind !== 'const' ||
+      def.node.id.type !== AST_NODE_TYPES.Identifier ||
+      def.node.init === null
+    ) {
+      return nested ? [UNREADABLE_ARGS] : null;
+    }
+    changed = variable.references.some((reference) => reference.init !== true && reference.identifier !== holder);
+    value = unwrapTypeWrappers(def.node.init);
+  }
+  const [key, ...rest] = keys;
+  if (key === undefined) {
+    const held = argsArrays(value, sourceCode, depth + 1);
+    return held.length === 0 ? null : held.map((list) => (changed ? { ...list, changed: true } : list));
+  }
+  if (value.type !== AST_NODE_TYPES.ObjectExpression) {
+    return nested ? [UNREADABLE_ARGS] : null;
+  }
+  const entries: TSESTree.Property[] = [];
+  for (const property of value.properties) {
+    const name = property.type === AST_NODE_TYPES.Property ? plainKey(property) : null;
+    if (property.type !== AST_NODE_TYPES.Property || name === null) {
+      return [UNREADABLE_ARGS];
+    }
+    if (name === key) {
+      entries.push(property);
+    }
+  }
+  const [entry] = entries;
+  if (entry === undefined) {
+    return nested ? [UNREADABLE_ARGS] : null;
+  }
+  if (entries.length !== 1 || entry.kind !== 'init' || entry.method) {
+    return [UNREADABLE_ARGS];
+  }
+  const held = depth < MAX_CONST_DEPTH ? argsUnderKeys(entry.value, rest, sourceCode, depth + 1) : [UNREADABLE_ARGS];
+  return held === null ? null : held.map((list) => (changed ? { ...list, changed: true } : list));
 }
 
 /** The fixed keys from the root of a member chain down to `node` (`o`, `args` for `h.o.args`), else null. */
@@ -991,6 +1148,16 @@ function argsArrays(
   const root = last === undefined ? null : chainRoot(last);
   const variable = root === null ? null : ASTUtils.findVariable(sourceCode.getScope(root), root);
   const path = last === undefined ? null : chainPath(last);
+  if (root !== null && path !== null && path.length > 1) {
+    const under = argsUnderKeys(root, path, sourceCode, 0);
+    if (under !== null) {
+      return under;
+    }
+  }
+  // One key deep, or an object the rule cannot read as literals: the list
+  // is looked up under the last key of the object written to the binding.
+  const key = path?.at(-1);
+  const top = path === null || key === undefined ? path : [key];
   let found: TSESTree.ArrayExpression | null = null;
   let unknown = false;
   for (const reference of variable?.references ?? []) {
@@ -998,7 +1165,7 @@ function argsArrays(
       continue;
     }
     const write = reference.writeExpr === null || reference.writeExpr === undefined ? null : unwrapTypeWrappers(reference.writeExpr);
-    const array = path === null ? null : writtenArray(write, path);
+    const array = top === null ? null : writtenArray(write, top);
     if (array === null) {
       unknown = true;
       continue;
@@ -1012,10 +1179,7 @@ function argsArrays(
   return found === null || !unknown ? [] : [{ array: found, elements: found.elements, changed: true }];
 }
 
-/**
- * The array a write puts in the binding, or under the keys of `path` in the
- * object it puts there (`o`, `args` for `{ o: { args: [...] } }`).
- */
+/** The array a write puts in the binding, or under the key in `path` of the object it puts there. */
 function writtenArray(write: TSESTree.Node | null, path: readonly string[]): TSESTree.ArrayExpression | null {
   let current = write;
   for (const key of path) {
@@ -1315,18 +1479,72 @@ interface CommandBuild {
 /** Assignments that can put a string in a binding. */
 const STRING_WRITES: ReadonlySet<string> = new Set(['=', '+=', '||=', '&&=', '??=']);
 
+const LOOPS: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.ForStatement,
+  AST_NODE_TYPES.ForInStatement,
+  AST_NODE_TYPES.ForOfStatement,
+  AST_NODE_TYPES.WhileStatement,
+  AST_NODE_TYPES.DoWhileStatement,
+]);
+
+/** The loops around a node, out to the function (or the file) it is in. */
+function loopsAround(node: TSESTree.Node): TSESTree.Node[] {
+  const loops: TSESTree.Node[] = [];
+  for (let current: TSESTree.Node | null | undefined = node.parent; current != null; current = current.parent) {
+    if (
+      current.type === AST_NODE_TYPES.FunctionDeclaration ||
+      current.type === AST_NODE_TYPES.FunctionExpression ||
+      current.type === AST_NODE_TYPES.ArrowFunctionExpression
+    ) {
+      break;
+    }
+    if (LOOPS.has(current.type)) {
+      loops.push(current);
+    }
+  }
+  return loops;
+}
+
 /**
- * The values a binding is given: its initializer and every assignment to it.
- * `before` is the binding itself for `+=`, which keeps the text it held.
+ * True when a write to a binding can only run after `read` has taken its
+ * value, so it cannot be what `read` sees: the binding is a `let`, a `const`
+ * or a parameter (a `var` is hoisted out of its block) that only the
+ * function declaring it uses (no closure reads or writes it, so nothing runs
+ * between two of its statements), the write comes later in the text, and no
+ * loop holds both, so control cannot come back from the write to the read.
+ */
+function writtenOnlyAfter(
+  variable: TSESLint.Scope.Variable,
+  write: TSESTree.Node,
+  read: TSESTree.Node,
+): boolean {
+  const def = variable.defs[0];
+  if (def?.type === 'Variable' && def.parent.kind === 'var') {
+    return false;
+  }
+  const home = variable.scope.variableScope;
+  if (variable.references.some((reference) => reference.from.variableScope !== home)) {
+    return false;
+  }
+  const around = new Set(loopsAround(read));
+  return write.range[0] > read.range[1] && !loopsAround(write).some((loop) => around.has(loop));
+}
+
+/**
+ * The values a binding is given that `read` can see: its initializer and
+ * every assignment to it, but for one that can only run after `read` (see
+ * {@link writtenOnlyAfter}). `before` is the binding itself for `+=`, which
+ * keeps the text it held.
  */
 function writtenValues(
   variable: TSESLint.Scope.Variable,
+  read: TSESTree.Node,
 ): { readonly value: TSESTree.Node; readonly before: TSESTree.Node | null; readonly declared: boolean }[] {
   const values: { value: TSESTree.Node; before: TSESTree.Node | null; declared: boolean }[] = [];
   for (const reference of variable.references) {
     const target = reference.identifier;
     const parent = target.parent;
-    if (!reference.isWrite() || parent === undefined) {
+    if (!reference.isWrite() || parent === undefined || writtenOnlyAfter(variable, target, read)) {
       continue;
     }
     if (parent.type === AST_NODE_TYPES.VariableDeclarator && parent.id === target && parent.init !== null) {
@@ -1342,52 +1560,92 @@ function writtenValues(
   return values;
 }
 
+/** True when a value is fixed text in every branch of the `?:`, `||`, `&&` and `??` it is written with. */
+function isFixedText(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+  const inner = peelStringWrappers(node, sourceCode);
+  if (inner.type === AST_NODE_TYPES.ConditionalExpression) {
+    return isFixedText(inner.consequent, sourceCode) && isFixedText(inner.alternate, sourceCode);
+  }
+  if (inner.type === AST_NODE_TYPES.LogicalExpression) {
+    return isFixedText(inner.left, sourceCode) && isFixedText(inner.right, sourceCode);
+  }
+  return staticWord(inner, sourceCode) !== null;
+}
+
 /**
- * For the first parameter of a callback handed to `.then` on
- * `Promise.resolve(x)` (the global `Promise`), never written in the callback:
+ * For the parameter of a callback handed to `.then` on `Promise.resolve(x)`:
  * `x`. The shared walk follows this move for a proof only when the callback
- * is not `async` and takes one parameter, since an object could be changed
- * through another name meanwhile. Text built from parts is a string, which
- * cannot change, so a command is followed here whatever the callback is.
+ * is not `async`, since an object could be changed through another name
+ * meanwhile. Text built from parts is a string, which cannot change, so a
+ * command is followed here through an `async` callback too, when nothing
+ * else can call the callback or give the parameter another value:
+ *
+ *  - the callback is an arrow or a function expression without a name,
+ *    written in place as the only argument of `.then` (a named one can call
+ *    itself or hand itself on);
+ *  - it is not a generator, takes exactly this one plain parameter, never
+ *    writes it, and (unless it is an arrow) does not mention `arguments`;
+ *  - `Promise` is the global one and the file leaves it as it is (see
+ *    {@link promiseUntouched}).
+ *
+ * `exact` is false when the callback is such a parameter of a `.then`
+ * callback on `Promise.resolve(x)` but one of these does not hold: the value
+ * is then read like any looser move, which only adds reports.
  */
-function resolvedThenValue(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Node | null {
+function resolvedThenValue(
+  node: TSESTree.Node,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): { readonly value: TSESTree.Node; readonly exact: boolean } | null {
   const inner = unwrapTypeWrappers(node);
   const variable =
     inner.type === AST_NODE_TYPES.Identifier ? ASTUtils.findVariable(sourceCode.getScope(inner), inner) : null;
   const def = variable?.defs[0];
-  if (
-    variable === null ||
-    variable.defs.length !== 1 ||
-    def?.type !== 'Parameter' ||
-    variable.references.some((reference) => reference.isWrite())
-  ) {
+  if (variable === null || variable.defs.length !== 1 || def?.type !== 'Parameter') {
     return null;
   }
   const fn = def.node;
   const call = fn.parent;
+  const unwritten = !variable.references.some((reference) => reference.isWrite());
+  const anonymous =
+    fn.type === AST_NODE_TYPES.ArrowFunctionExpression ||
+    (fn.type === AST_NODE_TYPES.FunctionExpression &&
+      fn.id === null &&
+      !sourceCode.getTokens(fn).some((token) => token.type === 'Identifier' && token.value === 'arguments'));
   if (
     (fn.type !== AST_NODE_TYPES.ArrowFunctionExpression && fn.type !== AST_NODE_TYPES.FunctionExpression) ||
-    fn.generator ||
     fn.params[0] !== def.name ||
     call?.type !== AST_NODE_TYPES.CallExpression ||
     call.arguments[0] !== fn ||
     call.callee.type !== AST_NODE_TYPES.MemberExpression ||
-    call.callee.optional ||
     memberKey(call.callee) !== 'then'
   ) {
     return null;
   }
   const resolve = unwrapTypeWrappers(call.callee.object);
   const [value] = resolve.type === AST_NODE_TYPES.CallExpression ? resolve.arguments : [];
-  return resolve.type === AST_NODE_TYPES.CallExpression &&
+  if (
+    resolve.type !== AST_NODE_TYPES.CallExpression ||
+    value === undefined ||
+    value.type === AST_NODE_TYPES.SpreadElement ||
+    resolve.callee.type !== AST_NODE_TYPES.MemberExpression ||
+    memberKey(resolve.callee) !== 'resolve' ||
+    resolve.callee.object.type !== AST_NODE_TYPES.Identifier ||
+    resolve.callee.object.name !== 'Promise'
+  ) {
+    return null;
+  }
+  const exact =
+    unwritten &&
+    anonymous &&
+    !fn.generator &&
+    fn.params.length === 1 &&
+    call.arguments.length === 1 &&
+    !call.callee.optional &&
     resolve.arguments.length === 1 &&
-    value !== undefined &&
-    value.type !== AST_NODE_TYPES.SpreadElement &&
-    resolve.callee.type === AST_NODE_TYPES.MemberExpression &&
-    memberKey(resolve.callee) === 'resolve' &&
-    isGlobalName(resolve.callee.object, 'Promise', sourceCode)
-    ? value
-    : null;
+    !resolve.callee.computed &&
+    isGlobalName(resolve.callee.object, 'Promise', sourceCode) &&
+    promiseUntouched(sourceCode);
+  return { value, exact };
 }
 
 /**
@@ -1403,7 +1661,9 @@ function resolvedThenValue(node: TSESTree.Node, sourceCode: Readonly<TSESLint.So
  *    built from the binding itself, follows text that is not known here.
  *
  * Empty when no runtime part is found: fixed text, or a value the rule cannot
- * read as built text (a parameter, a call).
+ * read as built text (a parameter, a call). Past {@link MAX_CONST_DEPTH}
+ * branches or bindings the value is not followed further and is read as it
+ * stands: a runtime value there that is not proven itself reports.
  */
 function commandBuilds(
   command: TSESTree.Node,
@@ -1418,21 +1678,36 @@ function commandBuilds(
     target: TSESLint.Scope.Variable | null,
     depth: number,
   ): void => {
-    if (depth > MAX_CONST_DEPTH || seen.has(value)) {
+    if (seen.has(value)) {
       return;
     }
     seen.add(value);
+    if (depth > MAX_CONST_DEPTH) {
+      // Past the cap the value is not known: unless every branch of it is
+      // written as fixed text, it is read as it stands, which reports unless
+      // it is proven itself.
+      if (!isFixedText(value, sourceCode)) {
+        builds.push({ node: value, sink, target, before: null });
+      }
+      return;
+    }
     const steps = flowSteps(value, sink, sourceCode);
     const resolved = resolvedThenValue((steps.at(-1) as { node: TSESTree.Node }).node, sourceCode);
-    const exact = [...steps, ...(resolved === null ? [] : flowSteps(resolved, sink, sourceCode))].find((step) =>
-      buildsCommand(step.node, sourceCode),
-    );
+    const exact = [
+      ...steps,
+      ...(resolved?.exact === true ? flowSteps(resolved.value, sink, sourceCode) : []),
+    ].find((step) => buildsCommand(step.node, sourceCode));
     if (exact !== undefined) {
       builds.push({ node: exact.node, sink, target, before: null, builtAt: builtText(exact.node, sourceCode) });
       return;
     }
     const loose = flowSteps(value, sink, sourceCode, 'taint');
-    if (loose.some((step) => buildsCommand(step.node, sourceCode))) {
+    const settled = resolvedThenValue((loose.at(-1) as { node: TSESTree.Node }).node, sourceCode);
+    if (
+      [...loose, ...(settled === null ? [] : flowSteps(settled.value, sink, sourceCode, 'taint'))].some((step) =>
+        buildsCommand(step.node, sourceCode),
+      )
+    ) {
       builds.push({ node: value, sink, target, before: null });
       return;
     }
@@ -1457,7 +1732,7 @@ function commandBuilds(
     ) {
       return;
     }
-    const writes = writtenValues(variable);
+    const writes = writtenValues(variable, last);
     for (const write of writes) {
       if (write.before !== null) {
         if (commandSegments(write.value, sourceCode).some((segment) => typeof segment !== 'string')) {
@@ -1466,7 +1741,7 @@ function commandBuilds(
         continue;
       }
       // A `let` that keeps its first value is read like a `const`.
-      const only = writes.length === 1 && write.declared;
+      const only = write.declared && variable.references.filter((reference) => reference.isWrite()).length === 1;
       visit(write.value, only ? sink : write.value, only ? target : variable, depth + 1);
     }
   };
@@ -1731,13 +2006,16 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
         }
       });
       const found = new Set<number>();
+      // The parameter itself, or a value equal to it along an exact move (`const c = cmd`).
       const mark = (value: TSESTree.Node, sink: TSESTree.Node): void => {
-        const inner = unwrapTypeWrappers(peelStringWrappers(value, sourceCode));
-        const variable =
-          inner.type === AST_NODE_TYPES.Identifier ? ASTUtils.findVariable(sourceCode.getScope(inner), inner) : null;
-        const index = variable === null ? undefined : positions.get(variable);
-        if (index !== undefined && !provenAt(inner, 'command', sink)) {
-          found.add(index);
+        for (const step of flowSteps(peelStringWrappers(value, sourceCode), sink, sourceCode)) {
+          const inner = unwrapTypeWrappers(peelStringWrappers(step.node, sourceCode));
+          const variable =
+            inner.type === AST_NODE_TYPES.Identifier ? ASTUtils.findVariable(sourceCode.getScope(inner), inner) : null;
+          const index = variable === null ? undefined : positions.get(variable);
+          if (index !== undefined && !provenAt(inner, 'command', sink)) {
+            found.add(index);
+          }
         }
       };
       const walk = (node: TSESTree.Node): void => {
