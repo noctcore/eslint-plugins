@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   containmentGuard,
   isContainedBefore,
+  isContainmentTestedResult,
   isExitGuard,
   type PathContainmentContext,
 } from '../src/pathContainment';
@@ -186,5 +187,79 @@ describe('isExitGuard', () => {
     ['a base with no separator', 'if (!full.startsWith(BASE)) return;'],
   ])('rejects %s', (_name, body) => {
     expect(lint(body, exitRule)).toHaveLength(0);
+  });
+});
+
+/** Reports each `realpath(...)` call whose result no containment test reads. */
+const resultRule: Rule.RuleModule = {
+  create(context) {
+    const sourceCode = context.sourceCode as unknown as Readonly<TSESLint.SourceCode>;
+    const { holdsResolved: _unused, ...containment } = containmentFor(sourceCode);
+    return {
+      CallExpression(node) {
+        if (node.callee.type === 'Identifier' && node.callee.name === 'realpath') {
+          if (!isContainmentTestedResult(node as unknown as TSESTree.CallExpression, containment)) {
+            context.report({ node, message: 'untested' });
+          }
+        }
+      },
+    };
+  },
+};
+
+function untested(code: string): number {
+  const linter = new Linter();
+  const messages = linter.verify(code, [
+    {
+      languageOptions: { ecmaVersion: 2022, sourceType: 'module' },
+      plugins: { t: { rules: { result: resultRule } } },
+      rules: { 't/result': 'error' },
+    },
+  ]);
+  expect(messages.filter((message) => message.fatal === true)).toEqual([]);
+  return messages.length;
+}
+
+describe('isContainmentTestedResult', () => {
+  it('accepts a result kept in a const and refused by an exit guard after the call', () => {
+    expect(untested(`function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) return; use(p); }`)).toBe(0);
+    expect(untested(`async function f(p) { const real = await realpath(p); if (!real.startsWith(base + sep)) throw new Error('x'); }`)).toBe(0);
+    expect(
+      untested(
+        `function f(p) { const real = realpath(p); const rel = path.relative(base, real); if (rel.startsWith('..') || path.isAbsolute(rel)) return; use(real); }`,
+      ),
+    ).toBe(0);
+  });
+
+  it('accepts a result whose later read runs only when the test passed', () => {
+    expect(untested(`function f(p) { const real = realpath(p); if (real.startsWith(base + sep)) use(real); }`)).toBe(0);
+    expect(untested(`function f(p) { const real = realpath(p); return real.startsWith(base + sep) ? use(real) : null; }`)).toBe(0);
+    expect(untested(`function f(p) { const real = realpath(p); isInside(base, real) && use(real); }`)).toBe(0);
+  });
+
+  it('rejects a result that is never tested, or tested against nothing', () => {
+    expect(untested(`function f(p) { const real = realpath(p); use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); real.startsWith(base + sep); use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); if (!real.startsWith(base)) return; use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); if (!real.startsWith('/')) return; use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); if (!real.startsWith(input + sep)) return; use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); if (!other.startsWith(base + sep)) return; use(real); }`)).toBe(1);
+  });
+
+  it('rejects a result that is not kept in a const of its own', () => {
+    expect(untested(`function f(p) { if (!realpath(p).startsWith(base + sep)) return; use(p); }`)).toBe(1);
+    expect(untested(`function f(p) { let real = realpath(p); if (!real.startsWith(base + sep)) return; use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const { real } = realpath(p); if (!real.startsWith(base + sep)) return; }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p) + tail; if (!real.startsWith(base + sep)) return; }`)).toBe(1);
+    expect(untested(`function f(p) { use(realpath(p)); }`)).toBe(1);
+  });
+
+  it('rejects a test in another function or before the call', () => {
+    expect(
+      untested(`function f(p) { const real = realpath(p); const check = () => { if (!real.startsWith(base + sep)) return; }; use(real); }`),
+    ).toBe(1);
+    expect(
+      untested(`function g(real) { if (!real.startsWith(base + sep)) return; } function f(p) { const real = realpath(p); use(real); }`),
+    ).toBe(1);
   });
 });

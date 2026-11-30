@@ -47,23 +47,17 @@ const NOT_A_PATH_SINK: ReadonlySet<string> = new Set([
   'writevSync',
 ]);
 
-/** Operations Node only defines on some platforms (`lchmod` exists on macOS alone). */
-const PLATFORM_ONLY: ReadonlySet<string> = new Set(['lchmod']);
+/**
+ * Operations that are not on every Node or platform the suite runs on:
+ * `lchmod` exists on macOS alone, `glob` came with Node 22 and
+ * `mkdtempDisposable` with Node 24. Where they exist they are classified like
+ * any other; where they do not, the table still names them.
+ */
+const NOT_EVERYWHERE: ReadonlySet<string> = new Set(['lchmod', 'glob', 'mkdtempDisposable']);
 
-/** The Node release that added an operation, for the ones newer than the oldest Node the tests may run on. */
-const ADDED_IN: Readonly<Record<string, readonly [major: number, minor: number]>> = {
-  glob: [22, 0],
-};
-
-const [NODE_MAJOR = 0, NODE_MINOR = 0] = process.versions.node.split('.').map(Number);
-
-/** True when this Node on this platform is expected to have the operation. */
+/** True when every Node on every platform is expected to have the operation. */
 function expectedHere(operation: string): boolean {
-  if (PLATFORM_ONLY.has(operation)) {
-    return false;
-  }
-  const added = ADDED_IN[operation];
-  return added === undefined || NODE_MAJOR > added[0] || (NODE_MAJOR === added[0] && NODE_MINOR >= added[1]);
+  return !NOT_EVERYWHERE.has(operation);
 }
 
 function functionNames(module: object): string[] {
@@ -116,6 +110,8 @@ describe('FS_PATH_SINKS', () => {
     expect(fsPathSink('existsSync')?.forms).toEqual(['sync']);
     expect(fsPathSink('watch')?.forms).toEqual(['callback', 'promises']);
     expect(fsPathSink('watchSync')).toBeNull();
+    expect(fsPathSink('mkdtempDisposable')?.forms).toEqual(['promises']);
+    expect(fsPathSink('mkdtempDisposableSync')?.forms).toEqual(['sync']);
   });
 
   it('marks the functions with two path arguments', () => {
