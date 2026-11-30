@@ -104,7 +104,6 @@ export async function fetchOne(
   try {
     // The origin is the fixed raw host; owner, repo, commit and path were validated above. A pinned
     // commit's raw file is served directly, so any redirect is refused before it is followed.
-    // eslint-disable-next-line noctcore-security/no-user-controlled-fetch-url -- rawUrl pins the origin and validates every part
     const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
     // `redirect: 'error'` already rejects; this holds should a fetch implementation ignore it.
     if (response.redirected || (response.url !== '' && new URL(response.url).host !== RAW_HOST)) return fail(`redirected off ${RAW_HOST}`);
