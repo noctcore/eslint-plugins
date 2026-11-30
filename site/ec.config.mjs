@@ -48,8 +48,6 @@ const span = (className, value, extra = {}) => ({
  * while the verdict, the last folder and file name, and the count stay whole
  * (components.css, "frame titles"). The text is unchanged, so screen readers and
  * copy still get the full path, and the title attribute shows it on hover.
- * The code region is labelled with the same title: Expressive Code makes it a
- * focusable region when it scrolls sideways.
  */
 export function splitFrameTitle(title) {
   const parts = title.split(' · ');
@@ -61,7 +59,15 @@ export function splitFrameTitle(title) {
   return { verdict, head, tail, rest };
 }
 
-function pluginFrameTitle() {
+/**
+ * Also hands the code its label, as `data-region-label`. Expressive Code makes
+ * a `<pre>` that scrolls sideways a focusable `role="region"` in the browser,
+ * and takes the role away when the code fits. A `<pre>` with no role may not
+ * carry `aria-label`, and the build cannot know which frames will scroll, so
+ * the label waits in a data attribute and src/lib/aria.ts turns it into
+ * `aria-label` for as long as the role is there.
+ */
+export function pluginFrameTitle() {
   return {
     name: 'noctcore-frame-title',
     hooks: {
@@ -74,7 +80,7 @@ function pluginFrameTitle() {
           const text = codeBlock.props.title;
           if (!text) continue;
           const pre = findElement(renderedBlockAst, (n) => n.tagName === 'pre');
-          if (pre) pre.properties.ariaLabel = `${text}, code`;
+          if (pre) pre.properties.dataRegionLabel = `${text}, code`;
           const title = findElement(renderedBlockAst, (n) => (n.properties?.className ?? []).includes('title'));
           const split = splitFrameTitle(text);
           if (!title || !split) continue;
