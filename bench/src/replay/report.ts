@@ -90,7 +90,25 @@ export interface ReplayBaseline {
   readonly plugin: string;
   /** `<GHSA>#<rule>`: the outcome of each side. */
   readonly outcomes: Readonly<Record<string, RuleOutcome>>;
+  /** `<GHSA>`: the scope the manifest gave the advisory when it was recorded. Absent from a baseline written before scopes were recorded. */
+  readonly scopes?: Readonly<Record<string, Scope>>;
   readonly summary: ReplaySummary;
+}
+
+type Scope = ReplayResult['scope'];
+
+/** A recorded outcome the manifest no longer produces: its advisory was dropped, or its `rules` no longer name the rule. */
+export interface RemovedOutcome {
+  readonly id: string;
+  readonly before: Outcome | null;
+  readonly after: Outcome | null;
+}
+
+export interface ScopeChange {
+  readonly id: string;
+  /** Null when the baseline holds outcomes for the advisory but no scope: the scope it had cannot be shown. */
+  readonly from: Scope | null;
+  readonly to: Scope;
 }
 
 export interface ReplayChange {
@@ -104,16 +122,30 @@ export interface ReplayComparison {
   /** TP to FN (stopped catching a real advisory) or TN to FP (started reporting its fix). */
   readonly regressions: readonly ReplayChange[];
   readonly improvements: readonly ReplayChange[];
-  /** A side recorded in the baseline that could not be linted this run: not a regression, not forgotten. */
+  /** A side recorded in the baseline that could not be linted this run: not a regression, not forgotten, and judged by {@link gateReplay}. */
   readonly unavailable: readonly ReplayChange[];
   readonly added: readonly string[];
   readonly removed: readonly string[];
+  /**
+   * The removed outcomes that were ever linted (a side is not null). Dropping
+   * a TP or a TN ends a protection, and dropping an FN or an FP lifts the
+   * rates, so each is the other way to hide a result.
+   */
+  readonly removedOutcomes: readonly RemovedOutcome[];
+  /**
+   * Advisories whose manifest scope differs from the recorded one, or whose
+   * recorded scope is missing while their outcomes are not. A change to `out`
+   * takes a case out of the rates.
+   */
+  readonly scopeChanges: readonly ScopeChange[];
   readonly upToDate: boolean;
 }
 
 /**
  * The outcomes to record: this run's, except that a side this run could not
- * lint keeps its committed value, so a flaky fetch never erases a result.
+ * lint keeps its committed value, so a flaky fetch never erases a result. The
+ * summary is computed from the outcomes written, carried-over ones included,
+ * so the recorded totals never describe a run that linted less.
  */
 export function buildReplayBaseline(
   plugin: string,
@@ -121,18 +153,21 @@ export function buildReplayBaseline(
   committed: ReplayBaseline | null,
 ): ReplayBaseline {
   const outcomes: Record<string, RuleOutcome> = {};
-  for (const result of results) {
+  const written = results.map((result) => {
+    const rules: Record<string, RuleOutcome> = {};
     for (const [rule, outcome] of Object.entries(result.rules)) {
       const id = `${result.id}#${rule}`;
       const previous = committed?.outcomes[id];
-      outcomes[id] = {
+      rules[rule] = outcomes[id] = {
         before: outcome.before ?? previous?.before ?? null,
         after: outcome.after ?? previous?.after ?? null,
       };
     }
-  }
+    return { ...result, rules };
+  });
   const sorted = Object.fromEntries(Object.entries(outcomes).sort(([a], [b]) => a.localeCompare(b)));
-  return { plugin, outcomes: sorted, summary: summarize(results) };
+  const scopes = Object.fromEntries(results.map((r) => [r.id, r.scope] as const).sort(([a], [b]) => a.localeCompare(b)));
+  return { plugin, outcomes: sorted, scopes, summary: summarize(written) };
 }
 
 const WORSE: Readonly<Record<string, Outcome>> = { TP: 'FN', TN: 'FP' };
@@ -160,14 +195,186 @@ export function compareReplay(committed: ReplayBaseline | null, results: readonl
   }
   const added = [...current.keys()].filter((id) => before[id] === undefined);
   const removed = Object.keys(before).filter((id) => !current.has(id));
+  const linted = (o: RuleOutcome | undefined): boolean => o !== undefined && (o.before !== null || o.after !== null);
+  const removedOutcomes = removed
+    .filter((id) => linted(before[id]))
+    .map((id) => ({ id, before: before[id]?.before ?? null, after: before[id]?.after ?? null }));
+  const recordedScopes = committed?.scopes ?? {};
+  // Advisories the baseline has linted before: one of these without a recorded scope is not a new advisory.
+  const known = new Set(Object.keys(before).filter((id) => linted(before[id])).map((id) => id.slice(0, id.indexOf('#'))));
+  const scopeChanges = results.flatMap((r) => {
+    const from = recordedScopes[r.id] ?? null;
+    return from === r.scope || (from === null && !known.has(r.id)) ? [] : [{ id: r.id, from, to: r.scope }];
+  });
+  const scopesRecorded = results.every((r) => recordedScopes[r.id] !== undefined);
+  const changes = regressions.length + improvements.length + added.length + removed.length + scopeChanges.length;
   return {
     regressions,
     improvements,
     unavailable,
     added,
     removed,
-    upToDate: committed !== null && regressions.length + improvements.length + added.length + removed.length === 0,
+    removedOutcomes,
+    scopeChanges,
+    // A baseline that lacks the scope of any advisory cannot show a flip of it, so it is out of date until it records them all.
+    upToDate: committed !== null && scopesRecorded && changes === 0,
   };
+}
+
+// The gate ----------------------------------------------------------------------
+
+/**
+ * How many advisories a run may fail to fetch and still vouch for the rest:
+ * a flaky download or two, not an outage.
+ */
+export const UNAVAILABLE_TOLERANCE = 2;
+
+export interface ReplayGate {
+  /** Why this run cannot vouch for the baseline. Any one of them fails `--check`. */
+  readonly failures: readonly string[];
+  /** Advisories not linted this run that the tolerance covers: their recorded outcomes stand. */
+  readonly tolerated: readonly string[];
+}
+
+/**
+ * What a run could not tell. An advisory with a side that was not linted has
+ * no outcome, so it can hide a regression; the ratchet only lets that pass
+ * when it is a download or two with a recorded outcome to fall back on.
+ *
+ * - A file that does not parse fails the run, always: the parser and its
+ *   config are this repository's, so a parse error is ours, and one parser
+ *   change can take the outcome of every advisory away at once.
+ * - More than {@link UNAVAILABLE_TOLERANCE} advisories with a file that could
+ *   not be fetched fail the run: that is an outage, and the run linted too
+ *   little to say anything. Advisories in and out of scope count alike, since
+ *   the ratchet holds both.
+ * - An advisory that could not be fetched and has no recorded outcome for a
+ *   side fails the run: nothing has ever vouched for it.
+ */
+export function gateReplay(results: readonly ReplayResult[], committed: ReplayBaseline | null): ReplayGate {
+  const failures: string[] = [];
+  for (const r of results) {
+    for (const p of r.problems) {
+      if (p.kind === 'unparsed') failures.push(`${r.id} ${p.side} ${p.path} does not parse (${p.detail})`);
+    }
+  }
+  const unfetched = results.filter((r) => r.problems.some((p) => p.kind === 'unavailable'));
+  const ids = unfetched.map((r) => r.id);
+  if (ids.length > UNAVAILABLE_TOLERANCE) {
+    failures.push(
+      `${ids.length} advisories could not be fetched, more than the ${UNAVAILABLE_TOLERANCE} a flaky download may cost: ${ids.join(', ')}`,
+    );
+  }
+  for (const r of unfetched) {
+    const unrecorded = Object.entries(r.rules).some(([rule, now]) => {
+      const was = committed?.outcomes[`${r.id}#${rule}`];
+      return (now.before === null && (was?.before ?? null) === null) || (now.after === null && (was?.after ?? null) === null);
+    });
+    if (unrecorded) failures.push(`${r.id} could not be fetched and the baseline records no outcome to keep for it`);
+  }
+  return { failures, tolerated: ids.length > UNAVAILABLE_TOLERANCE ? [] : ids };
+}
+
+/**
+ * Manifest edits that take a recorded result out of the ratchet without any
+ * outcome getting worse: a dropped advisory or a narrowed `rules` list whose
+ * outcome was ever linted, and a scope changed to `out` from `in` or from a
+ * scope the baseline does not record (deleting the recorded scope must not be
+ * a way around the flip).
+ */
+function manifestEdits(comparison: ReplayComparison): string[] {
+  return [
+    ...comparison.removedOutcomes.map((o) => `removed ${o.id}: was ${o.before ?? 'n/a'} before, ${o.after ?? 'n/a'} after`),
+    ...comparison.scopeChanges.filter((c) => c.to === 'out').map((c) => `scope ${c.id}: ${c.from ?? 'not recorded'} -> out`),
+  ];
+}
+
+export interface ReplayMode {
+  readonly check: boolean;
+  readonly update: boolean;
+  readonly allowRegressions: boolean;
+}
+
+export interface ReplayVerdict {
+  /** False when the command must exit 1. */
+  readonly ok: boolean;
+  /** Whether `--update` may rewrite the baseline. */
+  readonly write: boolean;
+  /** Whether the lines name something wrong, also when a plain run exits 0 on it. */
+  readonly problem: boolean;
+  readonly lines: readonly string[];
+}
+
+/**
+ * The outcome of a run: what to print, whether to exit 1, whether to write the
+ * baseline. Anything the run could not tell counts against it, never for it,
+ * and so does a manifest edit that drops a recorded outcome or moves a case
+ * out of scope: `--update` records those only with `--allow-regressions`.
+ * A plain run (no `--check`, no `--update`) reports the same lines and exits 0.
+ */
+export function judgeReplay(comparison: ReplayComparison, gate: ReplayGate, mode: ReplayMode): ReplayVerdict {
+  const regressions = comparison.regressions.map((c) => `regression ${c.id} ${c.side}: ${c.from ?? 'n/a'} -> ${c.to ?? 'n/a'}`);
+  const edits = manifestEdits(comparison);
+  const blockers = [...regressions, ...gate.failures.map((f) => `not linted: ${f}`), ...edits];
+  const indent = (lines: readonly string[]): string[] => lines.map((line) => `  ${line}`);
+  if (mode.update) {
+    if (blockers.length > 0 && !mode.allowRegressions) {
+      return {
+        ok: false,
+        write: false,
+        problem: true,
+        lines: [
+          `Refusing to update: ${blockers.length} problem(s) would be recorded as the new baseline.`,
+          ...indent(blockers),
+          'Fix them, or pass --allow-regressions to record them on purpose.',
+        ],
+      };
+    }
+    const recorded = blockers.length === 0 ? [] : [`Recording ${blockers.length} problem(s) on purpose (--allow-regressions):`, ...indent(blockers)];
+    return { ok: true, write: true, problem: blockers.length > 0, lines: recorded };
+  }
+  if (regressions.length > 0) {
+    return {
+      ok: !mode.check,
+      write: false,
+      problem: true,
+      lines: [`Replay ratchet failed: ${regressions.length} outcome(s) got worse than bench/advisories/baseline.json.`, ...indent(regressions)],
+    };
+  }
+  if (gate.failures.length > 0) {
+    return {
+      ok: !mode.check,
+      write: false,
+      problem: true,
+      lines: [
+        `Replay ratchet failed: this run could not tell whether ${gate.failures.length === 1 ? 'an outcome' : 'outcomes'} got worse.`,
+        ...indent(gate.failures),
+      ],
+    };
+  }
+  if (edits.length > 0) {
+    return {
+      ok: !mode.check,
+      write: false,
+      problem: true,
+      lines: [
+        `Replay ratchet failed: the manifest takes ${edits.length} recorded outcome(s) out of the ratchet.`,
+        ...indent(edits),
+        'Restore them in bench/advisories/manifest.json, or record the change on purpose with `bun run bench:replay --update --allow-regressions`.',
+      ],
+    };
+  }
+  if (!comparison.upToDate) {
+    return {
+      ok: !mode.check,
+      write: false,
+      problem: true,
+      lines: ['bench/advisories/baseline.json is out of date (no regressions). Run `bun run bench:replay --update`.'],
+    };
+  }
+  const tolerated =
+    gate.tolerated.length === 0 ? '' : ` ${gate.tolerated.length} advisory(ies) could not be fetched and keep their recorded outcomes: ${gate.tolerated.join(', ')}.`;
+  return { ok: true, write: false, problem: false, lines: [`Replay ratchet: no regressions, baseline up to date.${tolerated}`] };
 }
 
 // Markdown ----------------------------------------------------------------------
@@ -188,6 +395,7 @@ export function renderReplayMarkdown(
   summary: ReplaySummary,
   comparison: ReplayComparison | null,
   pluginVersion: string,
+  gate: ReplayGate | null = null,
 ): string {
   const lines: string[] = ['# Advisory replay', ''];
   lines.push(
@@ -250,7 +458,19 @@ export function renderReplayMarkdown(
     list('Improvements', comparison.improvements);
     list('Could not be linted this run', comparison.unavailable);
     lines.push(`- New: ${comparison.added.length}`, `- Removed: ${comparison.removed.length}`);
+    lines.push(`- Removed with a recorded outcome (needs \`--allow-regressions\` to record): ${comparison.removedOutcomes.length}`);
+    for (const o of comparison.removedOutcomes) lines.push(`  - \`${o.id}\`: was ${o.before ?? 'n/a'} before, ${o.after ?? 'n/a'} after`);
+    lines.push(`- Scope changes (a change to out needs \`--allow-regressions\` to record): ${comparison.scopeChanges.length}`);
+    for (const c of comparison.scopeChanges) lines.push(`  - \`${c.id}\`: ${c.from ?? 'not recorded'} -> ${c.to}`);
     lines.push(`- Baseline up to date: ${comparison.upToDate ? 'yes' : 'no'}`);
+  }
+  if (gate !== null) {
+    lines.push('', `## What this run could not tell (${gate.failures.length})`, '');
+    if (gate.failures.length === 0) lines.push('Nothing: every outcome above was linted, or is a recorded one kept for a download that failed.');
+    else lines.push('Each of these fails `--check`: an advisory that was not linted can hide a regression.', '', ...gate.failures.map((f) => `- ${f}`));
+    if (gate.tolerated.length > 0) {
+      lines.push('', `Not fetched this run, recorded outcomes kept (at most ${UNAVAILABLE_TOLERANCE} are tolerated): ${gate.tolerated.join(', ')}.`);
+    }
   }
   return `${lines.join('\n')}\n`;
 }

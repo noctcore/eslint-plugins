@@ -16,7 +16,9 @@
  * Reports elsewhere in the file are kept in the results, marked unrelated.
  *
  * A file that could not be fetched or parsed on either side leaves the
- * advisory without an outcome: it is listed, never counted. Linting is
+ * advisory without an outcome on both sides (near the fix needs both versions):
+ * it is listed, never counted as a pass, and the ratchet fails on a parse
+ * error and on more than a couple of missing downloads (`gateReplay`). Linting is
  * `Linter#verify` on a string: the fetched code is parsed, never loaded,
  * imported or run.
  */

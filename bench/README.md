@@ -139,7 +139,7 @@ exactly its case's labels, or the run fails. A variant's id is `<case file>~<tra
 | `arrow-to-function` | arrow functions that do not read `this` or `arguments` become function expressions |
 | `function-to-arrow` | anonymous function expressions that do not read `this` or `arguments` become arrows |
 | `ts-annotations` | TypeScript only: unannotated variables and parameters get annotations |
-| `ts-as-cast` | TypeScript only: the sink value gets an `as` cast |
+| `ts-as-cast` | TypeScript only: the sink value gets an `as` cast in parentheses, led by `;` when it opens a statement after a line without one |
 | `ts-non-null` | TypeScript only: the sink value gets a `!` assertion |
 
 The `via-*`, `promise-*`, `callback` and `ts-as-cast` / `ts-non-null` transforms rewrite around the sink. In a
@@ -153,7 +153,11 @@ rewrite that needs a new statement puts it on its own line before the statement 
 and its label move down together and the label still states where the problem is. Such a rewrite, and a
 callback that receives the value, reads it before the statement runs, so it applies only to a value the
 statement always reads: never one on the right of `&&`, `||` or `??`, in a branch of a ternary, behind an
-optional link, in a destructuring default, in the branch of an `if` without braces or in a loop.
+optional link, in a destructuring default, in the branch of an `if` without braces, in the body of a `with` or in
+a loop. The object of a `with` is read once and may move; from the test of a `while` or `do`-`while`, which is read
+on every pass, only a local name that nothing assigns again may move, never a property, and not where a write
+can hide from the scope analysis (a file with a direct `eval` or a `with`, `arguments`, or a parameter of a
+function that mentions `arguments`).
 
 Assumptions worth knowing when reading a flip: module interop is taken as the usual one (`import x from 'm'`
 reads what `require('m')` returns); `promise-then` and `promise-await` add a microtask before the sink.
@@ -193,8 +197,8 @@ at the commit before the fix must be reported, the code at the fix must not.
 ```sh
 bun run build
 bun run bench:replay                  # fetch, lint in a container, write out/replay/report.md and report.json
-bun run bench:replay --check          # what the nightly job runs: exit 1 on a regression or a stale baseline
-bun run bench:replay --update         # rewrite advisories/baseline.json (refuses a regression without --allow-regressions)
+bun run bench:replay --check          # what the nightly job runs: exit 1 on a regression, an unlinted advisory or a stale baseline
+bun run bench:replay --update         # rewrite advisories/baseline.json (refuses a regression, an unlinted run or a dropped result without --allow-regressions)
 bun run bench:replay fetch            # only fetch the pinned files into out/replay-cache/
 bun run bench:replay collect --cwe CWE-78 --limit 10   # print candidate manifest entries
 ```
@@ -234,10 +238,17 @@ one anyway shows, and the tag cannot hide a result.
 **Safety.** Every manifest field is validated before any request or path join: `owner/repo` shape, 40-hex
 SHAs, relative `/`-separated paths with no `.` or `..` segment. `fetch` downloads one raw file per request from
 `raw.githubusercontent.com` at the pinned commit (no clone, no submodules, no hooks, no install) and stores it as
-`<path>.fetched` under `out/replay-cache/`, so no tool that picks files by extension treats it as source. The
+`<path>.fetched` under `out/replay-cache/`, so no tool that picks files by extension treats it as source. A
+redirect is refused, not followed (`redirect: 'error'`), and the body is read as a stream that stops at 2 MB, so a
+response without a `content-length` is never held in memory whole; both count as a failed download. A network
+error, a 429 and a 5xx are tried again, up to three tries per file with a doubling wait, so a short burst from the
+host does not fail a healthy run; a redirect, any other status and an oversized body are final at once, and a file
+that outlasts its tries is a failed download like any other. The
 lint step then runs `bun bench/src/replay/cli.ts lint` in `oven/bun` (pinned by digest) with
 `--network none --read-only --cap-drop ALL --security-opt no-new-privileges`, the repository and the fetched
-files mounted read-only and one writable output directory; `lint` refuses to run outside that container. ESLint
+files mounted read-only and one writable output directory; `lint` refuses to run outside that container. The
+repository is mounted at `/repo` and the container is only ever handed POSIX paths, so the replay runs the same
+from a Windows checkout (`C:\...`) as from macOS or Linux. ESLint
 parses the fetched files from strings (`Linter#verify`), with their inline config comments ignored so a
 `/* eslint-disable */` in them cannot hide a report. Nothing fetched is installed, imported or run.
 
@@ -253,12 +264,43 @@ scores TP and FP. Per CWE, any of the category's rules counts. An advisory with 
 or parsed has no outcome and is listed as not linted. Detection, false-alarm rate and J are computed over
 in-scope advisories.
 
-**The ratchet.** `advisories/baseline.json` records every outcome (`<GHSA>#<rule>`). The nightly
+**The ratchet.** `advisories/baseline.json` records every outcome (`<GHSA>#<rule>`) and the scope each advisory
+had when it was recorded (`scopes`). The nightly
 `bench replay` workflow (and a manual run) fails when an outcome got worse (TP to FN, TN to FP) or the
 baseline is out of date, and uploads `report.md` and `report.json` as the `bench-replay` artifact. A side that
 could not be fetched this run keeps its recorded value and is listed, so a flaky download is never a
-regression and never erases a result. The replay is not part of `bun run bench --check`: it needs the network
-and third-party hosts, and a pull request check must not fail because a repository moved. So a rule change that
+regression and never erases a result.
+
+An advisory that was not linted can hide a regression, so `--check` also fails on what the run could not tell,
+and `--update` refuses to record it without `--allow-regressions`:
+
+- **any file that does not parse.** The parser and its config are this repository's, so a parse error is ours,
+  and one parser change can take the outcome of every advisory away at once;
+- **more than two advisories with a file that could not be fetched.** One or two are a flaky download and keep
+  their recorded outcomes; more is an outage, and the run linted too little to say anything;
+- **an advisory that could not be fetched and has no recorded outcome** for a side: nothing has vouched for it.
+
+The run prints how many downloads failed, and the report lists every such case under "What this run could not
+tell". One missing or unparsed file leaves its whole advisory without an outcome, on both sides and for every
+rule, because "near the fix" needs both versions of every file.
+
+Editing the manifest is the other way to lose a result without any outcome getting worse, so `--update` refuses
+these too without `--allow-regressions`, and `--check` fails on them:
+
+- **a recorded outcome that the manifest no longer produces**: the advisory was dropped (or moved to
+  `excluded`), or its `rules` were narrowed away from the rule. Dropping a TP or a TN ends a protection; dropping
+  an FN or an FP lifts the rates. Only an outcome that was never linted (both sides empty) may go freely;
+- **a scope changed to `out`**, which takes the case out of the rates whatever its outcome. That holds from `in`
+  and also when the baseline has outcomes for the advisory but no recorded scope, so deleting a `scopes` entry
+  (or the whole map) is not a way around it.
+
+Moving a case from `out` to `in` only makes the baseline out of date, and so does a baseline that lacks the scope
+of any advisory. The report lists every removed outcome and scope change.
+
+When `--update` runs while a download or two failed, the carried-over outcomes are written and the recorded
+`summary` is computed from what was written, not from the run that linted less.
+
+The replay is not part of `bun run bench --check`: it needs the network and third-party hosts, and a pull request check must not fail because a repository moved. So a rule change that
 loses a replayed advisory surfaces in the next nightly run rather than on the PR; run `bun run bench:replay`
 locally when changing a rule's sink or source model.
 

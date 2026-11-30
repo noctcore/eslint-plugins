@@ -145,16 +145,48 @@ function declaredBefore(p: Parsed, expression: Node, at: number): boolean {
 
 const LOGICAL_ASSIGNMENTS = new Set(['&&=', '||=', '??=']);
 
+/** Whether the node is a direct `eval(...)` call or a `with`: code that can assign a name without a write the scope analysis sees. */
+function hidesWrites(node: Node): boolean {
+  return node.type === 'WithStatement' || (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval');
+}
+
 /**
- * Whether the leaf is read every time its statement runs, exactly once, with
- * nothing in the statement able to skip it. Only then can a statement placed
- * before it (or a callback handed it) read it instead: hoisting the read out
- * of `req.body && fetch(req.body.url)` would run it when `req.body` is
- * missing. Refused: the right of `&&`, `||`, `??` and their assignments, a
- * branch of a ternary, a destructuring default, anything an optional link can
- * skip, the branches of an `if` without braces, a `case` test, and loop tests,
- * updates and bodies. The head of an optional chain (`req.body` in
- * `req.body?.url`) is always read, so it stays a leaf.
+ * Whether the leaf is a plain local name whose value never changes after its
+ * declaration: nothing in the file assigns it again. Reading it once before a
+ * loop gives what every pass of the loop would read. A property chain is never
+ * stable: the loop body, or anything it calls, may change the property.
+ *
+ * Only writes the scope analysis can see are counted, so a name is not stable
+ * where a write can hide from it: anywhere in a file that holds a direct
+ * `eval` call or a `with` (inside the loop, or in a function the loop calls),
+ * for `arguments` itself, and for a parameter of a function that mentions
+ * `arguments`, since `arguments[0] = x` assigns the first parameter.
+ */
+function isStableName(p: Parsed, leaf: Node): boolean {
+  if (leaf.type !== 'Identifier' || leaf.name === 'arguments') return false;
+  const variable = p.references.get(leaf)?.resolved;
+  if (variable === null || variable === undefined) return false;
+  if (!variable.references.every((r) => !r.isWrite() || r.init === true)) return false;
+  if (p.nodes.some(hidesWrites)) return false;
+  if (!variable.defs.some((d) => d.type === 'Parameter')) return true;
+  const [from, to] = variable.scope.block.range;
+  return !p.nodes.some((n) => n.type === 'Identifier' && n.name === 'arguments' && n.range[0] >= from && n.range[1] <= to);
+}
+
+/**
+ * Whether a statement placed before `statement` (or a callback handed the
+ * value) can read the leaf instead: the statement reads it every time it runs,
+ * nothing in the statement can skip it, and reading it once, early, gives the
+ * value every later read would give. Hoisting the read out of
+ * `req.body && fetch(req.body.url)` would run it when `req.body` is missing.
+ * Refused: the right of `&&`, `||`, `??` and their assignments, a branch of a
+ * ternary, a destructuring default, anything an optional link can skip, the
+ * branches of an `if` without braces, a `case` test, the body of a `with`, and
+ * loop tests, updates and bodies. The head of an optional chain (`req.body` in
+ * `req.body?.url`) is always read, so it stays a leaf, and so does the object
+ * of a `with`, which is read once before its body. The test of a `while` or
+ * `do`-`while` is read on every pass, so only a name that never changes
+ * ({@link isStableName}) may leave it.
  */
 function readsUnconditionally(p: Parsed, leaf: Node, statement: Node): boolean {
   // Whether every step so far went up through an object or callee slot, so an optional link above cannot skip the leaf.
@@ -182,10 +214,14 @@ function readsUnconditionally(p: Parsed, leaf: Node, statement: Node): boolean {
       case 'ForOfStatement':
         if (parent.right !== node) return false;
         break;
-      case 'SwitchCase':
+      case 'WithStatement':
+        if (parent.object !== node) return false;
+        break;
       case 'WhileStatement':
       case 'DoWhileStatement':
-      case 'WithStatement':
+        if (parent.test !== node || !isStableName(p, leaf)) return false;
+        break;
+      case 'SwitchCase':
         return false;
       default:
         break;
@@ -501,14 +537,27 @@ export const callback: Transform = {
     }),
 };
 
+/** The statement of a statement list whose first token is the node's, or null when the node does not open one. */
+function statementOpenedBy(p: Parsed, node: Node): Node | null {
+  for (let current = node, parent = parentOf(p, current); parent !== null; current = parent, parent = parentOf(p, current)) {
+    if (current.range[0] !== node.range[0]) return null;
+    if (isStatementList(parent, current)) return current;
+  }
+  return null;
+}
+
 export const tsAsCast: Transform = {
   name: 'ts-as-cast',
   summary: 'TypeScript only: the value gets an `as` cast, `fetch(url as string)` (`as const` on an options object)',
   plan: (context) =>
     context.p.isTs
       ? perSink(context, (leaf) => {
+          const { p } = context;
           const cast = leaf.node.type === 'ObjectExpression' ? 'const' : 'string';
-          return [replaceNode(context.p, leaf.node, `(${textOf(context.p, leaf.node)} as ${cast})`)];
+          // The cast opens with `(`: in semicolon-free code a leading `;` keeps the previous line from calling it.
+          const opened = statementOpenedBy(p, leaf.node);
+          const guard = opened !== null && continuesPrevious(p, opened) ? ';' : '';
+          return [replaceNode(p, leaf.node, `${guard}(${textOf(p, leaf.node)} as ${cast})`)];
         })
       : [],
 };
