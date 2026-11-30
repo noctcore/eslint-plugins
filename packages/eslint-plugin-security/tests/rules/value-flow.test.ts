@@ -723,3 +723,92 @@ ruleTester.run('no-unescaped-html-response (values taken before a change)', noUn
     { code: "export function h(req: any, res: any) { let v: string = req.query.v; const box = [v]; v = 'x'; if (!/^[a-z]+$/.test(v)) return; res.send('<p>' + box[0] + '</p>'); }", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
   ],
 });
+
+
+// A `const` container stays trusted when a `const` destructuring declaration
+// reads fixed keys of it. Any other pattern, and any write or hand-off, still
+// ends the trust, and the rule reports as it does for an unknown value.
+ruleTester.run('auth-cookie-flags (a container read by destructuring)', authCookieFlagsRule, {
+  valid: [
+    // A `const` destructuring of fixed keys reads the container and leaves it trusted.
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const { secure } = C; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const { secure, httpOnly: h1 } = C; log(secure, h1); export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' };  export function h(req: any, res: any) { const { sameSite } = C; log(sameSite); res.cookie('session', req.body.t, { ...C }); }", filename: TS },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' }; const { name } = C; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' }; const { opts: { secure } } = C; log(secure); export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' }; const { opts } = C; log(opts.secure); export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' }; const { opts } = C; const { secure } = opts; log(secure); export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS },
+    // The container with no other use.
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' };  export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' };  export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS },
+  ],
+  invalid: [
+    // A default, a rest element, a computed key, a `let` or `var` pattern, a pattern assignment, a
+    // write, the container or a nested one handed on: none of these is a read.
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const { secure = false } = C; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const { ...rest } = C; rest.httpOnly = false; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...rest }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const { ...rest } = C; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const { [key]: v } = C; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; let { secure } = C; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; var { secure } = C; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; let secure; ({ secure } = C); export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; ({ secure: C.secure } = other); export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const { secure } = C; C.httpOnly = false; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const { secure } = C; Object.assign(C, { httpOnly: false }); export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const { secure } = C; patch(C); export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const { missing } = C; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const { __proto__: p } = C; p.httpOnly = false; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const { constructor: K } = C; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const [a] = C; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; for (const { secure } of [C]) { log(secure); } export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; function g({ secure }) { } g(C); export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { secure: true, httpOnly: true, sameSite: 'lax' }; const { secure: { deep } } = C; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' }; const { opts } = C; opts.httpOnly = false; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' }; const { opts } = C; export function h(req: any, res: any) { opts.httpOnly = false; res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' }; const { opts } = C; patch(opts); export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' }; const { opts } = C; const again = opts; again.secure = false; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' }; const { opts: o2 } = C; Object.assign(o2, { secure: false }); export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' }; const { opts: { ...copy } } = C; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' }; const { opts = {} } = C; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' }; const { opts } = C; export { opts }; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+    { code: "const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' }, name: 'x' }; const { opts } = C; const { secure } = opts; opts.secure = false; export function h(req: any, res: any) {  res.cookie('session', req.body.t, { ...C.opts }); }", filename: TS, errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] },
+  ],
+});
+
+
+ruleTester.run('no-shell-interpolation (a container read by destructuring)', noShellInterpolationRule, {
+  valid: [
+    // A `const` destructuring of fixed keys reads the container and leaves it trusted.
+    { code: "import { exec } from 'node:child_process'; const cfg = { cmd: 'ls', dir: '/tmp' }; function h(req) { const { dir } = cfg; log(dir); exec(`run ${cfg.cmd}`); }", filename: 'runner.js' },
+    { code: "import { exec } from 'node:child_process'; const cfg = { cmd: 'ls', dir: '/tmp' }; function h(req) { const { cmd } = cfg; exec(`run ${cmd}`); }", filename: 'runner.js' },
+    // The container with no other use.
+    { code: "import { exec } from 'node:child_process'; const cfg = { cmd: 'ls', dir: '/tmp' }; function h(req) {  exec(`run ${cfg.cmd}`); }", filename: 'runner.js' },
+  ],
+  invalid: [
+    // A default from the request, a write, a `let` pattern, a pattern over the request itself.
+    { code: "import { exec } from 'node:child_process'; const cfg = { cmd: 'ls', dir: '/tmp' }; function h(req) { const { cmd = req.query.c } = cfg; exec(`run ${cmd}`); }", filename: 'runner.js', errors: [{ messageId: 'shellInterpolation' }] },
+    { code: "import { exec } from 'node:child_process'; const cfg = { cmd: 'ls', dir: '/tmp' }; function h(req) { const { cmd } = cfg; cfg.cmd = req.query.c; exec(`run ${cfg.cmd}`); }", filename: 'runner.js', errors: [{ messageId: 'shellInterpolation' }] },
+    { code: "import { exec } from 'node:child_process'; const cfg = { cmd: 'ls', dir: '/tmp' }; function h(req) { ({ cmd: cfg.cmd } = req.query); const { dir } = cfg; exec(`run ${cfg.cmd}`); }", filename: 'runner.js', errors: [{ messageId: 'shellInterpolation' }] },
+    { code: "import { exec } from 'node:child_process'; const cfg = { cmd: 'ls', dir: '/tmp' }; function h(req) { const { dir } = cfg; cfg[req.query.k] = req.query.c; exec(`run ${cfg.cmd}`); }", filename: 'runner.js', errors: [{ messageId: 'shellInterpolation' }] },
+    { code: "import { exec } from 'node:child_process'; const cfg = { cmd: 'ls', dir: '/tmp' }; function h(req) { let { cmd } = cfg; cmd = req.query.c; exec(`run ${cmd}`); }", filename: 'runner.js', errors: [{ messageId: 'shellInterpolation' }] },
+    { code: "import { exec } from 'node:child_process'; const cfg = { cmd: 'ls', dir: '/tmp' }; function h(req) { const { cmd } = req.query; exec(`run ${cmd}`); }", filename: 'runner.js', errors: [{ messageId: 'shellInterpolation' }] },
+  ],
+});
+
+
+ruleTester.run('no-user-controlled-fetch-url (a container read by destructuring)', noUserControlledFetchUrlRule, {
+  valid: [
+    // A `const` destructuring of fixed keys reads the container and leaves it trusted.
+    { code: "const links = { to: 'https://api.example.com/x', alt: 'https://api.example.com/y' }; async function h(req: any) { const { alt } = links; log(alt); await fetch(links.to); }", filename: TS },
+    { code: "const links = { to: 'https://api.example.com/x', alt: 'https://api.example.com/y' }; async function h(req: any) { const { to } = links; await fetch(to); }", filename: TS },
+    // The container with no other use.
+    { code: "const links = { to: 'https://api.example.com/x', alt: 'https://api.example.com/y' }; async function h(req: any) {  await fetch(links.to); }", filename: TS },
+  ],
+  invalid: [
+    // A default from the request, a write, a pattern over the request itself.
+    { code: "const links = { to: 'https://api.example.com/x', alt: 'https://api.example.com/y' }; async function h(req: any) { const { to } = links; links.to = req.query.u; await fetch(links.to); }", filename: TS, errors: [{ messageId: 'userControlledFetchUrl' }] },
+    { code: "const links = { to: 'https://api.example.com/x', alt: 'https://api.example.com/y' }; async function h(req: any) { const { to = req.query.u } = links; await fetch(to); }", filename: TS, errors: [{ messageId: 'userControlledFetchUrl' }] },
+    { code: "const links = { to: 'https://api.example.com/x', alt: 'https://api.example.com/y' }; async function h(req: any) { const { alt } = links; ({ to: links.to } = req.query); await fetch(links.to); }", filename: TS, errors: [{ messageId: 'userControlledFetchUrl' }] },
+    { code: "const links = { to: 'https://api.example.com/x', alt: 'https://api.example.com/y' }; async function h(req: any) { const { to } = req.query; await fetch(to); }", filename: TS, errors: [{ messageId: 'userControlledFetchUrl' }] },
+  ],
+});
