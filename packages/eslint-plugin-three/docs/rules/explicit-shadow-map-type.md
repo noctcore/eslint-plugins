@@ -92,7 +92,8 @@ for a range that is open upwards (`>=9`, `*`) or is not a version range, the ins
 
 Both lookups walk from the linted file's directory up to the workspace root (the directory with a
 lockfile or `.git`). Without a workspace root they stop at the first directory that has a
-`package.json`.
+`package.json`, and with no `package.json` above the file either nothing is read and the
+version is unknown.
 
 ```tsx bad filename=src/App.tsx options={"threeVersion":186,"fiberVersion":9} reports=2
 import * as THREE from 'three';

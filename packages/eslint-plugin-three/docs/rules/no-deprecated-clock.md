@@ -58,7 +58,8 @@ The three.js version is read in this order:
 
 The lookup walks from the linted file's directory up to the workspace root (the directory with a
 lockfile or `.git`). Without a workspace root it stops at the first directory that has a
-`package.json`.
+`package.json`, and with no `package.json` above the file either nothing is read and the
+version is unknown.
 
 ```tsx bad filename=src/Spin.tsx options={"threeVersion":187}
 import * as THREE from 'three';

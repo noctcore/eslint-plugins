@@ -16,7 +16,8 @@ import { createFileCache, findRepoRoot, type TSESLint } from '@noctcore/eslint-u
  * The walk for 2 and 3 goes from the linted file's directory up to the
  * workspace root (a lockfile or `.git`). Without a workspace root it stops at
  * the first directory that has a `package.json`, so a stray manifest or
- * `node_modules` higher up the disk is never read.
+ * `node_modules` higher up the disk is never read; with no `package.json`
+ * above the file either, nothing is read and the version is unknown.
  *
  * A range covers several versions, and which end counts depends on the
  * question. "Is the project at or above N?" (three.js: report from the release
@@ -160,7 +161,8 @@ const manifests = createFileCache((text): Manifest | null => {
 /**
  * The directories the lookup reads, nearest first: from the linted file's
  * directory up to the workspace root, or, without one, up to the first
- * directory that has a `package.json`.
+ * directory that has a `package.json`. With neither anywhere above the file
+ * there is nothing to anchor the lookup on, and no directory is read.
  */
 function lookupDirs(filename: string, cwd: string): string[] {
   const start = path.dirname(path.resolve(cwd, filename));
@@ -169,7 +171,7 @@ function lookupDirs(filename: string, cwd: string): string[] {
   for (let dir = start; ; dir = path.dirname(dir)) {
     dirs.push(dir);
     if (root === null ? manifests.get(path.join(dir, 'package.json')) !== undefined : dir === root) return dirs;
-    if (path.dirname(dir) === dir) return dirs;
+    if (path.dirname(dir) === dir) return root === null ? [] : dirs;
   }
 }
 
