@@ -1,4 +1,4 @@
-import { AST_NODE_TYPES, isFunctionNode, isNode, type TSESTree, type VisitorKeys } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, isFunctionNode, type TSESTree } from '@noctcore/eslint-utils';
 
 import { chainKey, logicalParent, unwrap } from './ast';
 
@@ -164,38 +164,62 @@ function lazyTarget(node: TSESTree.Node): { key: string; write: TSESTree.Node } 
   return earlyReturnTests(parent).some((test) => firesWhenSet(test, target)) ? { key: target, write: parent } : null;
 }
 
+/** True when `assignment` creates its target once (`if (!x) x = {}`, `x ??= {}`, `x = x ?? {}`). */
+function createsOnce(assignment: TSESTree.AssignmentExpression): boolean {
+  const right = unwrap(assignment.right);
+  const value = right.type === AST_NODE_TYPES.LogicalExpression && right.operator !== '&&' ? right.right : right;
+  return lazyTarget(value) !== null;
+}
+
 /**
- * True when the function around `write` also empties `target`: it assigns
- * `null` or `undefined` to it, deletes it, or assigns to an object that holds
- * it (`cache = {}` for `cache.v`). The next pass then finds the target unset
- * and initialises it again, so the guard does not make it once-only. Nested
- * functions are not read: an effect cleanup that clears a ref runs at another
- * time.
+ * True when `statement` is a plain statement that leaves `target` unset: it
+ * assigns `null` or `undefined` to it, deletes it, or replaces an object that
+ * holds it (`cache = {}` for `cache.v`; a holder that is itself created once
+ * replaces nothing).
  */
-function emptiesTarget(write: TSESTree.Node, target: string, keys: VisitorKeys): boolean {
-  let scope: TSESTree.Node = write;
-  while (scope.parent != null && !isFunctionNode(scope)) scope = scope.parent;
-  const visit = (node: TSESTree.Node): boolean => {
-    if (node !== scope && isFunctionNode(node)) return false;
-    if (node.type === AST_NODE_TYPES.AssignmentExpression && node !== write && node.operator === '=') {
-      const left = chainKey(node.left);
-      if (left === target && isNullish(node.right)) return true;
-      // A holder that is itself created once (`if (!state.cache) state.cache = {}`) empties nothing.
-      if (left !== null && target.startsWith(`${left}.`) && lazyTarget(node.right) === null) return true;
-    }
-    if (node.type === AST_NODE_TYPES.UnaryExpression && node.operator === 'delete') {
-      const removed = chainKey(node.argument);
-      if (removed !== null && (removed === target || target.startsWith(`${removed}.`))) return true;
-    }
-    for (const key of keys[node.type] ?? []) {
-      const value: unknown = Reflect.get(node, key);
-      for (const child of Array.isArray(value) ? value : [value]) {
-        if (isNode(child) && visit(child)) return true;
+function emptyingStatement(statement: TSESTree.Statement, target: string): boolean {
+  if (statement.type !== AST_NODE_TYPES.ExpressionStatement) return false;
+  const expression = unwrap(statement.expression);
+  if (expression.type === AST_NODE_TYPES.AssignmentExpression && expression.operator === '=') {
+    const left = chainKey(expression.left);
+    if (left === target) return isNullish(expression.right);
+    return left !== null && target.startsWith(`${left}.`) && !createsOnce(expression);
+  }
+  if (expression.type === AST_NODE_TYPES.UnaryExpression && expression.operator === 'delete') {
+    const removed = chainKey(expression.argument);
+    return removed !== null && (removed === target || target.startsWith(`${removed}.`));
+  }
+  return false;
+}
+
+/**
+ * True when the pass that runs `write` also empties `target` afterwards, so
+ * the next pass finds it unset and initialises it again and the guard does not
+ * make it once-only. Only the straight-line path is read: a statement after
+ * the write, in its own block or a block around it, before any `return` or
+ * `throw` on the way. An emptying under another branch
+ * (`if (!dragging) { start.current = null; return; }`), before the write, or
+ * in a nested function runs on another pass or at another time, and is not
+ * counted.
+ */
+function emptiesTarget(write: TSESTree.Node, target: string): boolean {
+  let child: TSESTree.Node = write;
+  for (let current = write.parent; current != null && !isFunctionNode(current); current = current.parent) {
+    if (current.type === AST_NODE_TYPES.BlockStatement || current.type === AST_NODE_TYPES.Program) {
+      const after = current.body.slice(current.body.indexOf(child as TSESTree.Statement) + 1);
+      for (const statement of after) {
+        if (emptyingStatement(statement, target)) return true;
+        if (
+          statement.type === AST_NODE_TYPES.ReturnStatement ||
+          statement.type === AST_NODE_TYPES.ThrowStatement
+        ) {
+          return false;
+        }
       }
     }
-    return false;
-  };
-  return visit(scope);
+    child = current;
+  }
+  return false;
 }
 
 /**
@@ -209,13 +233,13 @@ function emptiesTarget(write: TSESTree.Node, target: string, keys: VisitorKeys):
  *   (`if (ref.current === null)`, `if (!ref.current)`), or after an early return
  *   that fires whenever it is set (`if (ref.current) return;`).
  *
- * None of them counts when the same function empties the target again
+ * None of them counts when the same pass empties the target again
  * (`ref.current = undefined` after use): see `emptiesTarget`.
  */
-export function isLazyInit(node: TSESTree.Node, keys: VisitorKeys): boolean {
+export function isLazyInit(node: TSESTree.Node): boolean {
   const lazy = lazyTarget(node);
   if (lazy === null) return false;
-  return lazy.key === '' || !emptiesTarget(lazy.write, lazy.key, keys);
+  return lazy.key === '' || !emptiesTarget(lazy.write, lazy.key);
 }
 
 /**

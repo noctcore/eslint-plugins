@@ -136,10 +136,12 @@ animate();
   after an early return that fires whenever it is set (`if (ref.current) return;`, also when that
   `if` sits in a bare block above the assignment). A fallback that is not stored back
   (`const v = p.v || new Vector3()`) and a guard on another name or with the opposite polarity
-  (`if (!ref.current) return;`) are still reported. So is a target the same function empties
-  again (`ref.current = undefined`, `delete cache.v`, or `cache = {}` for `cache.v`), because the
-  next frame then initialises it again; a target emptied from a nested function or from another
-  function is not seen, and stays unreported.
+  (`if (!ref.current) return;`) are still reported. So is a target the same pass empties again
+  after filling it (`ref.current = undefined`, `delete cache.v`, or `cache = {}` for `cache.v`, as
+  a plain statement after the assignment), because the next frame then initialises it again. An
+  emptying that runs on another pass is not counted: under a branch
+  (`if (!dragging) { start.current = null; return; }`), before the assignment, behind a `return`,
+  or in a nested function.
 - A local class or variable that shadows the three.js import where it is used
   (`class Vector3 {}` inside the loop).
 - Classes that are not imported from `three` (a local `Vector3` class), and three.js classes that

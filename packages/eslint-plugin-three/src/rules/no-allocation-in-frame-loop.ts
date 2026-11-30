@@ -207,7 +207,7 @@ export const noAllocationInFrameLoopRule = createRule<RuleOptions, MessageIds>({
         if (name === null) return;
         const isMath = MATH_CLASSES.has(name);
         if (!isMath && !isGpuResourceClass(name)) return;
-        if (loops.enclosingLoop(node) === null || isLazyInit(node, context.sourceCode.visitorKeys)) return;
+        if (loops.enclosingLoop(node) === null || isLazyInit(node)) return;
         context.report({
           node,
           messageId: isMath ? 'mathAllocation' : 'resourceAllocation',
@@ -219,7 +219,7 @@ export const noAllocationInFrameLoopRule = createRule<RuleOptions, MessageIds>({
         if (receiver === null || !isThreeObject(receiver.object)) return;
         const loop = loops.enclosingLoop(node);
         if (loop === null || runsOnSomeFrames(node, loop, chainPrefixes(receiver.object))) return;
-        if (isLazyInit(chainEnd(node), context.sourceCode.visitorKeys)) return;
+        if (isLazyInit(chainEnd(node))) return;
         context.report({
           node,
           messageId: 'cloneAllocation',

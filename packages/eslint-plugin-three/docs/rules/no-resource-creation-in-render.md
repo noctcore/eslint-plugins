@@ -67,9 +67,10 @@ export function Model() {
   `if (typeof ref.current === 'undefined')`), `ref.current ??= new THREE.BoxGeometry()`,
   `ref.current = ref.current ?? new THREE.BoxGeometry()`, or the same assignment after an early
   return that fires whenever the ref is set (`if (ref.current) return;`, also when that `if` sits
-  in a bare block above the assignment). A ref the component body itself empties again
-  (`ref.current = null` after use) is reported, because the next render fills it again; a ref
-  cleared in an effect cleanup is not emptied by the render. The ref is compared as a whole name, and the guard's polarity is
+  in a bare block above the assignment). A ref the same render empties again
+  after filling it (`ref.current = null` as a plain statement after the assignment) is reported,
+  because the next render fills it again; a ref cleared under a branch
+  (`if (!on) { ref.current = null; return null; }`) or in an effect cleanup is not. The ref is compared as a whole name, and the guard's polarity is
   checked; a fallback that is not stored back (`props.geometry ?? new THREE.BoxGeometry()`) is
   still reported.
 - A resource passed straight to a hook (`useRef(new THREE.BoxGeometry())`): the extra instances are
