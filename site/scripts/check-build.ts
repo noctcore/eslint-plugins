@@ -34,6 +34,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { readBenchBaseline } from './bench';
+import { distPath, isRulePage } from './dist-paths';
 import { SITE_BASE, SITE_ORIGIN, listRuleDocs, loadInventory } from './inventory';
 
 const DIST = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'dist');
@@ -53,12 +54,17 @@ function emitted(pathname: string): string | null {
   return candidates.find((c) => existsSync(c)) ?? null;
 }
 
+/** An emitted file as a failure names it: `/rules/x/index.html`, with `/` on every platform. */
+function shown(file: string): string {
+  return `/${distPath(DIST, file)}`;
+}
+
 const failures: string[] = [];
 const files = walk(DIST);
 const pages = files.filter((f) => f.endsWith('.html'));
 
 const docs = listRuleDocs();
-const rulePages = pages.filter((f) => /\/rules\/[^/]+\/[^/]+\/index\.html$/.test(f));
+const rulePages = pages.filter((f) => isRulePage(distPath(DIST, f)));
 for (const doc of docs) {
   if (!existsSync(join(DIST, 'rules', doc.short, doc.rule, 'index.html'))) {
     failures.push(`no page emitted for ${doc.short}/${doc.rule}`);
@@ -93,9 +99,9 @@ for (const page of pages) {
     if (target.startsWith('//')) continue;
     linksChecked++;
     if (!target.startsWith(`${SITE_BASE}/`)) {
-      failures.push(`${page.slice(DIST.length)}: "${target}" is outside the ${SITE_BASE}/ base`);
+      failures.push(`${shown(page)}: "${target}" is outside the ${SITE_BASE}/ base`);
     } else if (!emitted(target)) {
-      failures.push(`${page.slice(DIST.length)}: "${target}" does not resolve to an emitted file`);
+      failures.push(`${shown(page)}: "${target}" does not resolve to an emitted file`);
     }
   }
 }
@@ -166,7 +172,7 @@ if (!existsSync(LLMS_TXT)) {
 let pagesWithPalette = 0;
 for (const page of pages) {
   if (readFileSync(page, 'utf8').includes('id="search-palette"')) pagesWithPalette++;
-  else failures.push(`${page.slice(DIST.length)}: no search palette`);
+  else failures.push(`${shown(page)}: no search palette`);
 }
 if (existsSync(join(DIST, 'pagefind'))) failures.push('dist/pagefind was emitted; the search palette replaces it');
 
@@ -273,7 +279,7 @@ for (const file of files.filter((f) => TEXT_FILE.test(f))) {
   textFilesScanned++;
   const text = readFileSync(file, 'utf8');
   for (const host of ['fonts.googleapis.com', 'fonts.gstatic.com']) {
-    if (text.includes(host)) failures.push(`${file.slice(DIST.length)}: mentions ${host}`);
+    if (text.includes(host)) failures.push(`${shown(file)}: mentions ${host}`);
   }
 }
 const fontFiles = files.filter((f) => f.endsWith('.woff2')).length;
