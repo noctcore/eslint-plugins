@@ -13,6 +13,7 @@ function severityOf(entry: unknown): unknown {
 const OMITTED_FROM_PRESETS: readonly string[] = [
   'capability-probe-performance-caveat',
   'explicit-shadow-map-type',
+  'no-deprecated-clock',
   'shadow-map-size-cap',
 ];
 

@@ -12,6 +12,9 @@
  * - `explicit-shadow-map-type`: the deprecated shadow type still renders, so
  *   when to rename it is the project's call. The rule reads the three.js
  *   version from disk and reports nothing below the release that deprecated it.
+ * - `no-deprecated-clock`: the deprecated class still works, so when to move
+ *   to `Timer` is the project's call. Gated on the three.js version like
+ *   `explicit-shadow-map-type`.
  * - `shadow-map-size-cap`: the right shadow budget depends on the devices a
  *   project targets, so its 2048 default is a starting point, not a fact.
  */
