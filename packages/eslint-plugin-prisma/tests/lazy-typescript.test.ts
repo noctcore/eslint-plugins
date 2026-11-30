@@ -32,10 +32,8 @@ const plugin = loadedModule.default ?? loadedModule;
 const out = { afterImport: compilerLoaded() };
 
 const { Linter } = fromPackage('eslint');
-const linter = new Linter({ configType: 'flat', cwd: fixtures });
-
 // A rule of the plugin that reads no types, on the default parser.
-out.otherRule = linter
+out.otherRule = new Linter({ configType: 'flat' })
   .verify('prisma.$queryRawUnsafe(sql);', [{ plugins: { prisma: plugin }, rules: { 'prisma/no-raw-sql-outside-allowlist': 'error' } }], 'service.js')
   .map((message) => message.ruleId);
 out.beforeTypedRule = compilerLoaded();
@@ -50,7 +48,7 @@ const code = [
   "  @Mutation() async rename() { return this.invoices.rename('1', 'x'); }",
   '}',
 ].join('\\n');
-out.typedRule = linter
+out.typedRule = new Linter({ configType: 'flat', cwd: fixtures })
   .verify(
     code,
     [
