@@ -212,9 +212,10 @@ function isProvablyString(p: Parsed, node: Node, depth = 0): boolean {
 
 /**
  * Whether the form builds the same string as the source from these pieces.
- * A join prints `null` and `undefined` as an empty string where a template or
- * `+` prints `null` and `undefined`, so it applies only when every piece is
- * provably a string.
+ * A join and a template disagree on `null` and `undefined`: `[x].join('')`
+ * leaves them out (an empty string), while a template or `+` spells them out
+ * as the words `null` and `undefined`. So a join applies only when every
+ * piece is provably a string.
  */
 function keepsMeaning(p: Parsed, node: Node, form: Form): boolean {
   return form !== 'join' || piecesOf(p, node).every((piece) => piece.kind === 'text' || isProvablyString(p, piece.node));

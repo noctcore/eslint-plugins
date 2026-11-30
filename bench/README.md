@@ -139,7 +139,7 @@ exactly its case's labels, or the run fails. A variant's id is `<case file>~<tra
 | `arrow-to-function` | arrow functions that do not read `this` or `arguments` become function expressions |
 | `function-to-arrow` | anonymous function expressions that do not read `this` or `arguments` become arrows |
 | `ts-annotations` | TypeScript only: unannotated variables and parameters get annotations |
-| `ts-as-cast` | TypeScript only: the sink value gets an `as` cast |
+| `ts-as-cast` | TypeScript only: the sink value gets an `as` cast in parentheses, led by `;` when it opens a statement after a line without one |
 | `ts-non-null` | TypeScript only: the sink value gets a `!` assertion |
 
 The `via-*`, `promise-*`, `callback` and `ts-as-cast` / `ts-non-null` transforms rewrite around the sink. In a
@@ -153,7 +153,9 @@ rewrite that needs a new statement puts it on its own line before the statement 
 and its label move down together and the label still states where the problem is. Such a rewrite, and a
 callback that receives the value, reads it before the statement runs, so it applies only to a value the
 statement always reads: never one on the right of `&&`, `||` or `??`, in a branch of a ternary, behind an
-optional link, in a destructuring default, in the branch of an `if` without braces or in a loop.
+optional link, in a destructuring default, in the branch of an `if` without braces, in the body of a `with` or in
+a loop. The object of a `with` is read once and may move; from the test of a `while` or `do`-`while`, which is read
+on every pass, only a local name that nothing assigns again may move, never a property.
 
 Assumptions worth knowing when reading a flip: module interop is taken as the usual one (`import x from 'm'`
 reads what `require('m')` returns); `promise-then` and `promise-await` add a microtask before the sink.
