@@ -13,6 +13,8 @@ export interface ProjectShape {
   readonly installed?: Record<string, string>;
   /** False leaves out the `bun.lock` that marks the project as a workspace root. */
   readonly lockfile?: boolean;
+  /** False leaves out the project's own `package.json`. */
+  readonly manifest?: boolean;
 }
 
 function writeJson(file: string, value: unknown): void {
@@ -30,11 +32,13 @@ export function projectDir(shape: ProjectShape): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'three-version-'));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   if (shape.lockfile !== false) writeFileSync(path.join(dir, 'bun.lock'), '{}');
-  writeJson(path.join(dir, 'package.json'), {
-    name: 'app',
-    dependencies: shape.dependencies,
-    peerDependencies: shape.peerDependencies,
-  });
+  if (shape.manifest !== false) {
+    writeJson(path.join(dir, 'package.json'), {
+      name: 'app',
+      dependencies: shape.dependencies,
+      peerDependencies: shape.peerDependencies,
+    });
+  }
   for (const [name, version] of Object.entries(shape.installed ?? {})) {
     writeJson(path.join(dir, 'node_modules', ...name.split('/'), 'package.json'), { name, version });
   }

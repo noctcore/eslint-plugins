@@ -163,7 +163,7 @@ ruleTester.run('instanced-mesh-needs-update', instancedMeshNeedsUpdateRule, inTh
     // Hooks and factories named for the class, as the outermost call.
     `${IMPORT}function Props() {
       const mesh = useBatchedMesh(geometry);
-      const other = usePropsBatchedMeshRef();
+      const other = useBatchedMeshRef();
       const built = createBatchedMesh(countInstances(swarm));
       useFrame(() => { mesh.setMatrixAt(0, m); other.current.setMatrixAt(0, m); built.setMatrixAt(0, m); });
       return null;
@@ -174,6 +174,26 @@ ruleTester.run('instanced-mesh-needs-update', instancedMeshNeedsUpdateRule, inTh
       const [state] = useState(() => { const built = new BatchedMesh(10, 100, 300, material); return built as BatchedMesh; });
       const ref = useRef(new BatchedMesh(10, 100, 300, material));
       useFrame(() => { mesh.setMatrixAt(0, m); state.setMatrixAt(0, m); ref.current.setMatrixAt(0, m); });
+      return null;
+    }`,
+    // A write through a literal key is read exactly.
+    `${IMPORT}const meshes = { props: new BatchedMesh(10, 100, 300, material) };
+    meshes['props'] = new BatchedMesh(10, 100, 300, material);
+    meshes['swarm'] = new InstancedMesh(geometry, material, 10);
+    function update() { meshes.props.setMatrixAt(0, m); }`,
+    // A computed write to another object says nothing about this holder.
+    `${IMPORT}const meshes = { props: new BatchedMesh(10, 100, 300, material) };
+    function reload(k) { others[k] = new InstancedMesh(geometry, material, 10); const read = meshes[k]; }
+    function update() { meshes.props.setMatrixAt(0, m); }`,
+    // A ??= onto a path that is known to be empty.
+    `${IMPORT}const state = { mesh: null };
+    function build() { state.mesh ??= new BatchedMesh(10, 100, 300, material); }
+    class Props { build() { this.mesh ??= new BatchedMesh(10, 100, 300, material); } tick() { this.mesh.setMatrixAt(0, m); } }
+    function update() { state.mesh.setMatrixAt(0, m); }`,
+    // State whose setter is never used.
+    `${IMPORT}function Props() {
+      const [mesh, setMesh] = useState(() => new BatchedMesh(10, 100, 300, material));
+      useFrame(() => { mesh.setMatrixAt(0, m); });
       return null;
     }`,
     // No InstancedMesh anywhere in the file: some other setMatrixAt.
@@ -649,6 +669,83 @@ ruleTester.run('instanced-mesh-needs-update', instancedMeshNeedsUpdateRule, inTh
         return null;
       }`,
       errors: Array.from({ length: 2 }, () => ({ messageId: 'missingNeedsUpdate' as const })),
+    },
+    {
+      // A computed key can be any member of the holder.
+      code: `${IMPORT}const meshes = { props: new BatchedMesh(10, 100, 300, material) };
+      function reload(k) { meshes[k] = new InstancedMesh(geometry, material, 10); }
+      function update() { meshes.props.setMatrixAt(0, m); }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'meshes.props' } }],
+    },
+    {
+      // The same on this, on a prefix of a longer chain, and as a delete.
+      code: `${IMPORT}class Swarm {
+        mesh = new BatchedMesh(10, 100, 300, material);
+        swap(k) { this[k] = pool.pop(); }
+        tick() { this.mesh.setMatrixAt(0, m); }
+      }
+      const state = { meshes: { props: new BatchedMesh(10, 100, 300, material) } };
+      function drop(k) { delete state[k]; }
+      function update() { state.meshes.props.setMatrixAt(0, m); }`,
+      errors: Array.from({ length: 2 }, () => ({ messageId: 'missingNeedsUpdate' as const })),
+    },
+    {
+      // An opaque side of ?? or || may hold anything at that path.
+      code: `${IMPORT}const state = cached ?? { mesh: new BatchedMesh(10, 100, 300, material) };
+      const other = cached || { mesh: new BatchedMesh(10, 100, 300, material) };
+      function update() { state.mesh.setMatrixAt(0, m); }
+      function updateOther() { other.mesh.setMatrixAt(0, m); }`,
+      errors: Array.from({ length: 2 }, () => ({ messageId: 'missingNeedsUpdate' as const })),
+    },
+    {
+      // A ??= onto a holder the file cannot read keeps whatever was there.
+      code: `${IMPORT}const state = load();
+      function build() { state.mesh ??= new BatchedMesh(10, 100, 300, material); }
+      function update() { state.mesh.setMatrixAt(0, m); }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'state.mesh' } }],
+    },
+    {
+      // The same through a parameter, and with ||=.
+      code: `${IMPORT}function useGrid(state) {
+        useEffect(() => { state.mesh ||= new BatchedMesh(10, 100, 300, material); });
+        useLayoutEffect(() => { state.mesh.setMatrixAt(0, m); });
+      }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'state.mesh' } }],
+    },
+    {
+      // State whose setter is used can hold anything.
+      code: `${IMPORT}function Grid() {
+        const [mesh, setMesh] = useState(() => new BatchedMesh(10, 100, 300, material));
+        const swap = () => setMesh(new InstancedMesh(geometry, material, 10));
+        useFrame(() => { mesh.setMatrixAt(0, m); });
+        return null;
+      }`,
+      errors: [{ messageId: 'missingNeedsUpdate', data: { method: 'setMatrixAt', attribute: 'instanceMatrix', receiver: 'mesh' } }],
+    },
+    {
+      // One step further: the setter handed on, or more of the tuple taken.
+      code: `${IMPORT}function Grid() {
+        const [mesh, setMesh] = useState(() => new BatchedMesh(10, 100, 300, material));
+        const [other, ...rest] = useState(() => new BatchedMesh(10, 100, 300, material));
+        register(setMesh);
+        useFrame(() => { mesh.setMatrixAt(0, m); });
+        useEffect(() => { other.setMatrixAt(0, m); });
+        return null;
+      }`,
+      errors: Array.from({ length: 2 }, () => ({ messageId: 'missingNeedsUpdate' as const })),
+    },
+    {
+      // A negated or prefixed hook name is not the hook.
+      code: `${IMPORT}function Grid() {
+        const a = useNonBatchedMesh();
+        const b = usePropsBatchedMeshRef();
+        const c = useBatchedMeshes();
+        useFrame(() => { a.setMatrixAt(0, m); });
+        useEffect(() => { b.current.setMatrixAt(0, m); });
+        useLayoutEffect(() => { c.setMatrixAt(0, m); });
+        return null;
+      }`,
+      errors: Array.from({ length: 3 }, () => ({ messageId: 'missingNeedsUpdate' as const })),
     },
     {
       // A class that never sets the flag.

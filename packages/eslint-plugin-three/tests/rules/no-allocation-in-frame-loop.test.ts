@@ -43,6 +43,15 @@ ruleTester.run('no-allocation-in-frame-loop', noAllocationInFrameLoopRule, {
       #v;
       tick() { requestAnimationFrame(this.tick); if (!this.#v) this.#v = new Vector3(); }
     }`,
+    // An emptying on another pass: a branch that returns before the initialisation.
+    `${R3F}useFrame(() => { if (!dragging) { start.current = null; return; } start.current ??= new THREE.Vector3(); });`,
+    // An emptying under a branch after the write, or behind a return, is not on the straight-line path.
+    `${R3F}useFrame(() => { if (!cache.v) cache.v = new THREE.Vector3(); if (done) cache.v = undefined; });`,
+    `${R3F}useFrame(() => { if (!cache.v) { cache.v = new THREE.Vector3(); return; } cache.v = null; });`,
+    `${R3F}useFrame(() => { cache.v = null; cache.v ??= new THREE.Vector3(); });`,
+    // A holder created once in any of its three spellings.
+    `${R3F}useFrame(() => { obj.userData.v ??= new THREE.Vector3(); obj.userData = obj.userData ?? {}; });`,
+    `${R3F}useFrame(() => { obj.userData = obj.userData || {}; obj.userData.v ??= new THREE.Vector3(); obj.userData ??= {}; });`,
     // Emptying another target, or the same one from a nested function, proves nothing.
     `${R3F}useFrame(() => { v.current ??= new THREE.Vector3(); other.current = null; onDone(() => { v.current = null; }); });`,
     // A holder that is itself created once.
@@ -350,7 +359,8 @@ ruleTester.run('no-allocation-in-frame-loop', noAllocationInFrameLoopRule, {
       errors: [{ messageId: 'mathAllocation' }],
     },
     {
-      code: `${R3F}useFrame(() => { if (!cache.v) cache.v = new THREE.Vector3(); if (done) cache.v = undefined; });`,
+      // After the write on the straight-line path, from inside the guard's own block and a loop.
+      code: `${R3F}useFrame(() => { if (!cache.v) { cache.v = new THREE.Vector3(); } for (const x of xs) { use(x); } cache.v = null; });`,
       errors: [{ messageId: 'mathAllocation' }],
     },
     {

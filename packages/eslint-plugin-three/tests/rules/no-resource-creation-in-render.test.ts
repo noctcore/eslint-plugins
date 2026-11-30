@@ -24,6 +24,8 @@ ruleTester.run('no-resource-creation-in-render', noResourceCreationInRenderRule,
     { code: `${NS}import { BoxGeometry } from 'three';\nfunction Box() { class BoxGeometry {} const g = new BoxGeometry(); return <mesh />; }`, filename: TSX },
     // A ref cleared in an effect cleanup is not emptied by the render itself.
     { code: `${NS}function Box() { const ref = useRef(null); if (!ref.current) ref.current = new THREE.BoxGeometry(); useEffect(() => () => { ref.current = null; }, []); return <mesh geometry={ref.current} />; }`, filename: TSX },
+    // A ref emptied on the render that returns early, not on the one that fills it.
+    { code: `${NS}function Box({ on }) { const ref = useRef(null); if (!on) { ref.current = null; return null; } if (!ref.current) ref.current = new THREE.BoxGeometry(); return <mesh geometry={ref.current} />; }`, filename: TSX },
     // Module scope.
     { code: `${NS}const mat = new THREE.MeshBasicMaterial();\nfunction Box() { return <mesh material={mat} />; }`, filename: TSX },
     // Inside an effect or a handler.

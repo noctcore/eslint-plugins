@@ -189,6 +189,12 @@ describe('projectVersion', () => {
       expect(projectVersion(path.join(bare, 'src', 'scene.ts'), bare, 'three')).toEqual({ major: 0, minor: 183 });
     });
 
+    it('reads nothing when no package.json sits above the file either', () => {
+      const bare = projectDir({ installed: { three: '0.187.0', '@react-three/fiber': '9.8.2' }, lockfile: false, manifest: false });
+      expect(projectVersion(path.join(bare, 'src', 'scene.ts'), bare, 'three')).toBeNull();
+      expect(projectBelowMajor(path.join(bare, 'src', 'scene.ts'), bare, '@react-three/fiber', 10)).toBe(false);
+    });
+
     it('stops at a package.json that is not valid JSON too', () => {
       const broken = path.join(outer, 'broken');
       mkdirSync(path.join(broken, 'src'), { recursive: true });
