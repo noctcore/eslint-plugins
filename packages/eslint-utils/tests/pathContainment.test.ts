@@ -270,6 +270,15 @@ describe('isContainmentTestedResult', () => {
     ).toBe(0);
   });
 
+  it('lets the branch that exits use the result only in the message of the error it throws', () => {
+    expect(untested("function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) { throw new Error('outside: ' + real); } }")).toBe(0);
+    expect(untested('function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) { throw new RangeError(`${real} escapes`); } }')).toBe(0);
+    expect(untested('function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) { remove(real); return; } }')).toBe(1);
+    expect(untested('function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) { console.error(real); return; } }')).toBe(1);
+    expect(untested('function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) { throw wrap(real); } }')).toBe(1);
+    expect(untested('function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) { log(new Error(real)); return; } }')).toBe(1);
+  });
+
   it('rejects a test in another function or before the call', () => {
     expect(
       untested(`function f(p) { const real = realpath(p); const check = () => { if (!real.startsWith(base + sep)) return; }; use(real); }`),
