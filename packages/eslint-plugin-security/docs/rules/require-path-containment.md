@@ -80,8 +80,9 @@ A test takes the joined value and a base the requester does not pick:
   cannot differ from one call to the next. Their arguments read no member (it may be a getter),
   call, await or write nothing, and name no binding that may be written in between, and no global
   the file writes, by name or through the global object (`globalThis.BASE = x`, `window[key] = x`,
-  `Object.assign(globalThis, o)`; reading it, as in `typeof window !== 'undefined'`, writes
-  nothing). One kind of write to a `let` base does not count, because the test can never see it: a
+  `Object.assign(globalThis, o)`, and any other use of the global object that is not a plain
+  read, such as `(w || globalThis).BASE = x` or a default value `g = globalThis`; a member read
+  under a fixed key, `typeof window !== 'undefined'` and a comparison write nothing). One kind of write to a `let` base does not count, because the test can never see it: a
   write in a later statement of the block that holds the statement with the test, in the same
   function and not in a closure, with no loop around that block, when the binding is declared in
   that function and the function names no `eval`, `with` or `arguments`. Every other write counts:
@@ -91,8 +92,8 @@ A test takes the joined value and a base the requester does not pick:
   converting it runs no code: a `const` (or a `let` never written) initialised to a string, a
   number, a template, an operator result, `String(x)`, `process.cwd()`, `process.env.NAME` (also
   with `||` or `??` and a string), `__dirname`, `import.meta.dirname`, or the result of a function
-  known to return a string when its callee is bound to the real module by an import or a
-  `require`: `path.*`, `os.tmpdir()`, `os.homedir()`, `fileURLToPath(...)`, Electron's
+  known to return a string when its callee is bound to the real module by an import or the
+  global `require` (and the file writes no member of that module binding): `path.*`, `os.tmpdir()`, `os.homedir()`, `fileURLToPath(...)`, Electron's
   `app.getPath(...)`. An object's `toString` may answer differently each time, and a parameter, an
   import of unknown type or any other call result is not known to be a string; store the
   `path.relative` result in a `const` and test that instead. A name handed over as it is
@@ -315,8 +316,9 @@ A `join` with a `req.*` member as an argument (or a binding, literal holder, ide
 callback value that is that member) is reported once, at the join, not again at the fs call. A
 request value the join check reads through destructuring, a spread copy or a binding that holds a
 request object is reported at the join and at the fs call it reaches when the two are separate
-statements (`const full = path.join(dir, name); fs.readFileSync(full)`), and once, at the fs
-call, when the join is written inside the call (`fs.readFileSync(path.join(dir, name))`).
+statements (`const full = path.join(dir, name); fs.readFileSync(full)`), and once when the join
+is written inside the fs call (`fs.readFileSync(path.join(dir, name))`) or inside the argument of
+a helper that passes it to one (`load(path.join(dir, name))`): by the fs or helper check.
 
 A callback's element parameter is followed back to the array the callback is handed to: `n` in
 `req.body.names.forEach((n) => ...)`, and the same for `map`, `flatMap`, `filter`, `find`,
@@ -470,8 +472,10 @@ reported; check the value itself, inside the function or callback that uses it:
   (`const q = req.query; if (!ALLOWED.includes(q.name)) return`): check `req.query.name`, or bind
   the value first (`const name = q.name`);
 - an array filtered before it is walked (`names.filter((n) => ALLOWED.includes(n)).forEach(...)`),
-  and a checked path kept in an array that is held in a binding
-  (`const files = [full]; files.forEach(...)`).
+  a checked path kept in an array that is held in a binding
+  (`const files = [full]; files.forEach(...)`), and a checked path read off a rest parameter
+  (`[full].forEach((...args) => fs.unlinkSync(args[0]))`): a rest parameter is read as a part of
+  the array, not as the element itself.
 
 A value stored and read back through a `Map`, `res.locals` or an object property written after
 the object was made is not followed. Only positional path arguments are read: the `cwd` option of

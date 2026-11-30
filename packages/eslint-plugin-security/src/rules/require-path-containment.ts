@@ -1461,6 +1461,28 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
       return inner.type !== AST_NODE_TYPES.ArrowFunctionExpression && inner.id != null ? inner.id.name : 'function';
     };
 
+    /** True when `value` is written inside an argument that a call hands to a helper's fs path (`load(join(dir, name))`). */
+    const inHelperArgument = (value: TSESTree.Node, current: PathBindings): boolean => {
+      const chain: TSESTree.Node[] = [value];
+      for (let node: TSESTree.Node | undefined = value.parent; node != null; node = node.parent) {
+        if (isFunction(node) || node.type.endsWith('Statement') || node.type.endsWith('Declaration')) {
+          return false;
+        }
+        if (node.type === AST_NODE_TYPES.CallExpression) {
+          const reaches = callSites(node).some((site) =>
+            [...helperSinks(site.fn, current).keys()].some((index) =>
+              site.at(index).some((arg) => chain.includes(arg)),
+            ),
+          );
+          if (reaches) {
+            return true;
+          }
+        }
+        chain.push(node);
+      }
+      return false;
+    };
+
     const checkHelperCall = (node: TSESTree.CallExpression, current: PathBindings): void => {
       const reported = new Set<TSESTree.Node>();
       for (const site of callSites(node)) {
@@ -1508,8 +1530,9 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
         if (source === null || !reportedAtJoin(node, bindings) || hatched(node)) {
           return;
         }
-        // A join written inside the path of an fs call is one place: the fs sink check answers for it.
-        if (source.loose && inSinkPath(node, bindings)) {
+        // A join written inside the path of an fs call, or inside the argument a helper passes to
+        // one, is one place: the fs sink check or the helper check answers for it.
+        if (source.loose && (inSinkPath(node, bindings) || inHelperArgument(node, bindings))) {
           return;
         }
         context.report({
