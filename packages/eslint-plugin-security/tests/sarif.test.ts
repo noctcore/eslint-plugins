@@ -209,6 +209,56 @@ describe('artifact locations', () => {
     });
   });
 
+  it('folds only ASCII letters, so a name the file system may treat as different stays absolute', () => {
+    // An ASCII case difference is the same folder on Windows.
+    expect(artifactLocation('C:\\REPO\\App\\a.js', 'c:\\repo\\app', false)).toEqual({ uri: 'a.js', uriBaseId: 'SRCROOT' });
+    // Identical letters outside ASCII are the same folder too, beside an ASCII case difference.
+    expect(artifactLocation('C:\\\u00C9t\u00E9\\SRC\\a.js', 'c:\\\u00C9t\u00E9\\src', false)).toEqual({
+      uri: 'a.js',
+      uriBaseId: 'SRCROOT',
+    });
+    // Pairs JavaScript folds to the same letter, in either order: dotless i and I, long s and S,
+    // the Kelvin sign and k, accented and Greek pairs.
+    expect('\u0131\u017F'.toUpperCase()).toBe('IS');
+    expect('\u212A'.toLowerCase()).toBe('k');
+    for (const [inFile, inCwd, encoded] of [
+      ['\u0131', 'I', '%C4%B1'],
+      ['I', '\u0131', 'I'],
+      ['\u017F', 'S', '%C5%BF'],
+      ['\u212A', 'k', '%E2%84%AA'],
+      ['\u00E9', '\u00C9', '%C3%A9'],
+      ['\u00C9', '\u00E9', '%C3%89'],
+      ['\u03C3', '\u03A3', '%CF%83'],
+    ] as const) {
+      expect(artifactLocation(`C:\\${inFile}\\a.js`, `C:\\${inCwd}`, false), `${inFile} under ${inCwd}`).toEqual({
+        uri: `file:///C:/${encoded}/a.js`,
+      });
+    }
+  });
+
+  it('reads an extended-length Windows path as the path it names', () => {
+    expect(toFileUri('\\\\?\\C:\\repo\\a.js')).toBe('file:///C:/repo/a.js');
+    expect(toFileUri('\\\\?\\C:\\repo', true)).toBe('file:///C:/repo/');
+    expect(toFileUri('\\\\?\\UNC\\server\\share\\a.js')).toBe('file://server/share/a.js');
+    expect(toFileUri('\\\\?\\unc\\server\\share\\a.js')).toBe('file://server/share/a.js');
+    // With or without the prefix on either side, the file is found under the working directory.
+    expect(artifactLocation('\\\\?\\C:\\repo\\src\\a.js', 'C:\\repo', false)).toEqual({ uri: 'src/a.js', uriBaseId: 'SRCROOT' });
+    expect(artifactLocation('C:\\repo\\src\\a.js', '\\\\?\\C:\\repo', false)).toEqual({ uri: 'src/a.js', uriBaseId: 'SRCROOT' });
+    expect(artifactLocation('\\\\?\\UNC\\server\\share\\src\\a.js', '\\\\server\\share', false)).toEqual({
+      uri: 'src/a.js',
+      uriBaseId: 'SRCROOT',
+    });
+    expect(artifactLocation('\\\\?\\C:\\other\\a.js', 'C:\\repo', false)).toEqual({ uri: 'file:///C:/other/a.js' });
+    expect(artifactLocation('\\\\?\\C:\\repo\\a.js', 'C:\\repo', true)).toEqual({ uri: 'file:///C:/repo/a.js' });
+    const log = buildSarifLog([lintResult('\\\\?\\C:\\repo\\a.js', { messages: [message()] })], {
+      cwd: '\\\\?\\C:\\repo',
+      rulesMeta,
+    });
+    expectValid(log);
+    expect(run(log).originalUriBaseIds).toEqual({ SRCROOT: { uri: 'file:///C:/repo/' } });
+    expect(run(log).results[0]?.locations[0]?.physicalLocation.artifactLocation.uri).toBe('a.js');
+  });
+
   it('compares POSIX paths with case, and whole segments only', () => {
     expect(artifactLocation('/Repo/src/run.js', '/repo', false)).toEqual({ uri: 'file:///Repo/src/run.js' });
     expect(artifactLocation('/repository/run.js', '/repo', false)).toEqual({ uri: 'file:///repository/run.js' });
@@ -346,6 +396,23 @@ describe('buildSarifLog', () => {
     expect(run(log).tool.driver.rules).toEqual([
       { id: CORE_RULE_ID, shortDescription: { text: 'A rule a plugin named.' } },
     ]);
+  });
+
+  it('describes a rule whose id is a name every object has like any other rule', () => {
+    const ids = ['constructor', '__proto__', 'toString', 'hasOwnProperty'];
+    const log = buildSarifLog(
+      [lintResult('/repo/a.js', { messages: ids.map((ruleId) => message({ ruleId })) })],
+      { cwd: '/repo', rulesMeta: { toString: { docs: { description: 'A rule named toString.' } } } },
+    );
+    expectValid(log);
+    expectEveryResultTiedToARule(log);
+    expect(run(log).tool.driver.rules).toEqual([
+      { id: 'constructor' },
+      { id: '__proto__' },
+      { id: 'toString', shortDescription: { text: 'A rule named toString.' } },
+      { id: 'hasOwnProperty' },
+    ]);
+    expect(run(log).results.map((result) => result.ruleIndex)).toEqual([0, 1, 2, 3]);
   });
 
   it('writes Windows results relative to the working directory', () => {
