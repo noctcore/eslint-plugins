@@ -1,18 +1,21 @@
 import {
   AST_NODE_TYPES,
+  calleeName,
   forEachDescendant,
+  isFunctionNode,
+  type FunctionNode,
   type TSESLint,
   type TSESTree,
 } from '@noctcore/eslint-utils';
 
-import { chainKey, logicalParent, rootIdentifier, unwrap } from './ast';
+import { chainKey, logicalParent, resolveVariable, rootIdentifier } from './ast';
 
 /*
  * `InstancedMesh` and `BatchedMesh` both have `setMatrixAt()`, and only the
- * first needs anything from the caller afterwards. The helpers here decide
- * which of the two a receiver is, from what the file says about the same
- * variable or the same class field. Anything they cannot prove stays "not a
- * BatchedMesh", so the rules that use them keep their report.
+ * first needs `instanceMatrix.needsUpdate` afterwards. The check here decides
+ * whether a receiver is a `BatchedMesh`, from what the file says about the
+ * same variable or the same class field. Anything it cannot prove stays "not a
+ * BatchedMesh", so the rule that uses it keeps its report.
  */
 
 /** True for a file that names `InstancedMesh` (an import, a type, a `new`) or R3F's `<instancedMesh>`. */
@@ -26,11 +29,14 @@ type RuleContext = Readonly<TSESLint.RuleContext<string, readonly unknown[]>>;
 /**
  * What one declaration or write says about the value it stores:
  *
- * - `batched`: it names `BatchedMesh` and never `InstancedMesh`;
- * - `instanced`: it names `InstancedMesh`, alone or next to `BatchedMesh`
+ * - `batched`: a `BatchedMesh` (`new BatchedMesh()`, a value cast to it, a
+ *   hook or factory named for it);
+ * - `instanced`: an `InstancedMesh`, alone or as one of several outcomes
  *   (`flag ? new BatchedMesh() : new InstancedMesh()`);
- * - `empty`: nothing is stored yet (`null`, `undefined`, no initialiser);
- * - `unknown`: a value the file says nothing about (`pool.pop()`).
+ * - `empty`: nothing is stored yet (`null`, `undefined`, no initialiser), or
+ *   the holder says nothing about the path asked for (`useRef(null)`);
+ * - `unknown`: a value the file says nothing about (`pool.pop()`), or a write
+ *   the check cannot read (destructuring, a loop variable, `+=`).
  */
 type Evidence = 'batched' | 'instanced' | 'empty' | 'unknown';
 
@@ -42,156 +48,367 @@ export function nearestClassBody(node: TSESTree.Node): TSESTree.ClassBody | null
   return null;
 }
 
-/** The variable an identifier resolves to through scope, or null for a global or an undeclared name. */
-export function resolveVariable(
-  sourceCode: Readonly<TSESLint.SourceCode>,
-  identifier: TSESTree.Identifier,
-): TSESLint.Scope.Variable | null {
-  for (
-    let scope: TSESLint.Scope.Scope | null = sourceCode.getScope(identifier);
-    scope !== null;
-    scope = scope.upper
-  ) {
-    const variable = scope.set.get(identifier.name);
-    if (variable !== undefined) return variable;
-  }
-  return null;
-}
-
-/** True when `node` is the name a call goes by: `f` in `f()`, `m` in `x.m()`. */
-function isCalleeName(node: TSESTree.Identifier): boolean {
-  const parent = node.parent;
-  if (parent.type === AST_NODE_TYPES.CallExpression) return parent.callee === node;
-  return (
-    parent.type === AST_NODE_TYPES.MemberExpression &&
-    parent.property === node &&
-    parent.parent.type === AST_NODE_TYPES.CallExpression &&
-    parent.parent.callee === parent
-  );
-}
-
 /** Assignments whose right side is the value stored (when one is stored at all). */
 const STORING_OPERATORS = new Set(['=', '??=', '||=']);
 
-function isEmptyValue(node: TSESTree.Node | null | undefined): boolean {
-  if (node == null) return true;
-  const inner = unwrap(node);
-  return (
-    (inner.type === AST_NODE_TYPES.Literal && inner.value === null) ||
-    (inner.type === AST_NODE_TYPES.Identifier && inner.name === 'undefined')
-  );
+/** Hooks that return a ref object: the value is at `.current`. */
+const REF_HOOKS = new Set(['useRef', 'createRef']);
+/** Hooks that return the value their first argument (or its return value) gives. */
+const VALUE_HOOKS = new Set(['useMemo', 'useState']);
+/** Type names of a ref object, whose one type argument is the type of `.current`. */
+const REF_TYPES = new Set(['RefObject', 'MutableRefObject']);
+
+/**
+ * A call that builds a `BatchedMesh` by its name alone: a hook named
+ * `use...BatchedMesh` or `use...BatchedMeshRef`, or a factory named
+ * `createBatchedMesh`, `makeBatchedMesh` or `buildBatchedMesh`. A predicate
+ * (`isBatchedMesh`), a counter, a getter of something else or a hook that also
+ * names `Instanced` is not one.
+ */
+const BATCHED_HOOK = /^use[A-Za-z0-9]*BatchedMesh(?:Ref)?$/u;
+const BATCHED_FACTORY = /^(?:create|make|build)BatchedMesh$/u;
+
+/** The last name of a type reference (`BatchedMesh` for `THREE.BatchedMesh`), else null. */
+function typeReferenceName(node: TSESTree.TypeNode): string | null {
+  if (node.type !== AST_NODE_TYPES.TSTypeReference) return null;
+  const name = node.typeName;
+  if (name.type === AST_NODE_TYPES.Identifier) return name.name;
+  return name.type === AST_NODE_TYPES.TSQualifiedName ? name.right.name : null;
 }
 
-/** Folds what several declarations and writes say into one answer; null when none says anything. */
-function combine(all: readonly Evidence[]): Evidence | null {
-  if (all.includes('instanced')) return 'instanced';
-  if (all.includes('unknown')) return 'unknown';
-  if (all.includes('batched')) return 'batched';
-  return null;
+/** The one member of `T | null | undefined` that is not `null` or `undefined`, else null. */
+function nonNullMember(node: TSESTree.TypeNode): TSESTree.TypeNode | null {
+  if (node.type !== AST_NODE_TYPES.TSUnionType) return node;
+  const rest = node.types.filter(
+    (member) =>
+      member.type !== AST_NODE_TYPES.TSNullKeyword && member.type !== AST_NODE_TYPES.TSUndefinedKeyword,
+  );
+  return rest.length === 1 ? (rest[0] ?? null) : null;
+}
+
+/** True for the type `BatchedMesh` itself, optionally `| null | undefined`. No generic, no other union. */
+function isBatchedType(node: TSESTree.TypeNode | null | undefined): boolean {
+  if (node == null) return false;
+  const member = nonNullMember(node);
+  if (member === null || member.type !== AST_NODE_TYPES.TSTypeReference) return false;
+  return typeReferenceName(member) === 'BatchedMesh' && member.typeArguments === undefined;
+}
+
+/** True for `RefObject<BatchedMesh>` and `MutableRefObject<BatchedMesh | null>`. */
+function isBatchedRefType(node: TSESTree.TypeNode | null | undefined): boolean {
+  if (node == null) return false;
+  const member = nonNullMember(node);
+  if (member === null || member.type !== AST_NODE_TYPES.TSTypeReference) return false;
+  const args = member.typeArguments?.params ?? [];
+  return REF_TYPES.has(typeReferenceName(member) ?? '') && args.length === 1 && isBatchedType(args[0]);
 }
 
 /**
- * Builds the check the instanced-mesh rules share: true when the receiver of a
- * `setMatrixAt()` call is known to be a `BatchedMesh`.
+ * True when a type annotation says the value at `path` is a `BatchedMesh`:
+ * the annotation is that type (for the variable itself), or a ref object of it
+ * (for `.current`). Any other shape (`Exclude<AnyMesh, BatchedMesh>`, a union
+ * with another class, a conditional type) says nothing.
+ */
+function isTypedBatched(annotation: TSESTree.TSTypeAnnotation | undefined, path: readonly string[]): boolean {
+  const type = annotation?.typeAnnotation;
+  if (path.length === 0) return isBatchedType(type);
+  return path.length === 1 && path[0] === 'current' && isBatchedRefType(type);
+}
+
+function isNullish(node: TSESTree.Node): boolean {
+  return (
+    (node.type === AST_NODE_TYPES.Literal && node.value === null) ||
+    (node.type === AST_NODE_TYPES.Identifier && node.name === 'undefined')
+  );
+}
+
+/** One answer for a value with two possible outcomes (`a ? b : c`, `a ?? b`). */
+function both(a: Evidence, b: Evidence): Evidence {
+  if (a === 'instanced' || b === 'instanced') return 'instanced';
+  return a === 'batched' && b === 'batched' ? 'batched' : 'unknown';
+}
+
+/**
+ * How `node` is written to, when it is the target of a write:
+ *
+ * - an `AssignmentExpression` for `node = value` (any operator);
+ * - `'other'` for a write with no value to read: a destructuring target
+ *   (`[node] = pool`, `({ mesh: node } = next())`), a `for (node of ...)` /
+ *   `for (node in ...)` variable, `node++`, `delete node`;
+ * - null when `node` is only read.
+ */
+function writeOf(node: TSESTree.Node): TSESTree.AssignmentExpression | 'other' | null {
+  const { parent, child } = logicalParent(node);
+  switch (parent.type) {
+    case AST_NODE_TYPES.AssignmentExpression:
+      return parent.left === child ? parent : null;
+    case AST_NODE_TYPES.UpdateExpression:
+    case AST_NODE_TYPES.ArrayPattern:
+    case AST_NODE_TYPES.RestElement:
+      return 'other';
+    case AST_NODE_TYPES.UnaryExpression:
+      return parent.operator === 'delete' ? 'other' : null;
+    case AST_NODE_TYPES.AssignmentPattern:
+      return parent.left === child ? 'other' : null;
+    case AST_NODE_TYPES.Property:
+      return parent.value === child && parent.parent.type === AST_NODE_TYPES.ObjectPattern ? 'other' : null;
+    case AST_NODE_TYPES.ForOfStatement:
+    case AST_NODE_TYPES.ForInStatement:
+      return parent.left === child ? 'other' : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * True when `node`, an object that holds the mesh (`ref` of `ref.current`,
+ * `this` of `this.mesh`), is handed to something that can fill it without an
+ * assignment the check would see: the target of `Object.assign()`, or an alias
+ * (`const self = this`, `holder = meshes`). A holder passed to any other call
+ * (`scene.add(group)`, a `ref={ref}` prop) is not followed.
+ */
+function holderEscapes(node: TSESTree.Node): boolean {
+  const { parent, child } = logicalParent(node);
+  if (parent.type === AST_NODE_TYPES.CallExpression) {
+    return parent.arguments[0] === child && chainKey(parent.callee) === 'Object.assign';
+  }
+  if (parent.type === AST_NODE_TYPES.VariableDeclarator) {
+    return parent.init === child && parent.id.type === AST_NODE_TYPES.Identifier;
+  }
+  return (
+    parent.type === AST_NODE_TYPES.AssignmentExpression &&
+    parent.right === child &&
+    parent.left.type !== AST_NODE_TYPES.ObjectPattern &&
+    parent.left.type !== AST_NODE_TYPES.ArrayPattern
+  );
+}
+
+/**
+ * Builds the check: true when the receiver of a `setMatrixAt()` call is known
+ * to be a `BatchedMesh`.
  *
  * The receiver is resolved, never matched by text. For `x`, `x.current` or
- * `x.a.b` the root `x` is found through scope, and only that variable counts:
- * its declaration (type annotation and initialiser) and every write to the same
- * chain. For `this.x` and `this.#x` only the same class counts: its field
- * declaration and its own `this.x = ...` writes, then, for a public field the
- * class says nothing about, the classes it extends in the same file.
+ * `x.a.b` the root `x` is found through scope, and only that variable counts.
+ * For `this.x` and `this.#x` only the same class counts, then, for a public
+ * field the class says nothing about, the classes it extends in the same file.
  *
- * Every source must agree. One that names `InstancedMesh`, or stores a value
- * the file says nothing about, makes the receiver unknown, which is not a
- * `BatchedMesh`. Names are read as identifiers (`BatchedMesh`,
- * `THREE.BatchedMesh`, `useRef<BatchedMesh>()`, `useBatchedMeshRef()`), so a
- * string or a comment that mentions the class proves nothing.
+ * What is read, for the variable or field:
+ *
+ * - its declaration: the type annotation, when it is `BatchedMesh` itself
+ *   (or `RefObject<BatchedMesh>` for `.current`), and the initialiser, read by
+ *   shape (`valueAt` below);
+ * - every write to the same chain: a plain `=`, `??=` or `||=` is read like an
+ *   initialiser; any other write (destructuring, a loop variable, `+=`,
+ *   `delete`) is unknown;
+ * - every write to a shorter chain (`meshes = load()` for `meshes.props`,
+ *   `this.a = ...` for `this.a.b`), which replaces the holder: an object
+ *   literal is read for the path, anything else is unknown;
+ * - `Object.assign(holder, ...)` and an alias of the holder, both unknown.
+ *
+ * The answer is yes when no source says `InstancedMesh` and either the
+ * declaration is typed as a `BatchedMesh` (the type then speaks for every
+ * value the file cannot read), or at least one source says `BatchedMesh` and
+ * none is unknown.
  */
 export function createBatchedMeshCheck(context: RuleContext): (object: TSESTree.Node) => boolean {
   const sourceCode = context.sourceCode;
   const keys = sourceCode.visitorKeys;
 
-  /** What the identifiers under `nodes` name, or null when they name neither class. */
-  const named = (nodes: readonly (TSESTree.Node | null | undefined)[]): 'batched' | 'instanced' | null => {
-    let batched = false;
-    let instanced = false;
-    const read = (node: TSESTree.Node): void => {
-      if (node.type !== AST_NODE_TYPES.Identifier) return;
-      if (node.name.includes('InstancedMesh')) instanced = true;
-      else if (node.name === 'BatchedMesh') batched = true;
-      // A hook or factory named after the class: `useBatchedMeshRef()`.
-      else if (node.name.includes('BatchedMesh') && isCalleeName(node)) batched = true;
-    };
-    for (const node of nodes) {
-      if (node != null) forEachDescendant(node, keys, read);
-    }
-    return instanced ? 'instanced' : batched ? 'batched' : null;
+  /** True when a type names `InstancedMesh` anywhere (`BatchedMesh | InstancedMesh`). */
+  const namesInstanced = (type: TSESTree.Node): boolean => {
+    let found = false;
+    forEachDescendant(type, keys, (node) => {
+      if (node.type === AST_NODE_TYPES.Identifier && node.name === 'InstancedMesh') found = true;
+    });
+    return found;
   };
 
-  /** What a stored value says, with an optional type annotation beside it. */
-  const evidence = (
-    value: TSESTree.Node | null | undefined,
-    annotation?: TSESTree.Node | null,
-  ): Evidence => named([annotation, value]) ?? (isEmptyValue(value) ? 'empty' : 'unknown');
+  /** What the `return` statements of a function say; nested functions are not read. */
+  const returnedAt = (fn: FunctionNode, path: readonly string[], strict: boolean): Evidence => {
+    if (fn.body.type !== AST_NODE_TYPES.BlockStatement) return valueAt(fn.body, path, strict);
+    const results: Evidence[] = [];
+    const visit = (node: TSESTree.Node): void => {
+      if (isFunctionNode(node)) return;
+      if (node.type === AST_NODE_TYPES.ReturnStatement) {
+        results.push(node.argument === null ? 'unknown' : valueAt(node.argument, path, strict));
+      }
+      for (const key of keys[node.type] ?? []) {
+        const value: unknown = Reflect.get(node, key);
+        for (const child of Array.isArray(value) ? value : [value]) {
+          if (typeof child === 'object' && child !== null && 'type' in child) visit(child as TSESTree.Node);
+        }
+      }
+    };
+    visit(fn.body);
+    if (results.length === 0) return 'unknown';
+    return results.reduce((a, b) => (a === b ? a : both(a, b)));
+  };
 
   /**
-   * What an initialiser says about the member path `path` of the variable it
-   * fills. An object literal is read per property (`{ a: new BatchedMesh(), b:
-   * new InstancedMesh() }` answers `a` and `b` apart); anything else answers
-   * for every path, and only when it names one of the two classes.
+   * What a stored value says about the member path `path` under it (`[]` for
+   * the value itself). Read by shape, outermost first:
+   *
+   * - `new BatchedMesh()` / `new InstancedMesh()`;
+   * - `value as BatchedMesh`: the cast speaks for a value the file cannot
+   *   read, never over one that is an `InstancedMesh`;
+   * - `a ? b : c`, `a ?? b`, `a || b`: both outcomes must agree;
+   * - an object literal, per property;
+   * - `useRef(value)`, `useRef<BatchedMesh>()`, `createRef()` for `.current`;
+   *   `useMemo(() => value)`, `useState(() => value)` for the value;
+   * - a hook or factory named for the class (`BATCHED_HOOK`, `BATCHED_FACTORY`),
+   *   as the outermost call only.
+   *
+   * Anything else is unknown. With `strict` off, a holder the check cannot
+   * read (`const state = load()`, asked about `state.mesh`) is `empty`
+   * instead: it says nothing, and the writes to `state.mesh` decide.
    */
-  const initialiserEvidence = (
-    init: TSESTree.Node | null | undefined,
-    path: readonly string[],
-  ): Evidence | null => {
-    if (init == null) return null;
-    const inner = unwrap(init);
-    const [first, ...rest] = path;
-    if (inner.type !== AST_NODE_TYPES.ObjectExpression || first === undefined) return named([init]);
-    let found: Evidence | null = null;
-    for (const property of inner.properties) {
-      // A spread or a computed key can fill any property: nothing is known.
-      if (property.type !== AST_NODE_TYPES.Property || property.computed) return 'unknown';
-      const name =
-        property.key.type === AST_NODE_TYPES.Identifier
-          ? property.key.name
-          : property.key.type === AST_NODE_TYPES.Literal
-            ? String(property.key.value)
-            : null;
-      if (name !== first) continue;
-      found = rest.length === 0 ? evidence(property.value) : (initialiserEvidence(property.value, rest) ?? 'unknown');
+  function valueAt(node: TSESTree.Node | null | undefined, path: readonly string[], strict: boolean): Evidence {
+    const opaque: Evidence = path.length > 0 && !strict ? 'empty' : 'unknown';
+    if (node == null) return 'empty';
+    switch (node.type) {
+      case AST_NODE_TYPES.TSNonNullExpression:
+      case AST_NODE_TYPES.ChainExpression:
+        return valueAt(node.expression, path, strict);
+      case AST_NODE_TYPES.TSAsExpression:
+      case AST_NODE_TYPES.TSTypeAssertion:
+      case AST_NODE_TYPES.TSSatisfiesExpression: {
+        const inner = valueAt(node.expression, path, strict);
+        if (inner === 'instanced') return inner;
+        return path.length === 0 && isBatchedType(node.typeAnnotation) ? 'batched' : inner;
+      }
+      case AST_NODE_TYPES.Literal:
+      case AST_NODE_TYPES.Identifier:
+        return isNullish(node) ? 'empty' : opaque;
+      case AST_NODE_TYPES.NewExpression: {
+        if (path.length > 0) return opaque;
+        const name = calleeName(node.callee);
+        return name === 'BatchedMesh' ? 'batched' : name === 'InstancedMesh' ? 'instanced' : 'unknown';
+      }
+      case AST_NODE_TYPES.ConditionalExpression:
+        return both(valueAt(node.consequent, path, strict), valueAt(node.alternate, path, strict));
+      case AST_NODE_TYPES.LogicalExpression: {
+        if (node.operator === '&&') return opaque;
+        const left = valueAt(node.left, path, strict);
+        const right = valueAt(node.right, path, strict);
+        return left === 'empty' ? right : both(left, right);
+      }
+      case AST_NODE_TYPES.ObjectExpression: {
+        const [first, ...rest] = path;
+        if (first === undefined) return 'unknown';
+        let found: Evidence | null = null;
+        for (const property of node.properties) {
+          // A spread or a computed key can fill any property: nothing is known.
+          if (property.type !== AST_NODE_TYPES.Property || property.computed) return 'unknown';
+          const name =
+            property.key.type === AST_NODE_TYPES.Identifier
+              ? property.key.name
+              : property.key.type === AST_NODE_TYPES.Literal
+                ? String(property.key.value)
+                : null;
+          if (name === first) found = valueAt(property.value, rest, true);
+        }
+        return found ?? 'unknown';
+      }
+      case AST_NODE_TYPES.CallExpression:
+        return callAt(node, path, strict);
+      default:
+        return opaque;
     }
-    return found ?? 'unknown';
+  }
+
+  /** `valueAt` for a call: the ref and value hooks, and calls named for the class. */
+  function callAt(node: TSESTree.CallExpression, path: readonly string[], strict: boolean): Evidence {
+    const opaque: Evidence = path.length > 0 && !strict ? 'empty' : 'unknown';
+    const name = calleeName(node.callee) ?? '';
+    const typeArgs = node.typeArguments?.params ?? [];
+    const typeArg = typeArgs.length === 1 ? typeArgs[0] : undefined;
+    const first = node.arguments[0];
+    const argument = first === undefined || first.type === AST_NODE_TYPES.SpreadElement ? null : first;
+    const stored = (rest: readonly string[]): Evidence => {
+      if (argument === null) return first === undefined ? 'empty' : 'unknown';
+      return isFunctionNode(argument) && VALUE_HOOKS.has(name)
+        ? returnedAt(argument, rest, strict)
+        : valueAt(argument, rest, strict);
+    };
+    /** The hook's own type argument, when it settles the value at `rest`. */
+    const typed = (rest: readonly string[]): Evidence | null => {
+      if (typeArg === undefined) return null;
+      if (namesInstanced(typeArg)) return 'instanced';
+      if (rest.length > 0 || !isBatchedType(typeArg)) return null;
+      return stored(rest) === 'instanced' ? 'instanced' : 'batched';
+    };
+
+    if (REF_HOOKS.has(name)) {
+      if (path[0] !== 'current') return 'unknown';
+      const rest = path.slice(1);
+      return typed(rest) ?? stored(rest);
+    }
+    if (VALUE_HOOKS.has(name)) return typed(path) ?? stored(path);
+    if ((BATCHED_HOOK.test(name) && !name.includes('Instanced')) || BATCHED_FACTORY.test(name)) {
+      const holdsRef = name.endsWith('Ref');
+      const asked = holdsRef ? path.length === 1 && path[0] === 'current' : path.length === 0;
+      return asked ? 'batched' : 'unknown';
+    }
+    return opaque;
+  }
+
+  /** What `target = value` (or a write with no readable value) stores at `path` under `target`. */
+  const writtenAt = (
+    write: TSESTree.AssignmentExpression | 'other',
+    path: readonly string[],
+  ): Evidence => {
+    if (write === 'other' || !STORING_OPERATORS.has(write.operator)) return 'unknown';
+    return valueAt(write.right, path, true);
   };
 
-  /** What `left = right` says, when `left` reads as `key`. */
-  const writeEvidence = (node: TSESTree.Node, key: string): Evidence | null => {
-    const { parent, child } = logicalParent(node);
-    if (parent.type !== AST_NODE_TYPES.AssignmentExpression || parent.left !== child) return null;
-    if (chainKey(node) !== key) return null;
-    return STORING_OPERATORS.has(parent.operator) ? evidence(parent.right) : 'unknown';
+  /**
+   * Reads the member chain that starts at `start` (an identifier or `this`)
+   * against `key`: a write to the chain itself, a write to a shorter chain
+   * that holds it, and a holder that escapes.
+   */
+  const readChain = (start: TSESTree.Node, key: string, all: Evidence[]): void => {
+    for (let current = start; ; ) {
+      const here = chainKey(current);
+      if (here === null) return;
+      const isTarget = here === key;
+      if (!isTarget && !key.startsWith(`${here}.`)) return;
+      const rest = isTarget ? [] : key.slice(here.length + 1).split('.');
+      const write = writeOf(current);
+      if (write !== null) all.push(writtenAt(write, rest));
+      if (isTarget) return;
+      if (holderEscapes(current)) all.push('unknown');
+      const { parent, child } = logicalParent(current);
+      if (parent.type !== AST_NODE_TYPES.MemberExpression || parent.object !== child) return;
+      current = parent;
+    }
+  };
+
+  /** Folds the sources into one answer; null when none of them says anything. */
+  const decide = (all: readonly Evidence[], typed: boolean): boolean | null => {
+    if (all.includes('instanced')) return false;
+    if (typed) return true;
+    if (all.includes('unknown')) return false;
+    return all.includes('batched') ? true : null;
   };
 
   /** The class a name in an `extends` clause resolves to in this file, or null. */
   const superClassBody = (body: TSESTree.ClassBody): TSESTree.ClassBody | null => {
     const parent = body.parent.superClass;
-    if (parent == null) return null;
-    const name = unwrap(parent);
-    if (name.type !== AST_NODE_TYPES.Identifier) return null;
-    const definition = resolveVariable(sourceCode, name)?.defs[0]?.node;
+    if (parent == null || parent.type !== AST_NODE_TYPES.Identifier) return null;
+    const definition = resolveVariable(sourceCode, parent)?.defs[0]?.node;
     if (definition === undefined) return null;
     if (definition.type === AST_NODE_TYPES.ClassDeclaration) return definition.body;
     if (definition.type === AST_NODE_TYPES.VariableDeclarator && definition.init !== null) {
-      const init = unwrap(definition.init);
-      return init.type === AST_NODE_TYPES.ClassExpression ? init.body : null;
+      return definition.init.type === AST_NODE_TYPES.ClassExpression ? definition.init.body : null;
     }
     return null;
   };
 
-  /** What one class says about `this.<field>`: its field declaration and its own writes. */
-  const classEvidence = (body: TSESTree.ClassBody, key: string): Evidence | null => {
-    const field = key.slice('this.'.length);
+  /** What one class says about `this.<field>...`: its declaration and its own writes. */
+  const classSays = (body: TSESTree.ClassBody, key: string): boolean | null => {
+    const [field = '', ...rest] = key.slice('this.'.length).split('.');
     const all: Evidence[] = [];
+    let typed = false;
     for (const member of body.body) {
       if (member.type === AST_NODE_TYPES.MethodDefinition && member.kind === 'constructor') {
         // `constructor(private mesh: BatchedMesh)`: a parameter property is a field declaration.
@@ -199,7 +416,8 @@ export function createBatchedMeshCheck(context: RuleContext): (object: TSESTree.
           if (param.type !== AST_NODE_TYPES.TSParameterProperty) continue;
           const target = param.parameter.type === AST_NODE_TYPES.AssignmentPattern ? param.parameter.left : param.parameter;
           if (target.type !== AST_NODE_TYPES.Identifier || target.name !== field) continue;
-          all.push(named([target.typeAnnotation]) ?? 'unknown');
+          if (isTypedBatched(target.typeAnnotation, rest)) typed = true;
+          else if (rest.length === 0) all.push('unknown');
         }
         continue;
       }
@@ -210,14 +428,15 @@ export function createBatchedMeshCheck(context: RuleContext): (object: TSESTree.
           : member.key.type === AST_NODE_TYPES.Identifier
             ? member.key.name
             : null;
-      if (name === field) all.push(evidence(member.value, member.typeAnnotation));
+      if (name !== field) continue;
+      if (isTypedBatched(member.typeAnnotation, rest)) typed = true;
+      all.push(valueAt(member.value, rest, false));
     }
     forEachDescendant(body, keys, (node) => {
-      if (node.type !== AST_NODE_TYPES.MemberExpression || nearestClassBody(node) !== body) return;
-      const write = writeEvidence(node, key);
-      if (write !== null) all.push(write);
+      if (node.type !== AST_NODE_TYPES.ThisExpression || nearestClassBody(node) !== body) return;
+      readChain(node, key, all);
     });
-    return combine(all);
+    return decide(all, typed);
   };
 
   const fieldIsBatched = (object: TSESTree.Node, key: string): boolean => {
@@ -229,10 +448,50 @@ export function createBatchedMeshCheck(context: RuleContext): (object: TSESTree.
       body = isPrivate ? null : superClassBody(body)
     ) {
       seen.add(body);
-      const found = classEvidence(body, key);
-      if (found !== null) return found === 'batched';
+      const says = classSays(body, key);
+      if (says !== null) return says;
     }
     return false;
+  };
+
+  /** What a variable's declaration says about `path`, and whether it is typed as a `BatchedMesh` there. */
+  const declarationSays = (
+    variable: TSESLint.Scope.Variable,
+    path: readonly string[],
+  ): { evidence: Evidence; typed: boolean } => {
+    const untold: Evidence = path.length === 0 ? 'unknown' : 'empty';
+    const definition = variable.defs[0];
+    if (definition === undefined) return { evidence: untold, typed: false };
+    if (definition.type === 'Parameter') {
+      const name = definition.name;
+      const typed = name.type === AST_NODE_TYPES.Identifier && isTypedBatched(name.typeAnnotation, path);
+      return { evidence: untold, typed };
+    }
+    const declarator = definition.node;
+    if (declarator.type !== AST_NODE_TYPES.VariableDeclarator) return { evidence: untold, typed: false };
+    const loop = declarator.parent.parent;
+    if (loop.type === AST_NODE_TYPES.ForOfStatement || loop.type === AST_NODE_TYPES.ForInStatement) {
+      return { evidence: 'unknown', typed: false };
+    }
+    const id = declarator.id;
+    if (id.type === AST_NODE_TYPES.Identifier) {
+      return {
+        evidence: valueAt(declarator.init, path, false),
+        typed: isTypedBatched(id.typeAnnotation, path),
+      };
+    }
+    // `const [mesh] = useState(() => new BatchedMesh())`: the first element is the state.
+    const init = declarator.init;
+    if (
+      id.type === AST_NODE_TYPES.ArrayPattern &&
+      id.elements[0] === definition.name &&
+      init?.type === AST_NODE_TYPES.CallExpression &&
+      calleeName(init.callee) === 'useState'
+    ) {
+      return { evidence: valueAt(init, path, false), typed: false };
+    }
+    // Any other destructuring: the value comes out of something the check does not read.
+    return { evidence: 'unknown', typed: false };
   };
 
   const variableIsBatched = (object: TSESTree.Node, key: string): boolean => {
@@ -241,45 +500,17 @@ export function createBatchedMeshCheck(context: RuleContext): (object: TSESTree.
     const variable = resolveVariable(sourceCode, root);
     if (variable === null) return false;
     const path = key.split('.').slice(1);
-    const all: Evidence[] = [];
-
-    const definition = variable.defs[0];
-    const declarator = definition?.node.type === AST_NODE_TYPES.VariableDeclarator ? definition.node : null;
-    if (declarator !== null) {
-      const fromType = named([declarator.id.typeAnnotation]);
-      if (path.length === 0) {
-        // The variable is the mesh: its declaration has to say so, or say nothing yet.
-        all.push(fromType ?? evidence(declarator.init));
-      } else {
-        // The variable holds the mesh (`ref.current`, `meshes.a`): its
-        // declaration counts when it names a class or spells out that path.
-        const found = fromType ?? initialiserEvidence(declarator.init, path);
-        if (found !== null) all.push(found);
-      }
-    } else if (definition?.type === 'Parameter' && definition.name.type === AST_NODE_TYPES.Identifier) {
-      // `(mesh: BatchedMesh) => ...`: a typed parameter says what it is.
-      const fromType = named([definition.name.typeAnnotation]);
-      if (fromType !== null) all.push(fromType);
-      else if (path.length === 0) all.push('unknown');
-    } else if (path.length === 0) {
-      all.push('unknown');
-    }
+    const { evidence, typed } = declarationSays(variable, path);
+    const all: Evidence[] = [evidence];
     for (const reference of variable.references) {
-      const write = writeEvidence(chainReading(reference.identifier, key), key);
-      if (write !== null) all.push(write);
+      // The declaration's own initialiser is read above.
+      if (reference.init === true) continue;
+      const identifier = reference.identifier;
+      // A write the chain walk cannot see from the identifier: `[mesh] = pool`, `for (mesh of ...)`, `mesh++`.
+      if (reference.isWrite() && writeOf(identifier) === null) all.push('unknown');
+      readChain(identifier, key, all);
     }
-    return combine(all) === 'batched';
-  };
-
-  /** The member chain above `identifier` that reads as `key`, or `identifier` when none does. */
-  const chainReading = (identifier: TSESTree.Node, key: string): TSESTree.Node => {
-    let current = identifier;
-    for (;;) {
-      if (chainKey(current) === key) return current;
-      const { parent, child } = logicalParent(current);
-      if (parent.type !== AST_NODE_TYPES.MemberExpression || parent.object !== child) return identifier;
-      current = parent;
-    }
+    return decide(all, typed) === true;
   };
 
   return (object) => {

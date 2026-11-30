@@ -14,6 +14,7 @@ import {
   chainKey,
   classOf,
   propertyName,
+  resolveVariable,
   rootIdentifier,
   skipFile,
   unwrap,
@@ -24,7 +25,6 @@ import {
   createBatchedMeshCheck,
   NAMES_INSTANCED_MESH,
   nearestClassBody,
-  resolveVariable,
 } from '../utils/instanced';
 
 const RULE_NAME = 'instanced-mesh-needs-update';

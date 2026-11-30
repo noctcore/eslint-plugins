@@ -121,6 +121,22 @@ export function chainKey(node: TSESTree.Node): string | null {
   return property === null || object === null ? null : `${object}.${property}`;
 }
 
+/** The variable an identifier resolves to through scope, or null for a global or an undeclared name. */
+export function resolveVariable(
+  sourceCode: Readonly<TSESLint.SourceCode>,
+  identifier: TSESTree.Identifier,
+): TSESLint.Scope.Variable | null {
+  for (
+    let scope: TSESLint.Scope.Scope | null = sourceCode.getScope(identifier);
+    scope !== null;
+    scope = scope.upper
+  ) {
+    const variable = scope.set.get(identifier.name);
+    if (variable !== undefined) return variable;
+  }
+  return null;
+}
+
 /** True when `node` is a call to a React hook (`useX(...)` or `React.useX(...)`). */
 export function isHookCall(node: TSESTree.Node, names?: ReadonlySet<string>): node is TSESTree.CallExpression {
   if (node.type !== AST_NODE_TYPES.CallExpression) return false;

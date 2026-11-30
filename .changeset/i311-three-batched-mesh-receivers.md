@@ -7,17 +7,20 @@
 No longer reported in `instanced-mesh-needs-update` (a `BatchedMesh` uploads by itself, so the fix in the message would throw):
 
 - a private field: `#mesh = new BatchedMesh()` with `this.#mesh.setMatrixAt()`;
-- a public field of a parent class declared in the same file (`class A extends B`, where `B` has `mesh = new BatchedMesh()` or writes `this.mesh = new BatchedMesh()`), at any depth;
-- a hook or factory named after the class, read as an identifier: `const ref = useBatchedMeshRef()`;
-- a variable, class field, constructor parameter property or parameter typed as one: `const mesh: BatchedMesh = scene.getObjectByName('props')`, `constructor(private mesh: BatchedMesh)`.
-- a value cast to one where it is stored: `ref.current = scene.children[0] as BatchedMesh`.
+- a public field of a parent class declared in the same file (`class A extends B`, where `B` has `mesh = new BatchedMesh()` or writes `this.mesh = new BatchedMesh()`), at any depth, when the child class itself says nothing about the field;
+- a hook or factory named for the class, as the outermost call of the stored value: a hook named `use...BatchedMesh` (the value) or `use...BatchedMeshRef` (its `.current`), and `createBatchedMesh()`, `makeBatchedMesh()` or `buildBatchedMesh()`;
+- a declaration typed as `BatchedMesh` itself (optionally `| null | undefined`): a variable, a parameter of a function around the loop, a class field, a constructor parameter property, and `RefObject<BatchedMesh>` / `MutableRefObject<BatchedMesh>` for `.current`. The type also speaks for values the rule cannot read (`const mesh: BatchedMesh = scene.getObjectByName('props')`);
+- a value cast to `BatchedMesh` where it is stored: `ref.current = scene.children[0] as BatchedMesh`.
+
+In each case every other declaration and write of the same variable or field must agree, and an `InstancedMesh` among them always wins, also over a type or a cast.
 
 Newly reported in `instanced-mesh-needs-update`, because the receiver is not known to be a `BatchedMesh`:
 
-- a declaration that names both classes: `flag ? new BatchedMesh() : new InstancedMesh()`, `useRef<BatchedMesh | InstancedMesh>()`;
+- a declaration with two outcomes that do not agree: `flag ? new BatchedMesh() : new InstancedMesh()`, `useRef<BatchedMesh | InstancedMesh>()`;
 - the `InstancedMesh` property of an object literal that holds both (`meshes.swarm` in `{ props: new BatchedMesh(), swarm: new InstancedMesh() }`; `meshes.props` stays unreported), and any property of a literal with a spread;
-- a variable or field declared as a `BatchedMesh` and later written with an `InstancedMesh` or with a value the file says nothing about (`mesh = pool.pop()`);
-- a declaration that only mentions the class in a string (`getObjectByName('BatchedMesh')`);
+- a variable or field declared as a `BatchedMesh` and later written with an `InstancedMesh`, with a value the file says nothing about (`mesh = pool.pop()`), or by a write the rule cannot read (`[mesh] = pool`, `for (mesh of swarms)`, `mesh &&= next`);
+- a holder that is replaced or filled after the fact: `meshes = load()` for `meshes.props`, `Object.assign(meshes, loaded)`, an alias such as `const holder = meshes`;
+- a declaration that only mentions the class: in a string (`getObjectByName('BatchedMesh')`), in a callback (`find((c) => !(c instanceof BatchedMesh))`), in a call inside the arguments, or in a type that is not the class itself (`Exclude<AnyMesh, BatchedMesh>`);
 - a write whose mesh only looked handled: a variable of the same name built, returned or passed on in an inner block, or a nested class writing its own `this.mesh = new InstancedMesh()`. The "built here, returned or handed to a call" checks now follow the receiver's own variable or class.
 
 No longer reported in `no-allocation-in-frame-loop` and `no-resource-creation-in-render` (each is a once-only initialisation):

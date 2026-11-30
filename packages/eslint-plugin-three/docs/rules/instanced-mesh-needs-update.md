@@ -95,23 +95,34 @@ export function Grid({ layout }: { layout: Layout }) {
   a mesh still being built has not been uploaded yet, and a helper may set the flag.
 - `BatchedMesh.setMatrixAt()`, which uploads by itself. Files that never name `InstancedMesh` are
   not checked, receivers whose name contains `batch` are skipped, and so is a receiver the file
-  shows to be a `BatchedMesh`:
-  - a variable, resolved through scope: `const m = new BatchedMesh()`, `useRef<BatchedMesh>()`,
-    `const m: BatchedMesh = ...`, a hook or factory named after the class
-    (`useBatchedMeshRef()`), `ref.current = new BatchedMesh()` on the same `ref` variable, and one
-    property of an object literal (`meshes.props` in
+  shows to be a `BatchedMesh`. The receiver's own variable is resolved through scope, and for
+  `this.mesh` and `this.#mesh` the same class is read, then, for a public field the class says
+  nothing about, the classes it extends in the same file. What counts as showing it:
+  - a value built as one: `new BatchedMesh()`, `useMemo(() => new BatchedMesh(), [])`,
+    `useState(() => new BatchedMesh())`, `useRef(new BatchedMesh())` and `useRef<BatchedMesh>()`
+    for `.current`, and one property of an object literal (`meshes.props` in
     `{ props: new BatchedMesh(), swarm: new InstancedMesh() }`);
-  - a class field: `mesh = new BatchedMesh()`, `mesh: BatchedMesh`,
-    `constructor(private mesh: BatchedMesh)` or `this.mesh = new BatchedMesh()` in the same class,
-    private fields included (`this.#mesh`), and a public field of a class it extends, when that
-    class is declared in the same file.
+  - a hook or factory named for the class, as the outermost call of the stored value: a hook
+    named `use...BatchedMesh` (the value) or `use...BatchedMeshRef` (its `.current`), and
+    `createBatchedMesh()`, `makeBatchedMesh()` or `buildBatchedMesh()`. A predicate
+    (`isBatchedMesh(x)`) or a call named after the class inside the arguments is not one;
+  - a type that is `BatchedMesh` itself, optionally `| null | undefined`: on a variable, a
+    parameter, a class field or a constructor parameter property, as a cast where the value is
+    stored (`ref.current = found as BatchedMesh`), and as `RefObject<BatchedMesh>` or
+    `MutableRefObject<BatchedMesh>` for `.current`. Any other type that mentions the class
+    (`Exclude<AnyMesh, BatchedMesh>`, `BatchedMesh | Mesh`, `BatchedMesh[]`) shows nothing.
 
-  Every declaration and write of that variable or field has to agree. One that names
-  `InstancedMesh` (`flag ? new BatchedMesh() : new InstancedMesh()`,
-  `useRef<BatchedMesh | InstancedMesh>()`), or that stores a value the file says nothing about
-  (`mesh = pool.pop()`), leaves the receiver unknown, and an unknown receiver is reported. Another
-  component's `ref.current`, another class's `this.mesh`, a parent class imported from another
-  file and a string that happens to say `BatchedMesh` do not count.
+  Every source has to agree, and the rule reads all of them: the declaration, every write to the
+  same chain, and every write to a shorter chain that holds it (`meshes = load()` for
+  `meshes.props`). A source that is an `InstancedMesh` always wins, also over a type or a cast
+  (`flag ? new BatchedMesh() : new InstancedMesh()`, `useRef<BatchedMesh | InstancedMesh>()`).
+  A value the file says nothing about (`mesh = pool.pop()`), or a write the rule cannot read
+  (`[mesh] = pool`, `for (mesh of swarms)`, `mesh &&= next`, `Object.assign(meshes, loaded)`, an
+  alias such as `const holder = meshes`), leaves the receiver unknown, and an unknown receiver is
+  reported, unless the declaration is typed as a `BatchedMesh`: the type then speaks for every
+  value the rule cannot read. A holder passed to another call (`register(meshes)`) is not
+  followed. Another component's `ref.current`, another class's `this.mesh`, a parent class
+  imported from another file and a string that happens to say `BatchedMesh` do not count.
 - "The mesh" in the lines above is the receiver's own variable (or the same class's `this.mesh`):
   a variable of the same name declared in an inner block, or a nested class's `this.mesh`, says
   nothing about it.

@@ -1,9 +1,8 @@
 import { AST_NODE_TYPES, type TSESTree } from '@noctcore/eslint-utils';
 
 import { createRule } from '../createRule';
-import { allowInSchema, skipFile, unwrap } from '../utils/ast';
+import { allowInSchema, resolveVariable, skipFile, unwrap } from '../utils/ast';
 import { extraModulesSchema, fiberLocal, readThreeImports } from '../utils/imports';
-import { resolveVariable } from '../utils/instanced';
 import { fiberMajor, threeRevision, threeVersionSchema } from '../utils/version';
 
 const RULE_NAME = 'explicit-shadow-map-type';
