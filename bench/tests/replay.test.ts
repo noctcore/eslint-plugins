@@ -642,14 +642,14 @@ describe('manifest edits and the replay ratchet', () => {
 
   it('records the scope of every advisory beside its outcomes', () => {
     expect(committed.scopes).toEqual({ 'GHSA-a': 'in', 'GHSA-b': 'in', 'GHSA-c': 'in' });
-    expect(compareReplay(committed, recorded)).toMatchObject({ removedProtection: [], scopeChanges: [], upToDate: true });
+    expect(compareReplay(committed, recorded)).toMatchObject({ removedOutcomes: [], scopeChanges: [], upToDate: true });
   });
 
   it('refuses to update when an advisory with a detection is dropped, unless told to', () => {
     const dropped = recorded.filter((r) => r.id !== 'GHSA-a');
     const comparison = compareReplay(committed, dropped);
     expect(comparison.regressions).toEqual([]);
-    expect(comparison.removedProtection).toEqual([{ id: `GHSA-a#${SHELL}`, before: 'TP', after: 'TN' }]);
+    expect(comparison.removedOutcomes).toEqual([{ id: `GHSA-a#${SHELL}`, before: 'TP', after: 'TN' }]);
     const refused = judge(dropped, UPDATE);
     expect(refused).toMatchObject({ ok: false, write: false, problem: true });
     expect(refused.lines.join('\n')).toContain(`removed GHSA-a#${SHELL}: was TP before, TN after`);
@@ -659,22 +659,40 @@ describe('manifest edits and the replay ratchet', () => {
     expect(checked.lines[0]).toContain('takes 1 recorded outcome(s) out of the ratchet');
   });
 
-  it('refuses to update when an entry\'s rules are narrowed away from a recorded TP or TN', () => {
+  it('refuses to update when an entry\'s rules are narrowed away from a recorded outcome', () => {
     // GHSA-c kept only the rule that misses: the TP of the other rule leaves the baseline.
     const narrowed = recorded.map((r) => (r.id === 'GHSA-c' ? advisory('GHSA-c', { [ARGS]: { before: 'FN', after: 'TN' } }) : r));
-    expect(compareReplay(committed, narrowed).removedProtection).toEqual([{ id: `GHSA-c#${SHELL}`, before: 'TP', after: 'TN' }]);
+    expect(compareReplay(committed, narrowed).removedOutcomes).toEqual([{ id: `GHSA-c#${SHELL}`, before: 'TP', after: 'TN' }]);
     expect(judge(narrowed, UPDATE)).toMatchObject({ ok: false, write: false });
     // Dropping the rule that was clean on the fix loses a TN: also held.
     const other = recorded.map((r) => (r.id === 'GHSA-c' ? advisory('GHSA-c', caught) : r));
-    expect(compareReplay(committed, other).removedProtection).toEqual([{ id: `GHSA-c#${ARGS}`, before: 'FN', after: 'TN' }]);
+    expect(compareReplay(committed, other).removedOutcomes).toEqual([{ id: `GHSA-c#${ARGS}`, before: 'FN', after: 'TN' }]);
     expect(judge(other, UPDATE).ok).toBe(false);
   });
 
-  it('lets an update drop an outcome that protected nothing, and still calls the baseline stale', () => {
+  it('refuses to update when an advisory that was missed and falsely reported is dropped: that lifts both rates', () => {
+    // GHSA-b is FN before and FP after: neither a detection nor a clean fix, and still a result.
     const dropped = recorded.filter((r) => r.id !== 'GHSA-b');
-    expect(compareReplay(committed, dropped)).toMatchObject({ removed: [`GHSA-b#${SHELL}`], removedProtection: [], upToDate: false });
-    expect(judge(dropped, UPDATE)).toMatchObject({ ok: true, write: true, problem: false });
+    expect(summarize(dropped).total.detection).toBeGreaterThan(summarize(recorded).total.detection ?? 1);
+    expect(summarize(dropped).total.falseAlarm).toBeLessThan(summarize(recorded).total.falseAlarm ?? 0);
+    expect(compareReplay(committed, dropped).removedOutcomes).toEqual([{ id: `GHSA-b#${SHELL}`, before: 'FN', after: 'FP' }]);
+    const refused = judge(dropped, UPDATE);
+    expect(refused).toMatchObject({ ok: false, write: false, problem: true });
+    expect(refused.lines.join('\n')).toContain(`removed GHSA-b#${SHELL}: was FN before, FP after`);
+    expect(judge(dropped, { ...UPDATE, allowRegressions: true })).toMatchObject({ ok: true, write: true });
     expect(judge(dropped, CHECK).ok).toBe(false);
+    // Out of scope makes no difference: its columns lose a result too.
+    const out = buildReplayBaseline('p', [advisory('GHSA-a', caught), advisory('GHSA-o', wrong, 'out')], null);
+    expect(judgeReplay(compareReplay(out, [advisory('GHSA-a', caught)]), NO_GATE, UPDATE).ok).toBe(false);
+  });
+
+  it('lets an update drop an advisory that was never linted, and still calls the baseline stale', () => {
+    const never: Rules = { [SHELL]: { before: null, after: null } };
+    const withNever = buildReplayBaseline('p', [...recorded, advisory('GHSA-n', never)], null);
+    const comparison = compareReplay(withNever, recorded);
+    expect(comparison).toMatchObject({ removed: [`GHSA-n#${SHELL}`], removedOutcomes: [], upToDate: false });
+    expect(judgeReplay(comparison, NO_GATE, UPDATE)).toMatchObject({ ok: true, write: true, problem: false });
+    expect(judgeReplay(comparison, NO_GATE, CHECK).ok).toBe(false);
   });
 
   it('refuses to update when a scope is flipped from in to out, whatever the outcome', () => {
@@ -704,10 +722,62 @@ describe('manifest edits and the replay ratchet', () => {
   it('calls a baseline without scopes out of date, so the next update records them', () => {
     const { scopes: _scopes, ...old } = committed;
     const comparison = compareReplay(old, recorded);
-    expect(comparison).toMatchObject({ scopeChanges: [], upToDate: false });
+    // Every advisory is still in scope: nothing to refuse, only scopes to record.
+    expect(comparison.scopeChanges.map((c) => `${c.from} -> ${c.to}`)).toEqual(['null -> in', 'null -> in', 'null -> in']);
+    expect(comparison.upToDate).toBe(false);
     expect(judgeReplay(comparison, NO_GATE, CHECK).ok).toBe(false);
-    expect(judgeReplay(comparison, NO_GATE, UPDATE)).toMatchObject({ ok: true, write: true });
+    expect(judgeReplay(comparison, NO_GATE, UPDATE)).toMatchObject({ ok: true, write: true, problem: false });
     expect(compareReplay(buildReplayBaseline('p', recorded, old), recorded).upToDate).toBe(true);
+  });
+
+  it('calls a baseline that lacks one advisory\'s scope out of date, even when nothing else changed', () => {
+    const { 'GHSA-a': _dropped, ...rest } = committed.scopes ?? {};
+    const partial = { ...committed, scopes: rest };
+    const comparison = compareReplay(partial, recorded);
+    expect(comparison).toMatchObject({ regressions: [], improvements: [], added: [], removed: [], upToDate: false });
+    expect(judgeReplay(comparison, NO_GATE, CHECK).ok).toBe(false);
+  });
+
+  it('does not let a deleted scope, or a deleted scopes map, carry a flip to out', () => {
+    const flipped = recorded.map((r) => (r.id === 'GHSA-a' ? advisory('GHSA-a', r.rules, 'out') : r));
+    const { 'GHSA-a': _dropped, ...rest } = committed.scopes ?? {};
+    const { scopes: _scopes, ...noMap } = committed;
+    for (const baseline of [{ ...committed, scopes: rest }, noMap]) {
+      const comparison = compareReplay(baseline, flipped);
+      expect(comparison.scopeChanges).toContainEqual({ id: 'GHSA-a', from: null, to: 'out' });
+      expect(comparison.upToDate).toBe(false);
+      expect(judgeReplay(comparison, NO_GATE, CHECK).ok).toBe(false);
+      const refused = judgeReplay(comparison, NO_GATE, UPDATE);
+      expect(refused).toMatchObject({ ok: false, write: false, problem: true });
+      expect(refused.lines.join('\n')).toContain('scope GHSA-a: not recorded -> out');
+      expect(judgeReplay(comparison, NO_GATE, { ...UPDATE, allowRegressions: true })).toMatchObject({ ok: true, write: true });
+    }
+  });
+
+  it('lets a new out-of-scope advisory in: it has no recorded outcome, so no scope to have flipped', () => {
+    const added = [...recorded, advisory('GHSA-new', wrong, 'out')];
+    const comparison = compareReplay(committed, added);
+    expect(comparison).toMatchObject({ scopeChanges: [], added: [`GHSA-new#${SHELL}`], upToDate: false });
+    expect(judgeReplay(comparison, NO_GATE, UPDATE)).toMatchObject({ ok: true, write: true, problem: false });
+    // The same holds against a baseline written before scopes were recorded.
+    const { scopes: _scopes, ...noMap } = committed;
+    expect(judgeReplay(compareReplay(noMap, added), NO_GATE, UPDATE)).toMatchObject({ ok: true, write: true });
+  });
+
+  it('records a summary of the outcomes it writes, not of a run that linted less', () => {
+    const unfetched: ReplayResult = {
+      ...advisory('GHSA-a', { [SHELL]: { before: null, after: null } }),
+      problems: [{ side: 'after', path: 'lib/run.js', kind: 'unavailable', detail: 'not in the fetch cache' }],
+    };
+    const flaky = [unfetched, ...recorded.slice(1)];
+    // This run alone has one detection fewer and one advisory not linted.
+    expect(summarize(flaky).total).toMatchObject({ tp: committed.summary.total.tp - 1, unavailable: 1 });
+    const updated = buildReplayBaseline('p', flaky, committed);
+    expect(updated.outcomes).toEqual(committed.outcomes);
+    expect(updated.summary).toEqual(committed.summary);
+    // An advisory with nothing to carry over stays out of the totals.
+    const fresh = buildReplayBaseline('p', flaky, null);
+    expect(fresh.summary.total).toMatchObject({ tp: committed.summary.total.tp - 1, unavailable: 1 });
   });
 
   it('lists removed protection and scope changes in the report', () => {
