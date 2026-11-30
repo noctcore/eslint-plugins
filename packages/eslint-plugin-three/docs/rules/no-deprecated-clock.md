@@ -107,7 +107,8 @@ result until it changes; see
   manifest that declares `three`, no installed copy): an unknown version reports nothing.
 - A clock the code did not construct: React Three Fiber's `state.clock` and
   `useThree((state) => state.clock)` are built by the library, which is the one to replace them.
-- A `Clock` that is not three.js's: a local class, or one imported from another module.
+- A `Clock` that is not three.js's: one imported from another module, or a local class, also one
+  that shadows the import where it is constructed.
 - A class that extends `Clock`, and a `Clock` reached without a static import (`require('three')`).
 
 ```ts good reconfigured filename=src/loop.ts options={"threeVersion":182}

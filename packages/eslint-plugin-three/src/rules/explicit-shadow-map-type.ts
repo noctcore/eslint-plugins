@@ -1,8 +1,8 @@
 import { AST_NODE_TYPES, type TSESTree } from '@noctcore/eslint-utils';
 
 import { createRule } from '../createRule';
-import { allowInSchema, resolveVariable, skipFile, unwrap } from '../utils/ast';
-import { extraModulesSchema, fiberLocal, readThreeImports } from '../utils/imports';
+import { allowInSchema, skipFile, unwrap } from '../utils/ast';
+import { extraModulesSchema, fiberLocal, isImportBinding, readThreeImports } from '../utils/imports';
 import { fiberBelow, threeRevision, threeVersionSchema } from '../utils/version';
 
 const RULE_NAME = 'explicit-shadow-map-type';
@@ -167,7 +167,7 @@ export const explicitShadowMapTypeRule = createRule<RuleOptions, MessageIds>({
           return;
         }
         // A local variable that shadows the namespace import is something else.
-        if (resolveVariable(context.sourceCode, node.object)?.defs[0]?.type !== 'ImportBinding') return;
+        if (!isImportBinding(context.sourceCode, node.object)) return;
         reportType(node);
       },
       JSXAttribute(node): void {

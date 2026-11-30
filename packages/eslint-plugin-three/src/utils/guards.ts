@@ -1,4 +1,4 @@
-import { AST_NODE_TYPES, isFunctionNode, type TSESTree } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, isFunctionNode, isNode, type TSESTree, type VisitorKeys } from '@noctcore/eslint-utils';
 
 import { chainKey, logicalParent, unwrap } from './ast';
 
@@ -96,7 +96,7 @@ function comparison(node: TSESTree.Node, target: string): 'set' | 'unset' | null
 }
 
 /** True when `test` is true only while `target` is unset (`!t`, `t === null`, `!t && ready`). */
-function onlyWhenUnset(test: TSESTree.Node, target: string): boolean {
+export function onlyWhenUnset(test: TSESTree.Node, target: string): boolean {
   const node = unwrap(test);
   if (node.type === AST_NODE_TYPES.UnaryExpression && node.operator === '!') {
     return firesWhenSet(node.argument, target);
@@ -110,7 +110,7 @@ function onlyWhenUnset(test: TSESTree.Node, target: string): boolean {
 }
 
 /** True when `test` is true whenever `target` is set (`t`, `t != null`, `t || paused`). */
-function firesWhenSet(test: TSESTree.Node, target: string): boolean {
+export function firesWhenSet(test: TSESTree.Node, target: string): boolean {
   const node = unwrap(test);
   if (chainKey(node) === target) return true;
   if (node.type === AST_NODE_TYPES.UnaryExpression && node.operator === '!') {
@@ -134,6 +134,71 @@ function inUnsetBranch(statement: TSESTree.IfStatement, node: TSESTree.Node, tar
 }
 
 /**
+ * The target `node` is stored into by a guarded, once-only initialisation: the
+ * key of the identifier or member chain, `''` when the target has no key
+ * (`cache[i] ??= ...`), or null when `node` is not such a value. See
+ * `isLazyInit` for the shapes.
+ */
+function lazyTarget(node: TSESTree.Node): { key: string; write: TSESTree.Node } | null {
+  const { parent, child } = logicalParent(node);
+  if (parent.type === AST_NODE_TYPES.LogicalExpression && parent.operator !== '&&' && parent.right === child) {
+    const read = chainKey(parent.left);
+    const assignment = logicalParent(parent).parent;
+    const stored =
+      read !== null &&
+      assignment.type === AST_NODE_TYPES.AssignmentExpression &&
+      assignment.operator === '=' &&
+      chainKey(assignment.left) === read;
+    return stored ? { key: read, write: assignment } : null;
+  }
+  if (parent.type !== AST_NODE_TYPES.AssignmentExpression || parent.right !== child) return null;
+  const target = chainKey(parent.left);
+  if (parent.operator === '??=' || parent.operator === '||=') return { key: target ?? '', write: parent };
+  if (parent.operator !== '=' || target === null) return null;
+  for (let current: TSESTree.Node | undefined = parent.parent; current != null; current = current.parent) {
+    if (isFunctionNode(current)) break;
+    if (current.type === AST_NODE_TYPES.IfStatement && inUnsetBranch(current, parent, target)) {
+      return { key: target, write: parent };
+    }
+  }
+  return earlyReturnTests(parent).some((test) => firesWhenSet(test, target)) ? { key: target, write: parent } : null;
+}
+
+/**
+ * True when the function around `write` also empties `target`: it assigns
+ * `null` or `undefined` to it, deletes it, or assigns to an object that holds
+ * it (`cache = {}` for `cache.v`). The next pass then finds the target unset
+ * and initialises it again, so the guard does not make it once-only. Nested
+ * functions are not read: an effect cleanup that clears a ref runs at another
+ * time.
+ */
+function emptiesTarget(write: TSESTree.Node, target: string, keys: VisitorKeys): boolean {
+  let scope: TSESTree.Node = write;
+  while (scope.parent != null && !isFunctionNode(scope)) scope = scope.parent;
+  const visit = (node: TSESTree.Node): boolean => {
+    if (node !== scope && isFunctionNode(node)) return false;
+    if (node.type === AST_NODE_TYPES.AssignmentExpression && node !== write && node.operator === '=') {
+      const left = chainKey(node.left);
+      if (left === target && isNullish(node.right)) return true;
+      // A holder that is itself created once (`if (!state.cache) state.cache = {}`) empties nothing.
+      if (left !== null && target.startsWith(`${left}.`) && lazyTarget(node.right) === null) return true;
+    }
+    if (node.type === AST_NODE_TYPES.UnaryExpression && node.operator === 'delete') {
+      const removed = chainKey(node.argument);
+      if (removed !== null && (removed === target || target.startsWith(`${removed}.`))) return true;
+    }
+    for (const key of keys[node.type] ?? []) {
+      const value: unknown = Reflect.get(node, key);
+      for (const child of Array.isArray(value) ? value : [value]) {
+        if (isNode(child) && visit(child)) return true;
+      }
+    }
+    return false;
+  };
+  return visit(scope);
+}
+
+/**
  * True when `node` is the value of a once-only initialisation of its target,
  * compared as a whole identifier or member chain, with the guard's polarity
  * checked:
@@ -143,29 +208,14 @@ function inUnsetBranch(statement: TSESTree.IfStatement, node: TSESTree.Node, tar
  * - `ref.current = new X()` in a branch that runs only while the target is unset
  *   (`if (ref.current === null)`, `if (!ref.current)`), or after an early return
  *   that fires whenever it is set (`if (ref.current) return;`).
+ *
+ * None of them counts when the same function empties the target again
+ * (`ref.current = undefined` after use): see `emptiesTarget`.
  */
-export function isLazyInit(node: TSESTree.Node): boolean {
-  const { parent, child } = logicalParent(node);
-  if (parent.type === AST_NODE_TYPES.LogicalExpression && parent.operator !== '&&' && parent.right === child) {
-    const read = chainKey(parent.left);
-    const assignment = logicalParent(parent).parent;
-    return (
-      read !== null &&
-      assignment.type === AST_NODE_TYPES.AssignmentExpression &&
-      assignment.operator === '=' &&
-      chainKey(assignment.left) === read
-    );
-  }
-  if (parent.type !== AST_NODE_TYPES.AssignmentExpression || parent.right !== child) return false;
-  if (parent.operator === '??=' || parent.operator === '||=') return true;
-  if (parent.operator !== '=') return false;
-  const target = chainKey(parent.left);
-  if (target === null) return false;
-  for (let current: TSESTree.Node | undefined = parent.parent; current != null; current = current.parent) {
-    if (isFunctionNode(current)) break;
-    if (current.type === AST_NODE_TYPES.IfStatement && inUnsetBranch(current, parent, target)) return true;
-  }
-  return earlyReturnTests(parent).some((test) => firesWhenSet(test, target));
+export function isLazyInit(node: TSESTree.Node, keys: VisitorKeys): boolean {
+  const lazy = lazyTarget(node);
+  if (lazy === null) return false;
+  return lazy.key === '' || !emptiesTarget(lazy.write, lazy.key, keys);
 }
 
 /**

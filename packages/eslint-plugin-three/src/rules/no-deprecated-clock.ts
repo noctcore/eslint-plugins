@@ -71,7 +71,7 @@ export const noDeprecatedClockRule = createRule<RuleOptions, MessageIds>({
 
     return {
       NewExpression(node): void {
-        if (threeCoreClass(node, imports) !== 'Clock') return;
+        if (threeCoreClass(node, imports, context.sourceCode) !== 'Clock') return;
         context.report({ node, messageId: 'deprecatedClock', data: { revision: String(revision) } });
       },
     };

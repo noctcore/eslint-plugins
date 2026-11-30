@@ -49,35 +49,47 @@ export function Float({ mesh }: { mesh: { current: THREE.Mesh } }) {
   `Cylindrical`, `Frustum`, `Raycaster`;
 - a GPU resource: any `*Geometry`, `*Material`, `*Texture` or `*RenderTarget` class.
 
-It also flags `.clone()` with no arguments on a transform field of an object, which allocates the
-same way: `mesh.position.clone()`, `camera.quaternion.clone()`, `ref.current.matrixWorld.clone()`.
-The receiver must be an identifier or member chain that ends in `position`, `quaternion`,
-`rotation`, `scale`, `up`, `matrix`, `matrixWorld`, `matrixWorldInverse`, `projectionMatrix` or
-`projectionMatrixInverse`, and the call must run on every frame (not under a condition).
+It also flags `.clone()` with no arguments on a transform field of a three.js object, which
+allocates the same way: `mesh.current.position.clone()`, `camera.quaternion.clone()`,
+`dummy.matrixWorld.clone()`. The field is one of `position`, `quaternion`, `rotation`, `scale`,
+`up`, `matrix`, `matrixWorld`, `matrixWorldInverse`, `projectionMatrix` and
+`projectionMatrixInverse`, and two things must hold:
+
+- the object is known to be a three.js one from the file's own declarations: a variable built
+  with `new` from a class imported from three.js (also `useMemo(() => new THREE.Object3D(), [])`),
+  a variable or parameter typed as a three.js type (`mesh: THREE.Mesh`), `ref.current` of
+  `useRef<THREE.Mesh>()`, `useRef(new THREE.Group())` or a `RefObject<THREE.Mesh>`, and the
+  `camera` and `scene` React Three Fiber hands out (`useFrame(({ camera }) => ...)`,
+  `state.camera`, `useThree((state) => state.camera)`, `const { scene } = useThree()`);
+- the call runs on every frame the object exists (see the conditions below).
 
 ```tsx bad filename=src/Follow.tsx
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
+import { useRef } from 'react';
 
-export function Follow({ mesh, offset }: { mesh: { current: THREE.Mesh }; offset: THREE.Vector3 }) {
+export function Follow({ offset }: { offset: THREE.Vector3 }) {
+  const mesh = useRef<THREE.Mesh>(null!);
   useFrame(({ camera }) => {
     camera.position.lerp(mesh.current.position.clone().add(offset), 0.1);
   });
-  return null;
+  return <mesh ref={mesh} />;
 }
 ```
 
 ```tsx good filename=src/Follow.tsx
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
+import { useRef } from 'react';
 
 const target = new THREE.Vector3();
 
-export function Follow({ mesh, offset }: { mesh: { current: THREE.Mesh }; offset: THREE.Vector3 }) {
+export function Follow({ offset }: { offset: THREE.Vector3 }) {
+  const mesh = useRef<THREE.Mesh>(null!);
   useFrame(({ camera }) => {
     camera.position.lerp(target.copy(mesh.current.position).add(offset), 0.1);
   });
-  return null;
+  return <mesh ref={mesh} />;
 }
 ```
 
@@ -124,19 +136,33 @@ animate();
   after an early return that fires whenever it is set (`if (ref.current) return;`, also when that
   `if` sits in a bare block above the assignment). A fallback that is not stored back
   (`const v = p.v || new Vector3()`) and a guard on another name or with the opposite polarity
-  (`if (!ref.current) return;`) are still reported.
+  (`if (!ref.current) return;`) are still reported. So is a target the same function empties
+  again (`ref.current = undefined`, `delete cache.v`, or `cache = {}` for `cache.v`), because the
+  next frame then initialises it again; a target emptied from a nested function or from another
+  function is not seen, and stays unreported.
+- A local class or variable that shadows the three.js import where it is used
+  (`class Vector3 {}` inside the loop).
 - Classes that are not imported from `three` (a local `Vector3` class), and three.js classes that
   are neither math nor GPU resources (`Group`, `Object3D`).
 - A one-shot `requestAnimationFrame(() => ...)`, and a helper function declared inside the loop.
-- `.clone()` on anything but a transform field: without type information the rule cannot tell a
-  `Vector3` from anything else with a `clone()` method, so `velocity.clone()`,
-  `controls.target.clone()` and a bare `position.clone()` are left alone, and so is a field of a
-  call result or an indexed element (`pick().position.clone()`, `items[i].position.clone()`).
-- `.clone()` under a condition (`if (pressed) start = camera.position.clone()`, a `? :`, the right
-  side of `&&` / `||` / `??`, a `switch` case): a snapshot taken when something happens is not a
-  per-frame cost. A clone that runs on every frame while a flag is set is missed for the same
-  reason. An early return above the call (`if (!ref.current) return;`) does not count as a
-  condition, and a clone stored once (`home.current ??= mesh.position.clone()`) is lazy
+- `.clone()` on anything the file does not show to be a three.js object. Without type
+  information the rule cannot tell a `Vector3` from anything else with a `clone()` method, so the
+  field name alone proves nothing: `keys.up.clone()`, `player.position.clone()` on an untyped
+  prop or store value, `ref.current.position.clone()` on `useRef(null)`, a field of a call result
+  or an indexed element (`pick().position.clone()`, `meshes[i].position.clone()`), a `this.mesh`
+  field and a destructured prop typed on the pattern are all left alone. Other fields
+  (`velocity.clone()`, `controls.target.clone()`) and a bare `position.clone()` are too.
+- `.clone()` that runs only on some frames: under an `if`, a `? :`, the right side of `&&` /
+  `||` / `??` or a `switch` case, or after an early return on such a condition
+  (`if (pressed) start = camera.position.clone()` and
+  `if (!pressed.current) return; start = camera.position.clone()` are the same code). A snapshot
+  taken when something happens is not a per-frame cost; a clone that runs on every frame while a
+  flag is set is missed for the same reason. A check that only asks whether the cloned object is
+  there is not a condition: `if (!mesh.current) return;`, `if (mesh.current) { ... }` and
+  `mesh.current && ...` around `mesh.current.position.clone()` are still reported. A check on
+  another object, or one mixed with something else (`if (!mesh.current || paused) return;`), is a
+  condition.
+- A clone stored once (`home.current ??= mesh.current.position.clone()`), which is lazy
   initialisation like any other.
 
 ```tsx good filename=src/Float.tsx

@@ -30,3 +30,7 @@ No longer reported in `no-allocation-in-frame-loop` and `no-resource-creation-in
 - a private field guarded by its own name (`if (!this.#v) this.#v = new Vector3()`).
 
 No longer reported in `no-react-state-in-frame-loop`: a setter called after an early return that sits in a bare block (`{ if (done) return; } setDone(true)`), which is conditional like any other early return.
+
+Newly reported in `no-allocation-in-frame-loop` and `no-resource-creation-in-render`: a guarded initialisation whose target the same function empties again (`if (v.current) return; v.current = new Vector3(); use(v.current); v.current = undefined;`, also `delete cache.v`, and `cache = {}` for `cache.v`). The guard does not make it once-only, so it allocates on every frame or render. A target emptied from a nested function (an effect cleanup) is not counted.
+
+No longer reported in `no-allocation-in-frame-loop`, `no-resource-creation-in-render` and `require-dispose`: `new X()` where a local class, variable or parameter named `X` (or a local `THREE`) shadows the three.js import at that point. The name is now resolved through scope to the import.
