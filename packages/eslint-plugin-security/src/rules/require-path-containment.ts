@@ -31,7 +31,7 @@ import {
 } from '../fs-sinks';
 import { isAllowlistedMember, isGuardedBefore, isProvenSafeValue } from '../guards';
 import { isRequestFieldParameter, requestSourceOf, type TaintOptions } from '../request-taint';
-import { flowStep, flowSteps, handlerRole, isImmediateCallback } from '../value-flow';
+import { flowStep, flowSteps, handlerRole, isImmediateCallback, stringPieces } from '../value-flow';
 
 const RULE_NAME = 'require-path-containment';
 
@@ -674,9 +674,12 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
     /**
      * True for a root that confines nothing: `'/'`, `''` (Express then
      * serves the path as is), `null` or `undefined`, `path.sep`, the working
-     * directory (`'.'`, `'.//'`, `process.cwd()`, `path.resolve()`, a
-     * `resolve` / `join` / `normalize` of such parts only), or an
-     * environment variable that may be unset or empty.
+     * directory (`'.'`, `'.//'`, `process.cwd()`, `path.resolve()`,
+     * `path.join()`), anything built of such parts only (a `resolve` /
+     * `join` / `normalize` of them, a template, a `+`, a `'...'.concat(...)`
+     * or a `[...].join('...')` of them: `` `${process.cwd()}` ``,
+     * `process.cwd() + '/'`), or an environment variable that may be unset
+     * or empty.
      */
     const isWeakRoot = (raw: TSESTree.Node, current: PathBindings, depth = 0): boolean => {
       if (depth > MAX_DEPTH) {
@@ -687,16 +690,34 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
         case AST_NODE_TYPES.Literal:
           return node.value === null || (typeof node.value === 'string' && isWeakRootText(node.value));
         case AST_NODE_TYPES.TemplateLiteral:
-          return node.expressions.length === 0 && isWeakRootText(node.quasis[0]?.value.cooked ?? '');
+          // Weak parts may still add up to `..`; calling that weak only checks the served path too.
+          return (
+            node.quasis.every((quasi) => isWeakRootText(quasi.value.cooked ?? 'x')) &&
+            node.expressions.every((expression) => isWeakRoot(expression, current, depth + 1))
+          );
+        case AST_NODE_TYPES.BinaryExpression:
+          return (
+            node.operator === '+' &&
+            isWeakRoot(node.left, current, depth + 1) &&
+            isWeakRoot(node.right, current, depth + 1)
+          );
         case AST_NODE_TYPES.CallExpression: {
           if (isProcessCwd(node, sourceCode)) {
             return true;
           }
-          // `path.resolve()`, `path.resolve('.')`, `path.join(process.cwd())`: built only from weak parts.
+          // A string built by method from weak parts: `''.concat(process.cwd())`, `['.', ''].join('/')`.
+          const pieces = stringPieces(node, sourceCode);
+          if (pieces !== null) {
+            return pieces.every((piece) =>
+              typeof piece === 'string' ? isWeakRootText(piece) : isWeakRoot(piece, current, depth + 1),
+            );
+          }
+          // `path.resolve()`, `path.join()`, `path.resolve('.')`, `path.join(process.cwd())`: built only
+          // from weak parts. `path.normalize()` with no argument throws.
           const fn = pathFunction(node.callee, current);
           return (
             (fn === 'resolve' || fn === 'join' || fn === 'normalize') &&
-            (fn === 'resolve' || node.arguments.length > 0) &&
+            (fn !== 'normalize' || node.arguments.length > 0) &&
             node.arguments.every(
               (arg) => arg.type !== AST_NODE_TYPES.SpreadElement && isWeakRoot(arg, current, depth + 1),
             )
