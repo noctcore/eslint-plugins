@@ -1,3 +1,4 @@
+import { fsArgumentLabel, fsPathSink, isContainmentTestedResult, isFixedValue } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 
 import { createRule } from '../createRule';
@@ -21,6 +22,12 @@ type MessageIds = 'llmOutputToSink';
  * bindings and destructuring to the field that holds the model's text, and
  * from there into a sink argument. A parameter, a `let`, a helper call, a
  * sanitizer or a schema `.parse` ends the chain, and an ended chain is silent.
+ *
+ * Which `fs` functions take a path, and at which argument, comes from the
+ * table in `@noctcore/eslint-utils` that the security and electron plugins
+ * read too. A `realpath` call whose result is kept in a `const` and tested for
+ * containment is the check against symbolic links, not a use of the path, and
+ * is not reported.
  */
 
 /** `child_process` functions that always run their command through a shell. */
@@ -33,55 +40,8 @@ const CONDITIONAL_SHELL: ReadonlySet<string> = new Set([
   'spawnSync',
 ]);
 
-/** `fs` functions whose first argument is a path. */
-const FS_ONE_PATH: ReadonlySet<string> = new Set([
-  'access',
-  'accessSync',
-  'appendFile',
-  'appendFileSync',
-  'chmod',
-  'chmodSync',
-  'createReadStream',
-  'createWriteStream',
-  'existsSync',
-  'lstat',
-  'lstatSync',
-  'mkdir',
-  'mkdirSync',
-  'open',
-  'openSync',
-  'opendir',
-  'opendirSync',
-  'readdir',
-  'readdirSync',
-  'readFile',
-  'readFileSync',
-  'rm',
-  'rmdir',
-  'rmdirSync',
-  'rmSync',
-  'stat',
-  'statSync',
-  'truncate',
-  'truncateSync',
-  'unlink',
-  'unlinkSync',
-  'writeFile',
-  'writeFileSync',
-]);
-/** `fs` functions whose first two arguments are both paths. */
-const FS_TWO_PATHS: ReadonlySet<string> = new Set([
-  'copyFile',
-  'copyFileSync',
-  'cp',
-  'cpSync',
-  'link',
-  'linkSync',
-  'rename',
-  'renameSync',
-  'symlink',
-  'symlinkSync',
-]);
+/** `fs` functions that resolve a path and return it: the call a containment test is made of. */
+const REALPATH: ReadonlySet<string> = new Set(['realpath', 'realpathSync']);
 
 const HTML_PROPERTIES: ReadonlySet<string> = new Set(['innerHTML', 'outerHTML']);
 const PRISMA_UNSAFE: ReadonlySet<string> = new Set(['$executeRawUnsafe', '$queryRawUnsafe']);
@@ -233,6 +193,27 @@ export const noLlmOutputToSinkRule = createRule<[], MessageIds>({
       });
     }
 
+    /** The `path` function a callee names (`path.relative`, an imported `sep`), or null. */
+    function pathFunctionOf(callee: TSESTree.Node): string | null {
+      const member = analysis.moduleMemberOf(callee);
+      return member?.module === 'path' && member.path.length === 1 ? (member.path[0] ?? null) : null;
+    }
+
+    /**
+     * True when the result of a `realpath` call is tested against a base the
+     * model does not pick: nothing an SDK call returned reaches it, read
+     * through its bindings (`path.dirname(text)`, `text.slice(0, 4)` and a
+     * `let` written again are not fixed bases).
+     */
+    function resultIsContainmentTested(call: TSESTree.CallExpression): boolean {
+      return isContainmentTestedResult(call, {
+        sourceCode: context.sourceCode,
+        pathFunction: pathFunctionOf,
+        isPathSep: (node) => pathFunctionOf(node) === 'sep',
+        fixedBase: (node) => isFixedValue(node, context.sourceCode, (part) => analysis.flowOf(part) !== null),
+      });
+    }
+
     function checkModuleCall(node: TSESTree.CallExpression): void {
       const member = analysis.moduleMemberOf(node.callee);
       if (member === null) {
@@ -263,12 +244,17 @@ export const noLlmOutputToSinkRule = createRule<[], MessageIds>({
       if (module !== 'fs' || method === undefined) {
         return;
       }
-      const sink = `a path argument of \`fs.${method}\``;
-      if (FS_ONE_PATH.has(method)) {
-        check(first, sink);
-      } else if (FS_TWO_PATHS.has(method)) {
-        check(first, sink);
-        check(second, sink);
+      // `realpath` whose result is then tested for containment is the check, not a use of the path.
+      if (REALPATH.has(method) && resultIsContainmentTested(node)) {
+        return;
+      }
+      const row = fsPathSink(method);
+      if (row === null) {
+        return;
+      }
+      const sink = `${fsArgumentLabel(row)} of \`fs.${method}\``;
+      for (const index of row.paths) {
+        check(node.arguments[index], sink);
       }
     }
 

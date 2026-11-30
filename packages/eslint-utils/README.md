@@ -69,8 +69,43 @@ Path containment:
   `path` functions, the separator, the resolved value, a fixed base and guard calls.
 - Its parts: `isGuardedByBranchBefore`, `isGuardedByLogicalBefore`, `isAssertedBefore`,
   `containmentGuard`, `failsOutside`, `holdsInside`, `isStartsWithBase`, `endsInSeparator`,
-  `isBroadBase` (`'/'`, `''`, `'.'`, `path.sep`, `process.cwd()` and `path.resolve()` are not
-  bases), `isProcessCwd` and `singleInitializer`.
+  `isBroadBase` (`'/'`, `''`, `'.'`, `path.sep`, `process.cwd()`, `path.resolve()`, `path.join()`
+  and anything built only from such parts are not bases), `isProcessCwd` and `singleInitializer`.
+  Inline `path.relative(base, full)` refusals pair up only when the call cannot differ from one
+  evaluation to the next: no member read, call or write in its arguments, no name that may be
+  written in between (also through the global object), and no converted name that is not known
+  to hold a primitive.
+- `isContainmentTestedResult(call, context)`: true when the result of a call is kept in a `const`
+  and a containment test of that binding decides a later read of it, or exits as a later
+  statement of the same block, and every use of the result is a guarded read, a read the test
+  makes, or text in the message of the error thrown for a path outside
+  (`const real = fs.realpathSync(full); if (!real.startsWith(base + sep)) throw ...`). Such a
+  `realpath` call is the check against symbolic links, not a use of the path.
+- `isFixedValue(node, sourceCode, isUntrusted)`: true when the value is fixed text the author
+  wrote, read through its bindings. It is an allow-list: literals, templates and `+` of fixed
+  parts, `process.cwd()`, `process.env.NAME`, `__dirname`, string-returning functions bound to
+  the real module with fixed arguments, a binding another module exports read as it is, a plain
+  `const` name with a fixed initializer, and a member of a `const` object or array literal that
+  is only ever read by member and not exported. `process.env.NAME` counts only in a file that
+  never changes the environment. A local function call, a class member, a global, a parameter,
+  a member of an import, a `let`, any other destructured binding and a holder that is written,
+  exported or handed on are not fixed.
+
+Filesystem sinks:
+
+- `fsPathSink(name)`: the row of the fs table for a function name (`readFile`, `rmSync`), or null
+  when the function takes no path. A row (`FsPathSink`) has the indexes of the path arguments
+  (`paths`: `[0]`, or `[0, 1]` for `copyFile`, `cp`, `link`, `rename` and `symlink`), whether the
+  call acts on a directory as well as a file (`directory`: `rm`, `rmdir`, `readdir`, `opendir`,
+  `cp`, `rename`, `chmod`, `lchmod`, `chown`, `lchown`, `symlink`), the operation it belongs to and
+  the forms that carry the name (`callback`, `sync`, `promises`), and what the argument is
+  (`takes`: `path`, `prefix` for `mkdtemp`, `pattern` for `glob`; `fsArgumentLabel(row)` words it
+  for a report). `FS_PATH_SINKS` is the whole
+  table by name. A test pins it against the functions of `node:fs` and `node:fs/promises`, so a
+  function Node adds has to be classified before the suite passes again.
+- `FS_MODULE_SPECIFIERS`: the specifiers the functions come from (`fs`, `node:fs`, Electron's
+  `original-fs`, `fs/promises`, `node:fs/promises`) with the namespace each one is, and
+  `FS_PROMISES_MEMBER` for `fs.promises`.
 
 Logger calls:
 

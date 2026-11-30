@@ -35,6 +35,16 @@ export {
   resolveAllowIn,
   ROOT_MARKERS,
 } from './fileScope';
+export {
+  FS_MODULE_SPECIFIERS,
+  FS_PATH_SINKS,
+  FS_PROMISES_MEMBER,
+  fsArgumentLabel,
+  fsPathSink,
+  type FsArgumentKind,
+  type FsForm,
+  type FsPathSink,
+} from './fsPathSinks';
 export { globToRegExp, matchesAnyGlob, toPosixPath } from './glob';
 export {
   containmentGuard,
@@ -44,7 +54,9 @@ export {
   isAssertedBefore,
   isBroadBase,
   isContainedBefore,
+  isContainmentTestedResult,
   isExitGuard,
+  isFixedValue,
   isGuardedByBranchBefore,
   isGuardedByLogicalBefore,
   isProcessCwd,

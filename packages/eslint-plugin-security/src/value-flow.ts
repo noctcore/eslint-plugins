@@ -65,7 +65,7 @@ export interface FlowStep {
 }
 
 /** Array methods that call their callback with each element as its first argument. */
-const ELEMENT_CALLBACKS: ReadonlySet<string> = new Set([
+export const ELEMENT_CALLBACKS: ReadonlySet<string> = new Set([
   'forEach',
   'map',
   'flatMap',

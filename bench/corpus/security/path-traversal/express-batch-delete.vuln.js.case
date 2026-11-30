@@ -1,0 +1,19 @@
+// @bench category=path-traversal cwe=CWE-22 framework=express pair=express-batch-delete title="each posted name joined onto the uploads dir and unlinked in a forEach"
+const fs = require('node:fs');
+const path = require('node:path');
+const express = require('express');
+
+const UPLOADS = path.resolve(__dirname, 'uploads');
+const router = express.Router();
+router.use(express.json());
+
+router.post('/uploads/delete', (req, res) => {
+  const removed = [];
+  req.body.names.forEach((name) => {
+    fs.unlinkSync(path.join(UPLOADS, name)); // expect: security/require-path-containment
+    removed.push(name);
+  });
+  res.json({ removed });
+});
+
+module.exports = router;

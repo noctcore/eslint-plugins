@@ -1,0 +1,23 @@
+// @bench category=path-traversal cwe=CWE-22 framework=express pair=express-export-two-helpers title="export name passed through two local helpers to readFile"
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import express from 'express';
+
+const EXPORTS = path.resolve(process.cwd(), 'exports');
+const app = express();
+
+async function readExport(file: string): Promise<string> {
+  return fs.readFile(path.join(EXPORTS, file), 'utf8');
+}
+
+async function loadCsv(name: string): Promise<string[]> {
+  const text = await readExport(`${name}.csv`);
+  return text.split('\n');
+}
+
+app.get('/exports/:name', async (req, res) => {
+  const rows = await loadCsv(req.params.name); // expect: security/require-path-containment
+  res.json({ rows: rows.length });
+});
+
+app.listen(3300);

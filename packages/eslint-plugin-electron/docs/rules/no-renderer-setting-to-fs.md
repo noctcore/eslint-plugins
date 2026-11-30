@@ -46,11 +46,15 @@ straight into `path.join`, and here the value comes out of a store call.
 
 In one function, a value returned by a call listed in `sources` that reaches:
 
-- the path argument of an `fs` function that reads, writes, lists or deletes (`readFile`,
-  `writeFile`, `createReadStream`, `readdir`, `stat`, `unlink`, `rm` and the rest, in callback,
-  sync and promise forms), both paths of `copyFile`, `cp`, `rename`, `link` and `symlink`. `fs`,
-  `node:fs`, `fs/promises` and Electron's `original-fs` count, imported or required under any name,
-  `fs.promises` and named imports included;
+- the path argument of every `fs` function that takes a path (`readFile`, `writeFile`,
+  `createReadStream`, `readdir`, `stat`, `exists`, `unlink`, `rm`, `chmod`, `chown`, `utimes`,
+  `readlink`, `realpath`, `mkdtemp`, `statfs`, `openAsBlob`, `watch`, `glob` and the rest, in
+  callback, sync and promise forms), both paths of `copyFile`, `cp`, `rename`, `link` and
+  `symlink`. `fs`, `node:fs`, `fs/promises` and Electron's `original-fs` count, imported or
+  required under any name, `fs.promises` and named imports included. The list is one table shared
+  with `security/require-path-containment` and `llm/no-llm-output-to-sink`; a function that takes a
+  file descriptor (`read`, `fstat`, `close`) is not in it. The report says "the prefix argument"
+  for `mkdtemp` and "the pattern argument" for `glob`; the `cwd` option of `glob` is not read;
 - `shell.openPath`, `shell.showItemInFolder` and `shell.trashItem` from `electron`.
 
 The value is followed through `const` bindings, destructuring, member reads, template literals,
@@ -92,9 +96,9 @@ export function readLastExport(): Buffer {
 ```
 
 `path.basename` keeps a value inside the base only for a sink that acts on a file. For a sink that
-removes, lists, copies, moves, changes the mode of, links to, trashes or opens a directory (`rm`,
-`rmdir`, `readdir`, `opendir`, `cp`, `rename`, `chmod`, `symlink`, `shell.trashItem`,
-`shell.openPath`, in every form) it is not containment: `path.basename('..')` is
+removes, lists, copies, moves, changes the mode or owner of, links to, trashes or opens a directory
+(`rm`, `rmdir`, `readdir`, `opendir`, `cp`, `rename`, `chmod`, `lchmod`, `chown`, `lchown`,
+`symlink`, `shell.trashItem`, `shell.openPath`, in every form) it is not containment: `path.basename('..')` is
 `'..'`, and `''` or `'.'` joined under the base is the base itself, so the setting can still name
 the parent folder or the whole base:
 
@@ -119,10 +123,22 @@ check that comes after the call.
   `full.startsWith(base + path.sep)` (the base must end in a separator, or `/srv/app-evil` passes
   a test for `/srv/app`), or a `path.relative(base, full)` result refused both when it climbs
   (`rel.startsWith('..')`) and when it is absolute (`path.isAbsolute(rel)`), every refusal on the
-  same result (one binding, or inline `path.relative(...)` calls with the same arguments that read
-  no member and no binding written after its declaration). A test whose result is
-  ignored, one that guards another statement, one in a nested function, and one against `'/'`,
-  `path.sep` or `process.cwd()` (every path is under those) do not count.
+  same result: one binding, or inline `path.relative(...)` calls with the same arguments that
+  cannot differ from one call to the next. They read no member and call nothing, name no binding
+  that may be written in between (only a write in a later statement of the block that holds the
+  test's statement, in the same function, outside any closure or loop, does not count) and no
+  global the file writes, also through `globalThis`, and a name
+  converted on the way (`` `${base}/sub` ``) has to hold a primitive: an object's `toString` may
+  answer differently each time. A test whose result is ignored, one that guards another statement,
+  one in a nested function, and one against a base every path is under (`'/'`, `path.sep`,
+  `process.cwd()`, `path.join()`, or a template, a `+` or a `path.resolve` of such parts only)
+  do not count.
+- A `realpath` call whose result is kept in a `const` and tested for containment against a base
+  the renderer cannot write (`const real = fs.realpathSync(full); if (!real.startsWith(BASE + path.sep)) throw ...`):
+  that call is how a path is checked against symbolic links, not a use of it. The test has to
+  decide something (an `if` that returns or throws, as a statement of the same block after the
+  call, or an `if`, `?:`, `&&` or `||` around a later read of the result). Every use of the result has to be a read the test guards, a read the test itself makes (`real.startsWith(...)`, `path.relative(base, real)`), or text in the message of the error thrown for a path outside (`throw new Error(`${real} escapes`)`); a use before the guard, in the branch that exits (`fs.rmSync(path.dirname(real))`, `console.error(real)`), or in another function fails it, and the call is reported. So a `realpath` whose result is not tested is flagged. The base
+  has to be fixed text the author wrote, read through its bindings. A fixed base is an allow-list: a string literal, a template, a `+`, a `?:`, `||`, `&&` or `??` of fixed parts, `process.cwd()`, `process.env.NAME` (under a fixed name, in a file that never writes, deletes or hands on a member of `process.env` or `process`), `__dirname`, `__filename`, `import.meta.dirname`, `path.sep`, `String(x)` and a function known to return a string whose callee is bound to the real module (`path.join`, `os.tmpdir`, `fileURLToPath`, Electron's `app.getPath`) with fixed arguments, a binding another module exports, read as it is (`import { ROOT } from './config'`, a default import, `const { ROOT } = require('./config')` at the top of the file with the global `require`; what that module puts in it is out of scope for this rule), a name whose one declaration is a plain `const` name (not a pattern) with a fixed initializer, and a member under a fixed key of a `const` object or array literal that is only ever read by member and writes that key once with a fixed value. Everything else is not fixed, and the `realpath` call is reported: a call of a local function, a class member, `this.x`, a global, a parameter, a member of an import (`ROOT.uploads`), a namespace import, a `let`, any other destructured binding (its default may be anything), and a holder that is exported, written (`cfg.root = x`, `b[0] = x`, `b.push(x)`), handed to a call (`Object.assign(cfg, o)`) or spread.
 - A call to a function in `sanitizers` that takes a binding the setting went through, before the
   sink (`assertInside(base, file)`).
 - `path.basename(value)` reaching a sink that acts on a file (`readFile`, `writeFile`, `stat`,

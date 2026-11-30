@@ -1,3 +1,4 @@
+import { FS_MODULE_SPECIFIERS, FS_PROMISES_MEMBER } from '@noctcore/eslint-utils';
 import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 /** A module a value came from, and the member path inside it (`fs` + `['promises', 'readFile']`). */
@@ -49,8 +50,10 @@ export function propertyKeyName(property: TSESTree.Property): string | null {
  */
 function normalizeModule(specifier: string): ModuleMember {
   const bare = specifier.startsWith('node:') ? specifier.slice('node:'.length) : specifier;
-  if (bare === 'fs/promises') return { module: 'fs', path: ['promises'] };
-  if (bare === 'original-fs') return { module: 'fs', path: [] };
+  const fsNamespace = FS_MODULE_SPECIFIERS.get(specifier) ?? FS_MODULE_SPECIFIERS.get(bare);
+  if (fsNamespace !== undefined) {
+    return { module: 'fs', path: fsNamespace === 'promises' ? [FS_PROMISES_MEMBER] : [] };
+  }
   if (bare === 'path/posix' || bare === 'path/win32') return { module: 'path', path: [] };
   return { module: bare, path: [] };
 }

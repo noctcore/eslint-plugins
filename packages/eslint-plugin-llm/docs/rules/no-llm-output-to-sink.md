@@ -116,8 +116,23 @@ keeps the array.
   Windows `ms-*` handlers (every scheme that starts with `ms-` counts), `search-ms`, `vscode`,
   application handlers such as `steam`, `zoommtg`, `jnlp`, `microsoft-edge`, `slack`, `mailto`,
   `tel`, `ssh` or `vnc`, and the like; it is a list, so a handler it does not name is not seen.
-- The path arguments of `fs` functions (`readFile`, `writeFile`, `unlink`, `rm`, `rename`, ...),
-  from `fs`, `fs.promises` or `fs/promises`.
+- The path arguments of every `fs` function that takes a path, in callback, `Sync` and promise
+  forms: `readFile`, `writeFile`, `unlink`, `rm`, `readdir`, `stat`, `exists`, `chmod`, `chown`,
+  `utimes`, `readlink`, `realpath`, `mkdtemp`, `statfs`, `openAsBlob`, `watch`, `glob` and the rest,
+  and both paths of `copyFile`, `cp`, `link`, `rename` and `symlink`. The functions come from
+  `fs`, `fs.promises`, `fs/promises` or Electron's `original-fs`. The list is one table shared
+  with `security/require-path-containment` and `electron/no-renderer-setting-to-fs`, so the three
+  rules read the same functions. A function that takes a file descriptor (`read`, `fstat`,
+  `close`) is not a path sink.
+- One exception: a `realpath` call whose result is kept in a `const` and tested for containment
+  (`real.startsWith(base + path.sep)`, or a `path.relative(base, real)` result refused when it
+  climbs and when it is absolute) against a base the model did not write is the check itself, not
+  a use of the path. The test has to decide something: an `if` that returns or throws, as a
+  statement of the same block after the call, or an `if`, `?:`, `&&` or `||` around a later read
+  of the result. Every use of the result has to be a read the test guards, a read the test itself makes (`real.startsWith(...)`, `path.relative(base, real)`), or text in the message of the error thrown for a path outside (`throw new Error(`${real} escapes`)`); a use before the guard, in the branch that exits (`fs.rmSync(path.dirname(real))`, `console.error(real)`), or in another function fails it, and the call is reported. The base has to be
+  fixed text the author wrote, read through its bindings. A fixed base is an allow-list: a string literal, a template, a `+`, a `?:`, `||`, `&&` or `??` of fixed parts, `process.cwd()`, `process.env.NAME` (under a fixed name, in a file that never writes, deletes or hands on a member of `process.env` or `process`), `__dirname`, `__filename`, `import.meta.dirname`, `path.sep`, `String(x)` and a function known to return a string whose callee is bound to the real module (`path.join`, `os.tmpdir`, `fileURLToPath`, Electron's `app.getPath`) with fixed arguments, a binding another module exports, read as it is (`import { ROOT } from './config'`, a default import, `const { ROOT } = require('./config')` at the top of the file with the global `require`; what that module puts in it is out of scope for this rule), a name whose one declaration is a plain `const` name (not a pattern) with a fixed initializer, and a member under a fixed key of a `const` object or array literal that is only ever read by member and writes that key once with a fixed value. Everything else is not fixed, and the `realpath` call is reported: a call of a local function, a class member, `this.x`, a global, a parameter, a member of an import (`ROOT.uploads`), a namespace import, a `let`, any other destructured binding (its default may be anything), and a holder that is exported, written (`cfg.root = x`, `b[0] = x`, `b.push(x)`), handed to a call (`Object.assign(cfg, o)`) or spread.
+- The report names what the argument is: "a path argument", "the prefix argument" for `mkdtemp`,
+  "the pattern argument" for `glob`. The `cwd` option of `glob` is not read.
 
 ```ts bad
 import { generateText } from 'ai';

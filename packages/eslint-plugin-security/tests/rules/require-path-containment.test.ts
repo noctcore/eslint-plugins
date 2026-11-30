@@ -1360,3 +1360,777 @@ ruleTester.run('require-path-containment', requirePathContainmentRule, {
     },
   ],
 });
+
+// One fs table for the three plugins (`@noctcore/eslint-utils`): Electron's `original-fs` and the disposable temp dir.
+ruleTester.run('require-path-containment (shared fs table)', requirePathContainmentRule, {
+  valid: [
+    // A module that is not an fs module is not read.
+    { code: "import ofs from 'graceful-fs';\napp.get('/f', (req, res) => { ofs.readFileSync(req.query.p); });" },
+    // A function that takes a file descriptor is not a path sink.
+    { code: "import ofs from 'original-fs';\napp.get('/f', (req, res) => { ofs.fstatSync(req.query.fd); ofs.closeSync(req.query.fd); });" },
+    // Contained before the call, like any fs module.
+    {
+      code: "import ofs from 'original-fs';\nimport path from 'node:path';\napp.get('/f', (req, res) => {\n  const full = path.resolve(BASE, req.query.p);\n  if (!full.startsWith(BASE + path.sep)) return res.end();\n  res.send(ofs.readFileSync(full));\n});",
+    },
+  ],
+  invalid: [
+    {
+      code: "import ofs from 'original-fs';\napp.get('/f', (req, res) => { res.send(ofs.readFileSync(req.query.p)); });",
+      errors: [{ messageId: 'unguardedFsPath', data: { source: 'req.query.p', method: 'readFileSync' } }],
+    },
+    {
+      code: "const { promises: ofsp, rmSync } = require('original-fs');\napp.get('/f', async (req, res) => { await ofsp.unlink(req.query.p); rmSync(req.body.dir); });",
+      errors: [
+        { messageId: 'unguardedFsPath', data: { source: 'req.query.p', method: 'unlink' } },
+        { messageId: 'unguardedFsPath', data: { source: 'req.body.dir', method: 'rmSync' } },
+      ],
+    },
+    {
+      code: "import { copyFile as cp2 } from 'original-fs';\napp.get('/f', (req, res) => { cp2(SRC, req.query.to, done); });",
+      errors: [{ messageId: 'unguardedFsPath', data: { source: 'req.query.to', method: 'copyFile' } }],
+    },
+    {
+      code: "import fs from 'node:fs';\nimport { mkdtempDisposable } from 'node:fs/promises';\napp.get('/f', async (req, res) => { fs.mkdtempDisposableSync(req.query.prefix); await mkdtempDisposable(req.query.other); });",
+      errors: [
+        { messageId: 'unguardedFsPath', data: { source: 'req.query.prefix', method: 'mkdtempDisposableSync' } },
+        { messageId: 'unguardedFsPath', data: { source: 'req.query.other', method: 'mkdtempDisposable' } },
+      ],
+    },
+  ],
+});
+
+const PRE = `const fs = require('node:fs'); const path = require('node:path'); const B = path.resolve('/srv/b'); const ALLOWED = ['a.txt', 'b.txt'];\n`;
+const handler = (body: string, before = ''): string => `${PRE}${before}\napp.get('/x', async (req, res) => {\n${body}\n});`;
+const join = (source: string, method = 'join') => ({ messageId: 'unguardedPathJoin' as const, data: { source, method } });
+const sink = (source: string, method: string) => ({ messageId: 'unguardedFsPath' as const, data: { source, method } });
+const helper = (source: string, name: string, method: string) => ({
+  messageId: 'unguardedFsHelper' as const,
+  data: { source, helper: name, method },
+});
+
+// #342: a request value that reaches a join through destructuring, a spread copy or a binding that holds a request object.
+ruleTester.run('require-path-containment (join arguments read through destructuring and copies)', requirePathContainmentRule, {
+  valid: [
+    // Checked before the join: an allowlist, a safe anchored regex, a number.
+    { code: handler(`const { name } = req.params; if (!ALLOWED.includes(name)) return; return path.join(B, name);`) },
+    { code: handler(`const { name } = req.params; if (!/^[a-z0-9]+$/.test(name)) return; return path.join(B, name);`) },
+    { code: handler(`const { id } = req.params; return path.join(B, String(Number(id)));`) },
+    { code: handler(`const copy = { ...req.params }; const name = copy.name; if (!ALLOWED.includes(name)) return; return path.join(B, name);`) },
+    { code: handler(`const q = req.query; const name = q.name; if (!ALLOWED.includes(name)) return; return path.join(B, name);`) },
+    // The joined value is tested and the test decides the use.
+    {
+      code: handler(`const { name } = req.params; const full = path.join(B, name); if (!full.startsWith(B + path.sep)) return; res.sendFile(full);`),
+    },
+    {
+      code: handler(`const copy = { ...req.params }; const full = path.join(B, copy.name); if (!full.startsWith(B + path.sep)) return; res.sendFile(full);`),
+    },
+    // A key the copy sets after the spread is the author's text; so is a literal that is destructured.
+    { code: handler(`const copy = { ...req.params, name: 'fixed.txt' }; return path.join(B, copy.name);`) },
+    { code: handler(`const { name } = { name: 'fixed.txt' }; return path.join(B, name);`) },
+    // Not a request value: a copy of something else, a binding with a second writer the rule cannot read.
+    { code: handler(`const settings = { ...defaults }; return path.join(B, settings.name);`) },
+    { code: handler(`let { name } = req.params; name = clean(name); return path.join(B, name);`) },
+    // The escape hatch still silences the join.
+    { code: handler(`// path-containment: validated by the router\nconst { name } = req.params; return path.join(B, name);`) },
+  ],
+  invalid: [
+    { code: handler(`const { name } = req.params; return path.join(B, name);`), errors: [join('req.params')] },
+    { code: handler(`const { name: file } = req.params; return path.resolve(B, file);`), errors: [join('req.params', 'resolve')] },
+    { code: handler(`const { params: { name } } = req; return path.join(B, name);`), errors: [join('req')] },
+    { code: handler(`const { name = 'index' } = req.query; return path.join(B, name);`), errors: [join('req.query')] },
+    { code: handler(`const [first] = req.body.names; return path.join(B, first);`), errors: [join('req.body.names')] },
+    { code: handler(`let name; ({ name } = req.params); return path.join(B, name);`), errors: [join('req.params')] },
+    { code: handler(`const { ...rest } = req.params; return path.join(B, rest.name);`), errors: [join('req.params')] },
+    { code: handler(`const { params } = req; return path.join(B, params.name);`), errors: [join('req')] },
+    { code: handler(`const copy = { ...req.params }; return path.join(B, copy.name);`), errors: [join('req.params')] },
+    { code: handler(`const copy = { name: 'fixed.txt', ...req.params }; return path.join(B, copy.name);`), errors: [join('req.params')] },
+    { code: handler(`const q = req.query; return path.join(B, q.name);`), errors: [join('req.query')] },
+    { code: handler(`const p = req.params; const { name } = p; return path.join(B, name);`), errors: [join('req.params')] },
+    { code: handler(`let name = req.params.name; return path.join(B, name);`), errors: [join('req.params.name')] },
+    // A test that guards nothing is not containment: without a separator, or of another value.
+    {
+      code: handler(`const { name } = req.params; const full = path.join(B, name); if (!full.startsWith(B)) return; return full;`),
+      errors: [join('req.params')],
+    },
+    // The join and the fs sink it feeds are both reported: the sink still answers for itself.
+    {
+      code: handler(`const { name } = req.params; const full = path.join(B, name); res.sendFile(full);`),
+      errors: [join('req.params'), sink('req.params', 'res.sendFile')],
+    },
+    {
+      code: handler(`const copy = { ...req.params }; const target = path.join(B, copy.id); await fs.promises.unlink(target);`),
+      errors: [join('req.params'), sink('req.params', 'unlink')],
+    },
+    // A comment in the function of the join does not silence a sink in another function.
+    {
+      code: handler(
+        `// path-containment: validated by the router\nconst { name } = req.params; const full = path.join(B, name); setImmediate(() => { fs.unlinkSync(full); });`,
+      ),
+      errors: [sink('req.params', 'unlinkSync')],
+    },
+  ],
+});
+
+// #342, #371: a callback's element parameter, a function passed by name, and helpers called another way.
+ruleTester.run('require-path-containment (callbacks and helper calls)', requirePathContainmentRule, {
+  valid: [
+    // Checked inside the callback.
+    { code: handler(`req.body.names.forEach((n) => { if (!ALLOWED.includes(n)) return; fs.unlinkSync(path.join(B, n)); });`) },
+    { code: handler(`req.body.names.forEach((n) => { if (!/^[a-z0-9]+$/.test(n)) return; fs.unlinkSync(path.join(B, n)); });`) },
+    {
+      code: handler(
+        `req.body.names.forEach((n) => { const full = path.resolve(B, n); if (!full.startsWith(B + path.sep)) return; fs.unlinkSync(full); });`,
+      ),
+    },
+    // The index and the array are not elements; the element is not the path here.
+    { code: handler(`req.body.names.forEach((n, i) => fs.writeFileSync(path.join(B, String(i)), n));`) },
+    { code: handler(`ALLOWED.forEach((n) => fs.writeFileSync(path.join(B, n), req.body.text));`) },
+    { code: handler(`[1, 2].forEach((i) => fs.writeFileSync(path.join(B, 'f' + i), req.body.text));`) },
+    // A checked path handed over as an element of an array literal is still that path.
+    {
+      code: handler(
+        `const full = path.resolve(B, req.query.p);\nif (!full.startsWith(B + path.sep)) return;\n[full, full].forEach((f) => fs.unlinkSync(f));`,
+      ),
+    },
+    {
+      code: handler(
+        `const full = path.resolve(B, req.query.p);\nif (!full.startsWith(B + path.sep)) return;\nPromise.resolve(full).then(async (f) => { await fs.promises.unlink(f); });`,
+      ),
+    },
+    // Helpers called another way with safe arguments, or that check their parameter.
+    {
+      code: handler(
+        `read('fixed.txt'); read.call(null, 'a'); read.apply(null, ['a']); const r = read; r('b'); ['a'].forEach(read);`,
+        `function read(n) { return fs.readFileSync(path.join(B, n)); }`,
+      ),
+    },
+    {
+      code: handler(
+        `if (!ALLOWED.includes(req.query.n)) return; read.call(null, req.query.n); const r = read; r(req.query.n);`,
+        `function read(n) { return fs.readFileSync(path.join(B, n)); }`,
+      ),
+    },
+    {
+      code: handler(
+        `read.call(null, req.query.n); svc.read(req.query.n); req.body.names.forEach(read);`,
+        `function read(n) { if (!ALLOWED.includes(n)) throw new Error('x'); return fs.readFileSync(path.join(B, n)); }\nconst svc = { read };`,
+      ),
+    },
+    // A helper that checks the value before handing it on, or hands it to a function with no sink.
+    {
+      code: handler(
+        `outer(req.query.n);`,
+        `function inner(n) { return fs.readFileSync(path.join(B, n)); } function outer(m) { if (!ALLOWED.includes(m)) return null; return inner(m); }`,
+      ),
+    },
+    {
+      code: handler(
+        `outer(req.query.n);`,
+        `function inner(p) { return fs.readFileSync(p); } function outer(m) { const full = path.resolve(B, m); if (!full.startsWith(B + path.sep)) return null; return inner(full); }`,
+      ),
+    },
+    { code: handler(`outer(req.query.n);`, `function inner(n) { return n.length; } function outer(m) { return inner(m); }`) },
+    // Another method of the object, another argument position.
+    {
+      code: handler(
+        `svc.log(req.query.n); svc.read('fixed'); read2.call(req.query.n, 'fixed');`,
+        `const svc = { read(n) { return fs.readFileSync(path.join(B, n)); }, log(m) { console.log(m); } };\nfunction read2(n) { return fs.readFileSync(path.join(B, n)); }`,
+      ),
+    },
+    // Functions that call each other are read once, and the walk ends.
+    {
+      code: handler(`ping('fixed');`, `function ping(n) { return pong(n); } function pong(n) { return ping(n); }`),
+    },
+  ],
+  invalid: [
+    // An element of a request array, of an array built from one, of its keys.
+    {
+      code: handler(`req.body.names.forEach((n) => fs.unlinkSync(path.join(B, n)));`),
+      errors: [sink('req.body.names', 'unlinkSync')],
+    },
+    {
+      code: handler(`req.body.names.map((n) => B + '/' + n).forEach((p) => fs.readFileSync(p));`),
+      errors: [sink('req.body.names', 'readFileSync')],
+    },
+    {
+      code: handler(`Object.keys(req.body).forEach((k) => fs.readFileSync(B + '/' + k));`),
+      errors: [sink('req.body', 'readFileSync')],
+    },
+    {
+      code: handler(`const names = req.body.names; names.filter(Boolean).some((n) => fs.existsSync(B + '/' + n));`),
+      errors: [sink('req.body.names', 'existsSync')],
+    },
+    {
+      code: handler(`[req.query.a, req.query.b].forEach((n) => fs.unlinkSync(B + '/' + n));`),
+      errors: [sink('req.query.a', 'unlinkSync')],
+    },
+    {
+      code: handler(`req.body.items.forEach(({ name }) => fs.unlinkSync(B + '/' + name));`),
+      errors: [sink('req.body.items', 'unlinkSync')],
+    },
+    {
+      code: handler(`req.body.names.reduce((acc, n) => acc + fs.readFileSync(B + '/' + n, 'utf8'), '');`),
+      errors: [sink('req.body.names', 'readFileSync')],
+    },
+    {
+      code: handler(`lookup(req.query.id).then((row) => fs.readFileSync(B + '/' + row.file));`),
+      errors: [sink('req.query.id', 'readFileSync')],
+    },
+    // #371: a checked path rebuilt by an array method on the way to the sink is a new path.
+    {
+      code: handler(
+        `const full = path.resolve(B, req.query.p);\nif (!full.startsWith(B + path.sep)) return;\n[full].map((v) => v + '/..').forEach((u) => fs.readdirSync(u));`,
+      ),
+      errors: [sink('req.query.p', 'readdirSync')],
+    },
+    {
+      code: handler(
+        `const full = path.resolve(B, req.query.p);\nif (!full.startsWith(B + path.sep)) return;\n[full].filter(Boolean).forEach((u) => fs.readdirSync(u + '/..'));`,
+      ),
+      errors: [sink('req.query.p', 'readdirSync')],
+    },
+    // A checked element whose callback rebuilds it, and an element written in the callback.
+    {
+      code: handler(
+        `const full = path.resolve(B, req.query.p);\nif (!full.startsWith(B + path.sep)) return;\n[full, full].forEach((f) => fs.readdirSync(path.join(f, '..')));`,
+      ),
+      errors: [sink('req.query.p', 'readdirSync')],
+    },
+    {
+      code: handler(
+        `const full = path.resolve(B, req.query.p);\nif (!full.startsWith(B + path.sep)) return;\n[full, full].forEach((f) => { f = f + '/..'; fs.readdirSync(f); });`,
+      ),
+      errors: [sink('req.query.p', 'readdirSync')],
+    },
+    // A function passed by name to an array method or to `then`.
+    {
+      code: handler(`const cb = (n) => fs.readFileSync(B + '/' + n); [req.params.name].forEach(cb);`),
+      errors: [helper('req.params.name', 'cb', 'readFileSync')],
+    },
+    {
+      code: handler(`function cb(n) { fs.readFileSync(B + '/' + n); } req.body.names.forEach(cb);`),
+      errors: [helper('req.body.names', 'cb', 'readFileSync')],
+    },
+    {
+      code: handler(`lookup(req.query.id).then(read);`, `function read(n) { return fs.readFileSync(path.join(B, n)); }`),
+      errors: [helper('req.query.id', 'read', 'readFileSync')],
+    },
+    // The same helper under another name, called through `call`, `apply` and `bind`, with a spread, in place.
+    {
+      code: handler(`const r = read; r(req.params.name);`, `function read(n) { return fs.readFileSync(path.join(B, n)); }`),
+      errors: [helper('req.params.name', 'r', 'readFileSync')],
+    },
+    {
+      code: handler(`read.call(null, req.params.name);`, `function read(n) { return fs.readFileSync(path.join(B, n)); }`),
+      errors: [helper('req.params.name', 'read', 'readFileSync')],
+    },
+    {
+      code: handler(`read.apply(null, [req.params.name]);`, `function read(n) { return fs.readFileSync(path.join(B, n)); }`),
+      errors: [helper('req.params.name', 'read', 'readFileSync')],
+    },
+    {
+      code: handler(`read.apply(null, req.body.args);`, `function read(n) { return fs.readFileSync(path.join(B, n)); }`),
+      errors: [helper('req.body.args', 'read', 'readFileSync')],
+    },
+    {
+      code: handler(`const r = read.bind(null); r(req.params.name);`, `function read(n) { return fs.readFileSync(path.join(B, n)); }`),
+      errors: [helper('req.params.name', 'r', 'readFileSync')],
+    },
+    {
+      code: handler(`const r = read.bind(null, 'docs'); r(req.params.name);`, `function read(dir, n) { return fs.readFileSync(path.join(B, dir, n)); }`),
+      errors: [helper('req.params.name', 'r', 'readFileSync')],
+    },
+    {
+      code: handler(`read(...[req.params.name]);`, `function read(n) { return fs.readFileSync(path.join(B, n)); }`),
+      errors: [helper('req.params.name', 'read', 'readFileSync')],
+    },
+    {
+      code: handler(`read(...req.body.args);`, `function read(a, n) { return fs.readFileSync(path.join(B, n)); }`),
+      errors: [helper('req.body.args', 'read', 'readFileSync')],
+    },
+    {
+      code: handler(`(function (n) { fs.readFileSync(B + '/' + n); })(req.params.name);`),
+      errors: [helper('req.params.name', 'function', 'readFileSync')],
+    },
+    {
+      code: handler(`((n) => fs.readFileSync(B + '/' + n))(req.params.name);`),
+      errors: [helper('req.params.name', 'function', 'readFileSync')],
+    },
+    // A method of an object literal, a static method, a method of the class around the call.
+    {
+      code: handler(`svc.read(req.params.name);`, `const svc = { read(n) { return fs.readFileSync(path.join(B, n)); } };`),
+      errors: [helper('req.params.name', 'svc.read', 'readFileSync')],
+    },
+    {
+      code: handler(`Store.read(req.params.name);`, `class Store { static read(n) { return fs.readFileSync(path.join(B, n)); } }`),
+      errors: [helper('req.params.name', 'Store.read', 'readFileSync')],
+    },
+    {
+      code: `${PRE}class Files { read(n) { return fs.readFileSync(path.join(B, n)); } handle(req, res) { res.send(this.read(req.params.name)); } }`,
+      errors: [helper('req.params.name', 'this.read', 'readFileSync')],
+    },
+    // A helper that hands its parameter to another helper: one level more, under another name.
+    {
+      code: handler(
+        `outer(req.params.name);`,
+        `function inner(n) { return fs.readFileSync(path.join(B, n)); } function outer(m) { return inner(m); }`,
+      ),
+      errors: [helper('req.params.name', 'outer', 'readFileSync')],
+    },
+    {
+      code: handler(
+        `top(req.params.name);`,
+        `function inner(n) { return fs.rmSync(path.join(B, n)); } function middle(m) { const x = m; return inner(x); } const top = (t) => middle(t);`,
+      ),
+      errors: [helper('req.params.name', 'top', 'rmSync')],
+    },
+    // The helper is also exported and called elsewhere with a fixed value: this call still passes the request.
+    {
+      code: handler(
+        `read('fixed.txt'); read(req.params.name);`,
+        `export function read(n) { return fs.readFileSync(path.join(B, n)); }`,
+      ),
+      errors: [helper('req.params.name', 'read', 'readFileSync')],
+    },
+  ],
+});
+
+const resolved = (body: string, before = ''): string =>
+  `${PRE}${before}\napp.get('/x', (req, res) => {\nconst full = path.resolve(B, req.query.p);\n${body}\n});`;
+/** The three refusals of an inline `path.relative(base, full)`. */
+const refused = (base: string, exit = 'return;'): string =>
+  `if (path.relative(${base}, full) === '..' || path.relative(${base}, full).startsWith('..' + path.sep) || path.isAbsolute(path.relative(${base}, full))) ${exit}`;
+const READ = `fs.readFileSync(full);`;
+const RESOLVE = [join('req.query.p', 'resolve')];
+const script = { parserOptions: { sourceType: 'script' as const } };
+
+// #371: inline `path.relative` refusals pair only when the base cannot differ from one call to the next.
+ruleTester.run('require-path-containment (bases that may differ between refusals)', requirePathContainmentRule, {
+  valid: [
+    // A name handed on as it is: `path.relative` throws on anything but a string.
+    { code: resolved(`${refused('B')}\n${READ}`) },
+    { code: resolved(`const o = { toString() { return B; } };\n${refused('o')}\n${READ}`) },
+    // Converted names that hold a primitive: converting them runs no author code.
+    { code: resolved(`const sub = 'sub';\n${refused('`${B}/${sub}`')}\n${READ}`) },
+    { code: resolved(`${refused("B + '/sub'")}\n${READ}`) },
+    { code: resolved(`let sub = 'sub';\n${refused('`${B}/${sub}`')}\n${READ}`) },
+    { code: resolved(`const sub = path.join(B, 'sub');\n${refused('`${sub}/x`')}\n${READ}`) },
+    { code: resolved(`const root = \`\${B}/sub\`;\n${refused('root')}\n${READ}`) },
+    { code: resolved(`${refused('`${__dirname}/sub`')}\n${READ}`) },
+    // Reading a value as a boolean runs no code either.
+    { code: resolved(`const o = {};\n${refused('(o ? B : B)')}\n${READ}`) },
+    // A global nothing writes, with or without the global object in the file.
+    { code: resolved(`${refused('GB')}\n${READ}`) },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set() { globalThis.OTHER = B; }\nfunction get() { return globalThis.GB; }`) },
+    {
+      code: `var fs = require('node:fs'); var path = require('node:path'); var B = path.resolve('/srv/b'); var GB = B + '/sub';\napp.get('/x', function (req, res) {\nvar full = path.resolve(B, req.query.p);\n${refused('GB')}\nfs.readFileSync(full);\n});`,
+      languageOptions: script,
+    },
+    // A write that can only run after the refusals: later in the same function, with no loop around both.
+    { code: resolved(`let b = B;\n${refused('b')}\n${READ}\nb = 'x';`) },
+    { code: resolved(`let b = B;\n${refused('b')}\n${READ}\nb += '/x';`) },
+    { code: resolved(`let b = B;\n${refused('b')}\n${READ}\n[b] = xs;`) },
+    { code: resolved(`let b = B;\n${refused('b')}\n${READ}\nfor (const x of xs) { b = x; }`) },
+  ],
+  invalid: [
+    // A conversion runs `toString` or `valueOf`, which may answer differently each time.
+    {
+      code: resolved(
+        `let n = 0; const o = { toString() { n += 1; return n === 1 ? B + '/sub' : B; } };\n${refused('`${o}`')}\n${READ}`,
+      ),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`let n = 0; const o = { toString() { n += 1; return n === 1 ? '/sub' : ''; } };\n${refused('B + o')}\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`let n = 0; const o = { valueOf() { n += 1; return n === 1 ? B + '/sub' : B; } };\n${refused("o + ''")}\n${READ}`),
+      errors: RESOLVE,
+    },
+    { code: resolved(`const o = { valueOf() { return 1; } };\n${refused('`${-o}`')}\n${READ}`), errors: RESOLVE },
+    { code: resolved(`const o = { toString() { return B; } };\n${refused('[o]')}\n${READ}`), errors: RESOLVE },
+    // Not known to hold a primitive: an instance, a call result, a regex, an import, a parameter.
+    { code: resolved(`const o = new Base();\n${refused('`${o}`')}\n${READ}`), errors: RESOLVE },
+    { code: resolved(`const sub = pick();\n${refused('`${B}/${sub}`')}\n${READ}`), errors: RESOLVE },
+    { code: resolved(`const re = /x/;\n${refused('`${re}`')}\n${READ}`), errors: RESOLVE },
+    { code: `import { ROOT } from './config';\n${resolved(`${refused('`${ROOT}/sub`')}\n${READ}`)}`, errors: RESOLVE },
+    {
+      code: `${PRE}function serve(req, res, root) {\nconst full = path.resolve(B, req.query.p);\n${refused('`${root}/sub`')}\n${READ}\n}`,
+      errors: RESOLVE,
+    },
+    // A global written through the global object, by name or by a key the rule cannot read.
+    {
+      code: resolved(
+        `if (path.relative(GB, full) === '..' || (globalThis.GB = B, false) || path.relative(GB, full).startsWith('..' + path.sep) || path.isAbsolute(path.relative(GB, full))) return;\n${READ}`,
+      ),
+      errors: RESOLVE,
+    },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set() { window.GB = B; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set() { global.GB++; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set() { delete globalThis.GB; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set(k) { globalThis[k] = B; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set() { Object.assign(globalThis, { GB: B }); }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `const g = globalThis; function set() { g.GB = B; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set() { (globalThis as any).window.GB = B; }`), errors: RESOLVE },
+    // A `var` at the top of a script is a property of the global object.
+    {
+      code: `var fs = require('node:fs'); var path = require('node:path'); var B = path.resolve('/srv/b'); var GB = B + '/sub';\napp.get('/x', function (req, res) {\nvar full = path.resolve(B, req.query.p);\nif (path.relative(GB, full) === '..' || (globalThis.GB = B, false) || path.relative(GB, full).startsWith('..' + path.sep) || path.isAbsolute(path.relative(GB, full))) return;\nfs.readFileSync(full);\n});`,
+      languageOptions: script,
+      errors: RESOLVE,
+    },
+    {
+      code: `var fs = require('node:fs'); var path = require('node:path'); var B = path.resolve('/srv/b'); var GB = B + '/sub';\nfunction set() { this.GB = B; }\napp.get('/x', function (req, res) {\nvar full = path.resolve(B, req.query.p);\nif (path.relative(GB, full) === '..' || set() || path.relative(GB, full).startsWith('..' + path.sep) || path.isAbsolute(path.relative(GB, full))) return;\nfs.readFileSync(full);\n});`,
+      languageOptions: script,
+      errors: RESOLVE,
+    },
+    // A write that can run before the refusals end still counts: before the test, inside it, in a
+    // closure, in a loop around both, to a binding of an outer function.
+    { code: resolved(`let b = B;\nb = other();\n${refused('b')}\n${READ}`), errors: RESOLVE },
+    {
+      code: resolved(
+        `let b = B + '/sub';\nif (path.relative(b, full) === '..' || (b = B, false) || path.relative(b, full).startsWith('..' + path.sep) || path.isAbsolute(path.relative(b, full))) return;\n${READ}`,
+      ),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(
+        `let b = B + '/sub';\nif (path.relative(b, full) === '..' || set() || path.relative(b, full).startsWith('..' + path.sep) || path.isAbsolute(path.relative(b, full))) return;\n${READ}\nfunction set() { b = B; return false; }`,
+      ),
+      errors: RESOLVE,
+    },
+    { code: resolved(`let b = B;\nfor (const x of xs) {\n${refused('b', 'continue;')}\n${READ}\nb = '/';\n}`), errors: RESOLVE },
+    {
+      code: resolved(
+        `let b = B;\nwhile (!(path.relative(b, full) === '..' || path.relative(b, full).startsWith('..' + path.sep) || path.isAbsolute(path.relative(b, full)))) {\n${READ}\nb = '/';\n}`,
+      ),
+      errors: RESOLVE,
+    },
+    { code: resolved(`${refused('mb')}\n${READ}\nmb = '/';`, `let mb = B;`), errors: RESOLVE },
+    { code: resolved(`${refused('mb')}\n${READ}`, `let mb = B;\nfunction later() { mb = '/'; }`), errors: RESOLVE },
+    // A base written only later still holds its initializer when the refusals run: a broad one proves nothing.
+    { code: resolved(`let b = '/';\n${refused('b')}\n${READ}\nb = 'x';`), errors: RESOLVE },
+    {
+      code: resolved(`let b = '/';\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}\nb = 'x';`),
+      errors: RESOLVE,
+    },
+    // Declared twice: the second declaration is a write.
+    { code: resolved(`var b = B + '/sub';\nvar b = B;\n${refused('b')}\n${READ}`), errors: RESOLVE },
+  ],
+});
+
+// #371: roots and bases that confine nothing, built from parts.
+ruleTester.run('require-path-containment (roots and bases built from weak parts)', requirePathContainmentRule, {
+  valid: [
+    { code: `${PRE}app.get('/x', (req, res) => { res.sendFile(req.query.p, { root: \`\${B}\` }); });` },
+    { code: `${PRE}app.get('/x', (req, res) => { res.sendFile(req.query.p, { root: \`\${process.cwd()}/public\` }); });` },
+    { code: `${PRE}app.get('/x', (req, res) => { res.sendFile(req.query.p, { root: process.cwd() + '/public' }); });` },
+    { code: `${PRE}app.get('/x', (req, res) => { res.sendFile(req.query.p, { root: path.join(process.cwd(), 'public') }); });` },
+    { code: `${PRE}app.get('/x', (req, res) => { res.sendFile(req.query.p, { root: ''.concat(process.cwd(), '/public') }); });` },
+    { code: resolved(`const rel = path.relative(B, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`) },
+    { code: resolved(`const rel = path.relative(path.join(B, 'sub'), full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`) },
+    { code: resolved(`if (!full.startsWith(\`\${process.cwd()}/public/\`)) return;\n${READ}`) },
+  ],
+  invalid: [
+    {
+      code: `${PRE}app.get('/x', (req, res) => { res.sendFile(req.query.p, { root: path.join() }); });`,
+      errors: [sink('req.query.p', 'res.sendFile')],
+    },
+    {
+      code: `${PRE}app.get('/x', (req, res) => { res.sendFile(req.query.p, { root: \`\${process.cwd()}\` }); });`,
+      errors: [sink('req.query.p', 'res.sendFile')],
+    },
+    {
+      code: `${PRE}app.get('/x', (req, res) => { res.sendFile(req.query.p, { root: \`\${process.cwd()}/\` }); });`,
+      errors: [sink('req.query.p', 'res.sendFile')],
+    },
+    {
+      code: `${PRE}app.get('/x', (req, res) => { res.sendFile(req.query.p, { root: process.cwd() + '/' }); });`,
+      errors: [sink('req.query.p', 'res.sendFile')],
+    },
+    {
+      code: `${PRE}app.get('/x', (req, res) => { res.sendFile(req.query.p, { root: '' + process.cwd() }); });`,
+      errors: [sink('req.query.p', 'res.sendFile')],
+    },
+    {
+      code: `${PRE}app.get('/x', (req, res) => { const root = \`\${'/'}\`; res.download(req.query.p, { root }); });`,
+      errors: [sink('req.query.p', 'res.download')],
+    },
+    {
+      code: `${PRE}app.get('/x', (req, res) => { res.sendFile(req.query.p, { root: ''.concat(process.cwd()) }); });`,
+      errors: [sink('req.query.p', 'res.sendFile')],
+    },
+    {
+      code: `${PRE}app.get('/x', (req, res) => { res.sendFile(req.query.p, { root: ['.', ''].join('/') }); });`,
+      errors: [sink('req.query.p', 'res.sendFile')],
+    },
+    // The same parts as a containment base.
+    { code: resolved(`const rel = path.relative(path.join(), full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`), errors: RESOLVE },
+    {
+      code: resolved(`const rel = path.relative(\`\${process.cwd()}\`, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`const rel = path.relative(path.resolve('.'), full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`const rel = path.relative(process.cwd() + '/', full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    { code: resolved(`if (!full.startsWith(path.join() + path.sep)) return;\n${READ}`), errors: RESOLVE },
+    { code: resolved(`if (!full.startsWith(\`\${process.cwd()}\` + path.sep)) return;\n${READ}`), errors: RESOLVE },
+    { code: resolved(`if (!full.startsWith('./')) return;\n${READ}`), errors: RESOLVE },
+  ],
+});
+
+// #352: the shapes of published path traversal advisories. Their source is not a request object in
+// the file that touches the disk, so nothing is reported by default; naming the root reports them.
+ruleTester.run('require-path-containment (advisory shapes with a named source)', requirePathContainmentRule, {
+  valid: [
+    // A stored document's file name, data from a remote API, a library function's own parameter.
+    {
+      code: "import fs from 'fs/promises';\nexport const deleteFiles = async ({ config, doc }) => {\n  const fileToDelete = `${config.staticDir}/${doc.filename}`;\n  await fs.unlink(fileToDelete);\n};",
+    },
+    {
+      code: "import fs from 'fs-extra';\nexport const writeAttachments = async (arr, workspace, dir) => {\n  await Promise.all(arr.results.map(async (result) => {\n    const title = result.title.replace(/ /g, '-');\n    fs.openSync(`${workspace}/${dir}docs/img/${title}`, 'w');\n  }));\n};",
+    },
+    {
+      code: "const fs = require('fs');\nfunction stats(iface) {\n  if (fs.existsSync('/sys/class/net/' + iface)) return read(iface);\n  return null;\n}\nexports.stats = stats;",
+    },
+    // With the root named, a contained path stays silent.
+    {
+      code: "import fs from 'fs/promises';\nimport path from 'path';\nexport const deleteFiles = async ({ config, doc }) => {\n  const fileToDelete = path.resolve(config.staticDir, doc.filename);\n  if (!fileToDelete.startsWith(config.staticDir + path.sep)) return;\n  await fs.unlink(fileToDelete);\n};",
+      options: [{ requestObjects: ['doc'] }],
+    },
+  ],
+  invalid: [
+    {
+      code: "import fs from 'fs/promises';\nexport const deleteFiles = async ({ config, doc }) => {\n  const fileToDelete = `${config.staticDir}/${doc.filename}`;\n  await fs.unlink(fileToDelete);\n};",
+      options: [{ requestObjects: ['doc'] }],
+      errors: [sink('doc.filename', 'unlink')],
+    },
+    {
+      code: "import fs from 'fs/promises';\nexport const deleteFiles = async ({ config, doc }) => {\n  for (const size of Object.values(doc.sizes)) {\n    await fs.unlink(`${config.staticDir}/${size.filename}`);\n  }\n};",
+      options: [{ requestObjects: ['doc'] }],
+      errors: [sink('doc.sizes', 'unlink')],
+    },
+    {
+      code: "import fs from 'fs-extra';\nexport const writeAttachments = async (arr, workspace, dir) => {\n  await Promise.all(arr.results.map(async (result) => {\n    const title = result.title.replace(/ /g, '-');\n    fs.openSync(`${workspace}/${dir}docs/img/${title}`, 'w');\n    fs.createWriteStream(`${workspace}/${dir}docs/img/${title}`);\n  }));\n};",
+      options: [{ requestObjects: ['result'] }],
+      errors: [sink('result.title', 'openSync'), sink('result.title', 'createWriteStream')],
+    },
+    {
+      code: "const fs = require('fs');\nfunction stats(iface) {\n  if (fs.existsSync('/sys/class/net/' + iface)) return read(iface);\n  return null;\n}\nexports.stats = stats;",
+      options: [{ requestObjects: ['iface'] }],
+      errors: [sink('iface', 'existsSync')],
+    },
+    {
+      code: "import fs from 'node:fs';\nconst writeJson = (folder, file, content) => {\n  let outputFile = backupDir;\n  if (folder !== null) outputFile += `/${folder}`;\n  outputFile += `/${file}.json`;\n  fs.writeFileSync(outputFile, JSON.stringify(content));\n};\nfor (const story of stories) writeJson('stories', story.slug, story);",
+      options: [{ requestObjects: ['story'] }],
+      errors: [helper('story.slug', 'writeJson', 'writeFileSync')],
+    },
+  ],
+});
+
+const SWITCH = (write: string): string =>
+  `let b = B;\nswitch (0) {\ndefault:\n${refused('b')}\n${READ}\nbreak;\ncase (${write}, 1):\n}`;
+
+// #371 item 3, after review: a write counts as later only as a later statement of the block that holds the test.
+ruleTester.run('require-path-containment (writes that only look later)', requirePathContainmentRule, {
+  valid: [
+    // The one accepted shape: a later statement of the same block, whatever it nests.
+    { code: resolved(`let b = B;\n${refused('b')}\n${READ}\nif (req.query.x) { b = 'x'; }`) },
+    { code: resolved(`let b = B;\n{\n${refused('b')}\n${READ}\nb = 'x';\n}`) },
+    { code: resolved(`let b = B;\nswitch (req.query.k) {\ncase 'a': {\n${refused('b')}\n${READ}\nb = 'x';\nbreak;\n}\n}`) },
+  ],
+  invalid: [
+    // A later `case` test runs before the body of an earlier `default`.
+    { code: resolved(SWITCH(`b = '/etc'`)), errors: RESOLVE },
+    { code: resolved(SWITCH(`b = req.query.root`)), errors: RESOLVE },
+    // The statements of a `case` are not a block of their own.
+    { code: resolved(`let b = B;\nswitch (0) {\ndefault:\n${refused('b')}\n${READ}\nb = '/';\n}`), errors: RESOLVE },
+    // An initializer runs before the default of the pattern beside it.
+    {
+      code: resolved(
+        `let b = B;\nconst { bad = (path.relative(b, full) === '..' || path.relative(b, full).startsWith('..' + path.sep) || path.isAbsolute(path.relative(b, full))) } = (b = '/', {});\nif (bad) return;\n${READ}`,
+      ),
+      errors: RESOLVE,
+    },
+    // A write in `finally`, in the other branch, in the same statement.
+    { code: resolved(`let b = B;\ntry {\n${refused('b')}\n${READ}\n} finally { b = '/'; }`), errors: RESOLVE },
+    { code: resolved(`let b = B;\nif (req.query.x) {\n${refused('b')}\n${READ}\n} else { b = '/'; }`), errors: RESOLVE },
+    { code: resolved(`let b = B;\nfor (let i = 0; i < 2; i += 1, b = '/') {\n${refused('b', 'continue;')}\n${READ}\n}`), errors: RESOLVE },
+    { code: resolved(`let b = B;\nouter: for (const x of xs) {\n{\n${refused('b', 'continue outer;')}\n${READ}\n}\nb = '/';\n}`), errors: RESOLVE },
+    // Writes the scope analysis does not show: `arguments`, `eval`, `with`.
+    {
+      code: `${PRE}function serve(req, b) {\nconst full = path.resolve(B, req.query.p);\narguments[1] = '/';\n${refused('b')}\n${READ}\nb = 'x';\n}`,
+      languageOptions: script,
+      errors: RESOLVE,
+    },
+    { code: resolved(`let b = B;\neval(req.query.code);\n${refused('b')}\n${READ}\nb = 'x';`), errors: RESOLVE },
+    {
+      code: `var fs = require('node:fs'); var path = require('node:path'); var B = path.resolve('/srv/b');\napp.get('/x', function (req, res) {\nvar full = path.resolve(B, req.query.p);\nvar b = B;\nwith (req.query) { b = root; }\n${refused('b')}\nfs.readFileSync(full);\nb = 'x';\n});`,
+      languageOptions: script,
+      errors: RESOLVE,
+    },
+    // A generator, a class field and a hoisted function do not make a write later.
+    {
+      code: `${PRE}function* serve(req) {\nconst full = path.resolve(B, req.query.p);\nlet b = B;\nconst set = () => { b = '/'; };\nif (path.relative(b, full) === '..' || (yield set) || path.relative(b, full).startsWith('..' + path.sep) || path.isAbsolute(path.relative(b, full))) return;\n${READ}\nb = 'x';\n}`,
+      errors: RESOLVE,
+    },
+    { code: resolved(`let b = B;\nset();\n${refused('b')}\n${READ}\nb = 'x';\nfunction set() { b = '/'; }`), errors: RESOLVE },
+  ],
+});
+
+// #371 items 1 and 2, after review: strings the rule can prove, and reads of the global object.
+ruleTester.run('require-path-containment (proven strings and global reads)', requirePathContainmentRule, {
+  valid: [
+    { code: resolved(`const data = process.env.DATA_DIR || '/data';\n${refused('`${data}/files`')}\n${READ}`) },
+    { code: resolved(`const data = process.env.DATA_DIR ?? '/data';\n${refused("data + '/files'")}\n${READ}`) },
+    { code: `import os from 'node:os';\n${resolved(`const tmp = os.tmpdir();\n${refused('`${tmp}/files`')}\n${READ}`)}` },
+    { code: `import { homedir } from 'os';\n${resolved(`const home = homedir();\n${refused('`${home}/files`')}\n${READ}`)}` },
+    {
+      code: `import { fileURLToPath } from 'node:url';\n${resolved(`const here = path.dirname(fileURLToPath(import.meta.url));\n${refused('`${here}/files`')}\n${READ}`)}`,
+    },
+    { code: `import { app } from 'electron';\n${resolved(`const user = app.getPath('userData');\n${refused('`${user}/files`')}\n${READ}`)}` },
+    { code: resolved(`const { app } = require('electron');\nconst user = app.getPath('userData');\n${refused('`${user}/files`')}\n${READ}`) },
+    // Reading the global object writes nothing.
+    { code: resolved(`${refused('GB')}\n${READ}`, `const inBrowser = typeof window !== 'undefined';`) },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function Emitter() { EventEmitter.call(this); const self = this; self.on('x', () => self.emit('y')); }`) },
+    { code: resolved(`${refused('GB')}\n${READ}`, `window.addEventListener('load', () => globalThis.fetch(window.location.href));`) },
+    { code: resolved(`${refused('GB')}\n${READ}`, `const g = globalThis; const v = g.OTHER; g.OTHER2 = 1;`) },
+  ],
+  invalid: [
+    // The same names bound to something else, or of unknown type.
+    { code: resolved(`const tmp = os.tmpdir();\n${refused('`${tmp}/files`')}\n${READ}`), errors: RESOLVE },
+    { code: `import os from './my-os';\n${resolved(`const tmp = os.tmpdir();\n${refused('`${tmp}/files`')}\n${READ}`)}`, errors: RESOLVE },
+    {
+      code: `${PRE}function serve(req, res, app) {\nconst full = path.resolve(B, req.query.p);\nconst user = app.getPath('userData');\n${refused('`${user}/files`')}\n${READ}\n}`,
+      errors: RESOLVE,
+    },
+    { code: `import { ROOT } from './config';\n${resolved(`${refused('`${ROOT}/files`')}\n${READ}`)}`, errors: RESOLVE },
+    { code: resolved(`const data = process.env.DATA_DIR || load();\n${refused('`${data}/files`')}\n${READ}`), errors: RESOLVE },
+    // The global object written, defined on, handed on or written through another name.
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set() { Object.defineProperty(globalThis, 'GB', { value: B }); }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set() { const self = this; self.GB = B; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set() { const w = typeof window !== 'undefined' ? 1 : 0; window.GB = B; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `const holder = { g: globalThis };`), errors: RESOLVE },
+  ],
+});
+
+// After review: helper cycles, long chains of names, one report for a join written inside a sink, more callback forms.
+ruleTester.run('require-path-containment (helper cycles, inline joins and callback parameters)', requirePathContainmentRule, {
+  valid: [
+    // Functions that call each other and reach no sink.
+    { code: handler(`a(req.query.p);`, `function a(p) { return b(p); } function b(p) { return c(p); } function c(p) { if (p.x) a(p); return p.length; }`) },
+    // The index is not an element.
+    { code: handler(`req.body.names.forEach((n, i, all) => fs.writeFileSync(path.join(B, String(i)), all.length));`) },
+    { code: handler(`req.body.names.reduce((acc, n, i) => acc + fs.readFileSync(path.join(B, 'f' + i)), '');`) },
+  ],
+  invalid: [
+    // A function met while it is still being read is read again.
+    {
+      code: handler(
+        `a(req.query.p);`,
+        `function a(p) { return b(p); } function b(p) { return c(p); } function c(p) { if (p.x) a(p); return fs.readFileSync(p); }`,
+      ),
+      errors: [helper('req.query.p', 'a', 'readFileSync')],
+    },
+    {
+      code: handler(
+        `c(req.query.p); a(req.query.q);`,
+        `function a(p) { return b(p); } function b(p) { return c(p); } function c(p) { if (p.x) a(p); return fs.readFileSync(p); }`,
+      ),
+      errors: [helper('req.query.p', 'c', 'readFileSync'), helper('req.query.q', 'a', 'readFileSync')],
+    },
+    {
+      code: handler(
+        `ping(req.query.a, 'x');`,
+        `function ping(a, b) { return pong(b, a); } function pong(a, b) { if (a) return ping(a, b); return fs.readFileSync(b); }`,
+      ),
+      errors: [helper('req.query.a', 'ping', 'readFileSync')],
+    },
+    // Twelve names for one helper.
+    {
+      code: handler(
+        `r12(req.params.name);`,
+        `function read(n) { return fs.readFileSync(path.join(B, n)); }\nconst r1 = read; const r2 = r1; const r3 = r2; const r4 = r3; const r5 = r4; const r6 = r5; const r7 = r6; const r8 = r7; const r9 = r8; const r10 = r9; const r11 = r10; const r12 = r11;`,
+      ),
+      errors: [helper('req.params.name', 'r12', 'readFileSync')],
+    },
+    // A join written inside the fs call is one report, at the fs call; in a statement of its own, two.
+    { code: handler(`const { name } = req.params; fs.readFileSync(path.join(B, name));`), errors: [sink('req.params', 'readFileSync')] },
+    { code: handler(`const copy = { ...req.params }; res.download(path.resolve(B, copy.name));`), errors: [sink('req.params', 'res.download')] },
+    {
+      code: handler(`const { name } = req.params; const full = path.join(B, name); fs.readFileSync(full);`),
+      errors: [join('req.params'), sink('req.params', 'readFileSync')],
+    },
+    // The array parameter and a rest parameter of a callback.
+    {
+      code: handler(`req.body.names.forEach((n, i, all) => fs.unlinkSync(path.join(B, all[i])));`),
+      errors: [sink('req.body.names', 'unlinkSync')],
+    },
+    {
+      code: handler(`req.body.names.forEach((...args) => fs.unlinkSync(path.join(B, args[0])));`),
+      errors: [sink('req.body.names', 'unlinkSync')],
+    },
+    {
+      code: handler(`req.body.names.reduce((acc, n, i, all) => acc + fs.readFileSync(B + '/' + all[i], 'utf8'), '');`),
+      errors: [sink('req.body.names', 'readFileSync')],
+    },
+  ],
+});
+
+// After the second review: one report for a join written inside a helper call, and the global object handed on.
+ruleTester.run('require-path-containment (inline joins in helper calls, global object uses)', requirePathContainmentRule, {
+  valid: [
+    // Reads of the global object still write nothing.
+    { code: resolved(`${refused('GB')}\n${READ}`, `const ok = typeof globalThis !== 'undefined' && globalThis.fetch !== undefined;`) },
+    { code: resolved(`${refused('GB')}\n${READ}`, `const isBrowser = typeof window === 'object'; if (window.name === 'x') window.close();`) },
+    // The real modules, when nothing in the file patches them.
+    { code: `import os from 'node:os';\n${resolved(`const tmp = os.tmpdir();\n${refused('`${tmp}/files`')}\n${READ}`, `const host = os.hostname();`)}` },
+  ],
+  invalid: [
+    // A join written inside a helper call: one report, the helper's, as before.
+    {
+      code: handler(`const { name } = req.params; load(path.join(B, name));`, `function load(p) { return fs.readFileSync(p); }`),
+      errors: [helper('req.params', 'load', 'readFileSync')],
+    },
+    {
+      code: handler(`const copy = { ...req.params }; load.call(null, path.resolve(B, copy.name));`, `function load(p) { return fs.readFileSync(p); }`),
+      errors: [helper('req.params', 'load', 'readFileSync')],
+    },
+    // In a statement of its own, or handed to a function with no sink, the join is reported.
+    {
+      code: handler(`const { name } = req.params; const full = path.join(B, name); load(full);`, `function load(p) { return fs.readFileSync(p); }`),
+      errors: [join('req.params'), helper('req.params', 'load', 'readFileSync')],
+    },
+    {
+      code: handler(`const { name } = req.params; log(path.join(B, name));`, `function log(p) { return p.length; }`),
+      errors: [join('req.params')],
+    },
+    // The global object on one side of a choice, as a default, or stored: any name may be written.
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set(w, v) { (w || globalThis).GB = v; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set(c, o, v) { (c ? globalThis : o).GB = v; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `const g = cond ? globalThis : other; function set(v) { g.GB = v; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set(v, g = globalThis) { g.GB = v; }`), errors: RESOLVE },
+    { code: resolved(`${refused('GB')}\n${READ}`, `function set(v) { [globalThis][0].GB = v; }`), errors: RESOLVE },
+    // A local `require`, and a module the file patches, are not the real module.
+    {
+      code: `function require(n) { return { tmpdir: () => ({ toString() { return B; } }) }; }\nconst os = require('os');\n${resolved(`const tmp = os.tmpdir();\n${refused('`${tmp}/files`')}\n${READ}`)}`.replace(
+        "const fs = require('node:fs'); const path = require('node:path');",
+        "import fs from 'node:fs'; import path from 'node:path';",
+      ),
+      errors: RESOLVE,
+    },
+    {
+      code: `import os from 'node:os';\n${resolved(`const tmp = os.tmpdir();\n${refused('`${tmp}/files`')}\n${READ}`, `os.tmpdir = () => ({ toString() { return B; } });`)}`,
+      errors: RESOLVE,
+    },
+    {
+      code: `import electron from 'electron';\n${resolved(`const user = electron.app.getPath('userData');\n${refused('`${user}/files`')}\n${READ}`, `electron.app.getPath = pick;`)}`,
+      errors: RESOLVE,
+    },
+  ],
+});

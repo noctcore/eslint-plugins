@@ -5,11 +5,12 @@ import { describe, expect, it } from 'vitest';
 import {
   containmentGuard,
   isContainedBefore,
+  isContainmentTestedResult,
   isExitGuard,
   type PathContainmentContext,
 } from '../src/pathContainment';
 
-const PATH_FUNCTIONS = new Set(['relative', 'isAbsolute', 'resolve']);
+const PATH_FUNCTIONS = new Set(['relative', 'isAbsolute', 'resolve', 'join', 'normalize']);
 
 function containmentFor(sourceCode: Readonly<TSESLint.SourceCode>): PathContainmentContext {
   return {
@@ -186,5 +187,264 @@ describe('isExitGuard', () => {
     ['a base with no separator', 'if (!full.startsWith(BASE)) return;'],
   ])('rejects %s', (_name, body) => {
     expect(lint(body, exitRule)).toHaveLength(0);
+  });
+});
+
+/** Reports each `realpath(...)` call whose result no containment test reads. */
+const resultRule: Rule.RuleModule = {
+  create(context) {
+    const sourceCode = context.sourceCode as unknown as Readonly<TSESLint.SourceCode>;
+    const { holdsResolved: _unused, ...containment } = containmentFor(sourceCode);
+    return {
+      CallExpression(node) {
+        if (node.callee.type === 'Identifier' && node.callee.name === 'realpath') {
+          if (!isContainmentTestedResult(node as unknown as TSESTree.CallExpression, containment)) {
+            context.report({ node, message: 'untested' });
+          }
+        }
+      },
+    };
+  },
+};
+
+function untested(code: string): number {
+  const linter = new Linter();
+  const messages = linter.verify(code, [
+    {
+      languageOptions: { ecmaVersion: 2022, sourceType: 'module' },
+      plugins: { t: { rules: { result: resultRule } } },
+      rules: { 't/result': 'error' },
+    },
+  ]);
+  expect(messages.filter((message) => message.fatal === true)).toEqual([]);
+  return messages.length;
+}
+
+describe('isContainmentTestedResult', () => {
+  it('accepts a result kept in a const and refused by an exit guard after the call', () => {
+    expect(untested(`function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) return; use(p); }`)).toBe(0);
+    expect(untested(`async function f(p) { const real = await realpath(p); if (!real.startsWith(base + sep)) throw new Error('x'); }`)).toBe(0);
+    expect(
+      untested(
+        `function f(p) { const real = realpath(p); const rel = path.relative(base, real); if (rel.startsWith('..') || path.isAbsolute(rel)) return; use(real); }`,
+      ),
+    ).toBe(0);
+  });
+
+  it('accepts a result whose later read runs only when the test passed', () => {
+    expect(untested(`function f(p) { const real = realpath(p); if (real.startsWith(base + sep)) use(real); }`)).toBe(0);
+    expect(untested(`function f(p) { const real = realpath(p); return real.startsWith(base + sep) ? use(real) : null; }`)).toBe(0);
+    expect(untested(`function f(p) { const real = realpath(p); isInside(base, real) && use(real); }`)).toBe(0);
+  });
+
+  it('rejects a result that is never tested, or tested against nothing', () => {
+    expect(untested(`function f(p) { const real = realpath(p); use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); real.startsWith(base + sep); use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); if (!real.startsWith(base)) return; use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); if (!real.startsWith('/')) return; use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); if (!real.startsWith(input + sep)) return; use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); if (!other.startsWith(base + sep)) return; use(real); }`)).toBe(1);
+  });
+
+  it('rejects a result that is not kept in a const of its own', () => {
+    expect(untested(`function f(p) { if (!realpath(p).startsWith(base + sep)) return; use(p); }`)).toBe(1);
+    expect(untested(`function f(p) { let real = realpath(p); if (!real.startsWith(base + sep)) return; use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const { real } = realpath(p); if (!real.startsWith(base + sep)) return; }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p) + tail; if (!real.startsWith(base + sep)) return; }`)).toBe(1);
+    expect(untested(`function f(p) { use(realpath(p)); }`)).toBe(1);
+  });
+
+  it('rejects an exit guard that does not decide all that follows', () => {
+    expect(untested(`function f(p) { const real = realpath(p); if (flag) { if (!real.startsWith(base + sep)) return; } use(real); }`)).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); use(real); if (!real.startsWith(base + sep)) return; }`)).toBe(1);
+    expect(untested(`function f(p) { if (flag) { const real = realpath(p); if (!real.startsWith(base + sep)) return; } }`)).toBe(0);
+    // A use in a hoisted function called before the guard, and a use inside the guard beyond its test.
+    expect(
+      untested(`function f(p) { const real = realpath(p); go(); if (!real.startsWith(base + sep)) return; function go() { use(real); } }`),
+    ).toBe(1);
+    expect(untested(`function f(p) { const real = realpath(p); if (use(real) || !real.startsWith(base + sep)) return; }`)).toBe(1);
+    // After `||`, the use runs only for a path inside the base.
+    expect(untested(`function f(p) { const real = realpath(p); if (!real.startsWith(base + sep) || use(real)) return; }`)).toBe(0);
+    expect(
+      untested(`function f(p) { const real = realpath(p); if (path.relative(base, real).startsWith('..') || path.isAbsolute(path.relative(base, real))) return; use(real); }`),
+    ).toBe(0);
+  });
+
+  it('lets the branch that exits use the result only in the message of the error it throws', () => {
+    expect(untested("function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) { throw new Error('outside: ' + real); } }")).toBe(0);
+    expect(untested('function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) { throw new RangeError(`${real} escapes`); } }')).toBe(0);
+    expect(untested('function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) { remove(real); return; } }')).toBe(1);
+    expect(untested('function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) { console.error(real); return; } }')).toBe(1);
+    expect(untested('function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) { throw wrap(real); } }')).toBe(1);
+    expect(untested('function f(p) { const real = realpath(p); if (!real.startsWith(base + sep)) { log(new Error(real)); return; } }')).toBe(1);
+  });
+
+  it('rejects a test in another function or before the call', () => {
+    expect(
+      untested(`function f(p) { const real = realpath(p); const check = () => { if (!real.startsWith(base + sep)) return; }; use(real); }`),
+    ).toBe(1);
+    expect(
+      untested(`function g(real) { if (!real.startsWith(base + sep)) return; } function f(p) { const real = realpath(p); use(real); }`),
+    ).toBe(1);
+  });
+});
+
+/** The three refusals of an inline `path.relative(base, full)`, then the sink. */
+function refusals(base: string): string {
+  return `if (path.relative(${base}, full) === '..' || path.relative(${base}, full).startsWith('..' + sep) || path.isAbsolute(path.relative(${base}, full))) return;\nsink(full);`;
+}
+
+describe('inline relative refusals', () => {
+  it.each([
+    ['a bare name', refusals('BASE')],
+    ['a bare const object (relative throws on anything but a string)', `const o = { toString() { return BASE; } };\n${refusals('o')}`],
+    ['a template of string consts', `const sub = 'sub';\n${refusals('`${sub}/x`')}`],
+    ['a string const plus text', `const root = '/srv';\n${refusals("root + '/sub'")}`],
+    ['a const built by a path function', `const root = path.join('/srv', 'data');\n${refusals('`${root}/sub`')}`],
+    ['a const that is a template', `const root = \`\${BASE}/sub\`;\n${refusals('root')}`],
+    ['a let never written', `let sub = 'sub';\n${refusals('`/srv/${sub}`')}`],
+    ['__dirname in a template', refusals('`${__dirname}/sub`')],
+    ['an object read only as a boolean', `const o = {};\n${refusals("(o ? '/srv/a' : '/srv/a')")}`],
+    ['a write after the sink in the same function', `let b = '/srv/data';\n${refusals('b')}\nb = 'x';`],
+    ['a compound write after the sink', `let b = '/srv/data';\n${refusals('b')}\nb += '/x';`],
+    ['a later write in a loop that does not hold the test', `let b = '/srv/data';\n${refusals('b')}\nfor (const x of xs) { b = x; }`],
+  ])('pairs %s', (_name, body) => {
+    expect(contained(body)).toBe(true);
+  });
+
+  it.each([
+    ['an object converted by a template', `const o = { toString() { return BASE; } };\n${refusals('`${o}`')}`],
+    ['an object converted by +', `const o = { toString() { return ''; } };\n${refusals("'/srv' + o")}`],
+    ['an object converted by a unary minus', `const o = { valueOf() { return 1; } };\n${refusals('`${-o}`')}`],
+    ['an object held in an array', `const o = { toString() { return BASE; } };\n${refusals('[o]')}`],
+    ['an instance in a template', `const o = new Base();\n${refusals('`${o}`')}`],
+    ['a call result in a template', `const sub = pick();\n${refusals('`/srv/${sub}`')}`],
+    ['a regex literal in a template', `const re = /x/;\n${refusals('`${re}`')}`],
+    ['an undeclared name in a template', refusals('`${ROOT}/sub`')],
+    ['a write before the test', `let b = '/srv/data';\nb = other();\n${refusals('b')}`],
+    ['a broad initializer with a write after the sink', `let b = '/';\n${refusals('b')}\nb = 'x';`],
+    [
+      'a broad initializer read through a stored relative with a write after',
+      `let b = '/';\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);\nb = 'x';`,
+    ],
+    ['a write in a closure declared after the sink', `let b = '/srv/data';\n${refusals('b')}\nfunction set() { b = BASE; }`],
+    ['a later write in a loop that holds the test', `let b = '/srv/data';\nfor (const x of xs) {\n${refusals('b')}\nb = '/';\n}`],
+    ['a binding declared twice', `var b = '/srv/data/sub';\nvar b = '/srv/data';\n${refusals('b')}`],
+  ])('does not pair %s', (_name, body) => {
+    expect(contained(body)).toBe(false);
+  });
+});
+
+describe('global names in inline relative refusals', () => {
+  /** Lints a whole file: `before` at the top level, then the handler. */
+  function containedIn(before: string, base: string, sourceType: 'module' | 'script' = 'module'): boolean {
+    const linter = new Linter();
+    const code = `${before}\nfunction h(input) {\n  const full = path.resolve(BASE, input);\n${refusals(base)}\n}`;
+    const messages = linter.verify(code, {
+      languageOptions: { ecmaVersion: 'latest', sourceType },
+      plugins: { test: { rules: { containment: rule } } },
+      rules: { 'test/containment': 'error' },
+    });
+    expect(messages.filter((message) => message.ruleId !== 'test/containment')).toEqual([]);
+    return messages.length === 0;
+  }
+
+  it('pairs a global nothing writes', () => {
+    expect(containedIn('', 'GB')).toBe(true);
+    expect(containedIn('function f() { globalThis.OTHER = 1; return globalThis.GB; }', 'GB')).toBe(true);
+    expect(containedIn('class A { m() { this.GB = 1; } }', 'GB')).toBe(true);
+    expect(containedIn("var GB = '/srv/data';", 'GB', 'script')).toBe(true);
+  });
+
+  it.each([
+    ['an assignment on globalThis', 'function f() { globalThis.GB = 1; }'],
+    ['an assignment on window', 'function f() { window.GB = 1; }'],
+    ['an update on global', 'function f() { global.GB++; }'],
+    ['a delete on self', 'function f() { delete self.GB; }'],
+    ['a destructuring into the global object', 'function f(o) { ({ a: globalThis.GB } = o); }'],
+    ['a string key', "function f() { globalThis['GB'] = 1; }"],
+    ['a key that is not fixed', 'function f(k) { globalThis[k] = 1; }'],
+    ['the global object handed on', 'function f() { Object.assign(globalThis, { GB: 1 }); }'],
+    ['the global object under another name', 'const g = globalThis; function f() { g.GB = 1; }'],
+    ['the global object reached through itself', 'function f() { globalThis.window.GB = 1; }'],
+    ['this in a plain function', 'function f() { this.GB = 1; }'],
+    ['a direct write', 'function f() { GB = 1; }'],
+  ])('does not pair a global written by %s', (_name, before) => {
+    expect(containedIn(before, 'GB')).toBe(false);
+  });
+
+  it.each([
+    ['one side of ||', 'function f(w, v) { (w || globalThis).GB = v; }'],
+    ['a branch of ?:', 'function f(c, o, v) { (c ? globalThis : o).GB = v; }'],
+    ['a const that may hold it', 'const g = cond ? globalThis : other; function f(v) { g.GB = v; }'],
+    ['a default value', 'function f(v, g = globalThis) { g.GB = v; }'],
+    ['an element of an array', 'function f(v) { [globalThis][0].GB = v; }'],
+    ['reached through an indirect eval', 'function f(v) { (0, eval)("this").GB = v; }'],
+    ['reached through Function', 'function f(v) { Function("return this")().GB = v; }'],
+  ])('does not pair a global when the global object is %s', (_name, before) => {
+    expect(containedIn(before, 'GB')).toBe(false);
+  });
+
+  it('pairs a global when the global object is only read', () => {
+    expect(containedIn("const ok = typeof window !== 'undefined' && window.name === 'x';", 'GB')).toBe(true);
+    expect(containedIn('const g = globalThis; const v = g.OTHER; g.fetch(v);', 'GB')).toBe(true);
+    expect(containedIn('function E() { EventEmitter.call(this); const self = this; self.on(1); }', 'GB')).toBe(true);
+  });
+
+  it('reads a var at the top of a script as a property of the global object', () => {
+    expect(containedIn("var GB = '/srv/data/sub'; function f() { globalThis.GB = '/srv/data'; }", 'GB', 'script')).toBe(false);
+    // In a module the same `var` is a local binding.
+    expect(containedIn("var GB = '/srv/data/sub'; function f() { globalThis.GB = '/srv/data'; }", 'GB', 'module')).toBe(true);
+  });
+});
+
+describe('isBroadBase through isContainedBefore', () => {
+  it.each([
+    ['path.join()', 'path.join()'],
+    ['a template of process.cwd()', '`${process.cwd()}`'],
+    ['process.cwd() plus a separator', "process.cwd() + '/'"],
+    ['path.resolve of a dot', "path.resolve('.')"],
+    ['path.normalize of a dot', "path.normalize('.')"],
+    ['path.join of the working directory', 'path.join(process.cwd())'],
+    ['a dot and a slash', "'./'"],
+    ['a template of a separator', "`${'/'}`"],
+  ])('refuses %s as a base', (_name, base) => {
+    expect(
+      contained(`const rel = path.relative(${base}, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`),
+    ).toBe(false);
+  });
+
+  it.each([
+    ['a directory under the working directory', "path.join(process.cwd(), 'public')"],
+    ['a template with a directory', '`${process.cwd()}/public`'],
+    ['a named base', 'BASE'],
+  ])('accepts %s as a base', (_name, base) => {
+    expect(
+      contained(`const rel = path.relative(${base}, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`),
+    ).toBe(true);
+  });
+});
+
+describe('writes that only look later', () => {
+  it.each([
+    ['a later statement of a nested block', `let b = '/srv/data';\n{\n${refusals('b')}\nb = 'x';\n}`],
+    ['a later statement that nests the write', `let b = '/srv/data';\n${refusals('b')}\nif (flag) { b = 'x'; }`],
+  ])('pairs with %s', (_name, body) => {
+    expect(contained(body)).toBe(true);
+  });
+
+  it.each([
+    [
+      'a later case test',
+      `let b = '/srv/data';\nswitch (0) {\ndefault:\n${refusals('b')}\nbreak;\ncase (b = '/etc', 1):\n}`,
+    ],
+    ['a later statement of the same case', `let b = '/srv/data';\nswitch (0) {\ndefault:\n${refusals('b')}\nb = '/';\n}`],
+    ['a write in finally', `let b = '/srv/data';\ntry {\n${refusals('b')}\n} finally { b = '/'; }`],
+    ['a write in the other branch', `let b = '/srv/data';\nif (flag) {\n${refusals('b')}\n} else { b = '/'; }`],
+    ['a write in the update of a loop', `let b = '/srv/data';\nfor (let i = 0; i < 2; i += 1, b = '/') {\n${refusals('b')}\n}`],
+    ['eval in the function', `let b = '/srv/data';\neval(code);\n${refusals('b')}\nb = 'x';`],
+    ['arguments in the function', `let b = '/srv/data';\narguments[0] = 1;\n${refusals('b')}\nb = 'x';`],
+  ])('does not pair with %s', (_name, body) => {
+    expect(contained(body)).toBe(false);
   });
 });

@@ -7,7 +7,7 @@ import {
   isLiteralTableRead,
   isProvenSafeValue,
 } from './guards';
-import { flowStep, handlerRole } from './value-flow';
+import { ELEMENT_CALLBACKS, flowStep, handlerRole } from './value-flow';
 
 /*
  * In-function data flow from request-shaped input to a sink, without type
@@ -82,6 +82,8 @@ const PRESERVING_METHODS: ReadonlySet<string> = new Set([
   'join',
   'concat',
 ]);
+/** Array methods whose callback takes two values of the array (`reduce` also the value before). */
+const PAIR_CALLBACKS: ReadonlySet<string> = new Set(['reduce', 'reduceRight', 'sort', 'toSorted']);
 /** Fields of a request object that hold the requester's input. */
 const REQUEST_FIELDS: ReadonlySet<string> = new Set([
   'query',
@@ -140,6 +142,18 @@ export interface TaintOptions {
    * (`res.locals` holds what earlier middleware put there).
    */
   readonly handlerResponses?: boolean;
+  /**
+   * Also follow a callback's element parameter back to the array the callback
+   * is handed to: `n` in `names.forEach((n) => ...)`, `xs.map(...)`,
+   * `xs.filter(...)`, both parameters of a `sort` comparator, the
+   * accumulator and the element of `reduce`, the parameter that receives
+   * the array itself, a rest parameter over those, and the value of
+   * `promise.then((v) => ...)`. An element of an array literal
+   * is the element as it is (`[a, b].forEach((v) => ...)`); an element of
+   * anything else carries what that value carries, like the binding of
+   * `for (const v of xs)`.
+   */
+  readonly elementCallbacks?: boolean;
 }
 
 interface Walk {
@@ -613,10 +627,12 @@ function carriedByVariable(
   }
   // A callback's parameter holds the value it was handed, as it is: `v` in `[x].forEach((v) => ...)`
   // or `Promise.resolve(x).then((v) => ...)`.
+  let received = false;
   if (variable.defs[0]?.type === 'Parameter') {
     const exact = flowStep(node, walk.sink, walk.sourceCode);
     const step = exact ?? flowStep(node, walk.sink, walk.sourceCode, 'taint');
     if (step !== null) {
+      received = true;
       walk.seen.add(variable);
       let moved: TSESTree.Node | null;
       try {
@@ -627,6 +643,31 @@ function carriedByVariable(
       // An exact move decides; a looser one only adds a source.
       if (exact !== null || moved !== null) {
         return moved;
+      }
+    }
+  }
+  // `n` in `names.forEach((n) => ...)` is an element of `names`. A parameter
+  // that received one known value above has been followed already.
+  if (walk.options.elementCallbacks === true && !received) {
+    const sources = elementSources(variable);
+    if (sources !== null) {
+      walk.seen.add(variable);
+      try {
+        for (const element of sources.exact) {
+          const found = carried(element, walk, depth + 1);
+          if (found !== null) {
+            return found;
+          }
+        }
+        // Like the value of `for (const n of names)`: what the holder carries, its elements carry.
+        for (const holder of sources.parts) {
+          const found = carried(holder, walk, depth + 1);
+          if (found !== null) {
+            return found;
+          }
+        }
+      } finally {
+        walk.seen.delete(variable);
       }
     }
   }
@@ -687,6 +728,100 @@ function carriedByVariable(
   } finally {
     walk.seen.delete(variable);
   }
+}
+
+/**
+ * Where a callback's parameter takes its value from when the callback is the
+ * first argument of an array method or of `then` (see `TaintOptions.elementCallbacks`):
+ * `exact` holds the elements of an array literal, each handed over as it is,
+ * `parts` the values the parameter takes an element of (a receiver that is not
+ * a literal, an array spread into one, the start value of a `reduce`). The
+ * parameter that receives the array itself (`(n, i, all) => all[i]`) and a
+ * rest parameter that takes an element or the array (`(...args) => args[0]`)
+ * take the receiver. Null for any other binding: the index, the second
+ * handler of `then`. A value read off `arguments` is not followed.
+ */
+function elementSources(
+  variable: Variable,
+): { exact: TSESTree.Node[]; parts: TSESTree.Node[] } | null {
+  const def = variable.defs[0];
+  if (variable.defs.length !== 1 || def?.type !== 'Parameter') {
+    return null;
+  }
+  const fn = def.node;
+  if (fn.type !== AST_NODE_TYPES.ArrowFunctionExpression && fn.type !== AST_NODE_TYPES.FunctionExpression) {
+    return null;
+  }
+  const call = fn.parent;
+  if (
+    call.type !== AST_NODE_TYPES.CallExpression ||
+    call.arguments[0] !== fn ||
+    call.callee.type !== AST_NODE_TYPES.MemberExpression ||
+    call.callee.computed ||
+    call.callee.property.type !== AST_NODE_TYPES.Identifier
+  ) {
+    return null;
+  }
+  const method = call.callee.property.name;
+  const pair = PAIR_CALLBACKS.has(method);
+  // `p.then((v) => ...)`: the value the promise settles with is a part of what built the promise.
+  if (!pair && !ELEMENT_CALLBACKS.has(method) && method !== 'then') {
+    return null;
+  }
+  // The parameter the binding belongs to: itself, or the pattern that declares it.
+  const index = fn.params.findIndex(
+    (param) => param.range[0] <= def.name.range[0] && param.range[1] >= def.name.range[1],
+  );
+  const param = fn.params[index];
+  if (param === undefined) {
+    return null;
+  }
+  // Where the array itself is handed over: `(element, index, array)`, `(accumulator, element, index, array)`.
+  const reducer = method === 'reduce' || method === 'reduceRight';
+  const arrayIndex = reducer ? 3 : ELEMENT_CALLBACKS.has(method) ? 2 : -1;
+  const lastElement = pair ? 1 : 0;
+  if (param.type === AST_NODE_TYPES.RestElement) {
+    // `(...all) => all[0]`: the rest holds every argument from its position on.
+    return index <= lastElement || (arrayIndex !== -1 && index <= arrayIndex)
+      ? { exact: [], parts: [peelTypes(call.callee.object), ...(reducer && call.arguments[1] !== undefined ? [fn] : [])] }
+      : null;
+  }
+  if (index === arrayIndex) {
+    return { exact: [], parts: [peelTypes(call.callee.object)] };
+  }
+  if (index > lastElement) {
+    return null;
+  }
+  const receiver = peelTypes(call.callee.object);
+  const exact: TSESTree.Node[] = [];
+  const parts: TSESTree.Node[] = [];
+  // Only a plain, never written name is the element as it is: a pattern takes a part of it.
+  const plain =
+    param.type === AST_NODE_TYPES.Identifier &&
+    !variable.references.some((reference) => reference.isWrite() && reference.init !== true);
+  if (receiver.type === AST_NODE_TYPES.ArrayExpression && plain && ELEMENT_CALLBACKS.has(method)) {
+    for (const element of receiver.elements) {
+      if (element === null) {
+        continue;
+      }
+      if (element.type === AST_NODE_TYPES.SpreadElement) {
+        parts.push(element.argument);
+      } else {
+        exact.push(element);
+      }
+    }
+  } else {
+    parts.push(receiver);
+  }
+  if (method === 'reduce' || method === 'reduceRight') {
+    // The accumulator is the start value, an element, or what the callback returned before.
+    const start = call.arguments[1];
+    if (start !== undefined) {
+      parts.push(start.type === AST_NODE_TYPES.SpreadElement ? start.argument : start);
+    }
+    parts.push(fn);
+  }
+  return { exact, parts };
 }
 
 /**

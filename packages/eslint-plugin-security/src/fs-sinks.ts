@@ -1,25 +1,31 @@
-import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@noctcore/eslint-utils';
+import {
+  AST_NODE_TYPES,
+  FS_MODULE_SPECIFIERS,
+  fsPathSink,
+  type TSESLint,
+  type TSESTree,
+} from '@noctcore/eslint-utils';
 
 /*
  * How a file names the `path` and `fs` modules, and which calls take a
  * filesystem path. Without type information a module is known by how it was
- * loaded: a static import, `require`, a dynamic `import()` (awaited or not),
+ * loaded (`fs`, `node:fs`, `fs/promises`, `node:fs/promises`, Electron's
+ * `original-fs`, `fs-extra`): a static import, `require`, a dynamic `import()` (awaited or not),
  * `import x = require(...)`, or an alias of one of those
  * (`const p = fs.promises`, `const { readFile } = fs`). Bindings made inside a
  * function count too (`const { readFile } = await import('node:fs')` in a
  * handler). Names are collected per file, not per scope: a local that shadows
  * one of these names is read as the module, which can only add reports.
+ *
+ * Which `fs` functions take a path, at which argument, and which act on a
+ * directory comes from the table in `@noctcore/eslint-utils` (`fsPathSink`)
+ * that the llm and electron plugins read too; `fs-extra` adds its own here.
  */
 
 const PATH_MODULES: ReadonlySet<string> = new Set(['path', 'node:path']);
-const FS_MODULES: ReadonlySet<string> = new Set([
-  'fs',
-  'node:fs',
-  'fs/promises',
-  'node:fs/promises',
-  'fs-extra',
-  'fs-extra/esm',
-]);
+/** `fs-extra` re-exports `fs` and adds path functions of its own (below). */
+const FS_EXTRA_MODULES: readonly string[] = ['fs-extra', 'fs-extra/esm'];
+const FS_MODULES: ReadonlySet<string> = new Set([...FS_MODULE_SPECIFIERS.keys(), ...FS_EXTRA_MODULES]);
 /** Receivers that are the fs module by convention, when no import says so. */
 const CONVENTIONAL_FS: readonly string[] = ['fs', 'fsp', 'fsPromises'];
 /** Path functions this rule reads by name. */
@@ -34,80 +40,6 @@ const PATH_FUNCTIONS: ReadonlySet<string> = new Set([
   'sep',
 ]);
 
-/** fs functions whose first argument is a path; the callback, sync and promise forms share a name. */
-export const FS_PATH_FUNCTIONS: ReadonlySet<string> = new Set([
-  'readFile',
-  'readFileSync',
-  'writeFile',
-  'writeFileSync',
-  'appendFile',
-  'appendFileSync',
-  'unlink',
-  'unlinkSync',
-  'rm',
-  'rmSync',
-  'rmdir',
-  'rmdirSync',
-  'mkdir',
-  'mkdirSync',
-  'mkdtemp',
-  'mkdtempSync',
-  'readdir',
-  'readdirSync',
-  'stat',
-  'statSync',
-  'lstat',
-  'lstatSync',
-  'statfs',
-  'statfsSync',
-  'exists',
-  'existsSync',
-  'open',
-  'openSync',
-  'openAsBlob',
-  'opendir',
-  'opendirSync',
-  'access',
-  'accessSync',
-  'truncate',
-  'truncateSync',
-  'chmod',
-  'chmodSync',
-  'lchmod',
-  'lchmodSync',
-  'chown',
-  'chownSync',
-  'lchown',
-  'lchownSync',
-  'utimes',
-  'utimesSync',
-  'lutimes',
-  'lutimesSync',
-  'createReadStream',
-  'createWriteStream',
-  'readlink',
-  'readlinkSync',
-  'realpath',
-  'realpathSync',
-  'watch',
-  'watchFile',
-  'unwatchFile',
-  'glob',
-  'globSync',
-]);
-/** fs functions with a second path argument (source and destination). */
-export const FS_TWO_PATH_FUNCTIONS: ReadonlySet<string> = new Set([
-  'copyFile',
-  'copyFileSync',
-  'cp',
-  'cpSync',
-  'rename',
-  'renameSync',
-  'link',
-  'linkSync',
-  'symlink',
-  'symlinkSync',
-]);
 /** `fs-extra` functions whose first argument is a path, beside the ones it re-exports from `fs`. */
 const FS_EXTRA_PATH_FUNCTIONS: ReadonlySet<string> = new Set([
   'emptyDir',
@@ -159,34 +91,13 @@ const FS_EXTRA_TWO_PATH_FUNCTIONS: ReadonlySet<string> = new Set([
   'createSymlinkSync',
 ]);
 /**
- * Functions that act on a directory as well as a file: removing, emptying,
- * listing, copying, moving, changing the mode of or linking `..` or the base
- * itself does damage, so a path segment must be refused as empty there too
- * (`basename('')` and `basename('/')` are `''`, and `join(base, '')` is the base).
+ * `fs-extra` functions that act on a directory as well as a file, beside the
+ * `fs` ones the shared table marks: removing, emptying, copying, moving or
+ * linking `..` or the base itself does damage, so a path segment must be
+ * refused as empty there too (`basename('')` and `basename('/')` are `''`, and
+ * `join(base, '')` is the base).
  */
-const DIRECTORY_FUNCTIONS: ReadonlySet<string> = new Set([
-  'rm',
-  'rmSync',
-  'rmdir',
-  'rmdirSync',
-  'readdir',
-  'readdirSync',
-  'opendir',
-  'opendirSync',
-  'cp',
-  'cpSync',
-  'rename',
-  'renameSync',
-  'chmod',
-  'chmodSync',
-  'lchmod',
-  'lchmodSync',
-  'chown',
-  'chownSync',
-  'lchown',
-  'lchownSync',
-  'symlink',
-  'symlinkSync',
+const FS_EXTRA_DIRECTORY_FUNCTIONS: ReadonlySet<string> = new Set([
   'emptyDir',
   'emptyDirSync',
   'emptydir',
@@ -205,15 +116,15 @@ const DIRECTORY_FUNCTIONS: ReadonlySet<string> = new Set([
 
 /** True for an fs function that acts on a directory too (`rm`, `readdir`, `cp`, fs-extra `remove`). */
 export function actsOnDirectory(method: string): boolean {
-  return DIRECTORY_FUNCTIONS.has(method);
+  return fsPathSink(method)?.directory === true || FS_EXTRA_DIRECTORY_FUNCTIONS.has(method);
 }
 
 function isOnePathFunction(name: string): boolean {
-  return FS_PATH_FUNCTIONS.has(name) || FS_EXTRA_PATH_FUNCTIONS.has(name);
+  return fsPathSink(name)?.paths.length === 1 || FS_EXTRA_PATH_FUNCTIONS.has(name);
 }
 
 function isTwoPathFunction(name: string): boolean {
-  return FS_TWO_PATH_FUNCTIONS.has(name) || FS_EXTRA_TWO_PATH_FUNCTIONS.has(name);
+  return fsPathSink(name)?.paths.length === 2 || FS_EXTRA_TWO_PATH_FUNCTIONS.has(name);
 }
 /** Response methods that serve a file from disk (Express, and `@fastify/static` on `reply`). */
 const RESPONSE_FILE_METHODS: ReadonlySet<string> = new Set(['sendFile', 'download']);
@@ -562,16 +473,21 @@ function fastifyRoots(method: string, args: readonly TSESTree.Expression[]): TSE
   return roots;
 }
 
+/** A call's arguments by position (see `positionalArguments`). */
+export interface ArgumentPositions {
+  /** The arguments whose position is known, in order. */
+  readonly known: TSESTree.Expression[];
+  /** A spread of unknown length and every argument after it: any may sit at any later position. */
+  readonly unknown: TSESTree.Expression[];
+}
+
 /**
  * The arguments of a call by position: an array literal spread in place
  * (`f(...[a, b])` is `f(a, b)`), and any other spread as the next position.
  * Positions after such a spread are unknown, so `unknown` holds the spread
  * and every argument after it: any of them may land at any later position.
  */
-function positionalArguments(args: readonly TSESTree.CallExpressionArgument[]): {
-  known: TSESTree.Expression[];
-  unknown: TSESTree.Expression[];
-} {
+export function positionalArguments(args: readonly TSESTree.CallExpressionArgument[]): ArgumentPositions {
   const known: TSESTree.Expression[] = [];
   for (const [index, arg] of args.entries()) {
     if (arg.type !== AST_NODE_TYPES.SpreadElement) {
@@ -595,10 +511,7 @@ function positionalArguments(args: readonly TSESTree.CallExpressionArgument[]): 
 }
 
 /** The first `count` positions of a call, or every argument that may sit there after an unknown spread. */
-function leadingArguments(
-  positions: { known: TSESTree.Expression[]; unknown: TSESTree.Expression[] },
-  count: number,
-): TSESTree.Expression[] {
+function leadingArguments(positions: ArgumentPositions, count: number): TSESTree.Expression[] {
   return positions.known.length >= count
     ? positions.known.slice(0, count)
     : [...positions.known, ...positions.unknown];

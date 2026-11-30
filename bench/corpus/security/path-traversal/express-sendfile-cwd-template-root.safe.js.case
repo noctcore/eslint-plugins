@@ -1,0 +1,11 @@
+// @bench category=path-traversal cwe=CWE-22 framework=express pair=express-sendfile-cwd-template-root title="sendFile with a public directory under the working directory as its root"
+// ok
+const express = require('express');
+
+const app = express();
+
+app.get('/files/*', (req, res) => {
+  res.sendFile(req.params[0], { root: `${process.cwd()}/public` });
+});
+
+app.listen(3400);
