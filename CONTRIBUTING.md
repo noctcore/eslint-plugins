@@ -211,9 +211,11 @@ A rule that reads the disk (a sibling file, a folder listing) runs its examples 
 folder: `fixture=<dir>` lints the example as `packages/<pkg>/tests/fixtures/<dir>/<filename>`, with
 that folder as the working directory. Put the fixture folders under `tests/fixtures/docs/`, one
 per state the page describes (a bad folder and a fixed folder), and keep them minimal. A fixture is
-a folder below `tests/fixtures` and the example's file sits inside it: `..`, an absolute path, an
-empty `fixture=` or a link that leads out of the fixtures fails the doc test, and so does an empty
-`message=`.
+a folder strictly below `tests/fixtures`, and the example's file sits strictly inside the fixture.
+Both are checked as written and by real path, so each of these fails the doc test: `..`, an
+absolute path, an empty or `.` segment, an empty `fixture=`, the fixtures root itself, and a link
+anywhere in `fixture=` or `filename=` that resolves outside (for a file that is not on disk, the
+real path of its deepest existing folder decides). An empty `message=` fails it too.
 
 Keep every true fact a page had when you move it to the template: restructure, do not drop. A
 `prose` fence with a reason stays the exception for what genuinely cannot run.

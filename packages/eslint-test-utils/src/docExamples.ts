@@ -31,9 +31,13 @@
  *   `tests/fixtures/<fixture>/` of the package, so a rule that reads sibling
  *   files from disk runs against a real folder. The pairing of good and bad
  *   examples still compares the `filename` as written: a different fixture is
- *   the fix on disk, not a move. The fixture is a folder below `tests/fixtures`
- *   and the example's file sits inside it: `..`, an absolute path, the fixtures
- *   root itself or a link that leads out of it is a problem, not a place to lint.
+ *   the fix on disk, not a move. The fixture is a folder strictly below
+ *   `tests/fixtures` and the example's file sits strictly inside the fixture,
+ *   both as written and by real path: `..`, an absolute path, an empty or `.`
+ *   segment, the fixtures root itself, and a link anywhere along the fixture or
+ *   the filename that resolves outside are problems, not places to lint. The
+ *   real path of a file that does not exist is that of its deepest existing
+ *   folder plus the rest of the name.
  * - A ` ```text report ` fence right after a bad example holds what ESLint
  *   prints for it: its reports' messages, in order, a blank line between two.
  *
@@ -42,7 +46,7 @@
  * example there must say `message=`, and between them they must draw every
  * message the list names, each as the kind (report or suggestion) it is listed as.
  */
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import nodePath, { basename, dirname, join } from 'node:path';
 
@@ -428,6 +432,61 @@ export function resolveFixtureDir(fixturesDir: string, fixture: string): string 
   return folder;
 }
 
+/** True when something is at `path`, a link whose target is missing included. */
+function entryExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Where `path` really is: the real path of its deepest existing ancestor, plus
+ * the segments that do not exist yet. An example's file is usually not on
+ * disk, but a folder above it can be a link. Throws on a link with no target,
+ * since nothing says where that leads.
+ */
+export function realPathOfDeepestExisting(path: string): string {
+  const missing: string[] = [];
+  let current = path;
+  while (!entryExists(current)) {
+    const parent = dirname(current);
+    if (parent === current) return path;
+    missing.unshift(basename(current));
+    current = parent;
+  }
+  return join(realpathSync(current), ...missing);
+}
+
+/**
+ * The file a `fixture=` example is linted as. Throws unless it is strictly
+ * inside the fixture folder `cwd`, as written and by real path: a rule that
+ * reads beside the linted file would otherwise read beside the fixture, or
+ * through a link in the name, in a folder that is not a fixture at all.
+ */
+export function resolveFixtureFile(cwd: string, filename: string): string {
+  const file = join(cwd, filename);
+  const outside = (): Error => new Error(`filename=${filename} is outside the fixture folder ${cwd}`);
+  if (
+    /^[\\/]/.test(filename) ||
+    /^[A-Za-z]:/.test(filename) ||
+    filename.split(/[\\/]/).includes('..') ||
+    !isStrictlyInside(cwd, file)
+  ) {
+    throw outside();
+  }
+  let real: string;
+  try {
+    real = realPathOfDeepestExisting(file);
+  } catch {
+    throw outside();
+  }
+  if (!isStrictlyInside(realpathSync(cwd), real)) throw outside();
+  return file;
+}
+
 /** Lints one example with only the documented rule enabled. */
 export function lintDocBlock(plugin: DocPlugin, ruleName: string, block: DocBlock, context: DocContext = {}): DocMessage[] {
   const jsx = block.lang === 'tsx' || block.lang === 'jsx';
@@ -446,16 +505,7 @@ export function lintDocBlock(plugin: DocPlugin, ruleName: string, block: DocBloc
   if (block.fixture !== undefined) {
     if (context.fixturesDir === undefined) throw new Error('fixture= needs the package fixtures directory');
     cwd = resolveFixtureDir(context.fixturesDir, block.fixture);
-    filename = join(cwd, block.filename);
-    // A rule that reads beside the linted file would otherwise read beside the fixture.
-    if (
-      /^[\\/]/.test(block.filename) ||
-      /^[A-Za-z]:/.test(block.filename) ||
-      block.filename.split(/[\\/]/).includes('..') ||
-      !isStrictlyInside(cwd, filename)
-    ) {
-      throw new Error(`filename=${block.filename} is outside the fixture folder ${cwd}`);
-    }
+    filename = resolveFixtureFile(cwd, block.filename);
   }
   return linterFor(cwd)
     .verify(block.code, [config], { filename })

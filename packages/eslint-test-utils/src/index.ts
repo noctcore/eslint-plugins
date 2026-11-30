@@ -13,7 +13,9 @@ export {
   MESSAGES_BEGIN,
   MESSAGES_END,
   parseDocExamples,
+  realPathOfDeepestExisting,
   resolveFixtureDir,
+  resolveFixtureFile,
   runDocExamples,
   runPluginDocs,
 } from './docExamples';
