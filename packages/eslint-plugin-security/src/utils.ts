@@ -101,3 +101,29 @@ export function matchesVocabulary(
     vocabulary.callees.has(squash(sourceCode.getText(node.callee)))
   );
 }
+
+/**
+ * True when `token` is the `]` that closes a key read at run time: a member
+ * (`value[k]`, `value?.[k]`, `value['a' + b]`) or a destructuring key
+ * (`const { [k]: v } = value`) that is not a string or number literal.
+ */
+export function closesRuntimeKey(token: TSESTree.Token, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+  if (token.type !== 'Punctuator' || token.value !== ']') {
+    return false;
+  }
+  const node = sourceCode.getNodeByRangeIndex(token.range[0]);
+  if (node?.type === AST_NODE_TYPES.MemberExpression) {
+    return node.computed && node.range[1] === token.range[1] && !isLiteralKey(node.property);
+  }
+  return (
+    node?.type === AST_NODE_TYPES.Property &&
+    node.computed &&
+    node.parent.type === AST_NODE_TYPES.ObjectPattern &&
+    !isLiteralKey(node.key)
+  );
+}
+
+/** True for a string or number literal used as a key. */
+function isLiteralKey(key: TSESTree.Node): boolean {
+  return key.type === AST_NODE_TYPES.Literal && (typeof key.value === 'string' || typeof key.value === 'number');
+}

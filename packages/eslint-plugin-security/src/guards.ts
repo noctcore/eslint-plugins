@@ -1,7 +1,17 @@
 import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { publicSuffixLabels } from './public-suffixes';
-import { type FlowStep, flowStep, flowSteps, isImmediateCallback, stringPieces, takenAt } from './value-flow';
+import {
+  type FlowStep,
+  flowStep,
+  flowSteps,
+  isImmediateCallback,
+  isConstBinding,
+  isReachableElsewhere,
+  isScriptGlobal,
+  stringPieces,
+  takenAt,
+} from './value-flow';
 
 /*
  * Proof that a runtime value is harmless at a sink, read from the code around
@@ -756,8 +766,13 @@ function writtenOnlyBefore(
 ): boolean {
   const home = variable.scope.variableScope;
   // A global the config declares writable has no declaration in the file:
-  // any other script can reassign it, across an `await` for instance.
-  if (variable.defs.length === 0 || argumentsAliased(variable)) {
+  // any other script can reassign it, across an `await` for instance. So can
+  // a `let`, `var` or function a classic script declares at its top level.
+  if (
+    variable.defs.length === 0 ||
+    argumentsAliased(variable) ||
+    (isScriptGlobal(variable) && !isConstBinding(variable))
+  ) {
     return false;
   }
   // A direct `eval(s)` can assign any binding in reach, so it counts as a
@@ -1185,11 +1200,7 @@ function isUnchangedConst(
   }
   const variable = variableOf(inner, sourceCode);
   const def = variable?.defs[0];
-  if (
-    variable === null ||
-    def?.type !== 'Variable' ||
-    def.parent.parent.type === AST_NODE_TYPES.ExportNamedDeclaration
-  ) {
+  if (variable === null || def?.type !== 'Variable' || isReachableElsewhere(variable)) {
     return false;
   }
   return variable.references.every((reference) => {
@@ -1321,11 +1332,7 @@ const REGEX_TAKING_METHODS: ReadonlySet<string> = new Set([
 function isUnchangedRegex(node: TSESTree.Identifier, sourceCode: SourceCode): boolean {
   const variable = variableOf(node, sourceCode);
   const def = variable?.defs[0];
-  if (
-    variable === null ||
-    def?.type !== 'Variable' ||
-    def.parent.parent.type === AST_NODE_TYPES.ExportNamedDeclaration
-  ) {
+  if (variable === null || def?.type !== 'Variable' || isReachableElsewhere(variable)) {
     return false;
   }
   return variable.references.every((reference) => {
@@ -2176,6 +2183,7 @@ function isUnchangedSchema(variable: Variable, sourceCode: SourceCode, depth = 0
     return false;
   }
   if (
+    isReachableElsewhere(variable) ||
     variable.defs.some(
       (def) =>
         def.type === 'Variable' &&
@@ -3433,10 +3441,7 @@ export function isSameSitePath(
 /** True when every use of a `const` table only reads it: `T[k]`, `T.k`, `T.get(k)`, `k in T`, `Object.hasOwn(T, k)`. */
 function isReadOnlyTable(variable: Variable): boolean {
   const def = variable.defs[0];
-  if (
-    def?.type !== 'Variable' ||
-    def.parent.parent.type === AST_NODE_TYPES.ExportNamedDeclaration
-  ) {
+  if (def?.type !== 'Variable' || isReachableElsewhere(variable)) {
     return false;
   }
   return variable.references.every((reference) => {

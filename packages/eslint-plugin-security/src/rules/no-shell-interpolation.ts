@@ -12,6 +12,7 @@ import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 import { createRule } from '../createRule';
 import { type GuardContext, isProvenSafeValue, peelStringWrappers } from '../guards';
 import { classifyShellParts, commandName, type ShellPart } from '../shell-words';
+import { closesRuntimeKey } from '../utils';
 import { fieldLiteralTexts } from '../validated-dto';
 import {
   callArguments,
@@ -736,6 +737,41 @@ function globalReferences(name: string, sourceCode: Readonly<TSESLint.SourceCode
   ];
 }
 
+/** Members a class, an object literal or a type declares by a key, which reads nothing. */
+const DECLARED_MEMBERS: ReadonlySet<string> = new Set([
+  AST_NODE_TYPES.MethodDefinition,
+  AST_NODE_TYPES.PropertyDefinition,
+  AST_NODE_TYPES.AccessorProperty,
+  AST_NODE_TYPES.TSAbstractMethodDefinition,
+  AST_NODE_TYPES.TSAbstractPropertyDefinition,
+  AST_NODE_TYPES.TSAbstractAccessorProperty,
+  AST_NODE_TYPES.TSPropertySignature,
+  AST_NODE_TYPES.TSMethodSignature,
+]);
+
+/**
+ * True when a `constructor` name or string reads that member of a value:
+ * anywhere but as the key a class member, an object literal entry or a type
+ * declares (`constructor() {}`, `{ constructor: x }`). A member read
+ * (`value.constructor`, `value['constructor']`), a destructuring key
+ * (`const { constructor: C } = value`), an argument
+ * (`Reflect.get(value, 'constructor')`) and a bare name read through `with`
+ * all count.
+ */
+function readsConstructor(key: TSESTree.Node | null): boolean {
+  const parent = key?.parent;
+  if (key == null || parent === undefined) {
+    return true;
+  }
+  if (parent.type === AST_NODE_TYPES.Property && parent.key === key) {
+    return parent.parent.type !== AST_NODE_TYPES.ObjectExpression;
+  }
+  if (parent.type === AST_NODE_TYPES.TSQualifiedName) {
+    return false;
+  }
+  return !(DECLARED_MEMBERS.has(parent.type) && 'key' in parent && parent.key === key);
+}
+
 const reachChecked = new WeakMap<object, boolean>();
 
 /**
@@ -778,9 +814,12 @@ function reachesGlobals(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
         (token.type === 'Identifier' && token.value === 'constructor') ||
         (token.type === 'String' && token.value.slice(1, -1) === 'constructor')
       ) {
-        // `value.constructor` is the global that built the value.
-        const key = sourceCode.getNodeByRangeIndex(token.range[0]);
-        return key?.parent?.type === AST_NODE_TYPES.MemberExpression && key.parent.property === key;
+        // `value.constructor` and `const { constructor: C } = value` read the
+        // global that built the value.
+        return readsConstructor(sourceCode.getNodeByRangeIndex(token.range[0]));
+      }
+      if (token.type === 'Template' && token.value.includes('constructor')) {
+        return true;
       }
       if (token.type !== 'Keyword' || (token.value !== 'this' && token.value !== 'import')) {
         return false;
@@ -810,6 +849,10 @@ const PROTOTYPE_NAMES: ReadonlySet<string> = new Set(['prototype', '__proto__', 
  * key (`globalThis.Promise = Fake`) or as text is not that, and neither is a
  * file that names a way to a prototype at all (`prototype`, `__proto__`,
  * `getPrototypeOf`, `setPrototypeOf`): a promise's own prototype holds `then`.
+ * A key the file does not spell can be any of these, so a member read by a
+ * runtime key (`value[k]`, `value['__pro' + 'to__']`), a destructuring key
+ * computed at run time (`const { [k]: p } = value`) and any use of `Reflect`
+ * (`Reflect.get(value, k)`) fail the check too.
  */
 function promiseUntouched(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
   const known = promiseChecked.get(sourceCode.ast);
@@ -838,11 +881,18 @@ function promiseUntouched(sourceCode: Readonly<TSESLint.SourceCode>): boolean {
     !reachesGlobals(sourceCode) &&
     sourceCode.ast.tokens.every((token) => {
       if (token.type === 'Identifier') {
-        return !PROTOTYPE_NAMES.has(token.value) && (token.value !== 'Promise' || read.has(token.range[0]));
+        return (
+          !PROTOTYPE_NAMES.has(token.value) &&
+          token.value !== 'Reflect' &&
+          (token.value !== 'Promise' || read.has(token.range[0]))
+        );
+      }
+      if (closesRuntimeKey(token, sourceCode)) {
+        return false;
       }
       return (
         (token.type !== 'String' && token.type !== 'Template') ||
-        !['Promise', ...PROTOTYPE_NAMES].some((name) => token.value.includes(name))
+        !['Promise', 'Reflect', ...PROTOTYPE_NAMES].some((name) => token.value.includes(name))
       );
     });
   promiseChecked.set(sourceCode.ast, result);

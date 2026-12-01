@@ -1,6 +1,6 @@
 import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
-import { flowSteps, importedBinding, peelTypeWrappers } from './value-flow';
+import { flowSteps, importedBinding, peelTypeWrappers, readsByRuntimeName } from './value-flow';
 
 /*
  * A field of a NestJS request DTO that `class-validator` restricts to a list
@@ -30,7 +30,9 @@ import { flowSteps, importedBinding, peelTypeWrappers } from './value-flow';
  *     and otherwise only `@UseGuards` or `@UsePipes`: another decorator may
  *     register the method somewhere that calls it without the pipes;
  *   - nothing else in the file names that method, reads a member by a
- *     runtime name on any object (`c[k]`), uses `this` other than to read a
+ *     runtime name on any object (`c[k]`, `const { [k]: f } = c`,
+ *     `Reflect.get(c, k)`, `Object.values(c)`; see `readsByRuntimeName`),
+ *     uses `this` other than to read a
  *     member by a fixed name, or uses the controller class other than in the
  *     `controllers: [...]` of a `@Module({...})` decorator (no `new`,
  *     `extends`, type or alias), and the handler does not mention
@@ -296,7 +298,7 @@ function parameterClass(param: TSESTree.Identifier, sourceCode: SourceCode): TSE
  * not the argument of a decorator (`@Post('dig')` is a path) or as a whole
  * template, a `this` that is not just read by a fixed member name
  * (`this[action]`, `const self = this`), or a member read by a runtime name
- * on any object (`c[k]`).
+ * on any object (see {@link readsByRuntimeName}).
  */
 function isNamedElsewhere(name: string, sourceCode: SourceCode): boolean {
   let identifiers = 0;
@@ -313,15 +315,8 @@ function isNamedElsewhere(name: string, sourceCode: SourceCode): boolean {
       const call = literal?.parent;
       return !(call?.type === AST_NODE_TYPES.CallExpression && call.parent.type === AST_NODE_TYPES.Decorator);
     }
-    if (token.type === 'Punctuator' && token.value === ']') {
-      // `c[k]` can be any method of an object the rule cannot tell from the controller.
-      const member = sourceCode.getNodeByRangeIndex(token.range[0]);
-      return (
-        member?.type === AST_NODE_TYPES.MemberExpression &&
-        member.computed &&
-        member.range[1] === token.range[1] &&
-        member.property.type !== AST_NODE_TYPES.Literal
-      );
+    if (readsByRuntimeName(token, sourceCode)) {
+      return true;
     }
     if (token.type === 'Keyword' && token.value === 'this') {
       // `this[action]` or `const self = this` can reach any method.

@@ -15,7 +15,7 @@ import {
 import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
-import { conventionalCallee, flowStep, stringPieces } from './value-flow';
+import { conventionalCallee, flowStep, isReachableElsewhere, stringPieces } from './value-flow';
 
 /**
  * One call shape that sends a request to (or redirects to) a URL.
@@ -945,11 +945,11 @@ function copyLetsGo(target: TSESTree.Node, walk: SourceWalk): boolean {
     return true;
   }
   const declaration = target.type === AST_NODE_TYPES.VariableDeclarator ? target.parent : target;
-  if (declaration.parent.type === AST_NODE_TYPES.ExportNamedDeclaration) {
-    // Another module can write the copy.
+  const variables = walk.sourceCode.getDeclaredVariables(target);
+  if (declaration.parent.type === AST_NODE_TYPES.ExportNamedDeclaration || variables.some(isReachableElsewhere)) {
+    // Another module, or another classic script, can write the copy.
     return true;
   }
-  const variables = walk.sourceCode.getDeclaredVariables(target);
   return variables.length === 0 || variables.some((variable) => aliasLetsGo(variable, walk));
 }
 

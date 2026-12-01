@@ -67,7 +67,9 @@ Precision is the whole point — this rule fires **only** on the genuinely dange
   `Reflect.set(globalThis, 'console', f)` or `require('node:console')`; or can reach it without
   naming it, so that a name built from split text would do, as in
   `globalThis['con' + 'sole']`: the file names `globalThis`, `global`, `window`, `self`, `eval`,
-  `Function` or `createRequire`, reads the `constructor` member of any value, uses `this` outside every function or in a plain function, uses
+  `Function` or `createRequire`, reads the `constructor` member of any value (`value.constructor`,
+  `const { constructor: C } = value`, the string `'constructor'` anywhere but as a key an object
+  literal or a class declares), uses `this` outside every function or in a plain function, uses
   `module` for anything but `module.exports`, or loads a module whose name is not a string
   literal with `require(name)` or `import(name)`), `JSON.stringify` with no replacer, a plain template (not a tagged one, whose tag gets
   the array), `+` or `String(args)` use, and a spread into a new array literal. Fixed
@@ -114,8 +116,10 @@ runner) is read the same way. Its text may be written at the call or reach it:
   arrow) no mention of `arguments`; and the file leaves the global `Promise` as it is (every use
   of the name calls a member by a fixed name, as in `Promise.all(list)`, is `new Promise(...)` or
   is a type; no string mentions it; the file names no way to a prototype, so no `prototype`,
-  `__proto__`, `getPrototypeOf` or `setPrototypeOf`; and it cannot reach globals some other way,
-  as described for `console` above). A `.then` callback that fails one of these is a looser move. Its runtime parts can be
+  `__proto__`, `getPrototypeOf` or `setPrototypeOf`; it reads no member by a key computed at run
+  time (`value[k]`, `value['__pro' + 'to__']`, `const { [k]: p } = value`), since such a key can
+  spell any of these, and never names `Reflect`; and it cannot reach globals some other way, as
+  described for `console` above). A `.then` callback that fails one of these is a looser move. Its runtime parts can be
   proven (see below) where the call is, or where the text was built when nothing is read after the command
   (no joined args array, no rest of a `cmd.exe` line): a string does not change after it is built,
   so `const cmd = ...` built after a check stays checked inside a later callback;
@@ -292,7 +296,8 @@ the rule can read:
 - an allowlist of literals: `includes` on an array literal, `has` on a `new Set([...])` (inline or
   in a `const`), `indexOf(x) === -1` / `!== -1`, `===` / `!==` against literals or in-file `const`
   strings, or `==` / `!=` against a string literal. A list in a `const` counts only if it never
-  changes: it is wrapped in `Object.freeze([...])`, or it is not exported and every use of it is an
+  changes: it is wrapped in `Object.freeze([...])`, or it is not exported, not declared at the top
+  level of a classic script (another script can change it there), and every use of it is an
   `includes` / `indexOf` / `has` call (or `new Set(list)`), so no `push`, `add` or `list[0] = x`
   anywhere;
 - `test` with a regex (inline or in a `const`) anchored at both ends, without the `m` flag, whose
@@ -308,7 +313,8 @@ the rule can read:
   `x = '-output=f'` is a long option. The regex must not accept the empty string (`^[a-z]*$`,
   `^([a-z]+)?$`): an empty value drops out of the command, so `` `rm -rf /srv/${x}` `` removes
   `/srv/` and an empty argument shifts the ones after it. A regex in a `const` counts only if it
-  is not exported and every use of it is a `test` / `exec` call or an argument of `pattern`,
+  is not exported, not declared at the top level of a classic script, and every use of it is a
+  `test` / `exec` call or an argument of `pattern`,
   `regex`, `match` and the like, so no `RE.test = ...` or `RE.compile(...)`;
 - a schema with such a pattern or a literal set: `const { error, value } = schema.validate(x)`
   followed by an exiting `if (error)`, `schema.parse(x)` (which throws), or `result.data` of
@@ -328,7 +334,8 @@ the rule can read:
   may hold `sudo`, a wrapper). A chain with `default`,
   `catch`, `failover`, `pipe`, `transform`, `allow` or any other method
   can let another value through and is not read. Every `const` in the chain must stay unchanged:
-  not exported, and every use a type position (`z.infer<typeof S>`), a direct `parse` /
+  not exported, not declared at the top level of a classic script, and every use a type position
+  (`z.infer<typeof S>`), a direct `parse` /
   `safeParse` / `validate` call (or their async forms), a chain step (`S.min(1)`) or an argument
   of a schema builder (`z.object({ mode: S })`, `z.array(S)`) whose result is itself used only
   these ways, or the initializer of a binding that follows the same rules. Anything else cancels
@@ -355,7 +362,11 @@ the rule can read:
   otherwise only `@HttpCode`, `@Header`, `@Version`, `@UseGuards` or `@UsePipes`, in a class
   declaration with one `@Controller` and otherwise only `@UseGuards` or `@UsePipes`: any other
   decorator (`@OnEvent`, `@Cron`) may have the method called without the pipes. Nothing else in
-  the file may name the method, read a member by a runtime name on any object (`c[k]`),
+  the file may name the method, read a member by a runtime name on any object (`c[k]`,
+  `const { [k]: f } = c`, any use of `Reflect`, `eval`, `Function` or a name of the global object
+  such as `globalThis`, and `Object` other than calling `Object.keys`, `freeze`, `isFrozen`, `is`,
+  `hasOwn` or `fromEntries` on the global itself, so `Object.values(c)` and `const O = Object`
+  count),
   use `this` other than to read a member by a fixed name, or use the controller class other than
   in the `controllers: [...]` of a `@Module({...})` decorator from `@nestjs/common` (no `new`, `extends`, type or alias), and the handler must
   not mention `arguments`, so only the framework calls it. Without `transform` the pipe hands the
@@ -454,8 +465,9 @@ of `/srv`. A value glued right after another value (`/srv/${a}${b}`) must hold b
 segment and as the start of a word. A direct `eval(s)` (also behind a type-only wrapper such as `eval!(s)` or
 `(eval as any)(s)`) in the function after the check, or in any function nested in the one that
 declares the binding, counts as a write. A global with no declaration in the file (one the config
-declares writable) is never treated as checked: another script can reassign it, across an `await`
-for instance. The rule follows `const` aliases (`const picked = sort`) and the global `String(x)`.
+declares writable), and a `let`, `var` or function declared at the top level of a classic
+script, is never treated as checked: another script can reassign it, across an `await` for
+instance. A file counts as a classic script when its configured source type is `script`, even when it is plainly CommonJS (`module.exports = h`): its top-level bindings are then not trusted, and checks on them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `script` unless `sourceType` is set. Configure such files as `sourceType: 'commonjs'` (or `'module'`). The rule follows `const` aliases (`const picked = sort`) and the global `String(x)`.
 The check may be made on a value that holds the checked binding through exact moves (a `const`
 alias, a local function that returns its parameter unchanged, an entry of a `const` object or array
 literal that is only read, the one element an inline callback receives), when no binding on the way
@@ -537,7 +549,10 @@ word rules.
 
 For a request DTO field the rule cannot see a pipe registered with `app.useGlobalPipes` that
 runs after the validation and changes the value, a caller of the handler in another file, or a
-build that drops the parameter type the pipe reads (no `emitDecoratorMetadata`).
+build that drops the parameter type the pipe reads (no `emitDecoratorMetadata`). It also cannot
+see the controller method called by a name held in a value through a library helper that takes
+the object and the name as separate arguments (lodash `invoke(c, k, v)`, `get(c, k).call(c, v)`),
+since no runtime key is written in the file: only the shapes listed above cancel the reading.
 
 A checked array changed in place after the check (`parts.push(y)`, `parts[0] = y`) cancels the
 check. Handing it to a function, or storing it in an array or object, after the check also cancels

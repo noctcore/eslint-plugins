@@ -145,6 +145,17 @@ read the single-object form `cookies().set({ name, value, ... })`, a bare `setCo
 as Hono's `setCookie(c, name, value, opts)`, or a spread in the argument list. Those are left to
 review.
 
+The flags of an options object spread in from an awaited object literal
+(`{ ...(await { secure: true, httpOnly: true, sameSite: 'lax' }) }`) are read as written, unless the
+file can reach a prototype: it names one, or reads a member by a name it does not spell (a runtime
+key, `Reflect`, `eval`, `Function`). A `then` added to `Object.prototype` by another module
+(`import './polluter'`) is not seen: the await then hands back whatever that `then` resolves to.
+
+A file counts as a classic script when its configured source type is `script`, even when it is
+plainly CommonJS (`module.exports = h`): its top-level bindings are then not trusted, and checks on
+them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `script` unless
+`sourceType` is set. Configure such files as `sourceType: 'commonjs'` (or `'module'`).
+
 ## Options
 
 | Option               | Type                                       | Default                                         | Description                                                                                                                                                                                             |

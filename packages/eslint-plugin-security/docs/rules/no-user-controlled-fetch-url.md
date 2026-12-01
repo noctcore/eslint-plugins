@@ -218,6 +218,11 @@ export function probe(input: string) {
 
 ### Limits
 
+A file counts as a classic script when its configured source type is `script`, even when it is
+plainly CommonJS (`module.exports = h`): its top-level bindings are then not trusted, and checks on
+them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `script` unless
+`sourceType` is set. Configure such files as `sourceType: 'commonjs'` (or `'module'`).
+
 - **A host pin does not pin the port.** `new URL(input).hostname` is the host without its port, so
   `https://api.example.com:6379/` passes a `hostname` allowlist and the request goes to port 6379
   of the allowed host. Check `host` (host and port) or `origin` (scheme, host and port) instead
@@ -230,7 +235,8 @@ export function probe(input: string) {
 - An options object the rule cannot read after the URL is left alone when it is a parameter or a
   call result (`https.get(url, options)`, `https.get(url, withAuth(token))`), or an axios config
   after the URL of that kind: the rule does not judge what a caller or a helper hands over. An
-  in-file `const` object changed before the call, an exported one, an `Object.assign` with a
+  in-file `const` object changed before the call, an exported one, one declared at the top level
+  of a classic script, an `Object.assign` with a
   source the rule cannot read and an object the requester supplies (`req.body`, or a binding that
   holds it) are reported in those places. A first argument
   the rule cannot read (a parameter, `req.body`, a conditional, a call result, a changed `const`)

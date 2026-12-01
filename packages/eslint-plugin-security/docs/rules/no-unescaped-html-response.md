@@ -297,8 +297,15 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   escape text, but write `dangerouslySetInnerHTML` as is. The rendered element is read, with every
   component, element and object it names in this file, and a `dangerouslySetInnerHTML` (JSX or a
   `createElement` props object) counts only when its `__html` is safe as element text (a
-  constant, or sanitized). A component imported from another file or received as a parameter
-  cannot be read, and counts as safe.
+  constant, or sanitized). The `{ __html }` object is read inline or through the exact moves
+  below: a `const` holding it counts only while nothing can change it (the same rule as any held
+  object). The `dangerouslySetInnerHTML` being judged, on a plain element such as `<div>`, is the
+  one use that does not end the trust; the same object on another element, on a component, a
+  custom element or in a `createElement` props object, a write, an alias that is written, or a
+  helper with a default parameter does. A JSX element is a value too: a write through one
+  (`el.props.dangerouslySetInnerHTML.__html = x`) on the element being judged is not seen. A
+  component imported from another file or received as a parameter cannot be read, and counts as
+  safe.
 - **A configured escaper** in `sanitizers`, trusted to encode `&`, `<`, `>` and `"`: element text
   and double-quoted attributes. The name is trusted only for a helper the rule cannot read: one
   imported from another file, or not declared in this file. A function declared in this file is
@@ -431,7 +438,7 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   that writes a markup character (`.replace(/&lt;/g, '<')`) undoes the chain; `<br>` written for a
   newline keeps it, in element text and quoted attributes.
 - **A safe value that moves.** A value that is safe where it lands stays safe after a move the
-  rule can read exactly: a `const`, a TypeScript cast, `await Promise.resolve(x)`, a function of
+  rule can read exactly: a `const`, a TypeScript cast, `await x` or `await Promise.resolve(x)`, a function of
   this file that returns its parameter unchanged, a property or element read by a fixed key from an
   object or array literal (`holder.value`, `items[0]`), a `const` destructuring of one
   (`const { name } = safe`, `const [first] = items`, with no default value or rest element on the
@@ -439,7 +446,10 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   (`[x].forEach((v) => ...)`, `Promise.resolve(x).then((v) => ...)`), and a `let` declared empty
   and assigned once by a statement before the read. An object or array held in a binding is read
   only as a `const` literal of plain data (fixed keys; no method, getter, setter, function value,
-  spread or hole; no `__proto__`, `constructor` or `prototype` key) that is not exported and that
+  spread or hole; no `__proto__`, `constructor` or `prototype` key) that is not exported, not
+  declared at the top level of a classic script (another script can change it there; a file
+  configured as `script` counts as one even when it is plainly CommonJS, and so does every file
+  under a legacy `.eslintrc` setup without `sourceType`), and that
   the file only reads: by a fixed key, by a `const` destructuring declaration of fixed keys
   (`const { name, bio } = safe`; no default value, rest element or computed key, and a name bound
   to a nested object or array is held to this same rule), by `{ ...holder }`, in an untagged

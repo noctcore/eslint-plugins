@@ -1,0 +1,20 @@
+// @bench category=server-side-xss cwe=CWE-79 framework=express pair=express-react-signature title="sanitized signature markup overwritten with the raw draft for preview"
+import express from 'express';
+import DOMPurify from 'isomorphic-dompurify';
+import { renderToString } from 'react-dom/server';
+import { getSignature } from './signatures';
+
+function Signature({ html, preview }: { html: string; preview: boolean }) {
+  const markup = { __html: DOMPurify.sanitize(html) };
+  if (preview) markup.__html = html;
+  return <div className="signature" dangerouslySetInnerHTML={markup} />; {/* expect: security/require-sanitized-html */}
+}
+
+const app = express();
+
+app.get('/signature/:id', async (req, res) => {
+  const html = await getSignature(req.params.id);
+  res.send(renderToString(<Signature html={html} preview={req.query.preview === '1'} />)); // expect: security/no-unescaped-html-response
+});
+
+app.listen(3011);
