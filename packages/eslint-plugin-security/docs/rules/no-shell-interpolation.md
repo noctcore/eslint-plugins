@@ -465,8 +465,9 @@ of `/srv`. A value glued right after another value (`/srv/${a}${b}`) must hold b
 segment and as the start of a word. A direct `eval(s)` (also behind a type-only wrapper such as `eval!(s)` or
 `(eval as any)(s)`) in the function after the check, or in any function nested in the one that
 declares the binding, counts as a write. A global with no declaration in the file (one the config
-declares writable) is never treated as checked: another script can reassign it, across an `await`
-for instance. The rule follows `const` aliases (`const picked = sort`) and the global `String(x)`.
+declares writable), and a `let`, `var` or function declared at the top level of a classic
+script, is never treated as checked: another script can reassign it, across an `await` for
+instance. The rule follows `const` aliases (`const picked = sort`) and the global `String(x)`.
 The check may be made on a value that holds the checked binding through exact moves (a `const`
 alias, a local function that returns its parameter unchanged, an entry of a `const` object or array
 literal that is only read, the one element an inline callback receives), when no binding on the way

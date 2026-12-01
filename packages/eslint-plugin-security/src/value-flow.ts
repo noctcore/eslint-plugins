@@ -190,24 +190,48 @@ function evalReaches(variable: Variable): boolean {
   return namesEval(variable.scope);
 }
 
-/** Names only a CommonJS module has: a classic script that reads one is taken for a module. */
-const COMMONJS_NAMES: readonly string[] = ['require', 'module', 'exports'];
+/**
+ * The source type each linted file was configured with, by its `Program`
+ * node (see `recordSourceType`). typescript-eslint parses a `commonjs` file
+ * with the same global scope as a classic script, so only the configuration
+ * tells the two apart.
+ */
+const CONFIGURED_SOURCE_TYPES = new WeakMap<TSESTree.Node, string>();
 
-const COMMONJS_SCOPES = new WeakMap<Scope, boolean>();
-
-/** True when code in the global scope reads `require`, `module` or `exports`, as a CommonJS module does. */
-function readsCommonJsNames(globalScope: Scope): boolean {
-  const known = COMMONJS_SCOPES.get(globalScope);
-  if (known !== undefined) {
-    return known;
+/** Notes the source type a rule's file is configured with; called for every rule as it is created. */
+export function recordSourceType(context: Readonly<TSESLint.RuleContext<string, readonly unknown[]>>): void {
+  const options = context.languageOptions as
+    | { readonly sourceType?: unknown; readonly parserOptions?: { readonly sourceType?: unknown } }
+    | undefined;
+  const sourceType = options?.parserOptions?.sourceType ?? options?.sourceType;
+  if (typeof sourceType === 'string') {
+    CONFIGURED_SOURCE_TYPES.set(context.sourceCode.ast, sourceType);
   }
-  const found = COMMONJS_NAMES.some(
-    (name) =>
-      globalScope.through.some((reference) => reference.identifier.name === name) ||
-      (globalScope.set.get(name)?.references.length ?? 0) > 0,
+}
+
+/** Names only a CommonJS module has. */
+const COMMONJS_NAMES: ReadonlySet<string> = new Set(['require', 'module', 'exports']);
+
+/**
+ * True when the file is a CommonJS module: configured as `commonjs`, or, with
+ * no configured source type known, its top-level code reads the global
+ * `require`, `module` or `exports` (not a binding of its own, and not only
+ * as `typeof module`, which a browser script also writes to test for one).
+ */
+function isCommonJsFile(globalScope: Scope): boolean {
+  const configured = CONFIGURED_SOURCE_TYPES.get(globalScope.block);
+  if (configured !== undefined) {
+    return configured === 'commonjs';
+  }
+  return globalScope.through.some(
+    (reference) =>
+      reference.from === globalScope &&
+      COMMONJS_NAMES.has(reference.identifier.name) &&
+      !(
+        reference.identifier.parent?.type === AST_NODE_TYPES.UnaryExpression &&
+        reference.identifier.parent.operator === 'typeof'
+      ),
   );
-  COMMONJS_SCOPES.set(globalScope, found);
-  return found;
 }
 
 /**
@@ -215,12 +239,10 @@ function readsCommonJsNames(globalScope: Scope): boolean {
  * script: it lives in the global scope that every other classic script on
  * the page shares, so code this file cannot see may write it (unless it is a
  * `const`) or change what it holds (`cfg.cmd = x`). A module's top level is
- * a scope of its own, and so is a CommonJS file's, which a parser may still
- * read as a script: a file that reads `require`, `module` or `exports` is
- * taken for one.
+ * a scope of its own, and so is a CommonJS file's (see `isCommonJsFile`).
  */
 export function isScriptGlobal(variable: Variable): boolean {
-  return variable.scope.type === 'global' && variable.defs.length > 0 && !readsCommonJsNames(variable.scope);
+  return variable.scope.type === 'global' && variable.defs.length > 0 && !isCommonJsFile(variable.scope);
 }
 
 /** True when code outside the file can reach the binding: exported from a module, or a classic script's global. */
@@ -229,7 +251,7 @@ export function isReachableElsewhere(variable: Variable): boolean {
 }
 
 /** True when the binding is declared once as a `const`, which nothing can assign. */
-function isConstBinding(variable: Variable): boolean {
+export function isConstBinding(variable: Variable): boolean {
   const def = variable.defs[0];
   return variable.defs.length === 1 && def?.type === 'Variable' && def.parent.kind === 'const';
 }
@@ -506,10 +528,13 @@ function isTypeWrapperOf(parent: TSESTree.Node | undefined, child: TSESTree.Node
 /**
  * True for the value of a `dangerouslySetInnerHTML` attribute on a plain
  * element (`<div dangerouslySetInnerHTML={x} />`): a lower-case name with no
- * namespace, member or dash, which the renderer handles itself. A custom
- * element (`<x-card>`) may be handed the object as a property.
+ * namespace, member or dash, which the renderer handles itself. A component
+ * or a custom element (`<x-card>`) may be handed the object as a property.
  */
-function isElementMarkupProp(container: TSESTree.JSXExpressionContainer): boolean {
+function isElementMarkupProp(container: TSESTree.Node | undefined): container is TSESTree.JSXExpressionContainer {
+  if (container?.type !== AST_NODE_TYPES.JSXExpressionContainer) {
+    return false;
+  }
   const attribute = container.parent;
   if (
     attribute.type !== AST_NODE_TYPES.JSXAttribute ||
@@ -577,13 +602,6 @@ function readOnlyUse(
       return parent.test === current;
     case AST_NODE_TYPES.ConditionalExpression:
       return parent.test === current || !container;
-    case AST_NODE_TYPES.JSXExpressionContainer:
-      // `<div dangerouslySetInnerHTML={markup} />`: the renderer only reads
-      // `markup.__html`. A component (`<Card ... />`) gets the object itself.
-      if (isElementMarkupProp(parent)) {
-        return true;
-      }
-      break;
     case AST_NODE_TYPES.VariableDeclarator: {
       if (parent.init !== current) {
         return false;
@@ -701,13 +719,22 @@ function patternReadsOnly(
  * True when a `const` bound to `literal` can be trusted to still hold it: not
  * exported, plain data only, and every reference a fixed-key read (`x.k`,
  * `x[0]`, `x.a.b`) or a copy, each in a read-only place (`readOnlyUse`).
+ * `render` is the one place the caller is judging the object at, a plain
+ * element's `dangerouslySetInnerHTML` (see `markupObjectAt`): that read is
+ * the sink itself, so it is not counted as a use that could change it.
  */
-function referencesReadOnly(variable: Variable, literal: ContainerLiteral, sourceCode: SourceCode, depth: number): boolean {
+function referencesReadOnly(
+  variable: Variable,
+  literal: ContainerLiteral,
+  sourceCode: SourceCode,
+  depth: number,
+  render: TSESTree.JSXExpressionContainer | null = null,
+): boolean {
   if (isReachableElsewhere(variable) || evalReaches(variable) || !isPlainData(literal, sourceCode)) {
     return false;
   }
   return variable.references.every((reference) => {
-    if (reference.init === true) {
+    if (reference.init === true || (render !== null && reference.identifier.parent === render)) {
       return true;
     }
     if (reference.isWrite()) {
@@ -734,13 +761,17 @@ function referencesReadOnly(variable: Variable, literal: ContainerLiteral, sourc
 }
 
 /** The literal a `const` holds when a proof may rely on it (see `referencesReadOnly`). */
-function trustedLiteral(variable: Variable, sourceCode: SourceCode): ContainerLiteral | null {
+function trustedLiteral(
+  variable: Variable,
+  sourceCode: SourceCode,
+  render: TSESTree.JSXExpressionContainer | null = null,
+): ContainerLiteral | null {
   const declarator = constDeclarator(variable);
   if (declarator?.id.type !== AST_NODE_TYPES.Identifier) {
     return null;
   }
   const init = peelTypeWrappers(declarator.init as TSESTree.Node);
-  return isContainer(init) && referencesReadOnly(variable, init, sourceCode, 0) ? init : null;
+  return isContainer(init) && referencesReadOnly(variable, init, sourceCode, 0, render) ? init : null;
 }
 
 /**
@@ -748,7 +779,12 @@ function trustedLiteral(variable: Variable, sourceCode: SourceCode): ContainerLi
  * itself, or a `const` bound to one that a proof may trust (`'proof'`) or
  * whose uses only read fixed keys as far as can be seen (`'taint'`).
  */
-function containerLiteral(node: TSESTree.Node, sourceCode: SourceCode, mode: FlowMode = 'proof'): ContainerLiteral | null {
+function containerLiteral(
+  node: TSESTree.Node,
+  sourceCode: SourceCode,
+  mode: FlowMode = 'proof',
+  render: TSESTree.JSXExpressionContainer | null = null,
+): ContainerLiteral | null {
   const inner = peelTypeWrappers(node);
   if (isContainer(inner)) {
     return inner;
@@ -761,7 +797,7 @@ function containerLiteral(node: TSESTree.Node, sourceCode: SourceCode, mode: Flo
     return null;
   }
   if (mode === 'proof') {
-    return trustedLiteral(variable, sourceCode);
+    return trustedLiteral(variable, sourceCode, render);
   }
   const declarator = constDeclarator(variable);
   if (declarator?.id.type !== AST_NODE_TYPES.Identifier) {
@@ -781,9 +817,10 @@ export function objectLiteralOf(
   node: TSESTree.Node,
   sourceCode: SourceCode,
   mode: FlowMode = 'proof',
+  render: TSESTree.JSXExpressionContainer | null = null,
 ): TSESTree.ObjectExpression | null {
   for (const step of flowSteps(node, node, sourceCode, mode)) {
-    const literal = containerLiteral(step.node, sourceCode, mode);
+    const literal = containerLiteral(step.node, sourceCode, mode, render);
     if (literal !== null) {
       // A getter or method can change the object while it is read or spread.
       return literal.type === AST_NODE_TYPES.ObjectExpression && (mode === 'taint' || isPlainData(literal, sourceCode))
@@ -807,6 +844,26 @@ export function objectLiteralOf(
     }
   }
   return null;
+}
+
+/**
+ * The `{ __html }` object literal a `dangerouslySetInnerHTML` value holds, as
+ * `objectLiteralOf` finds it. When the value is the attribute of a plain
+ * element, that read is the sink being judged and does not end the trust of a
+ * `const` holding the object; every other use still does, including the
+ * same object rendered somewhere else.
+ */
+export function markupObjectAt(node: TSESTree.Node, sourceCode: SourceCode): TSESTree.ObjectExpression | null {
+  const inner = peelTypeWrappers(node);
+  if (inner.type === AST_NODE_TYPES.ObjectExpression) {
+    return inner;
+  }
+  let current = node;
+  while (current.parent !== undefined && isTypeWrapperOf(current.parent, current)) {
+    current = current.parent;
+  }
+  const container = current.parent;
+  return objectLiteralOf(inner, sourceCode, 'proof', isElementMarkupProp(container) ? container : null);
 }
 
 /**
@@ -884,15 +941,22 @@ export function localFunction(
 
 /**
  * The index of the parameter a function returns unchanged
- * (`function forward(value) { return value; }`, `(v) => v`), or -1. The
- * parameter must be a plain name, unique among the parameters, never
- * written in the body.
+ * (`function forward(value) { return value; }`, `(v) => v`), or -1. Every
+ * parameter must be a plain name with no default, and the returned one
+ * unique among them and never written in the body.
  */
 function identityParameter(
   fn: TSESTree.FunctionDeclaration | TSESTree.FunctionExpression | TSESTree.ArrowFunctionExpression,
   sourceCode: SourceCode,
 ): number {
-  if (fn.async || fn.generator || readsArguments(fn, sourceCode)) {
+  // A default or a pattern runs code at the call that can change the argument
+  // before it is returned (`(x, y = (x.k = v)) => x`).
+  if (
+    fn.async ||
+    fn.generator ||
+    readsArguments(fn, sourceCode) ||
+    fn.params.some((param) => param.type !== AST_NODE_TYPES.Identifier)
+  ) {
     return -1;
   }
   let returned: TSESTree.Node | null = null;
@@ -1240,6 +1304,37 @@ export function takenAt(node: TSESTree.Node, sink: TSESTree.Node, sourceCode: So
   return variable !== null && mayChange(variable) ? node : sink;
 }
 
+/** Names that reach a prototype, where a `then` added would make every plain value a thenable. */
+const PROTOTYPE_NAMES: readonly string[] = [
+  'prototype',
+  '__proto__',
+  'defineProperty',
+  'defineProperties',
+  'setPrototypeOf',
+  'getPrototypeOf',
+];
+
+const THEN_REACHES = new WeakMap<TSESTree.Node, boolean>();
+
+/**
+ * True when the file names a prototype in any form (`Object.prototype.then =
+ * f`, `Object.defineProperty(Object.prototype, 'then', d)`, a string or a
+ * template holding the name): awaiting a plain value may then call code.
+ */
+function mayAddThen(sourceCode: SourceCode): boolean {
+  const known = THEN_REACHES.get(sourceCode.ast);
+  if (known !== undefined) {
+    return known;
+  }
+  const found = sourceCode.ast.tokens.some(
+    (token) =>
+      (token.type === 'Identifier' || token.type === 'String' || token.type === 'Template') &&
+      PROTOTYPE_NAMES.some((name) => token.value.includes(name)),
+  );
+  THEN_REACHES.set(sourceCode.ast, found);
+  return found;
+}
+
 /** {@link flowStep} before the sink is moved for a binding that may change. */
 function moveBack(
   node: TSESTree.Node,
@@ -1254,7 +1349,11 @@ function moveBack(
     case AST_NODE_TYPES.AwaitExpression: {
       // `await x` gives `x` exactly as `await Promise.resolve(x)` does: both
       // adopt a thenable `x` the same way, so they are read alike. A binding
-      // `x` written later moves the sink here (see `flowStep`).
+      // `x` written later moves the sink here (see `flowStep`). A `then` put
+      // on a prototype makes every value a thenable (see `mayAddThen`).
+      if (mode === 'proof' && mayAddThen(sourceCode)) {
+        return null;
+      }
       const value = promiseResolveArgument(node.argument, sourceCode);
       return { node: value ?? node.argument, sink };
     }
@@ -1263,7 +1362,7 @@ function moveBack(
       if (node.parent.type === AST_NODE_TYPES.AwaitExpression) {
         const awaited = promiseResolveArgument(node, sourceCode);
         if (awaited !== null) {
-          return { node: awaited, sink };
+          return mode === 'proof' && mayAddThen(sourceCode) ? null : { node: awaited, sink };
         }
       }
       // A classic script's global function can be replaced by another script.

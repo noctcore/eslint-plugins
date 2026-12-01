@@ -4,7 +4,7 @@ import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescr
 
 import { type GuardContext, isProvenSafeValue } from './guards';
 import { type HtmlContext, isUrlAttribute } from './html-context';
-import { flowStep, objectLiteralOf, stringPieces, withArguments } from './value-flow';
+import { flowStep, isReachableElsewhere, markupObjectAt, stringPieces, withArguments } from './value-flow';
 
 /*
  * Whether a runtime value is safe where it lands in HTML (`./html-context`),
@@ -1740,7 +1740,7 @@ export class HtmlSafety {
     if (init === null || variable === null || unwrap(init).type !== AST_NODE_TYPES.ObjectExpression) {
       return null;
     }
-    const exported = variable.defs[0]?.parent?.parent?.type === AST_NODE_TYPES.ExportNamedDeclaration;
+    const exported = isReachableElsewhere(variable);
     const onlyPassed = variable.references.every((reference) => {
       if (reference.init === true) {
         return true;
@@ -2278,8 +2278,7 @@ export class HtmlSafety {
    * holding it counts only while nothing can change it.
    */
   private innerHtmlSafe(node: TSESTree.Node, sink: TSESTree.Node): boolean {
-    const inner = unwrap(node);
-    const object = inner.type === AST_NODE_TYPES.ObjectExpression ? inner : objectLiteralOf(inner, this.sourceCode);
+    const object = markupObjectAt(node, this.sourceCode);
     if (object === null) {
       return false;
     }
@@ -2330,7 +2329,7 @@ export class HtmlSafety {
   /** True when every use of a `const` object is a computed read (`MAP[c]`), so nothing changes it. */
   private isFrozenTable(node: TSESTree.Identifier): boolean {
     const variable = this.variableOf(node);
-    if (variable === null || variable.defs[0]?.parent?.parent?.type === AST_NODE_TYPES.ExportNamedDeclaration) {
+    if (variable === null || isReachableElsewhere(variable)) {
       return false;
     }
     return variable.references.every((reference) => {
@@ -2574,7 +2573,7 @@ export class HtmlSafety {
     if (list.type === AST_NODE_TYPES.Identifier) {
       const listVariable = this.variableOf(list);
       const init = this.constInit(list);
-      const exported = listVariable?.defs[0]?.parent?.parent?.type === AST_NODE_TYPES.ExportNamedDeclaration;
+      const exported = listVariable !== null && listVariable !== undefined && isReachableElsewhere(listVariable);
       const readOnly = listVariable?.references.every((reference) => {
         const parent = reference.identifier.parent;
         if (reference.init === true || (parent?.type === AST_NODE_TYPES.ForOfStatement && parent.right === reference.identifier)) {

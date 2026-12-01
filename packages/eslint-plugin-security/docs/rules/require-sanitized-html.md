@@ -62,11 +62,12 @@ The sinks:
   prop value. A markup object the rule cannot see into (`dangerouslySetInnerHTML={props.markup}`,
   or one built with a spread) is reported as a whole. A `const` markup object is read only while
   nothing can change it: it is not exported or declared at the top level of a classic script,
-  holds plain data, and every use of it reads a fixed key or is the `dangerouslySetInnerHTML` of a
-  plain element (`<div>`; not a component or a custom element such as `<x-card>`, which may
-  receive the object itself). A write anywhere in
-  the file (`markup.__html = x`, `Object.assign(markup, x)`), an alias that is written, a hand-off
-  to a function or a component, or an `eval` that can reach it gets the object reported.
+  holds plain data, and every use of it reads a fixed key, apart from the
+  `dangerouslySetInnerHTML` being judged on a plain element (`<div>`; not a component or a custom
+  element such as `<x-card>`, which may receive the object itself). A write in the file
+  (`markup.__html = x`, `Object.assign(markup, x)`), an alias that is written, a hand-off to a
+  function or a component, the same object rendered on a second element (which holds it and can
+  be written), or an `eval` that can reach it gets the object reported.
 - `el.innerHTML = X`, `el.outerHTML = X`, and their `+=` forms.
 - `el.insertAdjacentHTML(position, X)`.
 
@@ -139,6 +140,10 @@ and an `onerror` attribute runs there. The write is safe only when everything ta
 inert document is filtered first, which the rule cannot follow. When your code does that, name
 the value in `trustedSources`, or keep the parser in one function and disable the rule on that
 line with the reason.
+
+A JSX element is a value: code holding the element a markup object is rendered on can write
+`el.props.dangerouslySetInnerHTML.__html` after the check. A write through the element being
+judged is not seen; build the markup where it is rendered and do not keep the element.
 
 ## Options
 

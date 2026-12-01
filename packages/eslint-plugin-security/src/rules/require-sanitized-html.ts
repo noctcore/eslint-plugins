@@ -10,7 +10,7 @@ import {
   toVocabulary,
   unwrapExpression,
 } from '../utils';
-import { conventionalCallee, flowStep, objectLiteralOf, stringPieces } from '../value-flow';
+import { conventionalCallee, flowStep, markupObjectAt, objectLiteralOf, stringPieces } from '../value-flow';
 
 const RULE_NAME = 'require-sanitized-html';
 
@@ -171,23 +171,6 @@ function htmlPropertyOf(object: TSESTree.ObjectExpression): TSESTree.Expression 
   return undefined;
 }
 
-/**
- * A `{ __html }` object literal, seen directly or through exact moves: a
- * `const` holding one that nothing can change (`../value-flow`: not exported,
- * plain data, every use a read), or a `let body` written once inside a
- * callback (`[x].forEach((v) => { body = { __html: v }; })`).
- */
-function markupObjectOf(
-  raw: TSESTree.Expression,
-  sourceCode: Readonly<TSESLint.SourceCode>,
-): TSESTree.ObjectExpression | undefined {
-  const node = unwrapExpression(raw);
-  if (node.type === AST_NODE_TYPES.ObjectExpression) {
-    return node;
-  }
-  return objectLiteralOf(node, sourceCode) ?? undefined;
-}
-
 function propertyName(node: TSESTree.MemberExpression): string | undefined {
   if (!node.computed && node.property.type === AST_NODE_TYPES.Identifier) {
     return node.property.name;
@@ -244,7 +227,8 @@ export const requireSanitizedHtmlRule = createRule<RuleOptions, MessageIds>({
           return;
         }
         const value = node.value.expression;
-        const object = markupObjectOf(value, sourceCode);
+        // A `{ __html }` literal, or one held through exact moves that nothing can change.
+        const object = markupObjectAt(value, sourceCode) ?? undefined;
         if (object === undefined) {
           // A markup object the proof walk cannot vouch for, but that a looser
           // walk finds holding unsafe markup: report where that markup goes in.

@@ -299,10 +299,13 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   `createElement` props object) counts only when its `__html` is safe as element text (a
   constant, or sanitized). The `{ __html }` object is read inline or through the exact moves
   below: a `const` holding it counts only while nothing can change it (the same rule as any held
-  object, where the `dangerouslySetInnerHTML` of a plain element such as `<div>` is a read, but a
-  component, a custom element, a `createElement` props object, a write or an alias that is written
-  is not). A component imported from another file or received as a parameter cannot be read, and
-  counts as safe.
+  object). The `dangerouslySetInnerHTML` being judged, on a plain element such as `<div>`, is the
+  one use that does not end the trust; the same object on another element, on a component, a
+  custom element or in a `createElement` props object, a write, an alias that is written, or a
+  helper with a default parameter does. A JSX element is a value too: a write through one
+  (`el.props.dangerouslySetInnerHTML.__html = x`) on the element being judged is not seen. A
+  component imported from another file or received as a parameter cannot be read, and counts as
+  safe.
 - **A configured escaper** in `sanitizers`, trusted to encode `&`, `<`, `>` and `"`: element text
   and double-quoted attributes. The name is trusted only for a helper the rule cannot read: one
   imported from another file, or not declared in this file. A function declared in this file is

@@ -6,7 +6,9 @@ import {
   flowStep,
   flowSteps,
   isImmediateCallback,
+  isConstBinding,
   isReachableElsewhere,
+  isScriptGlobal,
   stringPieces,
   takenAt,
 } from './value-flow';
@@ -764,8 +766,13 @@ function writtenOnlyBefore(
 ): boolean {
   const home = variable.scope.variableScope;
   // A global the config declares writable has no declaration in the file:
-  // any other script can reassign it, across an `await` for instance.
-  if (variable.defs.length === 0 || argumentsAliased(variable)) {
+  // any other script can reassign it, across an `await` for instance. So can
+  // a `let`, `var` or function a classic script declares at its top level.
+  if (
+    variable.defs.length === 0 ||
+    argumentsAliased(variable) ||
+    (isScriptGlobal(variable) && !isConstBinding(variable))
+  ) {
     return false;
   }
   // A direct `eval(s)` can assign any binding in reach, so it counts as a
