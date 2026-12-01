@@ -2156,3 +2156,40 @@ ruleTester.run('require-path-containment (a check on a value that holds the chec
     },
   ],
 });
+
+ruleTester.run('require-path-containment (checks the rule cannot read keep the report)', requirePathContainmentRule, {
+  valid: [
+    // The test where the path is used is read.
+    {
+      code: `import fs from 'node:fs'; import path from 'node:path'; const ROOT = path.resolve('data'); export function read(req, res) { const full = path.resolve(ROOT, req.params.name); if (!full.startsWith(ROOT + path.sep)) throw new Error('outside'); res.send(fs.readFileSync(full)); }`,
+      filename: TS,
+    },
+    // The function whose call reaches the fs call, named as a sanitizer.
+    {
+      code: `import fs from 'node:fs'; import path from 'node:path'; const ROOT = path.resolve('data'); function resolveWithin(root, ...segments) { const resolvedRoot = path.resolve(root); const resolved = path.resolve(resolvedRoot, ...segments); if (!resolved.startsWith(resolvedRoot + path.sep)) throw new Error('outside'); return resolved; } export function read(req, res) { res.send(fs.readFileSync(resolveWithin(ROOT, req.params.name))); }`,
+      filename: TS,
+      options: [{ sanitizers: ['resolveWithin'] }],
+    },
+  ],
+  invalid: [
+    // A helper that resolves, checks containment and returns the path.
+    {
+      code: `import fs from 'node:fs'; import path from 'node:path'; const ROOT = path.resolve('data'); function resolveWithin(root, ...segments) { const resolvedRoot = path.resolve(root); const resolved = path.resolve(resolvedRoot, ...segments); if (!resolved.startsWith(resolvedRoot + path.sep)) throw new Error('outside'); return resolved; } export function read(req, res) { res.send(fs.readFileSync(resolveWithin(ROOT, req.params.name))); }`,
+      filename: TS,
+      errors: FS,
+    },
+    // The same helper behind a second one: naming only the inner helper is not enough.
+    {
+      code: `import fs from 'node:fs'; import path from 'node:path'; const ROOT = path.resolve('data'); function resolveWithin(root, ...segments) { const resolvedRoot = path.resolve(root); const resolved = path.resolve(resolvedRoot, ...segments); if (!resolved.startsWith(resolvedRoot + path.sep)) throw new Error('outside'); return resolved; } function dirFor(req, appid) { return resolveWithin(path.join(ROOT, 'users'), req.params.user, appid); } export function list(req, res) { const dir = dirFor(req, req.params.appid); if (!fs.existsSync(dir)) { res.sendStatus(404); return; } res.json(fs.readdirSync(dir)); }`,
+      filename: TS,
+      options: [{ sanitizers: ['resolveWithin'] }],
+      errors: [...FS, ...FS],
+    },
+    // A sanitizer from another module, then a rewrite of its result.
+    {
+      code: `import fs from 'node:fs/promises'; import path from 'node:path'; import sanitizePathname from './sanitizePathname'; const ROOT = path.resolve('static'); const statFile = async (filename) => fs.stat(path.resolve(ROOT, filename)); export const minify = async (req, res) => { let filename = req.params.filename.join('/'); try { filename = sanitizePathname(filename); } catch { res.writeHead(404, {}); res.end(); return; } if (path.sep === '\\\\') filename = filename.replace(/\\\\/g, '/'); const stat = await statFile(filename); res.end(String(stat.size)); };`,
+      filename: TS,
+      errors: HELPER,
+    },
+  ],
+});
