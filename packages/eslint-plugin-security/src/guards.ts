@@ -1646,24 +1646,41 @@ function enclosingFunction(node: TSESTree.Node): TSESTree.Node | null {
 }
 
 /**
- * True when `node` sits in the function `at` runs in, or in a function around
- * it that `at` is reached from only through callbacks run where they are
- * passed (`[ok].forEach((v) => ...)`, see `isImmediateCallback`): what `node`
- * computed is then computed before `at` runs, in the same call.
+ * True when `name` is the one parameter of `fn`, a callback run where it is
+ * passed (see `isImmediateCallback`) that is neither async nor a generator,
+ * and `value` is what it receives, written in the function around the call
+ * (`ok` in `[ok].forEach((relay) => ...)` or `Promise.resolve(ok).then((relay)
+ * => ...)`). That move is the only one a test may take out of the function it
+ * is read in: the callback runs at once, before anything after the call, and
+ * nothing else reaches the value it was handed.
  */
-function runsAround(node: TSESTree.Node, at: TSESTree.Node, sourceCode: SourceCode): boolean {
-  const home = enclosingFunction(node);
-  let fn = enclosingFunction(at);
-  for (let depth = 0; depth <= MAX_DEPTH; depth += 1) {
-    if (fn === home) {
-      return true;
-    }
-    if (fn === null || !isImmediateCallback(fn, sourceCode)) {
-      return false;
-    }
-    fn = enclosingFunction(fn);
+function handsInParameter(
+  name: TSESTree.Expression,
+  value: TSESTree.Node,
+  fn: TSESTree.Node | null,
+  sourceCode: SourceCode,
+): boolean {
+  if (
+    fn === null ||
+    (fn.type !== AST_NODE_TYPES.ArrowFunctionExpression && fn.type !== AST_NODE_TYPES.FunctionExpression) ||
+    fn.async ||
+    fn.generator ||
+    fn.params.length !== 1 ||
+    name.type !== AST_NODE_TYPES.Identifier ||
+    !isImmediateCallback(fn, sourceCode)
+  ) {
+    return false;
   }
-  return false;
+  const variable = variableOf(name, sourceCode);
+  const def = variable?.defs[0];
+  return (
+    variable !== null &&
+    variable.defs.length === 1 &&
+    def?.type === 'Parameter' &&
+    def.node === fn &&
+    fn.params[0] === def.name &&
+    enclosingFunction(value) === enclosingFunction(fn)
+  );
 }
 
 /**
@@ -1672,8 +1689,10 @@ function runsAround(node: TSESTree.Node, at: TSESTree.Node, sourceCode: SourceCo
  * moves (`./value-flow`) written earlier in that function or inside the test
  * itself (`forward(ok)`): the test it stands for, whether it is negated, and
  * where the check really ran. A test inside a callback run where it is passed
- * is read back into the function around it (`[ok].forEach((v) => { if (!v)
- * return; ... })`). Null when the test is already plain.
+ * is read back into the function around it only through the one parameter
+ * that callback is handed (`[ok].forEach((v) => { if (!v) return; ... })`, see
+ * `handsInParameter`), never through a `const` or a holder it reads directly.
+ * Null when the test is already plain.
  */
 function expandTest(
   test: TSESTree.Expression,
@@ -1685,6 +1704,9 @@ function expandTest(
   let flipped = negated;
   let position = at.range[0];
   let changed = false;
+  // The function `current` is read in: a `const` or a move counts only when
+  // written there, except the one parameter handed in (`handsInParameter`).
+  let readIn = enclosingFunction(at);
   for (let depth = 0; depth < MAX_DEPTH; depth += 1) {
     if (current.type === AST_NODE_TYPES.UnaryExpression && current.operator === '!') {
       current = unwrap(current.argument) as TSESTree.Expression;
@@ -1704,10 +1726,11 @@ function expandTest(
       if (
         step === null ||
         (!inTest && step.node.range[0] > at.range[0]) ||
-        !runsAround(step.node, at, sourceCode)
+        (enclosingFunction(step.node) !== readIn && !handsInParameter(current, step.node, readIn, sourceCode))
       ) {
         break;
       }
+      readIn = enclosingFunction(step.node);
       current = unwrap(step.node) as TSESTree.Expression;
       position = Math.min(position, step.node.range[0]);
       changed = true;
@@ -1716,7 +1739,7 @@ function expandTest(
     if (
       variable === null ||
       isImportBinding(variable) ||
-      !runsAround(init, at, sourceCode) ||
+      enclosingFunction(init) !== readIn ||
       init.range[0] > at.range[0]
     ) {
       break;

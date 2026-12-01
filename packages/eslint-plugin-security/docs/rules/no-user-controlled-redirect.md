@@ -464,7 +464,8 @@ Checks the rule does not read, so the redirect after them is still reported:
 - a check on a method result of a holder entry (`holder.value.startsWith('/')`), a spread in the
   test (`LOCAL.test(...[next])`), and a check whose result reaches the redirect inside an `async`
   callback, a callback with more than one parameter, a callback passed by name, or `.then(...)` on
-  anything but `Promise.resolve(...)`;
+  anything but `Promise.resolve(...)`, and a result read inside a callback without being handed to
+  it as its one parameter (`[1].forEach((v) => { if (!ok) return; ... })`);
 - inside a callback, a check on a `let` that is assigned after its declaration
   (`let u; try { u = new URL(x) } catch { ... }`): bind the checked value to a `const` first.
 
