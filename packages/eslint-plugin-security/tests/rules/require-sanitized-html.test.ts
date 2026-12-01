@@ -160,3 +160,33 @@ ruleTester.run('require-sanitized-html', requireSanitizedHtmlRule, {
     },
   ],
 });
+
+ruleTester.run('require-sanitized-html: a write to an inert document is reported like any other', requireSanitizedHtmlRule, {
+  valid: [
+    { code: `export function parse(markup: string) { return new DOMParser().parseFromString(markup, 'text/html'); }`, filename: TS },
+    {
+      code: `export function parse(markup: string) { const doc = document.implementation.createHTMLDocument(''); doc.body.innerHTML = markup; return doc.body.childNodes; }`,
+      filename: TS,
+      options: [{ trustedSources: ['markup'] }],
+    },
+  ],
+  invalid: [
+    {
+      code: `export function parse(markup: string) { const doc = document.implementation.createHTMLDocument(''); doc.body.innerHTML = markup; return doc.body.childNodes; }`,
+      filename: TS,
+      errors: [{ messageId: 'unsanitizedHtml' }],
+    },
+    // The nodes of the inert document are moved into the live one, where an `onerror` attribute runs.
+    {
+      code: `export function parse(markup: string) { const doc = document.implementation.createHTMLDocument(''); doc.body.innerHTML = markup; document.body.append(...doc.body.childNodes); }`,
+      filename: TS,
+      errors: [{ messageId: 'unsanitizedHtml' }],
+    },
+    // The document comes from another module.
+    {
+      code: `import H from '../../Globals.js'; export function parse(markup: string) { const doc = H.doc.implementation.createHTMLDocument(''); doc.body.innerHTML = markup; return doc.body.childNodes; }`,
+      filename: TS,
+      errors: [{ messageId: 'unsanitizedHtml' }],
+    },
+  ],
+});
