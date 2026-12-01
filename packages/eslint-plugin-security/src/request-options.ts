@@ -95,8 +95,7 @@ function propertyValue(property: TSESTree.Property): TSESTree.Expression | null 
     property.method ||
     value.type === AST_NODE_TYPES.AssignmentPattern ||
     value.type === AST_NODE_TYPES.ArrayPattern ||
-    value.type === AST_NODE_TYPES.ObjectPattern ||
-    value.type === AST_NODE_TYPES.TSEmptyBodyFunctionExpression
+    value.type === AST_NODE_TYPES.ObjectPattern
   ) {
     // A getter or method runs code the rule does not follow.
     return null;

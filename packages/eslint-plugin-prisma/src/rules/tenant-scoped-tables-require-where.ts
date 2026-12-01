@@ -112,9 +112,9 @@ const optionSchema: JSONSchema4 = {
 };
 
 /** The `where` property of an argument object literal, if it has one. */
-function findWhereProperty(arg: TSESTree.ObjectExpression): TSESTree.Property | undefined {
+function findWhereProperty(arg: TSESTree.ObjectExpression): TSESTree.ObjectExpressionProperty | undefined {
   return arg.properties.find(
-    (prop): prop is TSESTree.Property =>
+    (prop): prop is TSESTree.ObjectExpressionProperty =>
       prop.type === AST_NODE_TYPES.Property &&
       !prop.computed &&
       prop.key.type === AST_NODE_TYPES.Identifier &&

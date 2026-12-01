@@ -158,7 +158,7 @@ function writeIsMissingTenantFields(
     return false;
   }
   const dataProp = arg.properties.find(
-    (prop): prop is TSESTree.Property =>
+    (prop): prop is TSESTree.ObjectExpressionProperty =>
       prop.type === AST_NODE_TYPES.Property &&
       !prop.computed &&
       prop.key.type === AST_NODE_TYPES.Identifier &&

@@ -131,7 +131,7 @@ export const queueAddRequiresDedupKeyRule = createRule<RuleOptions, MessageIds>(
         }
         for (const job of jobs) {
           const opts = job.properties.find(
-            (property): property is TSESTree.Property =>
+            (property): property is TSESTree.ObjectExpressionProperty =>
               property.type === AST_NODE_TYPES.Property && propertyName(property) === 'opts',
           );
           checkOptions(opts?.value, job);

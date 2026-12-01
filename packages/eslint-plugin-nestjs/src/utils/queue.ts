@@ -67,10 +67,10 @@ export function propertyName(property: TSESTree.Property): string | null {
 export function directProperty(
   node: TSESTree.Node | undefined,
   name: string,
-): TSESTree.Property | undefined {
+): TSESTree.ObjectExpressionProperty | undefined {
   if (node?.type !== AST_NODE_TYPES.ObjectExpression) return undefined;
   return node.properties.find(
-    (member): member is TSESTree.Property =>
+    (member): member is TSESTree.ObjectExpressionProperty =>
       member.type === AST_NODE_TYPES.Property && propertyName(member) === name,
   );
 }
