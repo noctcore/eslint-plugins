@@ -203,9 +203,17 @@ A number (`Number()`, `parseInt`, `Math.*`, `.toFixed()`, arithmetic, `Date.now(
 `new Date().toISOString()`), a boolean, a literal, an in-file `const` literal and a value bound by
 `for (const x of LIST)` over a literal array nothing changes are safe anywhere. `.length` and
 `.size` count as numbers unless read from request input (`req.query.q.length` can be a string sent
-as `q[length]=...`). The same holds for a name a `const` destructuring binds to one of them at the
-top of its pattern, with no default value (`const { length } = rows`, `const { size: n } = set`),
-unless the value destructured is request input or an object literal of this file.
+as `q[length]=...`). A name a `const` destructuring binds to one of them at the top of its pattern, with no default
+value (`const { length } = rows`, `const { size: n } = seen`), is a number only when this file
+shows the value destructured to be an array, a string, a `Map` or a `Set`: an array, string or
+template literal, `Array.from(...)`, `Array.of(...)`, `new Array(...)`, the result of `.map(...)`,
+`.filter(...)` or `.split(...)`, `new Map(...)` / `new Set(...)`, a `const` declared once and bound
+to one of these, or a `const` (or the pattern itself) annotated `T[]`, a tuple, `string`,
+`Array<T>`, `ReadonlyArray<T>`, `Map`, `Set`, `ReadonlyMap` or `ReadonlySet` (the built-in types,
+not one declared in the file). Anything else keeps the report, because an object the request
+fills can hold a string under either name: a parameter, a member (`req.body`, `ctx.request.body`),
+any other call or awaited value (`await load()`, `JSON.parse(x)`), `||` / `??` / `?:`, a cast, an
+import, a `let`.
 
 `JSON.stringify` inside a `<script>` is reported: a value of `</script><script>alert(1)//` closes
 the element. Use serialize-javascript or htmlescape there, as a JS expression, not inside a string:

@@ -2391,8 +2391,9 @@ export class HtmlSafety {
   /**
    * True when the identifier is bound by `const { length } = list` (or
    * `size`, also renamed: `{ length: n }`) at the top of the pattern, with no
-   * default value, on a value that is not request input or an object literal
-   * of this file: the same number as `list.length` read as a member.
+   * default value, and `list` is shown by this file to be an array, a string,
+   * a `Map` or a `Set` (`isCollection`), whose `length` or `size` is a number.
+   * Any other source may be an object that holds a string under that name.
    */
   private isCountBinding(node: TSESTree.Identifier): boolean {
     const variable = this.variableOf(node);
@@ -2412,17 +2413,93 @@ export class HtmlSafety {
       return false;
     }
     const key = propertyKey(property);
-    return (key === 'length' || key === 'size') && !this.isRequestInput(def.node.init) && !this.holdsObjectLiteral(def.node.init);
+    const annotation = def.node.id.typeAnnotation?.typeAnnotation;
+    return (
+      (key === 'length' || key === 'size') &&
+      (annotation === undefined ? this.isCollection(def.node.init, key) : this.isCollectionType(annotation, key))
+    );
   }
 
-  /** True when the value is an object literal, directly or through `const` bindings, whose `length` is whatever it says. */
-  private holdsObjectLiteral(node: TSESTree.Node, depth = 0): boolean {
-    const inner = unwrap(node);
-    if (inner.type === AST_NODE_TYPES.Identifier) {
-      const init = this.constInit(inner);
-      return depth > MAX_DEPTH || (init !== null && this.holdsObjectLiteral(init, depth + 1));
+  /**
+   * True when the expression is, by what this file shows, a built-in
+   * collection whose `key` (`length` or `size`) is a number:
+   *
+   *  - for `length`: an array literal, a string or template literal,
+   *    `Array.from(...)` / `Array.of(...)` / `new Array(...)`, and the result
+   *    of `.map(...)`, `.filter(...)` or `.split(...)`;
+   *  - for `size`: `new Map(...)` / `new Set(...)`;
+   *  - a `const` declared once whose annotation says so (`rows: Row[]`,
+   *    `seen: Set<string>`) or, without one, whose initializer is one of these.
+   *
+   * A parameter, a member, an awaited value, `||` / `??` / `?:`, an import
+   * and any other call are not shown to be one.
+   */
+  private isCollection(node: TSESTree.Node, key: 'length' | 'size', depth = 0): boolean {
+    const inner = peelTypes(node);
+    switch (inner.type) {
+      case AST_NODE_TYPES.ArrayExpression:
+      case AST_NODE_TYPES.TemplateLiteral:
+        return key === 'length';
+      case AST_NODE_TYPES.Literal:
+        return key === 'length' && typeof inner.value === 'string';
+      case AST_NODE_TYPES.NewExpression:
+        return key === 'length'
+          ? this.isGlobal(inner.callee, 'Array')
+          : this.isGlobal(inner.callee, 'Map') || this.isGlobal(inner.callee, 'Set');
+      case AST_NODE_TYPES.CallExpression: {
+        const callee = inner.callee;
+        const method = callee.type === AST_NODE_TYPES.MemberExpression && !callee.optional ? propertyName(callee) : null;
+        if (key !== 'length' || callee.type !== AST_NODE_TYPES.MemberExpression || method === null || inner.optional) {
+          return false;
+        }
+        return this.isGlobal(callee.object, 'Array') ? method === 'from' || method === 'of' : ARRAY_RESULTS.has(method);
+      }
+      case AST_NODE_TYPES.Identifier: {
+        const variable = this.variableOf(inner);
+        const def = variable?.defs[0];
+        if (
+          depth > MAX_DEPTH ||
+          variable?.defs.length !== 1 ||
+          def?.type !== 'Variable' ||
+          def.parent.kind !== 'const' ||
+          def.node.id.type !== AST_NODE_TYPES.Identifier ||
+          def.node.init === null
+        ) {
+          return false;
+        }
+        const annotation = def.node.id.typeAnnotation?.typeAnnotation;
+        return annotation === undefined ? this.isCollection(def.node.init, key, depth + 1) : this.isCollectionType(annotation, key);
+      }
+      default:
+        return false;
     }
-    return inner.type === AST_NODE_TYPES.ObjectExpression;
+  }
+
+  /**
+   * True when a type annotation names a built-in collection whose `key` is a
+   * number: `T[]`, a tuple, `string`, `Array<T>`, `Map<K, V>`, `Set<T>` and
+   * their readonly forms. A type of that name declared or imported in this
+   * file is not the built-in one.
+   */
+  private isCollectionType(type: TSESTree.TypeNode, key: 'length' | 'size'): boolean {
+    switch (type.type) {
+      case AST_NODE_TYPES.TSArrayType:
+      case AST_NODE_TYPES.TSTupleType:
+      case AST_NODE_TYPES.TSStringKeyword:
+        return key === 'length';
+      case AST_NODE_TYPES.TSTypeOperator:
+        return type.operator === 'readonly' && type.typeAnnotation !== undefined && this.isCollectionType(type.typeAnnotation, key);
+      case AST_NODE_TYPES.TSTypeReference: {
+        const name = type.typeName;
+        if (name.type !== AST_NODE_TYPES.Identifier || !(key === 'length' ? LENGTH_TYPES : SIZE_TYPES).has(name.name)) {
+          return false;
+        }
+        const declared = ASTUtils.findVariable(this.sourceCode.getScope(type), name.name);
+        return declared === null || declared.defs.length === 0;
+      }
+      default:
+        return false;
+    }
   }
 
   private isDate(node: TSESTree.Node): boolean {
@@ -2684,6 +2761,25 @@ const PROTOTYPE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor',
 const PLAIN_TESTS: ReadonlySet<string> = new Set(['typeof', '!', 'void']);
 /** Operators that compare or test an object without handing it to code. */
 const PLAIN_COMPARISONS: ReadonlySet<string> = new Set(['===', '!==', '==', '!=', 'in', 'instanceof']);
+
+/** Array and string methods whose result is always an array. */
+const ARRAY_RESULTS: ReadonlySet<string> = new Set(['map', 'filter', 'split']);
+/** Type names whose values have a numeric `length`. */
+const LENGTH_TYPES: ReadonlySet<string> = new Set(['Array', 'ReadonlyArray']);
+/** Type names whose values have a numeric `size`. */
+const SIZE_TYPES: ReadonlySet<string> = new Set(['Map', 'Set', 'ReadonlyMap', 'ReadonlySet']);
+
+/** `node` without TypeScript wrappers (`x as T`, `x!`); an `await` or `?.` is kept, since it changes what the value is. */
+function peelTypes(node: TSESTree.Node): TSESTree.Node {
+  let current = node;
+  while (
+    current.type === AST_NODE_TYPES.TSNonNullExpression ||
+    current.type === AST_NODE_TYPES.TSSatisfiesExpression
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
 
 /** The aliases a walk has followed, each with the rests of the path it was followed for. */
 type SeenAliases = Map<Variable, Set<string>>;
