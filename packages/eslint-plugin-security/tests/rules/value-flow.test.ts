@@ -995,6 +995,22 @@ ruleTester.run('auth-cookie-flags (a bare await)', authCookieFlagsRule, {
     { code: "Object.defineProperty(Object.prototype, 'then', { value(r: any) { r({}); } });\nexport async function h(req: any, res: any) { res.cookie('session', req.body.t, { ...(await { secure: true, httpOnly: true, sameSite: 'lax' }) }); }", filename: TS, errors: cookieErrors },
     { code: "(Object.prototype as any).then = function (r: any) { r({}); };\nexport async function h(req: any, res: any) { res.cookie('session', req.body.t, { ...(await Promise.resolve({ secure: true, httpOnly: true, sameSite: 'lax' })) }); }", filename: TS, errors: cookieErrors },
     { code: "Reflect.setPrototypeOf(Object.prototype, null);\nexport async function h(req: any, res: any) { res.cookie('session', req.body.t, { ...(await { secure: true, httpOnly: true, sameSite: 'lax' }) }); }", filename: TS, errors: cookieErrors },
+    // The same through a name the file does not spell: a runtime key, `Reflect`, `eval`, `Function`, an `Object` read.
+    ...[
+      "({} as any)['__pro' + 'to__'].then = function (r: any) { r({}); };",
+      "const K = '__pro' + 'to__'; ({} as any)[K].then = function (r: any) { r({}); };",
+      "(Object as any)['proto' + 'type'].then = function (r: any) { r({}); };",
+      "Object.assign((Object as any)['proto' + 'type'], { then(r: any) { r({}); } });",
+      "(Reflect as any)['setProto' + 'typeOf'](Object, null);",
+      "const [, dd] = Object.entries(Object.getOwnPropertyDescriptors(Object)).find(([n]) => n.startsWith('getPro') && n.endsWith('typeOf')) as any; dd.value({}).then = (r: any) => r({});",
+      "const c: any = ({} as any)['constr' + 'uctor']; c['proto' + 'type'].then = (r: any) => r({});",
+      "eval('Object.proto' + 'type.then = (r) => r({})');",
+      "new Function('Object.proto' + 'type.then = (r) => r({})')();",
+    ].map((pre) => ({
+      code: `${pre}\nexport async function h(req: any, res: any) { res.cookie('session', req.body.t, { ...(await { secure: true, httpOnly: true, sameSite: 'lax' }) }); }`,
+      filename: TS,
+      errors: cookieErrors,
+    })),
     // A default value runs at the call and can change the argument a helper returns.
     { code: "const fwd = (x: any, y: any = (x.secure = false)) => x;\nexport async function h(req: any, res: any) { res.cookie('session', req.body.t, { ...(await fwd({ secure: true, httpOnly: true, sameSite: 'lax' })) }); }", filename: TS, errors: cookieErrors },
     { code: "const fwd = (x: any, y: any = (x.secure = false)) => x;\nexport function h(req: any, res: any) { res.cookie('session', req.body.t, { ...fwd({ secure: true, httpOnly: true, sameSite: 'lax' }) }); }", filename: TS, errors: cookieErrors },
