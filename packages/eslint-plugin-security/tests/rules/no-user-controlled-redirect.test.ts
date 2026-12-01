@@ -1697,3 +1697,46 @@ ruleTester.run('no-user-controlled-redirect: the target first, the redirect buil
     },
   ],
 });
+
+ruleTester.run('no-user-controlled-redirect: checks the rule cannot read keep the report', noUserControlledRedirectRule, {
+  valid: [
+    // A function that returns the validated value can be named.
+    {
+      code: `import { getClientRedirectUri } from '../oauth/clients'; export function h(req, res, client) { const redirectUri = getClientRedirectUri(client, req.body.redirectUri); if (!redirectUri) return res.status(400).end(); const redirectUrl = new URL(redirectUri); redirectUrl.searchParams.set('code', 'x'); res.redirect(redirectUrl.toString()); }`,
+      filename: TS,
+      options: [{ sanitizers: ['getClientRedirectUri'] }],
+    },
+  ],
+  invalid: [
+    // A yes or no answer from another module's function.
+    {
+      code: `import { isLoginRedirectAllowed } from '../../utils/is-login-redirect-allowed.js'; router.post('/acs', (req, res, next) => { const relayState = req.body?.RelayState; if (relayState && isLoginRedirectAllowed(relayState, 'saml') === false) { throw new Error('not allowed'); } if (relayState) { return res.redirect(relayState); } return next(); });`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `import { isLoginRedirectAllowed } from '../../utils/is-login-redirect-allowed.js'; router.post('/acs', (req, res) => { const relayState = req.body?.RelayState; if (!isLoginRedirectAllowed(relayState, 'saml')) return; res.redirect(relayState); });`,
+      filename: TS,
+      options: [{ sanitizers: ['isLoginRedirectAllowed'] }],
+      errors: [error],
+    },
+    // A value another module looked up in data the file does not hold.
+    {
+      code: `import { getClientRedirectUri } from '../oauth/clients'; export function h(req, res, client) { const redirectUri = getClientRedirectUri(client, req.body.redirectUri); if (!redirectUri) return res.status(400).end(); const redirectUrl = new URL(redirectUri); redirectUrl.searchParams.set('code', 'x'); res.redirect(redirectUrl.toString()); }`,
+      filename: TS,
+      errors: [error],
+    },
+    // A caller's fallback, and a comparison with the request's own origin.
+    {
+      code: `export function redirectBack(event, opts = {}) { const referer = event.req.headers.get('referer'); let location = opts.fallback ?? '/'; if (referer && URL.canParse(referer)) { const refererURL = new URL(referer); if (refererURL.origin === event.url.origin) { let pathname = refererURL.pathname; if (pathname.startsWith('//')) { pathname = '/' + pathname.replace(/^\\/+/, ''); } location = pathname + (opts.allowQuery ? refererURL.search : ''); } } return redirect(location, opts.status); }`,
+      filename: TS,
+      errors: [error],
+    },
+    // A local function that answers yes or no.
+    {
+      code: raw`function isLocalPath(p) { return p.startsWith('/') && !p.startsWith('//') && !p.startsWith('/\\') && !/[\t\n\r]/.test(p); } function h(req, res) { const next = String(req.query.next); res.redirect(isLocalPath(next) ? next : '/'); }`,
+      filename: TS,
+      errors: [error],
+    },
+  ],
+});
