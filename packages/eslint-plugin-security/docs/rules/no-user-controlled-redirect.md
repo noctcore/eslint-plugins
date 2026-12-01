@@ -452,6 +452,22 @@ other method call, since a method name alone says nothing about the receiver. Ko
 and `ctx.set('Location', ...)` are read once `ctx` is configured (see `redirectCallees` above, and
 add `ctx` to `responseObjects`).
 
+Checks the rule does not read, so the redirect after them is still reported:
+
+- a check made by a function the rule cannot read as a check: one imported from another module
+  (`if (!isLoginRedirectAllowed(target)) throw ...`), or a local one that returns a boolean
+  (`isLocalPath(next) ? next : '/'`). A function that returns the validated value can be named in
+  `sanitizers`; a function that only answers yes or no cannot. A name is never taken as proof;
+- a value validated against data the file does not hold: redirect URIs registered in a database, a
+  comparison with the request's own origin or `Host` header (`refererUrl.origin === requestUrl.origin`),
+  a caller's fallback (`opts.fallback ?? '/'`);
+- a check on a method result of a holder entry (`holder.value.startsWith('/')`), a spread in the
+  test (`LOCAL.test(...[next])`), and a check whose result reaches the redirect inside an `async`
+  callback, a callback with more than one parameter, a callback passed by name, or `.then(...)` on
+  anything but `Promise.resolve(...)`;
+- inside a callback, a check on a `let` that is assigned after its declaration
+  (`let u; try { u = new URL(x) } catch { ... }`): bind the checked value to a `const` first.
+
 ## When not to use it
 
 If your redirects are all to external identity providers built from discovery documents, the rule
