@@ -1,5 +1,6 @@
 import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
+import { closesRuntimeKey } from './utils';
 import { flowSteps, importedBinding, peelTypeWrappers } from './value-flow';
 
 /*
@@ -30,7 +31,9 @@ import { flowSteps, importedBinding, peelTypeWrappers } from './value-flow';
  *     and otherwise only `@UseGuards` or `@UsePipes`: another decorator may
  *     register the method somewhere that calls it without the pipes;
  *   - nothing else in the file names that method, reads a member by a
- *     runtime name on any object (`c[k]`), uses `this` other than to read a
+ *     runtime name on any object (`c[k]`, `const { [k]: f } = c`,
+ *     `Reflect.get(c, k)`, `Object.values(c)`; see `readsByRuntimeName`),
+ *     uses `this` other than to read a
  *     member by a fixed name, or uses the controller class other than in the
  *     `controllers: [...]` of a `@Module({...})` decorator (no `new`,
  *     `extends`, type or alias), and the handler does not mention
@@ -290,13 +293,75 @@ function parameterClass(param: TSESTree.Identifier, sourceCode: SourceCode): TSE
   return def.node;
 }
 
+/** Names that read a member by a runtime name, run text as code, or reach the global object. */
+const RUNTIME_NAME_READERS: ReadonlySet<string> = new Set([
+  'Reflect',
+  'eval',
+  'Function',
+  'globalThis',
+  'global',
+  'window',
+  'self',
+]);
+
+/** `Object` methods that hand back no member value: the rest (`values`, `entries`, `getOwnPropertyDescriptor` ...) do. */
+const OBJECT_NAME_SAFE_METHODS: ReadonlySet<string> = new Set(['keys', 'freeze', 'isFrozen', 'is', 'hasOwn', 'fromEntries']);
+
+/**
+ * True when `token` is part of a member read by a name the rule cannot see,
+ * which can be any method of an object the rule cannot tell from the
+ * controller:
+ *
+ *   - the `]` of a member or a destructuring key computed at run time
+ *     (`c[k]`, `c?.[k]`, `const { [k]: f } = c`);
+ *   - `Reflect`, `eval`, `Function` or a name of the global object, anywhere
+ *     and also as text (`globalThis['Reflect']`);
+ *   - `Object` other than as the unshadowed global calling a method that
+ *     hands back no member value (`Object.keys(o)`, `Object.freeze(o)`), or
+ *     as a type: `Object.values(c)`, `const O = Object` and `x.Object` count.
+ */
+function readsByRuntimeName(token: TSESTree.Token, sourceCode: SourceCode): boolean {
+  if (closesRuntimeKey(token, sourceCode)) {
+    return true;
+  }
+  if (token.type === 'String' || token.type === 'Template') {
+    return [...RUNTIME_NAME_READERS, 'Object'].some((name) => token.value.includes(name));
+  }
+  if (token.type !== 'Identifier') {
+    return false;
+  }
+  if (RUNTIME_NAME_READERS.has(token.value)) {
+    return true;
+  }
+  if (token.value !== 'Object') {
+    return false;
+  }
+  const name = sourceCode.getNodeByRangeIndex(token.range[0]);
+  const use = name?.parent;
+  if (name?.type !== AST_NODE_TYPES.Identifier || use === undefined) {
+    return true;
+  }
+  if (use.type === AST_NODE_TYPES.TSTypeReference || use.type === AST_NODE_TYPES.TSQualifiedName) {
+    return false;
+  }
+  const variable = variableOf(name, sourceCode);
+  const method = use.type === AST_NODE_TYPES.MemberExpression && use.object === name ? fixedKey(use.property, use.computed) : null;
+  return !(
+    (variable === null || variable.defs.length === 0) &&
+    method !== null &&
+    OBJECT_NAME_SAFE_METHODS.has(method) &&
+    use.parent?.type === AST_NODE_TYPES.CallExpression &&
+    use.parent.callee === use
+  );
+}
+
 /**
  * True when the file can reach a method called `name` other than by its
  * declaration: the name written again as an identifier, as a string that is
  * not the argument of a decorator (`@Post('dig')` is a path) or as a whole
  * template, a `this` that is not just read by a fixed member name
  * (`this[action]`, `const self = this`), or a member read by a runtime name
- * on any object (`c[k]`).
+ * on any object (see {@link readsByRuntimeName}).
  */
 function isNamedElsewhere(name: string, sourceCode: SourceCode): boolean {
   let identifiers = 0;
@@ -313,15 +378,8 @@ function isNamedElsewhere(name: string, sourceCode: SourceCode): boolean {
       const call = literal?.parent;
       return !(call?.type === AST_NODE_TYPES.CallExpression && call.parent.type === AST_NODE_TYPES.Decorator);
     }
-    if (token.type === 'Punctuator' && token.value === ']') {
-      // `c[k]` can be any method of an object the rule cannot tell from the controller.
-      const member = sourceCode.getNodeByRangeIndex(token.range[0]);
-      return (
-        member?.type === AST_NODE_TYPES.MemberExpression &&
-        member.computed &&
-        member.range[1] === token.range[1] &&
-        member.property.type !== AST_NODE_TYPES.Literal
-      );
+    if (readsByRuntimeName(token, sourceCode)) {
+      return true;
     }
     if (token.type === 'Keyword' && token.value === 'this') {
       // `this[action]` or `const self = this` can reach any method.

@@ -67,7 +67,9 @@ Precision is the whole point — this rule fires **only** on the genuinely dange
   `Reflect.set(globalThis, 'console', f)` or `require('node:console')`; or can reach it without
   naming it, so that a name built from split text would do, as in
   `globalThis['con' + 'sole']`: the file names `globalThis`, `global`, `window`, `self`, `eval`,
-  `Function` or `createRequire`, reads the `constructor` member of any value, uses `this` outside every function or in a plain function, uses
+  `Function` or `createRequire`, reads the `constructor` member of any value (`value.constructor`,
+  `const { constructor: C } = value`, the string `'constructor'` anywhere but as a key an object
+  literal or a class declares), uses `this` outside every function or in a plain function, uses
   `module` for anything but `module.exports`, or loads a module whose name is not a string
   literal with `require(name)` or `import(name)`), `JSON.stringify` with no replacer, a plain template (not a tagged one, whose tag gets
   the array), `+` or `String(args)` use, and a spread into a new array literal. Fixed
@@ -114,8 +116,10 @@ runner) is read the same way. Its text may be written at the call or reach it:
   arrow) no mention of `arguments`; and the file leaves the global `Promise` as it is (every use
   of the name calls a member by a fixed name, as in `Promise.all(list)`, is `new Promise(...)` or
   is a type; no string mentions it; the file names no way to a prototype, so no `prototype`,
-  `__proto__`, `getPrototypeOf` or `setPrototypeOf`; and it cannot reach globals some other way,
-  as described for `console` above). A `.then` callback that fails one of these is a looser move. Its runtime parts can be
+  `__proto__`, `getPrototypeOf` or `setPrototypeOf`; it reads no member by a key computed at run
+  time (`value[k]`, `value['__pro' + 'to__']`, `const { [k]: p } = value`), since such a key can
+  spell any of these, and never names `Reflect`; and it cannot reach globals some other way, as
+  described for `console` above). A `.then` callback that fails one of these is a looser move. Its runtime parts can be
   proven (see below) where the call is, or where the text was built when nothing is read after the command
   (no joined args array, no rest of a `cmd.exe` line): a string does not change after it is built,
   so `const cmd = ...` built after a check stays checked inside a later callback;
@@ -358,7 +362,11 @@ the rule can read:
   otherwise only `@HttpCode`, `@Header`, `@Version`, `@UseGuards` or `@UsePipes`, in a class
   declaration with one `@Controller` and otherwise only `@UseGuards` or `@UsePipes`: any other
   decorator (`@OnEvent`, `@Cron`) may have the method called without the pipes. Nothing else in
-  the file may name the method, read a member by a runtime name on any object (`c[k]`),
+  the file may name the method, read a member by a runtime name on any object (`c[k]`,
+  `const { [k]: f } = c`, any use of `Reflect`, `eval`, `Function` or a name of the global object
+  such as `globalThis`, and `Object` other than calling `Object.keys`, `freeze`, `isFrozen`, `is`,
+  `hasOwn` or `fromEntries` on the global itself, so `Object.values(c)` and `const O = Object`
+  count),
   use `this` other than to read a member by a fixed name, or use the controller class other than
   in the `controllers: [...]` of a `@Module({...})` decorator from `@nestjs/common` (no `new`, `extends`, type or alias), and the handler must
   not mention `arguments`, so only the framework calls it. Without `transform` the pipe hands the
