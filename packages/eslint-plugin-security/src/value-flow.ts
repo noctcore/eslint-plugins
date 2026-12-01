@@ -470,8 +470,7 @@ function isPlainData(node: TSESTree.Node, sourceCode: SourceCode, depth = 0): bo
         if (
           property.type !== AST_NODE_TYPES.Property ||
           property.kind !== 'init' ||
-          property.method ||
-          property.value.type === AST_NODE_TYPES.AssignmentPattern
+          property.method
         ) {
           return false;
         }
@@ -903,7 +902,7 @@ function literalEntry(
       return null;
     }
     if (name === key) {
-      return property.kind === 'init' && !property.method && property.value.type !== AST_NODE_TYPES.AssignmentPattern
+      return property.kind === 'init' && !property.method
         ? property.value
         : null;
     }

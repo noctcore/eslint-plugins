@@ -1281,8 +1281,8 @@ function writtenArray(write: TSESTree.Node | null, path: readonly string[]): TSE
     if (current?.type !== AST_NODE_TYPES.ObjectExpression) {
       return null;
     }
-    const entry: TSESTree.Property | undefined = current.properties.find(
-      (property): property is TSESTree.Property =>
+    const entry: TSESTree.ObjectExpressionProperty | undefined = current.properties.find(
+      (property): property is TSESTree.ObjectExpressionProperty =>
         property.type === AST_NODE_TYPES.Property &&
         !property.computed &&
         ((property.key.type === AST_NODE_TYPES.Identifier && property.key.name === key) ||

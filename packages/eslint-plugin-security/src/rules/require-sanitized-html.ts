@@ -160,12 +160,7 @@ function htmlPropertyOf(object: TSESTree.ObjectExpression): TSESTree.Expression 
       ((property.key.type === AST_NODE_TYPES.Identifier && property.key.name === '__html') ||
         (property.key.type === AST_NODE_TYPES.Literal && property.key.value === '__html'))
     ) {
-      return property.value.type === AST_NODE_TYPES.AssignmentPattern ||
-        property.value.type === AST_NODE_TYPES.ArrayPattern ||
-        property.value.type === AST_NODE_TYPES.ObjectPattern ||
-        property.value.type === AST_NODE_TYPES.TSEmptyBodyFunctionExpression
-        ? null
-        : property.value;
+      return property.value;
     }
   }
   return undefined;
