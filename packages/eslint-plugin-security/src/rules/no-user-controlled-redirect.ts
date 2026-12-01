@@ -9,6 +9,8 @@
  * Added here: `Location` header writes (`res.location`, `res.set('Location')`,
  * `res.append`, `res.writeHead(302, { Location })` and its array forms,
  * `res.setHeaders`, `new Response(body, { headers })`), `Response.redirect`,
+ * the redirect builder (`response.redirect().toPath(url)`), a target named
+ * before a trailing status or flag (`res.redirect(url, 302)`),
  * sinks after chained response calls, and targets proven to stay on a host
  * (`new URL(url).hostname` checked against an allowlist before the redirect,
  * see `../guards`).
@@ -267,15 +269,69 @@ function matchRedirectCallee(
       );
 }
 
-/** True when a call argument is a number literal: a status code, never a target. */
-function isNumberArgument(node: TSESTree.CallExpressionArgument | undefined): boolean {
+/** Methods of the redirect builder `response.redirect()` returns that hand it back for chaining. */
+const BUILDER_CHAIN: ReadonlySet<string> = new Set(['status', 'withQs', 'clearQs']);
+
+/**
+ * The target of a redirect builder: `url` in `response.redirect().toPath(url)`,
+ * also after `status`, `withQs` and `clearQs` on the builder. The builder is
+ * the call with no argument of a redirect callee on a response object
+ * (`responseObjects`); a `toPath` on anything else is not read.
+ */
+function builderTargets(
+  node: TSESTree.CallExpression,
+  specs: readonly UrlCalleeSpec[],
+  responseObjects: ReadonlySet<string>,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): TSESTree.Expression[] {
+  const callee = node.callee;
+  if (callee.type !== AST_NODE_TYPES.MemberExpression || propertyName(callee, sourceCode) !== 'toPath') {
+    return [];
+  }
+  let builder: TSESTree.Node = callee.object;
+  for (let depth = 0; depth < MAX_NAME_DEPTH; depth += 1) {
+    if (
+      builder.type !== AST_NODE_TYPES.CallExpression ||
+      builder.callee.type !== AST_NODE_TYPES.MemberExpression ||
+      !BUILDER_CHAIN.has(propertyName(builder.callee, sourceCode) ?? '')
+    ) {
+      break;
+    }
+    builder = builder.callee.object;
+  }
+  if (builder.type !== AST_NODE_TYPES.CallExpression || builder.arguments.length !== 0) {
+    return [];
+  }
+  const spec = matchRedirectCallee(builder, specs, sourceCode);
+  if (spec?.object === undefined || !responseObjects.has(squash(spec.object))) {
+    return [];
+  }
+  const [target] = callArguments(node.arguments, sourceCode);
+  return target === undefined || target.type === AST_NODE_TYPES.SpreadElement ? [] : [target];
+}
+
+/** True when a call argument is a literal of the given type. */
+function isLiteralArgument(node: TSESTree.CallExpressionArgument | undefined, type: 'number' | 'boolean'): boolean {
   const inner =
     node === undefined || node.type === AST_NODE_TYPES.SpreadElement ? undefined : unwrapExpression(node);
-  return inner?.type === AST_NODE_TYPES.Literal && typeof inner.value === 'number';
+  return inner?.type === AST_NODE_TYPES.Literal && typeof inner.value === type;
+}
+
+/** True when a call argument is a number literal: a status code, never a target. */
+function isNumberArgument(node: TSESTree.CallExpressionArgument | undefined): boolean {
+  return isLiteralArgument(node, 'number');
+}
+
+/** True when a call argument is a boolean literal: a flag, never a target. */
+function isBooleanArgument(node: TSESTree.CallExpressionArgument | undefined): boolean {
+  return isLiteralArgument(node, 'boolean');
 }
 
 /**
- * The redirect targets a call names. A status-first call reads argument 1:
+ * The redirect targets a call names. A callee read by its last argument
+ * (`res.redirect`) reads argument 0 instead when the last one is a number or
+ * boolean literal and the first is not a number literal: `res.redirect(url,
+ * 302)`, `response.redirect(url, true, 301)`. A status-first call reads argument 1:
  * any call whose argument 0 is a number literal, and SvelteKit's
  * `redirect(status, location)` (known by its import from `@sveltejs/kit`)
  * when argument 1 exists and is not itself a number literal. A kit call with
@@ -292,11 +348,18 @@ function redirectTargets(
     const target = urlArgumentOf(node, { ...spec, urlArgument });
     return target === undefined ? [] : [target];
   };
+  const [first, second] = node.arguments;
+  if (spec.urlArgument === 'last') {
+    // `res.redirect(url, 302)` and `response.redirect(url, true, 301)` name the target first.
+    const last = node.arguments.at(-1);
+    if (node.arguments.length > 1 && !isNumberArgument(first) && (isNumberArgument(last) || isBooleanArgument(last))) {
+      return read(0);
+    }
+  }
   if (spec.urlArgument !== undefined && spec.urlArgument !== 0) {
     const target = urlArgumentOf(node, spec);
     return target === undefined ? [] : [target];
   }
-  const [first, second] = node.arguments;
   if (isNumberArgument(first)) {
     return read(1);
   }
@@ -1157,7 +1220,7 @@ const optionSchema: JSONSchema4 = {
       type: 'array',
       items: calleeSpecSchema,
       description:
-        'Call shapes that redirect: a string such as `res.redirect`, or an object with `name`, `object`, `urlArgument` and `urlProperty`. Replaces the defaults.',
+        'Call shapes that redirect: a string such as `res.redirect`, or an object with `name`, `object`, `urlArgument` and `urlProperty`. With `urlArgument: "last"`, the first argument is read instead when the last one is a number or boolean literal and the first is not a number literal (`res.redirect(url, 302)`). A callee on a receiver in `responseObjects` called with no argument is also read as a redirect builder: `response.redirect().toPath(url)`. Replaces the defaults.',
     },
     responseObjects: {
       type: 'array',
@@ -1234,6 +1297,7 @@ export const noUserControlledRedirectRule = createRule<RuleOptions, MessageIds>(
       CallExpression(node: TSESTree.CallExpression): void {
         const spec = matchRedirectCallee(node, callees, sourceCode);
         if (spec === undefined) {
+          check(builderTargets(node, callees, responseObjects, sourceCode), HEADER_PIN);
           check(locationHeaderValues(node, responseObjects, sourceCode), HEADER_PIN);
           check(
             [

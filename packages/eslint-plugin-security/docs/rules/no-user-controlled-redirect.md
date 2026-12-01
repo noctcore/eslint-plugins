@@ -343,7 +343,7 @@ throw redirect({ href: search.next });
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `redirectCallees` | `CalleeSpec[]` | see below | Call shapes that redirect. Setting this replaces the defaults. |
+| `redirectCallees` | `CalleeSpec[]` | see below | Call shapes that redirect. Setting this replaces the defaults. A callee on a receiver in `responseObjects`, called with no argument, is also read as a redirect builder (`response.redirect().toPath(url)`). |
 | `responseObjects` | `string[]` | `['res', 'response', 'reply']` | Receivers whose header writes (`set`, `header`, `headers`, `setHeader`, `append`, `appendHeader`, `setHeaders`, `writeHead`) are checked for a `Location` header. A `hostname` / `host` check counts only for these receivers; other sinks need an `origin` check. Setting this replaces the defaults. |
 | `trustedOrigins` | `string[]` | `[]` | Expressions (source text) that are a fixed-origin URL. `name()` matches any call to `name`. |
 | `sanitizers` | `string[]` | `[]` | Functions whose result is a safe same-origin path. |
@@ -361,13 +361,34 @@ Default `redirectCallees`:
 | `redirect(url)` (Next.js, Remix, React Router), `redirect(status, url)` (SvelteKit) | 0, or 1 after a number literal or for an `@sveltejs/kit` import with a second argument that is not a number literal |
 | `NextResponse.redirect(url)` | 0 |
 | `reply.redirect(url)` (Fastify v5) | 0 |
-| `res.redirect([status,] url)` (Express) | last |
-| `response.redirect([status,] url)` (Express) | last |
+| `res.redirect([status,] url)` (Express) | last, or 0 when the last argument is a number or boolean literal and the first is not a number literal |
+| `response.redirect([status,] url)` (Express), `response.redirect(url, forwardQuery, status)` (AdonisJS) | last, or 0 as above |
+| `response.redirect().toPath(url)` (AdonisJS), also after `.status(...)`, `.withQs(...)` and `.clearQs()` | 0 of `toPath` |
 | `res.location(url)` (Express) | 0 |
 | `response.location(url)` (Express) | 0 |
 | `Response.redirect(url[, status])` (Fetch API) | 0 |
 
-`'last'` covers both Express forms: `res.redirect(url)` and `res.redirect(302, url)`.
+`'last'` covers both Express forms: `res.redirect(url)` and `res.redirect(302, url)`. A callee read
+by its last argument reads the first one instead when the last is a number or boolean literal and
+the first is not a number literal: `res.redirect(url, 302)` (the older Express order) and
+`response.redirect(url, true, 301)` name the target first. This holds for a configured callee with
+`urlArgument: 'last'` too.
+
+The redirect builder is read on a response object only: `X.redirect()` with no argument, where
+`X.redirect` is a redirect callee and `X` is in `responseObjects`, then `toPath(url)`. `back()` and
+`toRoute(...)` take no URL and are not read, and a `toPath` on anything else is not a sink.
+
+```ts bad reports=3
+export default class SessionController {
+  async store({ request, response }) {
+    // the builder
+    response.redirect().toPath(request.input('next'));
+    response.redirect().status(303).withQs().toPath(request.input('next'));
+    // the target first, then the flags
+    return response.redirect(request.input('next'), true, 301);
+  }
+}
+```
 
 ### `redirectCallees`
 
@@ -424,6 +445,12 @@ module, a receiver under another name (`const r = res`), a destructured method
   (a parameter, a helper's result) unless its name is in `responseObjects`, `r.headers` carried in an
   array or object before the call (`[r.headers][0].set(...)`), and the init of other static calls
   (`NextResponse.next({ headers })`, `NextResponse.rewrite(url, init)`).
+
+A redirect a framework performs inside its own response object is not a sink either: `this.redirect(url)`
+or `this.#response.location(url)` in a class or object that implements the response is read as any
+other method call, since a method name alone says nothing about the receiver. Koa's `ctx.redirect`
+and `ctx.set('Location', ...)` are read once `ctx` is configured (see `redirectCallees` above, and
+add `ctx` to `responseObjects`).
 
 ## When not to use it
 
