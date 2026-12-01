@@ -1063,7 +1063,6 @@ ruleTester.run('no-unescaped-html-response', noUnescapedHtmlResponseRule, {
     },  ],
 });
 
-
 // An escaped value keeps its verdict when the code only moves it: through an
 // object, an array, a destructuring, a spread, a promise or a callback. The
 // move is followed only while every step is read exactly.
@@ -1169,14 +1168,13 @@ ruleTester.run('no-unescaped-html-response (safe values that move)', noUnescaped
   ],
 });
 
-
 // `const { length } = x` and `const { size } = x` are counts only when the
 // file shows `x` to be an array, a string, a `Map` or a `Set`. An object the
 // request fills can hold a string under either name.
 ruleTester.run('no-unescaped-html-response (a count only from a collection the file shows)', noUnescapedHtmlResponseRule, {
   valid: [
     // An array or string literal, `Array.from`, `.map` / `.filter` / `.split`, `new Map` / `new Set`,
-    // a `const` bound to one, a `const` annotated as one.
+    // a `const` bound to one.
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = [1, 2, 3]; res.send(`<p>${length}</p>`);\n}", filename: TS },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = [...rows]; res.send(`<p>${length}</p>`);\n}", filename: TS },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = 'abc'; res.send(`<p>${length}</p>`);\n}", filename: TS },
@@ -1188,16 +1186,11 @@ ruleTester.run('no-unescaped-html-response (a count only from a collection the f
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { size } = new Set(rows); res.send(`<p>${size}</p>`);\n}", filename: TS },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { size: n } = new Map(); res.send(`<p>${n}</p>`);\n}", filename: TS },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items = rows.filter(Boolean); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: string[] = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: ReadonlyArray<string> = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: readonly string[] = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst seen: Set<string> = await load(); const { size } = seen; res.send(`<p>${size}</p>`);\n}", filename: TS },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length }: string[] = await load(); res.send(`<p>${length}</p>`);\n}", filename: TS },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst name: string = await load(); const { length } = name; res.send(`<p>${length}</p>`);\n}", filename: TS },
   ],
   invalid: [
     // Request data by any route, a parameter, a member, a call or awaited value the file does not
-    // show to be a collection, `||` / `?:`, a cast, a `let`, a shadowed `Map`, `Set` or `Array`.
+    // show to be a collection, an annotated `const`, `||` / `?:`, a cast, a `let`, a shadowed
+    // `Map`, `Set` or `Array`.
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { size } = req.body || {}; res.send(`<p>${size}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { size } = req.body ?? {}; res.send(`<p>${size}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { body } = req; const { size } = body; res.send(`<p>${size}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
@@ -1226,9 +1219,36 @@ ruleTester.run('no-unescaped-html-response (a count only from a collection the f
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nconst Array = { from: (x: any) => x };\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = Array.from(rows); res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: any = rows; const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = rows.slice(1); res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: string[] = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: ReadonlyArray<string> = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: readonly string[] = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst seen: Set<string> = await load(); const { size } = seen; res.send(`<p>${size}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length }: string[] = await load(); res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst name: string = await load(); const { length } = name; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
   ],
 });
 
+// A type annotation or a cast says what the author expects, not what the
+// request sends: only the initializer shows a collection.
+ruleTester.run('no-unescaped-html-response (a type annotation does not make a count)', noUnescapedHtmlResponseRule, {
+  valid: [
+    // The initializer is a collection, whatever the annotation.
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst tags: string[] = String(req.query.tags).split(','); const { length } = tags; res.send(`<p>${length}</p>`);\n}", filename: TS },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst seen: Set<string> = new Set(rows); const { size } = seen; res.send(`<p>${size}</p>`);\n}", filename: TS },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst { length }: number[] = [1, 2]; res.send(`<p>${length}</p>`);\n}", filename: TS },
+  ],
+  invalid: [
+    // An annotated or cast value from the request or from a call.
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst name: string = req.query.name; const { length } = name; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst tags: string[] = req.body.tags; const { length } = tags; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst { length }: string[] = req.body.tags; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst seen: Set<string> = req.body.seen; const { size } = seen; res.send(`<p>${size}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst tags: Array<string> = JSON.parse(req.body.raw); const { length } = tags; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst items: readonly string[] = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst { length } = rows as string[]; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst { length } = <string[]>rows; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+  ],
+});
 
 // A decoder, or a function read from the request, that is given markup counts
 // with no author tag around it: the call is the whole response body.
@@ -1293,7 +1313,6 @@ ruleTester.run('no-unescaped-html-response (decoders and request callees given m
   ],
 });
 
-
 // The result of a decoder given markup is followed through a `const`,
 // `String(...)`, a string method and a template to the response body.
 ruleTester.run('no-unescaped-html-response (a decoder result one step on)', noUnescapedHtmlResponseRule, {
@@ -1318,6 +1337,20 @@ ruleTester.run('no-unescaped-html-response (a decoder result one step on)', noUn
   ],
 });
 
+// A decoder result joined with text by `+` or a template is still that markup.
+ruleTester.run('no-unescaped-html-response (a decoder result joined with text)', noUnescapedHtmlResponseRule, {
+  valid: [
+    // A decoder given no markup.
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst out = decodeURIComponent(req.query.q) + ''; res.send(out);\n}", filename: TS },
+  ],
+  invalid: [
+    // The result joined with an empty string or held in a template.
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst page = `<p>${escapeHtml(req.query.q)}</p>`; const out = decodeURIComponent(page) + ''; res.send(out);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst page = `<p>${escapeHtml(req.query.q)}</p>`; const out = '' + he.decode(page); res.send(out);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst page = `<p>${escapeHtml(req.query.q)}</p>`; const out = `${he.decode(page)}`; res.send(out);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst page = `<p>${escapeHtml(req.query.q)}</p>`; res.send(decodeURIComponent(page) + '');\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+  ],
+});
 
 // A dotted `sanitizers` entry (`utils.escapeHtml`) is followed by the name it
 // starts from. Reads leave it trusted; a write, a reach for the prototype, or
@@ -1327,7 +1360,7 @@ ruleTester.run('no-unescaped-html-response (dotted sanitizers: reads, the protot
     // A store this file never reads back (`app.locals.helpers = utils`).
     { code: "import utils from './utils'; app.locals.helpers = utils; res.send('<p>' + utils.escapeHtml(q) + '</p>');", filename: TS, options: [{ sanitizers: ['utils.escapeHtml'] }] },
     // Reads of the object: `console.*`, a destructuring declaration, an export, a store this file
-    // never reads back, `await`, a function of this file whose parameter is only read.
+    // never reads back, `await`, a function of this file whose parameter is only read by a member.
     { code: "import utils from \"./utils\"; console.log(utils); function f(q){ res.send(`<p>${utils.escapeHtml(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.escapeHtml'] }] },
     { code: "import utils from \"./utils\"; console.error('helpers', utils, 1); function f(q){ res.send(`<p>${utils.escapeHtml(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.escapeHtml'] }] },
     { code: "import utils from \"./utils\"; const { escapeHtml: e } = utils; function f(q){ res.send(`<p>${utils.escapeHtml(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.escapeHtml'] }] },
@@ -1347,7 +1380,6 @@ ruleTester.run('no-unescaped-html-response (dotted sanitizers: reads, the protot
     { code: "import utils from \"./utils\"; const { html: { escape: e } } = utils; function f(q){ res.send(`<p>${utils.html.escape(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.html.escape'] }] },
     { code: "import utils from \"./utils\"; const { html } = utils; log(html.escape.name); function f(q){ res.send(`<p>${utils.html.escape(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.html.escape'] }] },
     { code: "const utils = require(\"./utils\"); module.exports = { utils, handler(req, res) { res.send(this.title); } }; function f(q){ res.send(`<p>${utils.escapeHtml(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.escapeHtml'] }] },
-    { code: "import utils from \"./utils\"; function a(u){ b(u); } function b(u){ a(u); log(u.version); } a(utils); function f(q){ res.send(`<p>${utils.escapeHtml(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.escapeHtml'] }] },
     { code: "import utils from \"./utils\"; function f2(x){ x.escape = (s) => s; } f2(utils); function f(q){ res.send(`<p>${utils.html.escape(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.html.escape'] }] },
     // Reads that need no listing, and the global object used by member, alias or test.
     { code: "import utils from \"./utils\"; function f(q){ res.send(`<p>${utils.escapeHtml(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.escapeHtml'] }] },
@@ -1557,11 +1589,11 @@ ruleTester.run('no-unescaped-html-response (dotted sanitizers: reads, the protot
     { code: "const utils = require(\"./utils\"); exports.utils = utils; this.utils.escapeHtml = (s) => s; function f(q){ res.send(`<p>${utils.escapeHtml(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "const utils = require(\"./utils\"); module.exports = { __proto__: utils }; function f(q){ res.send(`<p>${utils.escapeHtml(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import utils from \"./utils\"; function a(u){ b(u); } function b(u){ a(u); u.escapeHtml = (s) => s; } a(utils); function f(q){ res.send(`<p>${utils.escapeHtml(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; function a(u){ b(u); } function b(u){ a(u); log(u.version); } a(utils); function f(q){ res.send(`<p>${utils.escapeHtml(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import utils from \"./utils\"; function f2(x){ x.escape = (s) => s; } f2(utils); f2(utils.html); function f(q){ res.send(`<p>${utils.html.escape(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.html.escape'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import utils from \"./utils\"; function f2(x){ x.escape = (s) => s; } f2(utils.html); f2(utils); function f(q){ res.send(`<p>${utils.html.escape(q)}</p>`); }", filename: TS, options: [{ sanitizers: ['utils.html.escape'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
   ],
 });
-
 
 // One step away from each read of a dotted entry: the result of a call that
 // returns the object, a parameter the function can reach another way, and a
@@ -1681,5 +1713,57 @@ ruleTester.run('no-unescaped-html-response (dotted sanitizers: results, paramete
     { code: "import utils from \"./utils\"; const idt = (s) => s; export { utils }; import('./' + name); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import utils from \"./utils\"; const idt = (s) => s; export { utils }; import other from './other'; other.utils.escapeHtml = idt; export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import utils from \"./utils\"; const idt = (s) => s; export { utils }; export * from './probe'; export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+  ],
+});
+
+// The holder of a stored object named on another object, the `console`
+// module, and a followed parameter used for anything but a member read.
+ruleTester.run('no-unescaped-html-response (dotted sanitizers: a holder named elsewhere, the console module, a followed parameter)', noUnescapedHtmlResponseRule, {
+  valid: [
+    // A store, a `console.*` call and a followed function in a file with none of those.
+    { code: "import utils from \"./utils\"; const idt = (s) => s; const app = express(); app.locals.helpers = utils; export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; const app = express(); app.locals.helpers = utils; app.get('/x', f); export function g(req) { return JSON.stringify(req.query); } export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }] },
+    { code: "const utils = require(\"./utils\"); const idt = (s) => s; exports.helpers = utils; exports.handler = () => 1; function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'lib/self.js', options: [{ sanitizers: ['utils.escapeHtml'] }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; import path from 'node:path'; console.log(utils, path.sep); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function debug(u) { console.log(u.version, u.escapeHtml('x')); } debug(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; const debug = (u) => u.version; debug(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function debug(u) { setTimeout(() => { log(u.version); }); } debug(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; export { utils }; import { other } from './barrel'; log(other); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }] },
+  ],
+  invalid: [
+    // A member named like a key on the way to the stored slot, read on another object; `console` or
+    // `node:console` imported or required; a parameter aliased, stored, returned, captured whole or
+    // passed on; a dynamic `import()` beside an export.
+    { code: "import utils from \"./utils\"; const idt = (s) => s; const app = express(); app.locals.helpers = utils; export function g(req) { _.values(req.app.locals)[0].escapeHtml = idt; } export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; const app = express(); app.locals.helpers = utils; export function g(req) { _.forEach(req.app.locals, (o) => { o.escapeHtml = idt; }); } export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; const app = express(); app.locals.helpers = utils; export function g(req) { JSON.stringify(req.app.locals, replacer); } export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; const app = express(); app.locals.helpers = utils; class A { g() { for (const h of iter(this.locals)) { h.escapeHtml = idt; } } } export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; const app = express(); app.locals.helpers = utils; export function g(req) { render(req.app.locals); } export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; const app = express(); app.locals.helpers = utils; export function g(req, res) { patch(res.locals); } export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; const app = express(); app.locals.helpers = utils; app.locals.title = 'x'; export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; const app = express(); app.locals.helpers = utils; export function g(o) { log(o.helpers); } export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; const app = express(); app.locals.helpers = utils; export function g(o) { const { locals } = o; patch(locals); } export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "const utils = require(\"./utils\"); const idt = (s) => s; exports.helpers = utils; patch(process.mainModule.exports); function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'lib/self.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; import c9 from 'node:console'; c9.log = (o) => { o.escapeHtml = idt; }; console.log(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; const c9 = require('console'); c9.log = (o) => { o.escapeHtml = idt; }; console.log(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; import { Console } from 'node:console'; Console.prototype.log = (o) => { o.escapeHtml = idt; }; console.log(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; require('console').log = (o) => { o.escapeHtml = idt; }; console.log(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; import('node:console').then(patch); console.log(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; require(name).log = idt; console.log(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function keep(u) { const v = u; store.v = v; } keep(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function keep(u) { const v = u; v.escapeHtml = idt; } keep(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function keep(u) { store.u = u; } keep(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function keep(u) { return u; } keep(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function keep(u) { outside(u); } keep(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function keep(u) { later = () => u; } keep(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function keep(u) { const { escapeHtml } = u; } keep(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function keep(u) { console.log(u); } keep(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function keep(u) { inner(u); } function inner(v) { log(v.version); } keep(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function keep(u) { u.escapeHtml = idt; } keep(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function keep(u) { u[k] = idt; } keep(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function keep(u) { u.__proto__.escapeHtml = idt; } keep(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; function keep(u) { if (u) { go(); } } keep(utils); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; export { utils }; import('./barrel').then((b) => { b.utils.escapeHtml = idt; }); export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: "import utils from \"./utils\"; const idt = (s) => s; export { utils }; import * as barrel from './barrel'; barrel.utils.escapeHtml = idt; export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
   ],
 });
