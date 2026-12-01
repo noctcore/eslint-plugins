@@ -128,8 +128,8 @@ file that returns its parameter.
 
 An unsafe value in the markup is reported as before; when there is none, the call is. Other values
 given to these two kinds of call (an options object) are not judged. The result is followed on to
-the body through a `const`, `String(...)`, a string method (`.trim()`, `.toString()`) and a
-template: `const out = he.decode(page); res.send(out.trim())`. Markup with no runtime value in it
+the body through a `const`, `String(...)`, a string method (`.trim()`, `.toString()`), `+` and a
+template: `const out = he.decode(page) + ''; res.send(out.trim())`. Markup with no runtime value in it
 is fixed text before and after, so `res.send(decodeURIComponent('<p>static</p>'))` is not
 reported. A decoder given no markup
 (`res.send(he.decode(q))`, `res.send(unescape(escapeHtml(q)))`) is a body with no author markup,
@@ -211,13 +211,12 @@ as `q[length]=...`). A name a `const` destructuring binds to one of them at the 
 value (`const { length } = rows`, `const { size: n } = seen`), is a number only when this file
 shows the value destructured to be an array, a string, a `Map` or a `Set`: an array, string or
 template literal, `Array.from(...)`, `Array.of(...)`, `new Array(...)`, the result of `.map(...)`,
-`.filter(...)` or `.split(...)`, `new Map(...)` / `new Set(...)`, a `const` declared once and bound
-to one of these, or a `const` (or the pattern itself) annotated `T[]`, a tuple, `string`,
-`Array<T>`, `ReadonlyArray<T>`, `Map`, `Set`, `ReadonlyMap` or `ReadonlySet` (the built-in types,
-not one declared in the file). Anything else keeps the report, because an object the request
-fills can hold a string under either name: a parameter, a member (`req.body`, `ctx.request.body`),
-any other call or awaited value (`await load()`, `JSON.parse(x)`), `||` / `??` / `?:`, a cast, an
-import, a `let`.
+`.filter(...)` or `.split(...)`, `new Map(...)` / `new Set(...)`, or a `const` declared once and
+bound to one of these. Anything else keeps the report, because an object the request fills can
+hold a string under either name: a parameter, a member (`req.body`, `ctx.request.body`), any other
+call or awaited value (`await load()`, `JSON.parse(x)`), `||` / `??` / `?:`, an import, a `let`.
+A type annotation or a cast proves nothing here (`const tags: string[] = req.body.tags`): only the
+initializer counts.
 
 `JSON.stringify` inside a `<script>` is reported: a value of `</script><script>alert(1)//` closes
 the element. Use serialize-javascript or htmlescape there, as a JS expression, not inside a string:
@@ -352,8 +351,10 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
     `getOwnPropertyDescriptor`, `preventExtensions`. This holds while the file itself leaves
     `console`, `Object` and `Reflect` alone: it only calls them, reads their members under fixed
     keys or takes their `typeof`; reads no member of that name on any other object
-    (`this.console`, `globalThis.console`, `globalThis[k]`); does not hand the global object on;
-    and has no `this` outside every function, no `eval`, `Function` or `with`. For
+    (`this.console`, `globalThis.console`, `globalThis[k]`); does not import or `require` a
+    module of that name (`console`, `node:console`) or one whose name is computed at run time;
+    does not hand the global object on; and has no `this` outside every function, no `eval`,
+    `Function` or `with`. For
     `utils.html.escape`, `values`, `entries`, `assign` and the descriptor reads share
     `utils.html` with their result, so given `utils` they are not reads;
   - `Object.freeze(utils)`, `Object.seal(utils)` and `Object.preventExtensions(utils)`, which
@@ -367,13 +368,17 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
     spread among the call's arguments, a function that does not read `arguments`, a parameter
     that takes the argument (an argument past the last parameter is a read only for an arrow
     function, which has no `arguments`), and a file with no `eval`, `Function` or `with`. A
-    method call (`fn.call(null, utils)`) is not followed. The trust ends when the function writes
-    through the parameter, returns it, stores it anywhere or hands it to another call;
+    method call (`fn.call(null, utils)`) is not followed. Inside the function the parameter may
+    only be read by a member (`u.version`, `u.escapeHtml(x)`, also from a closure). Any other use
+    of it, or of a member on the way to the callee, ends the trust: an alias (`const v = u`), a
+    destructuring, a store, a `return`, a test, `console.log(u)`, another call given it, a write;
   - an export: `export { utils }`, `export default utils`. Other modules reach the object without
     it, and what they do to it is not read. It is a read only while the file cannot import it
     back: no `import`, `export ... from`, `require` or `import()` of a relative path that
-    resolves to the file itself (or of a path computed at run time), and no write to a member
-    through any imported or `require`d binding (`other.utils.escapeHtml = f`);
+    resolves to the file itself (or of a path computed at run time), no `import()` at all, and
+    no direct write to a member through an imported or `require`d binding
+    (`other.utils.escapeHtml = f`). A write one step further from another import (an alias of
+    it, a destructuring of it, a function given it) is not seen, with or without the export;
   - a store in a property, as a statement of its own (`app.locals.utils = utils`,
     `exports.utils = utils`, `module.exports = { utils }`), in a file that cannot read it back.
     The rule cannot follow every route to the slot, so it asks the whole file for these, and
@@ -384,8 +389,10 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
       literal, `for...in`, an object spread of anything but a literal (`{ ...other }`), a rest
       element in an object pattern, `Object` or `Reflect` used other than to call a method of
       them, or a member named `Object` / `Reflect` (`JSON.stringify` is fine);
-    - no member read or destructuring under a key computed at run time, and none, on any object,
-      named like the slot (`utils` in `app.locals.utils`) or like a key of the stored literal;
+    - no member read or destructuring under a key computed at run time, and none, on any other
+      object (`this` included), named like a key on the way to the slot (`locals` and `utils` in
+      `app.locals.utils`, so `req.app.locals`, `res.locals` and `this.locals` all count), like a
+      key of the stored literal, or, for the export object, `exports`;
     - `this` only read by a member under a fixed key; no `eval`, `Function` or `with`;
     - the value stored does not start from a parameter (a caller knows it under its own name);
     - the target is a chain of fixed keys, and a literal around the object has fixed keys and no

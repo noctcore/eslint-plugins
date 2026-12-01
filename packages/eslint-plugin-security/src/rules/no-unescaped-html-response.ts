@@ -674,7 +674,7 @@ class HtmlBuilder {
     return buildsMarkup(inner);
   }
 
-  /** True for a decoder call given markup, also wrapped in `String(...)` or a string method (`.trim()`), or held in a `const`. */
+  /** True for a decoder call given markup, also wrapped in `String(...)` a string method (`.trim()`), `+` or a template, or held in a `const`. */
   private undoesMarkup(node: TSESTree.Node, depth = 0): boolean {
     const inner = unwrap(node);
     if (depth > MAX_DEPTH) {
@@ -683,6 +683,13 @@ class HtmlBuilder {
     if (inner.type === AST_NODE_TYPES.Identifier) {
       const init = this.judge.constInit(inner);
       return init !== null && this.undoesMarkup(init, depth + 1);
+    }
+    // `decode(page) + ''` and a template around the result are that text with more text.
+    if (inner.type === AST_NODE_TYPES.BinaryExpression) {
+      return inner.operator === '+' && (this.undoesMarkup(inner.left, depth + 1) || this.undoesMarkup(inner.right, depth + 1));
+    }
+    if (inner.type === AST_NODE_TYPES.TemplateLiteral) {
+      return inner.expressions.some((expression) => this.undoesMarkup(expression, depth + 1));
     }
     if (inner.type !== AST_NODE_TYPES.CallExpression) {
       return false;

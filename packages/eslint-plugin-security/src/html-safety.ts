@@ -999,8 +999,12 @@ export class HtmlSafety {
     const whole =
       uses.read &&
       !uses.members.some((member) => member.name === null || member.name === name) &&
-      // No member of that name is read on any object (`this.console`, `host.console`).
+      // No member of that name is read on any object (`this.console`, `host.console`), and the
+      // module of that name, which is the same object, is not loaded.
       !this.fileFacts().accesses.some((access) => access.name === name) &&
+      !this.fileFacts().loadsUnknown &&
+      !this.fileFacts().loaded.has(name) &&
+      !this.fileFacts().loaded.has(`node:${name}`) &&
       this.globalReferences(name).every((reference) => {
         const holder = outerOf(reference.identifier);
         const parent = holder.parent;
@@ -1025,7 +1029,7 @@ export class HtmlSafety {
    * reached, or `start` or a member on the way goes somewhere that is not a
    * read (`handedOn`).
    */
-  private pathChanged(start: TSESTree.Node, path: readonly string[], seen: SeenAliases): boolean {
+  private pathChanged(start: TSESTree.Node, path: readonly string[], seen: SeenAliases, membersOnly = false): boolean {
     let node = start;
     for (let index = 0; ; index += 1) {
       const holder = outerOf(node);
@@ -1051,7 +1055,8 @@ export class HtmlSafety {
         node = parent;
         continue;
       }
-      return this.handedOn(holder, path.slice(index), seen);
+      // `membersOnly`: the object, or a member on the way, used as a value at all is not a read.
+      return membersOnly || this.handedOn(holder, path.slice(index), seen);
     }
   }
 
@@ -1159,7 +1164,7 @@ export class HtmlSafety {
       case AST_NODE_TYPES.ExportDefaultDeclaration: {
         // An export this file may import back and write through is not a read.
         const facts = this.fileFacts();
-        return facts.selfLoad || facts.importWrites;
+        return facts.selfLoad || facts.importWrites || facts.dynamicImport;
       }
       case AST_NODE_TYPES.AssignmentExpression:
       case AST_NODE_TYPES.Property:
@@ -1253,7 +1258,19 @@ export class HtmlSafety {
       // Past the last parameter only `arguments` holds it, which an arrow function does not have.
       return fn.type !== AST_NODE_TYPES.ArrowFunctionExpression;
     }
-    return this.aliasChanged(param, rest, seen);
+    // In the function, the parameter may only be read by a member (`u.version`, `u.escapeHtml(x)`):
+    // an alias, a store, a return, a closure that keeps it or a call given it is not followed.
+    const holder = this.variableOf(param);
+    const key = `(${rest.join('.')})`;
+    const walked = holder === null ? null : (seen.get(holder) ?? new Set<string>());
+    if (holder === null || walked === null) {
+      return true;
+    }
+    if (walked.has(key)) {
+      return false;
+    }
+    seen.set(holder, walked.add(key));
+    return holder.references.some((reference) => reference.isWrite() || this.pathChanged(reference.identifier, rest, seen, true));
   }
 
   /** True when the function reads `arguments`, which holds every argument whatever its parameters are. */
@@ -1349,6 +1366,8 @@ export class HtmlSafety {
         if ((name === 'module' && slot.keys[0] !== 'exports') || facts.selfLoad || facts.moduleRegistry) {
           return false;
         }
+        // `process.mainModule.exports` and the like name the export object on another object.
+        names.push('exports');
         const keys = name === 'module' ? slot.keys.slice(1) : slot.keys;
         routes.push({ references: this.globalReferences('module'), keys: ['exports', ...keys] });
         routes.push({ references: this.globalReferences('exports'), keys });
@@ -1364,8 +1383,14 @@ export class HtmlSafety {
         }
       }
     }
-    names.push(slot.keys.at(-1) ?? '');
-    return !facts.accesses.some((access) => access.node !== target && (access.name === null || names.includes(access.name)));
+    // No member named like a key on the way to the slot may be read on any other object: the
+    // holder may be reached there (`req.app.locals`, `this.locals`) and handed on whole.
+    names.push(...slot.keys);
+    const own = new Set<TSESTree.Node>();
+    for (let part: TSESTree.Node = target; part.type === AST_NODE_TYPES.MemberExpression; part = unwrap(part.object)) {
+      own.add(part);
+    }
+    return !facts.accesses.some((access) => !own.has(access.node) && (access.name === null || names.includes(access.name)));
   }
 
   /** True when the value read at `node` starts from a parameter, directly or through a member read. */
@@ -1456,11 +1481,19 @@ export class HtmlSafety {
     let moduleRegistry = false;
     let withStatement = false;
     let outerThis = false;
+    const loaded = new Set<string>();
+    let loadsUnknown = false;
+    let dynamicImport = false;
     const loads = (source: TSESTree.Node | null | undefined): void => {
       if (source === null || source === undefined) {
         return;
       }
       const specifier = staticString(source);
+      if (specifier === null) {
+        loadsUnknown = true;
+      } else {
+        loaded.add(specifier);
+      }
       selfLoad ||= specifier === null || loadsFile(specifier, this.options.filename);
     };
     const stack: TSESTree.Node[] = [this.sourceCode.ast];
@@ -1507,10 +1540,13 @@ export class HtmlSafety {
         case AST_NODE_TYPES.WithStatement:
           withStatement = true;
           break;
+        case AST_NODE_TYPES.ImportExpression:
+          dynamicImport = true;
+          loads(node.source);
+          break;
         case AST_NODE_TYPES.ImportDeclaration:
         case AST_NODE_TYPES.ExportAllDeclaration:
         case AST_NODE_TYPES.ExportNamedDeclaration:
-        case AST_NODE_TYPES.ImportExpression:
           loads(node.source);
           break;
         case AST_NODE_TYPES.CallExpression:
@@ -1565,6 +1601,9 @@ export class HtmlSafety {
       moduleRegistry,
       importWrites,
       outerThis,
+      loaded,
+      loadsUnknown,
+      dynamicImport,
     };
     return this.facts;
   }
@@ -2590,11 +2629,7 @@ export class HtmlSafety {
       return false;
     }
     const key = propertyKey(property);
-    const annotation = def.node.id.typeAnnotation?.typeAnnotation;
-    return (
-      (key === 'length' || key === 'size') &&
-      (annotation === undefined ? this.isCollection(def.node.init, key) : this.isCollectionType(annotation, key))
-    );
+    return (key === 'length' || key === 'size') && this.isCollection(def.node.init, key);
   }
 
   /**
@@ -2605,11 +2640,11 @@ export class HtmlSafety {
    *    `Array.from(...)` / `Array.of(...)` / `new Array(...)`, and the result
    *    of `.map(...)`, `.filter(...)` or `.split(...)`;
    *  - for `size`: `new Map(...)` / `new Set(...)`;
-   *  - a `const` declared once whose annotation says so (`rows: Row[]`,
-   *    `seen: Set<string>`) or, without one, whose initializer is one of these.
+   *  - a `const` declared once whose initializer is one of these.
    *
    * A parameter, a member, an awaited value, `||` / `??` / `?:`, an import
-   * and any other call are not shown to be one.
+   * and any other call are not shown to be one, whatever a type annotation
+   * says: an annotation on request data proves nothing.
    */
   private isCollection(node: TSESTree.Node, key: 'length' | 'size', depth = 0): boolean {
     const inner = peelTypes(node);
@@ -2644,35 +2679,7 @@ export class HtmlSafety {
         ) {
           return false;
         }
-        const annotation = def.node.id.typeAnnotation?.typeAnnotation;
-        return annotation === undefined ? this.isCollection(def.node.init, key, depth + 1) : this.isCollectionType(annotation, key);
-      }
-      default:
-        return false;
-    }
-  }
-
-  /**
-   * True when a type annotation names a built-in collection whose `key` is a
-   * number: `T[]`, a tuple, `string`, `Array<T>`, `Map<K, V>`, `Set<T>` and
-   * their readonly forms. A type of that name declared or imported in this
-   * file is not the built-in one.
-   */
-  private isCollectionType(type: TSESTree.TypeNode, key: 'length' | 'size'): boolean {
-    switch (type.type) {
-      case AST_NODE_TYPES.TSArrayType:
-      case AST_NODE_TYPES.TSTupleType:
-      case AST_NODE_TYPES.TSStringKeyword:
-        return key === 'length';
-      case AST_NODE_TYPES.TSTypeOperator:
-        return type.operator === 'readonly' && type.typeAnnotation !== undefined && this.isCollectionType(type.typeAnnotation, key);
-      case AST_NODE_TYPES.TSTypeReference: {
-        const name = type.typeName;
-        if (name.type !== AST_NODE_TYPES.Identifier || !(key === 'length' ? LENGTH_TYPES : SIZE_TYPES).has(name.name)) {
-          return false;
-        }
-        const declared = ASTUtils.findVariable(this.sourceCode.getScope(type), name.name);
-        return declared === null || declared.defs.length === 0;
+        return this.isCollection(def.node.init, key, depth + 1);
       }
       default:
         return false;
@@ -2940,11 +2947,6 @@ const PLAIN_COMPARISONS: ReadonlySet<string> = new Set(['===', '!==', '==', '!='
 
 /** Array and string methods whose result is always an array. */
 const ARRAY_RESULTS: ReadonlySet<string> = new Set(['map', 'filter', 'split']);
-/** Type names whose values have a numeric `length`. */
-const LENGTH_TYPES: ReadonlySet<string> = new Set(['Array', 'ReadonlyArray']);
-/** Type names whose values have a numeric `size`. */
-const SIZE_TYPES: ReadonlySet<string> = new Set(['Map', 'Set', 'ReadonlyMap', 'ReadonlySet']);
-
 /** `node` without TypeScript wrappers (`x as T`, `x!`); an `await` or `?.` is kept, since it changes what the value is. */
 function peelTypes(node: TSESTree.Node): TSESTree.Node {
   let current = node;
@@ -2988,10 +2990,16 @@ interface FileFacts {
   readonly selfLoad: boolean;
   /** The file reads the module registry: a member of `require`, `require` used whole, or a member of `module` other than `exports`. */
   readonly moduleRegistry: boolean;
-  /** The file writes a member through an imported or required binding. */
+  /** The file writes a member directly through an imported or required binding (`other.utils.escapeHtml = f`). */
   readonly importWrites: boolean;
   /** The file uses `this` outside every function and class, where it may be the global object or the export object. */
   readonly outerThis: boolean;
+  /** The module specifiers the file imports or requires by a fixed name. */
+  readonly loaded: ReadonlySet<string>;
+  /** The file loads a module whose name is computed at run time. */
+  readonly loadsUnknown: boolean;
+  /** The file has an `import()` expression, whose result is a module namespace handed to code. */
+  readonly dynamicImport: boolean;
 }
 
 /** True when `node` sits in a function that has its own `this`, or in a class. */
