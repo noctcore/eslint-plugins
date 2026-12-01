@@ -249,6 +249,21 @@ export function probe(input: string) {
   `got`'s and `ky`'s `prefixUrl`, undici's `dispatcher`, and instances made with `got.extend`,
   `ky.create` or `ky.extend`. undici's `Client` and `Pool` are checked (see above); `BalancedPool`
   and an `Agent`'s `connect` option are not.
+- **Checks the rule does not read.** The request after them is still reported:
+  - a check made by a function, whether imported or local: `assertValidRegion(region)` before
+    `` fetch(`https://oidc.${region}.example.com/token`) ``, `validateServerUrl(url)`,
+    `if (isBlockedUrl(url)) return`. A name is never taken as proof, and a function in another
+    module cannot be read;
+  - a blocklist: private address ranges refused by pattern, a DNS lookup that rejects internal
+    addresses, or a request client that does either. The rule proves a fixed origin, and a
+    blocklist leaves the origin open by design. Keep such a request in one wrapper and disable
+    the rule on that line with the reason;
+  - a host label inside a template that a regex confined in the same file
+    (`if (!/^[a-z]{2}-[a-z]+-\d$/.test(region)) throw ...`): only a whole host or origin checked
+    through `new URL(...)` counts;
+  - a client the rule does not know: a request function injected through a constructor
+    (`this.request = request ?? require('some-client')`) is not tied to a client library, so
+    `this.request(url)` is not read until you list it in `fetchCallees` (`'this.request'`).
 - The rule does not judge the host itself: a fixed `http://127.0.0.1/` or a pin that lists
   `localhost` is the author's choice. A pin compares the host as the URL parser normalizes it, so
   decimal, octal, hex and IPv6 spellings of an internal address never equal a listed domain name.
