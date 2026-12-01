@@ -2154,6 +2154,12 @@ ruleTester.run('require-path-containment (a check on a value that holds the chec
       filename: TS,
       errors: FS,
     },
+    // The result is read inside a callback without being handed in as its one parameter.
+    {
+      code: `import fs from 'node:fs'; import path from 'node:path'; const FILES = ['a.txt', 'b.txt']; function h(req, res) { const name = String(req.params.name); const ok = FILES.includes(name); [1].forEach(async (v, i) => { await 0; if (!ok) return; res.send(fs.readFileSync(path.join('/srv/data', name))); }); }`,
+      filename: TS,
+      errors: FS,
+    },
   ],
 });
 

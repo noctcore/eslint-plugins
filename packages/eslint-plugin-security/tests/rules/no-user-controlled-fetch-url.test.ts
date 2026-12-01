@@ -907,6 +907,13 @@ ruleTester.run('no-user-controlled-fetch-url: host checks through destructuring,
       filename: TS,
       errors: [error],
     },
+    // The result is read inside a callback without being handed in as its one parameter.
+    {
+      code: `const HOSTS = ['api.example.com']; export async function h(req) { const url = String(req.query.u); const ok = HOSTS.includes(new URL(url).hostname); [1].forEach(async (v, i) => { await 0; if (!ok) return; await fetch(url); }); }`,
+      filename: TS,
+      errors: [error],
+    },
+    { code: hostRead(`const ok = HOSTS.has(host); [1].forEach((v) => { if (!ok) return; fetch(target); });`), filename: TS, errors: [error] },
   ],
 });
 

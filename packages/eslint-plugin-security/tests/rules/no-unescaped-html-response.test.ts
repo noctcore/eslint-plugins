@@ -1791,5 +1791,11 @@ ruleTester.run('no-unescaped-html-response (a check on a value that holds the ch
       filename: TS,
       errors: html,
     },
+    // The result is read inside a callback without being handed in as its one parameter.
+    {
+      code: `const TONES = ['info', 'warn']; function h(req, res) { const tone = String(req.query.tone); const ok = TONES.includes(tone); [1].forEach(async (v, i) => { await 0; if (!ok) return; res.send('<p class="' + tone + '">saved</p>'); }); }`,
+      filename: TS,
+      errors: html,
+    },
   ],
 });

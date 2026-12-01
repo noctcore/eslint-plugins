@@ -1534,6 +1534,42 @@ ruleTester.run('no-user-controlled-redirect: a check result through a helper or 
       filename: TS,
       errors: [error],
     },
+    // The result is read inside a callback without being handed in as its one
+    // parameter, or handed to an async or multi-parameter callback.
+    {
+      code: resultOf(`[1].forEach(async (v, i) => { await 0; ${locationIf('ok')} });`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: resultOf(`Promise.resolve(null).then(async (a) => { await 0; if (!ok) return; res.redirect(x); });`),
+      filename: TS,
+      errors: [error],
+    },
+    { code: resultOf(`[1].forEach((v) => { if (!ok) return; res.redirect(x); });`), filename: TS, errors: [error] },
+    { code: resultOf(`[1, 2].forEach((v) => { ${locationIf('ok')} });`), filename: TS, errors: [error] },
+    { code: resultOf(`Promise.resolve(null).then((a) => { if (!ok) return; res.redirect(x); });`), filename: TS, errors: [error] },
+    {
+      code: resultOf(`const box = { v: ok }; [1].forEach(async (v, i) => { await 0; if (!box.v) return; res.redirect(x); });`),
+      filename: TS,
+      errors: [error],
+    },
+    { code: resultOf(`const flags = [ok]; [1].forEach((v) => { ${locationIf('flags[0]')} });`), filename: TS, errors: [error] },
+    {
+      code: resultOf(`[1].forEach(async (v, i) => { await 0; if (!forward(ok)) return; res.redirect(x); });`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: resultOf(`Promise.resolve(ok).then(async (relay) => { await 0; ${locationIf('relay')} });`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: resultOf(`[ok].forEach((relay) => { [1].forEach(async (v, i) => { await 0; ${locationIf('relay')} }); });`),
+      filename: TS,
+      errors: [error],
+    },
   ],
 });
 

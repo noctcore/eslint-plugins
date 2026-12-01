@@ -2252,5 +2252,11 @@ ruleTester.run('no-shell-interpolation: a check on a value that holds the checke
       filename: TS,
       errors: [{ messageId: 'shellInterpolation' }],
     },
+    // The result is read inside a callback without being handed in as its one parameter.
+    {
+      code: `import { exec } from 'node:child_process'; const ORDERS = ['asc']; function h(req) { const sort = String(req.query.sort); const ok = ORDERS.includes(sort); [1].forEach(async (v, i) => { await 0; if (!ok) return; exec('ls --sort ' + sort); }); }`,
+      filename: TS,
+      errors: [{ messageId: 'shellInterpolation' }],
+    },
   ],
 });
