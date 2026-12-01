@@ -485,6 +485,35 @@ reported; check the value itself, inside the function or callback that uses it:
   (`[full].forEach((...args) => fs.unlinkSync(args[0]))`): a rest parameter is read as a part of
   the array, not as the element itself.
 
+A helper that resolves the path, checks containment and returns it is not read: the result of a
+call to a local function carries what its arguments carry, whatever the function checked inside.
+So this safe shape is reported at the fs call:
+
+```ts bad
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = path.resolve('data');
+
+function resolveWithin(root, ...segments) {
+  const resolvedRoot = path.resolve(root);
+  const resolved = path.resolve(resolvedRoot, ...segments);
+  if (!resolved.startsWith(resolvedRoot + path.sep)) throw new Error('outside the data directory');
+  return resolved;
+}
+
+export function read(req, res) {
+  res.send(fs.readFileSync(resolveWithin(ROOT, req.params.name)));
+}
+```
+
+Run the test where the path is used (`const full = path.resolve(ROOT, name); if
+(!full.startsWith(ROOT + path.sep)) throw ...; fs.readFileSync(full)`), or name the function whose
+call reaches the fs call in `sanitizers`. That is only right when no caller hands the helper a
+root the request chooses, which the option cannot check. A sanitizer imported from another module
+(`sanitizePathname(filename)`) is not read either, and neither is what happens to its result
+afterwards: a `replace` that turns `\` into `/` after the check can put `..` segments back.
+
 A value stored and read back through a `Map`, `res.locals` or an object property written after
 the object was made is not followed. Only positional path arguments are read: the `cwd` option of
 `fs.glob`, the directory the walk starts from, is not.
