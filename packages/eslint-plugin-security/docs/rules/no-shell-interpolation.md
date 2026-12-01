@@ -549,7 +549,10 @@ word rules.
 
 For a request DTO field the rule cannot see a pipe registered with `app.useGlobalPipes` that
 runs after the validation and changes the value, a caller of the handler in another file, or a
-build that drops the parameter type the pipe reads (no `emitDecoratorMetadata`).
+build that drops the parameter type the pipe reads (no `emitDecoratorMetadata`). It also cannot
+see the controller method called by a name held in a value through a library helper that takes
+the object and the name as separate arguments (lodash `invoke(c, k, v)`, `get(c, k).call(c, v)`),
+since no runtime key is written in the file: only the shapes listed above cancel the reading.
 
 A checked array changed in place after the check (`parts.push(y)`, `parts[0] = y`) cancels the
 check. Handing it to a function, or storing it in an array or object, after the check also cancels
