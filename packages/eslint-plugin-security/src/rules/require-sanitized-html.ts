@@ -171,7 +171,12 @@ function htmlPropertyOf(object: TSESTree.ObjectExpression): TSESTree.Expression 
   return undefined;
 }
 
-/** A `{ __html }` object literal, seen directly, through an in-file `const` or through an exact move. */
+/**
+ * A `{ __html }` object literal, seen directly or through exact moves: a
+ * `const` holding one that nothing can change (`../value-flow`: not exported,
+ * plain data, every use a read), or a `let body` written once inside a
+ * callback (`[x].forEach((v) => { body = { __html: v }; })`).
+ */
 function markupObjectOf(
   raw: TSESTree.Expression,
   sourceCode: Readonly<TSESLint.SourceCode>,
@@ -180,14 +185,6 @@ function markupObjectOf(
   if (node.type === AST_NODE_TYPES.ObjectExpression) {
     return node;
   }
-  if (node.type === AST_NODE_TYPES.Identifier) {
-    const init = constInitOf(node, sourceCode);
-    const unwrapped = init === undefined ? undefined : unwrapExpression(init);
-    if (unwrapped?.type === AST_NODE_TYPES.ObjectExpression) {
-      return unwrapped;
-    }
-  }
-  // Through exact moves: `let body; [x].forEach((v) => { body = { __html: v }; })`.
   return objectLiteralOf(node, sourceCode) ?? undefined;
 }
 

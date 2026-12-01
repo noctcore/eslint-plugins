@@ -292,7 +292,8 @@ the rule can read:
 - an allowlist of literals: `includes` on an array literal, `has` on a `new Set([...])` (inline or
   in a `const`), `indexOf(x) === -1` / `!== -1`, `===` / `!==` against literals or in-file `const`
   strings, or `==` / `!=` against a string literal. A list in a `const` counts only if it never
-  changes: it is wrapped in `Object.freeze([...])`, or it is not exported and every use of it is an
+  changes: it is wrapped in `Object.freeze([...])`, or it is not exported, not declared at the top
+  level of a classic script (another script can change it there), and every use of it is an
   `includes` / `indexOf` / `has` call (or `new Set(list)`), so no `push`, `add` or `list[0] = x`
   anywhere;
 - `test` with a regex (inline or in a `const`) anchored at both ends, without the `m` flag, whose
@@ -308,7 +309,8 @@ the rule can read:
   `x = '-output=f'` is a long option. The regex must not accept the empty string (`^[a-z]*$`,
   `^([a-z]+)?$`): an empty value drops out of the command, so `` `rm -rf /srv/${x}` `` removes
   `/srv/` and an empty argument shifts the ones after it. A regex in a `const` counts only if it
-  is not exported and every use of it is a `test` / `exec` call or an argument of `pattern`,
+  is not exported, not declared at the top level of a classic script, and every use of it is a
+  `test` / `exec` call or an argument of `pattern`,
   `regex`, `match` and the like, so no `RE.test = ...` or `RE.compile(...)`;
 - a schema with such a pattern or a literal set: `const { error, value } = schema.validate(x)`
   followed by an exiting `if (error)`, `schema.parse(x)` (which throws), or `result.data` of
@@ -328,7 +330,8 @@ the rule can read:
   may hold `sudo`, a wrapper). A chain with `default`,
   `catch`, `failover`, `pipe`, `transform`, `allow` or any other method
   can let another value through and is not read. Every `const` in the chain must stay unchanged:
-  not exported, and every use a type position (`z.infer<typeof S>`), a direct `parse` /
+  not exported, not declared at the top level of a classic script, and every use a type position
+  (`z.infer<typeof S>`), a direct `parse` /
   `safeParse` / `validate` call (or their async forms), a chain step (`S.min(1)`) or an argument
   of a schema builder (`z.object({ mode: S })`, `z.array(S)`) whose result is itself used only
   these ways, or the initializer of a binding that follows the same rules. Anything else cancels

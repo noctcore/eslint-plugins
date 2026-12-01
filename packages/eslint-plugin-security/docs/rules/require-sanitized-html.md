@@ -60,7 +60,13 @@ The sinks:
 
 - JSX `dangerouslySetInnerHTML={{ __html: X }}`, including a `const` object literal passed as the
   prop value. A markup object the rule cannot see into (`dangerouslySetInnerHTML={props.markup}`,
-  or one built with a spread) is reported as a whole.
+  or one built with a spread) is reported as a whole. A `const` markup object is read only while
+  nothing can change it: it is not exported or declared at the top level of a classic script,
+  holds plain data, and every use of it reads a fixed key or is the `dangerouslySetInnerHTML` of a
+  plain element (`<div>`; not a component or a custom element such as `<x-card>`, which may
+  receive the object itself). A write anywhere in
+  the file (`markup.__html = x`, `Object.assign(markup, x)`), an alias that is written, a hand-off
+  to a function or a component, or an `eval` that can reach it gets the object reported.
 - `el.innerHTML = X`, `el.outerHTML = X`, and their `+=` forms.
 - `el.insertAdjacentHTML(position, X)`.
 
@@ -84,6 +90,16 @@ list.innerHTML += `<li>${item.title}</li>`;
 import DOMPurify from 'dompurify';
 
 list.innerHTML += `<li>${DOMPurify.sanitize(item.title)}</li>`;
+```
+
+```tsx bad
+import DOMPurify from 'dompurify';
+
+export function Bio({ bio, raw }: { bio: string; raw: string }) {
+  const markup = { __html: DOMPurify.sanitize(bio) };
+  markup.__html = raw;
+  return <div dangerouslySetInnerHTML={markup} />;
+}
 ```
 
 There is no autofix: which sanitizer, and with which configuration, is the author's call.

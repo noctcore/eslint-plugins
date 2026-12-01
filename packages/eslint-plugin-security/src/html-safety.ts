@@ -4,7 +4,7 @@ import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescr
 
 import { type GuardContext, isProvenSafeValue } from './guards';
 import { type HtmlContext, isUrlAttribute } from './html-context';
-import { flowStep, stringPieces, withArguments } from './value-flow';
+import { flowStep, objectLiteralOf, stringPieces, withArguments } from './value-flow';
 
 /*
  * Whether a runtime value is safe where it lands in HTML (`./html-context`),
@@ -2272,14 +2272,15 @@ export class HtmlSafety {
     return true;
   }
 
-  /** `{ __html: value }` whose value is safe as element text. */
+  /**
+   * `{ __html: value }` whose value is safe as element text: the literal
+   * itself, or one reached through exact moves (`./value-flow`), so a `const`
+   * holding it counts only while nothing can change it.
+   */
   private innerHtmlSafe(node: TSESTree.Node, sink: TSESTree.Node): boolean {
-    let object = unwrap(node);
-    if (object.type === AST_NODE_TYPES.Identifier) {
-      const init = this.constInit(object);
-      object = init === null ? object : unwrap(init);
-    }
-    if (object.type !== AST_NODE_TYPES.ObjectExpression) {
+    const inner = unwrap(node);
+    const object = inner.type === AST_NODE_TYPES.ObjectExpression ? inner : objectLiteralOf(inner, this.sourceCode);
+    if (object === null) {
       return false;
     }
     return object.properties.every((property) => {

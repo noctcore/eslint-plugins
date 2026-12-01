@@ -10,7 +10,7 @@ import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescr
  *   const { value: v } = { value: url };
  *   [url].forEach((v) => sink(v))     a callback that receives one element
  *   Promise.resolve(url).then((v) => sink(v))
- *   await Promise.resolve(url)
+ *   await Promise.resolve(url), await url
  *   url as string, url!
  *   let v; v = url;                   a binding written once
  *   const v = url;
@@ -23,18 +23,25 @@ import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescr
  * report into no report, so it follows a move only when it can show the value
  * is still exact, from an allow-list rather than a list of known writes:
  *
- *   - a container is a `const` object or array literal that is not exported,
- *     holds only plain data (no methods, getters, setters, function values or
- *     spreads, at any depth), and whose every reference is a fixed-key read
- *     in a read-only place (see `readOnlyUse`), a `const` destructuring of
- *     fixed keys included (see `patternReadsOnly`);
+ *   - a container is a `const` object or array literal that is not exported
+ *     and not declared at the top level of a classic script (see
+ *     `isScriptGlobal`), holds only plain data (no methods, getters, setters,
+ *     function values or spreads, at any depth), and whose every reference
+ *     other than its declaration is a fixed-key read in a read-only place
+ *     (see `readOnlyUse`), a `const` destructuring of fixed keys included
+ *     (see `patternReadsOnly`): any write, at any depth, ends the trust;
  *   - a `let` written once counts only when that write runs unconditionally
  *     before the read, earlier in the same statement list;
  *   - a callback value counts only for a callback with exactly one parameter;
  *   - a move that lands on a binding written again after its declaration
  *     (`const box = [u]; u = other`) moves the sink to where the value was
  *     taken, so a check on `u` before the sink does not count for `box[0]`;
- *   - no binding or container is relied on where an `eval` can reach it.
+ *   - no binding or container is relied on where an `eval` can reach it: one
+ *     named in the scope that declares it or in any scope inside that one;
+ *   - a binding a classic script declares at its top level, other than a
+ *     `const`, may be written by another script, so it moves the sink like
+ *     a binding written again, and a function declared there is not read as
+ *     an identity helper.
  *
  * Anything else ends the walk, and the rule keeps what it decided before. A
  * `'taint'` walk feeds checks that turn no report into a report, and keeps the
@@ -183,12 +190,62 @@ function evalReaches(variable: Variable): boolean {
   return namesEval(variable.scope);
 }
 
+/** Names only a CommonJS module has: a classic script that reads one is taken for a module. */
+const COMMONJS_NAMES: readonly string[] = ['require', 'module', 'exports'];
+
+const COMMONJS_SCOPES = new WeakMap<Scope, boolean>();
+
+/** True when code in the global scope reads `require`, `module` or `exports`, as a CommonJS module does. */
+function readsCommonJsNames(globalScope: Scope): boolean {
+  const known = COMMONJS_SCOPES.get(globalScope);
+  if (known !== undefined) {
+    return known;
+  }
+  const found = COMMONJS_NAMES.some(
+    (name) =>
+      globalScope.through.some((reference) => reference.identifier.name === name) ||
+      (globalScope.set.get(name)?.references.length ?? 0) > 0,
+  );
+  COMMONJS_SCOPES.set(globalScope, found);
+  return found;
+}
+
+/**
+ * True when the file declares the binding at the top level of a classic
+ * script: it lives in the global scope that every other classic script on
+ * the page shares, so code this file cannot see may write it (unless it is a
+ * `const`) or change what it holds (`cfg.cmd = x`). A module's top level is
+ * a scope of its own, and so is a CommonJS file's, which a parser may still
+ * read as a script: a file that reads `require`, `module` or `exports` is
+ * taken for one.
+ */
+export function isScriptGlobal(variable: Variable): boolean {
+  return variable.scope.type === 'global' && variable.defs.length > 0 && !readsCommonJsNames(variable.scope);
+}
+
+/** True when code outside the file can reach the binding: exported from a module, or a classic script's global. */
+export function isReachableElsewhere(variable: Variable): boolean {
+  return isExported(variable) || isScriptGlobal(variable);
+}
+
+/** True when the binding is declared once as a `const`, which nothing can assign. */
+function isConstBinding(variable: Variable): boolean {
+  const def = variable.defs[0];
+  return variable.defs.length === 1 && def?.type === 'Variable' && def.parent.kind === 'const';
+}
+
 /**
  * True when a binding may hold another value later than where it was read:
- * written after its declaration, declared twice, or in reach of an `eval`.
+ * written after its declaration, declared twice, in reach of an `eval`, or a
+ * classic script's global that is not a `const` (see `isScriptGlobal`).
  */
 function mayChange(variable: Variable): boolean {
-  return variable.defs.length !== 1 || !neverReassigned(variable) || evalReaches(variable);
+  return (
+    variable.defs.length !== 1 ||
+    !neverReassigned(variable) ||
+    evalReaches(variable) ||
+    (isScriptGlobal(variable) && !isConstBinding(variable))
+  );
 }
 
 /**
@@ -335,8 +392,11 @@ function isContainer(node: TSESTree.Node): node is ContainerLiteral {
 /** Keys that change what an object is (`__proto__`) or reach code through it (`constructor`, `prototype`). */
 const SPECIAL_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 
-/** Keys a coercion calls with `this` set to the object: `${o}`, `o + ''`, `+o`, `JSON.stringify(o)`. */
-const COERCION_KEYS: ReadonlySet<string> = new Set(['toString', 'valueOf', 'toJSON', 'toLocaleString']);
+/**
+ * Keys the language calls with `this` set to the object: a coercion (`${o}`,
+ * `o + ''`, `+o`, `JSON.stringify(o)`) and `await o`, which calls `o.then`.
+ */
+const COERCION_KEYS: ReadonlySet<string> = new Set(['toString', 'valueOf', 'toJSON', 'toLocaleString', 'then']);
 
 /** True for a literal that is a primitive: a string, number, boolean, null or bigint (not a regex). */
 function isPrimitiveLiteral(node: TSESTree.Node): boolean {
@@ -370,7 +430,7 @@ function namesFunction(node: TSESTree.Identifier, sourceCode: SourceCode): boole
  *   - object properties with fixed keys, none of them `__proto__`,
  *     `constructor` or `prototype`, and no method, getter or setter;
  *   - under a key a coercion calls (`toString`, `valueOf`, `toJSON`,
- *     `toLocaleString`), only a primitive literal;
+ *     `toLocaleString`) or `await` calls (`then`), only a primitive literal;
  *   - array elements with no hole or spread;
  *   - leaves that are primitive literals, nested plain literals, or other
  *     expressions that are not a function, a class, or a name bound to one.
@@ -444,6 +504,26 @@ function isTypeWrapperOf(parent: TSESTree.Node | undefined, child: TSESTree.Node
 }
 
 /**
+ * True for the value of a `dangerouslySetInnerHTML` attribute on a plain
+ * element (`<div dangerouslySetInnerHTML={x} />`): a lower-case name with no
+ * namespace, member or dash, which the renderer handles itself. A custom
+ * element (`<x-card>`) may be handed the object as a property.
+ */
+function isElementMarkupProp(container: TSESTree.JSXExpressionContainer): boolean {
+  const attribute = container.parent;
+  if (
+    attribute.type !== AST_NODE_TYPES.JSXAttribute ||
+    attribute.value !== container ||
+    attribute.name.type !== AST_NODE_TYPES.JSXIdentifier ||
+    attribute.name.name !== 'dangerouslySetInnerHTML'
+  ) {
+    return false;
+  }
+  const element = attribute.parent;
+  return element.name.type === AST_NODE_TYPES.JSXIdentifier && /^[a-z][a-z0-9]*$/u.test(element.name.name);
+}
+
+/**
  * True when `node`, a read of a literal or of an entry in it, sits in a place
  * that only reads it. `container` says whether the value read is itself an
  * object or array (or not known to be a plain value): such a value may only
@@ -497,6 +577,13 @@ function readOnlyUse(
       return parent.test === current;
     case AST_NODE_TYPES.ConditionalExpression:
       return parent.test === current || !container;
+    case AST_NODE_TYPES.JSXExpressionContainer:
+      // `<div dangerouslySetInnerHTML={markup} />`: the renderer only reads
+      // `markup.__html`. A component (`<Card ... />`) gets the object itself.
+      if (isElementMarkupProp(parent)) {
+        return true;
+      }
+      break;
     case AST_NODE_TYPES.VariableDeclarator: {
       if (parent.init !== current) {
         return false;
@@ -616,7 +703,7 @@ function patternReadsOnly(
  * `x[0]`, `x.a.b`) or a copy, each in a read-only place (`readOnlyUse`).
  */
 function referencesReadOnly(variable: Variable, literal: ContainerLiteral, sourceCode: SourceCode, depth: number): boolean {
-  if (isExported(variable) || evalReaches(variable) || !isPlainData(literal, sourceCode)) {
+  if (isReachableElsewhere(variable) || evalReaches(variable) || !isPlainData(literal, sourceCode)) {
     return false;
   }
   return variable.references.every((reference) => {
@@ -712,7 +799,7 @@ export function objectLiteralOf(
       if (
         variable === null ||
         isExported(variable) ||
-        (mode === 'proof' && evalReaches(variable)) ||
+        (mode === 'proof' && (evalReaches(variable) || isScriptGlobal(variable))) ||
         variable.references.filter((reference) => reference.isRead()).length !== 1
       ) {
         return null;
@@ -1100,13 +1187,23 @@ function writeDominates(assignment: TSESTree.AssignmentExpression, read: TSESTre
 }
 
 /**
- * The binding an expression reads its value from: `u` for `u`, `u.pathname`
- * or `u!`. Null for anything else.
+ * The binding an expression reads its value from: `u` for `u`, `u.pathname`,
+ * `u!` or `await u`. Null for anything else.
  */
 function rootVariable(node: TSESTree.Node, sourceCode: SourceCode): Variable | null {
   let current = peelTypeWrappers(node);
-  while (current.type === AST_NODE_TYPES.MemberExpression || current.type === AST_NODE_TYPES.ChainExpression) {
-    current = peelTypeWrappers(current.type === AST_NODE_TYPES.MemberExpression ? current.object : current.expression);
+  while (
+    current.type === AST_NODE_TYPES.MemberExpression ||
+    current.type === AST_NODE_TYPES.ChainExpression ||
+    current.type === AST_NODE_TYPES.AwaitExpression
+  ) {
+    current = peelTypeWrappers(
+      current.type === AST_NODE_TYPES.MemberExpression
+        ? current.object
+        : current.type === AST_NODE_TYPES.AwaitExpression
+          ? current.argument
+          : current.expression,
+    );
   }
   return current.type === AST_NODE_TYPES.Identifier ? variableOf(current, sourceCode) : null;
 }
@@ -1155,8 +1252,11 @@ function moveBack(
   }
   switch (node.type) {
     case AST_NODE_TYPES.AwaitExpression: {
+      // `await x` gives `x` exactly as `await Promise.resolve(x)` does: both
+      // adopt a thenable `x` the same way, so they are read alike. A binding
+      // `x` written later moves the sink here (see `flowStep`).
       const value = promiseResolveArgument(node.argument, sourceCode);
-      return value === null ? null : { node: value, sink };
+      return { node: value ?? node.argument, sink };
     }
     case AST_NODE_TYPES.CallExpression: {
       // `Promise.resolve(x)` read through an `await` a caller already peeled.
@@ -1165,6 +1265,12 @@ function moveBack(
         if (awaited !== null) {
           return { node: awaited, sink };
         }
+      }
+      // A classic script's global function can be replaced by another script.
+      const callee = peelTypeWrappers(node.callee);
+      const named = callee.type === AST_NODE_TYPES.Identifier ? variableOf(callee, sourceCode) : null;
+      if (mode === 'proof' && named !== null && isScriptGlobal(named) && !isConstBinding(named)) {
+        return null;
       }
       const fn = localFunction(node.callee, sourceCode);
       const index = fn === null ? -1 : identityParameter(fn, sourceCode);
@@ -1191,8 +1297,9 @@ function moveBack(
           ? null
           : { node: init, sink };
       }
-      // An `eval` in reach may write the binding where no reference shows it.
-      if (mode === 'proof' && evalReaches(variable)) {
+      // An `eval` in reach, or another classic script, may write the binding
+      // where no reference shows it.
+      if (mode === 'proof' && (evalReaches(variable) || (isScriptGlobal(variable) && !isConstBinding(variable)))) {
         return null;
       }
       const destructured = destructuredValue(variable, sourceCode, mode);

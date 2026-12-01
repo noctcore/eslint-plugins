@@ -175,7 +175,7 @@ export function GET(request: Request) {
   `String(next).startsWith('/')` with a bare `next.includes(...)` lets an array through.
 - A value read from an in-file table of literal destinations: `TABLE[key]`, `TABLE.key` or
   `MAP.get(key)` on a `const` object or `new Map([...])` whose values are all literals, never
-  exported or changed (also with a literal fallback, `TABLE[key] ?? '/'`).
+  exported, declared at the top level of a classic script, or changed (also with a literal fallback, `TABLE[key] ?? '/'`).
 - A value checked against a literal allowlist (`if (!TARGETS.has(to)) return`, with `TARGETS` an
   in-file `new Set([...])` or array of literals that never changes), alone or followed by text that
   starts a query or a fragment (`${to}?from=login`).
@@ -200,7 +200,8 @@ travel the same way:
 - the checked value is a `const` alias of the target (`const relay = next;
   if (!LOCAL.test(relay)) return;`), the target passed through a local function that returns its
   parameter unchanged (`LOCAL.test(forward(next))`), an entry of a `const` object or array literal
-  that is only read (`{ value: next }.value`, `[next][0]`), a `const` destructuring of such a
+  that is only read and is neither exported nor declared at the top level of a classic script
+  (`{ value: next }.value`, `[next][0]`), a `const` destructuring of such a
   literal, or the one element an inline callback receives (`[next].forEach((relay) => ...)`). This
   counts only when no binding on the way is assigned after its declaration and the target is
   not a `var`; a binding that is assigned later (`let relay; relay = next;`, a reassigned

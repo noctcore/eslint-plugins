@@ -5,7 +5,7 @@
  */
 import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
-import { holdsAlongFlow, isExported } from './value-flow';
+import { holdsAlongFlow, isReachableElsewhere } from './value-flow';
 
 type SourceCode = Readonly<TSESLint.SourceCode>;
 
@@ -170,7 +170,7 @@ export function objectLiteralOf(
     def.parent.kind !== 'const' ||
     def.node.id.type !== AST_NODE_TYPES.Identifier ||
     init?.type !== AST_NODE_TYPES.ObjectExpression ||
-    isExported(variable) ||
+    isReachableElsewhere(variable) ||
     !variable.references.every((reference) => onlyReads(reference, readsOptions))
   ) {
     return undefined;
