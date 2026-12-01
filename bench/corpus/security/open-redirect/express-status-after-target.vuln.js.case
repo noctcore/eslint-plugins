@@ -1,0 +1,14 @@
+// @bench category=open-redirect cwe=CWE-601 framework=express pair=express-status-after-target title="form handler redirects to the returnTo field with the status written after it"
+const express = require('express');
+const { saveProfile } = require('./profiles');
+
+const app = express();
+app.use(express.urlencoded({ extended: false }));
+
+app.post('/profile', async (req, res) => {
+  await saveProfile(req.session.userId, req.body);
+  res.set('Cache-Control', 'no-store');
+  res.redirect(req.body.returnTo || '/profile', 303); // expect: security/no-user-controlled-redirect
+});
+
+app.listen(3000);

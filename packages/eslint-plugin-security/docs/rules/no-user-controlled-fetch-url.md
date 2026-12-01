@@ -184,9 +184,23 @@ undici's `new Client(origin)` and `new Pool(origin)` (imported from `undici`) by
   (`HOSTS.includes(new URL(url).hostname)`), or on a parsed `const u = new URL(...)` that the call
   then receives as `u`, `u.href` or `u.toString()`, as long as nothing changes `u` after the check
   (`u.host = other`, `Object.assign(u, ...)`, `Reflect.set(u, ...)`, a write through an alias, or
-  handing `u` to a helper cancels it; handing it to the request call itself does not). The list can
+  handing `u` to a helper cancels it; handing it to the request call itself does not). A change
+  after the URL's text was read into a binding cancels it too (`const h = u.href; u.host = other;`
+  then the check: `h` is the text from before the change). The text may also be read by
+  destructuring (`const { href } = u; fetch(href)`, a fixed key with no default value), and a
+  `const` destructuring that only binds string fields of a `new URL(...)` object (`href`, `origin`,
+  `protocol`, `username`, `password`, `host`, `hostname`, `port`, `pathname`, `search`, `hash`) is
+  not a change to it. The list can
   be a `const` string (`u.origin === APP_ORIGIN`). See Limits below: a `hostname` check leaves
   the port open, and redirects are followed.
+- The allowlist check may be made on a value that holds the checked binding through exact moves
+  (a `const` alias, a local function that returns its parameter unchanged, an entry of a `const`
+  object or array literal that is only read, the one element an inline callback receives), when no
+  binding on the way is assigned after its declaration and the checked binding is not a `var`:
+  `const relay = host; if (!HOSTS.has(relay)) return;`. The result of the check may pass through
+  such a function inside the test (`if (!forward(ok)) return;`) or reach the request inside a
+  callback run where it is passed (`[ok].forEach((relay) => { if (!relay) return; fetch(u); })`,
+  one parameter, not `async`), for a URL that is never written or changed after its declaration.
 
 ```ts good
 // only two hosts get past the check
@@ -235,6 +249,21 @@ export function probe(input: string) {
   `got`'s and `ky`'s `prefixUrl`, undici's `dispatcher`, and instances made with `got.extend`,
   `ky.create` or `ky.extend`. undici's `Client` and `Pool` are checked (see above); `BalancedPool`
   and an `Agent`'s `connect` option are not.
+- **Checks the rule does not read.** The request after them is still reported:
+  - a check made by a function, whether imported or local: `assertValidRegion(region)` before
+    `` fetch(`https://oidc.${region}.example.com/token`) ``, `validateServerUrl(url)`,
+    `if (isBlockedUrl(url)) return`. A name is never taken as proof, and a function in another
+    module cannot be read;
+  - a blocklist: private address ranges refused by pattern, a DNS lookup that rejects internal
+    addresses, or a request client that does either. The rule proves a fixed origin, and a
+    blocklist leaves the origin open by design. Keep such a request in one wrapper and disable
+    the rule on that line with the reason;
+  - a host label inside a template that a regex confined in the same file
+    (`if (!/^[a-z]{2}-[a-z]+-\d$/.test(region)) throw ...`): only a whole host or origin checked
+    through `new URL(...)` counts;
+  - a client the rule does not know: a request function injected through a constructor
+    (`this.request = request ?? require('some-client')`) is not tied to a client library, so
+    `this.request(url)` is not read until you list it in `fetchCallees` (`'this.request'`).
 - The rule does not judge the host itself: a fixed `http://127.0.0.1/` or a pin that lists
   `localhost` is the author's choice. A pin compares the host as the URL parser normalizes it, so
   decimal, octal, hex and IPv6 spellings of an internal address never equal a listed domain name.

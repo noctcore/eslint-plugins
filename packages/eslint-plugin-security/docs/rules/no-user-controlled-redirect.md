@@ -149,7 +149,13 @@ export function GET(request: Request) {
   `String(url)` are followed. The host can also be checked inline:
   `if (!HOSTS.includes(new URL(url).hostname)) return;`. A change to the URL object after the check
   (`u.host = x`, `Object.assign(u, ...)`, `Reflect.set(u, ...)`, a write through an alias, or
-  handing `u` to a function) cancels it.
+  handing `u` to a function) cancels it, and so does a change after its text was read into a
+  binding (`const h = u.href; u.host = x;` then the check: `h` is the text from before the
+  change). The text of a checked URL object may also be read by destructuring:
+  `const { href } = u; res.redirect(href)`, with a fixed key and no default value. A `const`
+  destructuring that only binds string fields of a `new URL(...)` object (`href`, `origin`,
+  `protocol`, `username`, `password`, `host`, `hostname`, `port`, `pathname`, `search`, `hash`) is
+  not a change to it; one that takes `searchParams`, a rest element or a default value is.
 - A `hostname` or `host` check counts only for a `Location` header a receiver in `responseObjects`
   writes (`res.redirect`, `res.set(...)`, `reply.redirect` and the rest). Browsers refuse to follow
   such a header to a scheme other than http(s). Any other sink (`redirect()`,
@@ -178,13 +184,81 @@ export function GET(request: Request) {
   so `//` or `/\` after it only changes the path.
 - The path of a URL object compared to a literal origin, with `//` paths refused, and not changed
   after the check: `u.origin === ORIGIN && !u.pathname.startsWith('//')`, then `u.pathname`
-  (optionally `+ u.search` / `+ u.hash`). A URL object built with `new URL(...)` in every
+  (optionally `+ u.search` / `+ u.hash`). The parts may be names bound by
+  `const { pathname, search } = u`. The URL must not change after the parts were read either:
+  `const p = u.pathname; u.pathname = '/';` then the check leaves `p` unchecked. A URL object built with `new URL(...)` in every
   assignment (`try { u = new URL(x, base) } catch { u = new URL(FALLBACK) }`) can also be
   host-pinned through `u.hostname`.
 
 Checks are read where the value is used: a check in `ok ? target : '/'` counts for `target`, a
 `const` boolean (`const ok = LOCAL.test(next)`) stands for its test, and a `const` holding the target
-(`const target = ok ? next : '/'`) is followed, each branch on its own. A local-path regex may use a
+(`const target = ok ? next : '/'`) is followed, each branch on its own.
+
+A check may be made on a value that holds the target through exact moves, and its result may
+travel the same way:
+
+- the checked value is a `const` alias of the target (`const relay = next;
+  if (!LOCAL.test(relay)) return;`), the target passed through a local function that returns its
+  parameter unchanged (`LOCAL.test(forward(next))`), an entry of a `const` object or array literal
+  that is only read (`{ value: next }.value`, `[next][0]`), a `const` destructuring of such a
+  literal, or the one element an inline callback receives (`[next].forEach((relay) => ...)`). This
+  counts only when no binding on the way is assigned after its declaration and the target is
+  not a `var`; a binding that is assigned later (`let relay; relay = next;`, a reassigned
+  parameter), a helper that returns another parameter or changes the value, a holder that is
+  written, a key computed at run time and a destructuring default all keep the report;
+- the result of the check passes through such a function inside the test (`forward(ok) ? next :
+  '/'`), or reaches the redirect inside a callback run where it is passed, for a target that is
+  never written after its declaration (`[ok].forEach((relay) => { res.redirect(relay ? next :
+  '/'); })`, with one parameter, not `async`).
+
+```ts good
+const LOCAL = /^\/(?![\/\\])[\x21-\x7e]*$/;
+
+function forward(value) {
+  return value;
+}
+
+export function back(req, res) {
+  const next = String(req.query.next);
+  const relay = next;
+  if (!LOCAL.test(relay)) return res.redirect('/');
+  res.redirect(next);
+}
+
+export function jump(req, res) {
+  const next = String(req.query.next);
+  const ok = LOCAL.test(next);
+  res.setHeader('Location', forward(ok) ? next : '/');
+  res.statusCode = 302;
+  res.end();
+}
+```
+
+```ts bad reports=2
+const LOCAL = /^\/(?![\/\\])[\x21-\x7e]*$/;
+
+// the check ran on what `next` held before it was written again
+export function back(req, res) {
+  let next = String(req.query.next);
+  const relay = next;
+  next = String(req.query.other);
+  if (!LOCAL.test(relay)) return res.redirect('/');
+  res.redirect(next);
+}
+
+// `pick` returns its second parameter, so the check is on the literal
+function pick(first, second) {
+  return second;
+}
+
+export function jump(req, res) {
+  const next = String(req.query.next);
+  if (!LOCAL.test(pick(next, '/home'))) return res.redirect('/');
+  res.redirect(next);
+}
+```
+
+A local-path regex may use a
 lookahead for the second character (`^\/(?![\/\\])[\x21-\x7e]*$`); the characters after it must
 then be a plain class that admits no tab or line break unless the lookahead refuses them.
 
@@ -269,7 +343,7 @@ throw redirect({ href: search.next });
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `redirectCallees` | `CalleeSpec[]` | see below | Call shapes that redirect. Setting this replaces the defaults. |
+| `redirectCallees` | `CalleeSpec[]` | see below | Call shapes that redirect. Setting this replaces the defaults. A callee on a receiver in `responseObjects`, called with no argument, is also read as a redirect builder (`response.redirect().toPath(url)`). |
 | `responseObjects` | `string[]` | `['res', 'response', 'reply']` | Receivers whose header writes (`set`, `header`, `headers`, `setHeader`, `append`, `appendHeader`, `setHeaders`, `writeHead`) are checked for a `Location` header. A `hostname` / `host` check counts only for these receivers; other sinks need an `origin` check. Setting this replaces the defaults. |
 | `trustedOrigins` | `string[]` | `[]` | Expressions (source text) that are a fixed-origin URL. `name()` matches any call to `name`. |
 | `sanitizers` | `string[]` | `[]` | Functions whose result is a safe same-origin path. |
@@ -287,13 +361,34 @@ Default `redirectCallees`:
 | `redirect(url)` (Next.js, Remix, React Router), `redirect(status, url)` (SvelteKit) | 0, or 1 after a number literal or for an `@sveltejs/kit` import with a second argument that is not a number literal |
 | `NextResponse.redirect(url)` | 0 |
 | `reply.redirect(url)` (Fastify v5) | 0 |
-| `res.redirect([status,] url)` (Express) | last |
-| `response.redirect([status,] url)` (Express) | last |
+| `res.redirect([status,] url)` (Express) | last, or 0 when the last argument is a number or boolean literal and the first is not a number literal |
+| `response.redirect([status,] url)` (Express), `response.redirect(url, forwardQuery, status)` (AdonisJS) | last, or 0 as above |
+| `response.redirect().toPath(url)` (AdonisJS), also after `.status(...)`, `.withQs(...)` and `.clearQs()` | 0 of `toPath` |
 | `res.location(url)` (Express) | 0 |
 | `response.location(url)` (Express) | 0 |
 | `Response.redirect(url[, status])` (Fetch API) | 0 |
 
-`'last'` covers both Express forms: `res.redirect(url)` and `res.redirect(302, url)`.
+`'last'` covers both Express forms: `res.redirect(url)` and `res.redirect(302, url)`. A callee read
+by its last argument reads the first one instead when the last is a number or boolean literal and
+the first is not a number literal: `res.redirect(url, 302)` (the older Express order) and
+`response.redirect(url, true, 301)` name the target first. This holds for a configured callee with
+`urlArgument: 'last'` too.
+
+The redirect builder is read on a response object only: `X.redirect()` with no argument, where
+`X.redirect` is a redirect callee and `X` is in `responseObjects`, then `toPath(url)`. `back()` and
+`toRoute(...)` take no URL and are not read, and a `toPath` on anything else is not a sink.
+
+```ts bad reports=3
+export default class SessionController {
+  async store({ request, response }) {
+    // the builder
+    response.redirect().toPath(request.input('next'));
+    response.redirect().status(303).withQs().toPath(request.input('next'));
+    // the target first, then the flags
+    return response.redirect(request.input('next'), true, 301);
+  }
+}
+```
 
 ### `redirectCallees`
 
@@ -350,6 +445,29 @@ module, a receiver under another name (`const r = res`), a destructured method
   (a parameter, a helper's result) unless its name is in `responseObjects`, `r.headers` carried in an
   array or object before the call (`[r.headers][0].set(...)`), and the init of other static calls
   (`NextResponse.next({ headers })`, `NextResponse.rewrite(url, init)`).
+
+A redirect a framework performs inside its own response object is not a sink either: `this.redirect(url)`
+or `this.#response.location(url)` in a class or object that implements the response is read as any
+other method call, since a method name alone says nothing about the receiver. Koa's `ctx.redirect`
+and `ctx.set('Location', ...)` are read once `ctx` is configured (see `redirectCallees` above, and
+add `ctx` to `responseObjects`).
+
+Checks the rule does not read, so the redirect after them is still reported:
+
+- a check made by a function the rule cannot read as a check: one imported from another module
+  (`if (!isLoginRedirectAllowed(target)) throw ...`), or a local one that returns a boolean
+  (`isLocalPath(next) ? next : '/'`). A function that returns the validated value can be named in
+  `sanitizers`; a function that only answers yes or no cannot. A name is never taken as proof;
+- a value validated against data the file does not hold: redirect URIs registered in a database, a
+  comparison with the request's own origin or `Host` header (`refererUrl.origin === requestUrl.origin`),
+  a caller's fallback (`opts.fallback ?? '/'`);
+- a check on a method result of a holder entry (`holder.value.startsWith('/')`), a spread in the
+  test (`LOCAL.test(...[next])`), and a check whose result reaches the redirect inside an `async`
+  callback, a callback with more than one parameter, a callback passed by name, or `.then(...)` on
+  anything but `Promise.resolve(...)`, and a result read inside a callback without being handed to
+  it as its one parameter (`[1].forEach((v) => { if (!ok) return; ... })`);
+- inside a callback, a check on a `let` that is assigned after its declaration
+  (`let u; try { u = new URL(x) } catch { ... }`): bind the checked value to a `const` first.
 
 ## When not to use it
 

@@ -862,3 +862,111 @@ ruleTester.run('no-user-controlled-fetch-url: shadowed undefined replacer', noUs
     })),
   ],
 });
+
+/** A URL object whose host was checked against a set, then `body`. */
+const pinnedUrl = (body: string): string =>
+  `const HOSTS = new Set(['api.example.com']); function forward(v) { return v; } async function h(req) { const u = new URL(String(req.query.u)); if (u.protocol !== 'https:' || !HOSTS.has(u.hostname)) return; ${body} }`;
+
+/** A URL string whose host was read into `host`, then `body`. */
+const hostRead = (body: string): string =>
+  `const HOSTS = new Set(['api.example.com']); function forward(v) { return v; } function pick(a, b) { return b; } async function h(req) { const target = String(req.query.u); const host = new URL(target).hostname; ${body} }`;
+
+ruleTester.run('no-user-controlled-fetch-url: host checks through destructuring, carriers and callbacks', noUserControlledFetchUrlRule, {
+  valid: [
+    { code: pinnedUrl(`const { href } = u; await fetch(href);`), filename: TS },
+    { code: pinnedUrl(`const { href: target } = u; await axios.get(target);`), filename: TS },
+    { code: pinnedUrl(`const { protocol, port } = u; await fetch(u);`), filename: TS },
+    { code: hostRead(`const relay = host; if (!HOSTS.has(relay)) return; await fetch(target);`), filename: TS },
+    { code: hostRead(`if (!HOSTS.has(forward(host))) return; await fetch(target);`), filename: TS },
+    { code: hostRead(`const ok = HOSTS.has(host); if (!forward(ok)) return; await fetch(target);`), filename: TS },
+    { code: hostRead(`const ok = HOSTS.has(host); [ok].forEach((relay) => { if (!relay) return; fetch(target); });`), filename: TS },
+  ],
+  invalid: [
+    { code: pinnedUrl(`const { href = String(req.query.other) } = u; await fetch(href);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`const { href } = new URL(String(req.query.other)); await fetch(href);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`const other = new URL(String(req.query.other)); const { href } = other; await fetch(href);`), filename: TS, errors: [error] },
+    {
+      code: `const HOSTS = new Set(['api.example.com']); async function h(req) { const u = new URL(String(req.query.u)); const { href } = u; u.hostname = 'api.example.com'; if (!HOSTS.has(u.hostname)) return; await fetch(href); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `const HOSTS = new Set(['api.example.com']); async function h(req) { const u = new URL(String(req.query.u)); const text = u.href; u.hostname = 'api.example.com'; if (!HOSTS.has(u.hostname)) return; await fetch(text); }`,
+      filename: TS,
+      errors: [error],
+    },
+    { code: pinnedUrl(`const { searchParams } = u; searchParams.set('q', '1'); await fetch(u);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`const { href, ...rest } = u; await fetch(u);`), filename: TS, errors: [error] },
+    // The check is on another value, or its result is handed on by a helper that returns something else.
+    { code: hostRead(`const relay = String(req.query.other); if (!HOSTS.has(relay)) return; await fetch(target);`), filename: TS, errors: [error] },
+    { code: hostRead(`if (!HOSTS.has(pick(host, 'api.example.com'))) return; await fetch(target);`), filename: TS, errors: [error] },
+    { code: hostRead(`const ok = HOSTS.has(host); if (!pick(ok, true)) return; await fetch(target);`), filename: TS, errors: [error] },
+    { code: hostRead(`const ok = HOSTS.has(host); [ok].forEach((relay, i) => { if (!relay) return; fetch(target); });`), filename: TS, errors: [error] },
+    {
+      code: `const HOSTS = new Set(['api.example.com']); async function h(req) { let target = String(req.query.u); const host = new URL(target).hostname; const ok = HOSTS.has(host); target = String(req.query.other); [ok].forEach((relay) => { if (!relay) return; fetch(target); }); }`,
+      filename: TS,
+      errors: [error],
+    },
+    // The result is read inside a callback without being handed in as its one parameter.
+    {
+      code: `const HOSTS = ['api.example.com']; export async function h(req) { const url = String(req.query.u); const ok = HOSTS.includes(new URL(url).hostname); [1].forEach(async (v, i) => { await 0; if (!ok) return; await fetch(url); }); }`,
+      filename: TS,
+      errors: [error],
+    },
+    { code: hostRead(`const ok = HOSTS.has(host); [1].forEach((v) => { if (!ok) return; fetch(target); });`), filename: TS, errors: [error] },
+  ],
+});
+
+ruleTester.run('no-user-controlled-fetch-url: a client the rule does not know', noUserControlledFetchUrlRule, {
+  valid: [
+    // A request function injected through a constructor is not tied to a client library.
+    {
+      code: `class WebhookTrigger { constructor({ request }) { this.request = request ?? require('some-request-client'); } async trigger(webhook) { const url = webhook.get('target_url'); await this.request(url, { body: '{}' }); } }`,
+      filename: 'trigger.js',
+    },
+  ],
+  invalid: [
+    // The same call is read once the client is listed.
+    {
+      code: `class WebhookTrigger { constructor({ request }) { this.request = request ?? require('some-request-client'); } async trigger(webhook) { const url = webhook.get('target_url'); await this.request(url, { body: '{}' }); } }`,
+      filename: 'trigger.js',
+      options: [{ fetchCallees: ['this.request'] }],
+      errors: [error],
+    },
+  ],
+});
+
+ruleTester.run('no-user-controlled-fetch-url: checks the rule cannot read keep the report', noUserControlledFetchUrlRule, {
+  valid: [
+    // What the rule does read: the parsed URL's host against an allowlist in the file.
+    {
+      code: `const ENDPOINTS = new Set(['query.example.org']); export async function querySparqlEndpoint(endpointUrl, query) { const url = new URL(endpointUrl); if (url.protocol !== 'https:' || !ENDPOINTS.has(url.hostname)) { throw new Error('endpoint not allowed'); } return fetch(url, { method: 'POST', body: query }); }`,
+      filename: TS,
+    },
+  ],
+  invalid: [
+    // A check made by another module's function.
+    {
+      code: "import { assertValidAwsRegion } from '../constants/oauth.js'; export async function registerClient(region = 'us-east-1') { assertValidAwsRegion(region); const endpoint = `https://oidc.${region}.amazonaws.com/client/register`; return fetch(endpoint, { method: 'POST' }); }",
+      filename: TS,
+      errors: [error],
+    },
+    // A host label confined by a regex in the same file.
+    {
+      code: "const REGION = /^[a-z]{2}-[a-z]+-\\d{1,2}$/; export async function registerClient(region) { if (!REGION.test(region)) throw new Error('Invalid region'); return fetch(`https://oidc.${region}.amazonaws.com/client/register`); }",
+      filename: TS,
+      errors: [error],
+    },
+    // A blocklist of private addresses and a DNS guard leave the origin open.
+    {
+      code: `import { validateServerUrl, assertHostnameResolvesSafe } from '../utils/http.js'; export async function querySparqlEndpoint(endpointUrl, query) { validateServerUrl(endpointUrl); const url = new URL(endpointUrl); if (url.protocol !== 'https:') { throw new Error('Only HTTPS endpoints are allowed'); } await assertHostnameResolvesSafe(url.hostname); return fetch(endpointUrl, { method: 'POST', body: query }); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `function isBlockedUrl(url) { const host = new URL(url).hostname; return host === 'localhost' || /^(10|127)\\./.test(host); } export async function fetchWithRedirectValidation(initialUrl) { let url = initialUrl; for (let hop = 0; hop <= 3; hop++) { if (isBlockedUrl(url)) return null; const res = await fetch(url, { redirect: 'manual' }); if (res.status >= 300 && res.status < 400) { const loc = res.headers.get('location'); if (!loc) return null; url = new URL(loc, url).toString(); continue; } return res; } return null; }`,
+      filename: TS,
+      errors: [error],
+    },
+  ],
+});

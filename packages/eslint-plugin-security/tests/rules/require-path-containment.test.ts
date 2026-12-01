@@ -2134,3 +2134,68 @@ ruleTester.run('require-path-containment (inline joins in helper calls, global o
     },
   ],
 });
+
+/** A handler that reads `name` from the route, runs `guard`, then reads the file. */
+const named = (guard: string): string =>
+  `import fs from 'node:fs'; import path from 'node:path'; const FILES = ['a.txt', 'b.txt']; const WORD = /^[a-z]+$/; function forward(v) { return v; } function pick(a, b) { return b; } function h(req, res) { const name = String(req.params.name); ${guard} res.send(fs.readFileSync(path.join('/srv/data', name))); }`;
+
+ruleTester.run('require-path-containment (a check on a value that holds the checked binding)', requirePathContainmentRule, {
+  valid: [
+    { code: named(`const relay = name; if (!FILES.includes(relay)) return;`), filename: TS },
+    { code: named(`if (!FILES.includes(forward(name))) return;`), filename: TS },
+    { code: named(`const ok = FILES.includes(name); if (!forward(ok)) return;`), filename: TS },
+  ],
+  invalid: [
+    { code: named(`const relay = String(req.params.other); if (!FILES.includes(relay)) return;`), filename: TS, errors: FS },
+    { code: named(`if (!FILES.includes(pick(name, 'a.txt'))) return;`), filename: TS, errors: FS },
+    { code: named(`const ok = FILES.includes(name); if (!pick(ok, true)) return;`), filename: TS, errors: FS },
+    {
+      code: `import fs from 'node:fs'; import path from 'node:path'; const WORD = /^[a-z]+$/; function h(req, res) { const relay = name; var name = String(req.params.name); if (!WORD.test(relay)) return; res.send(fs.readFileSync(path.join('/srv/data', name))); }`,
+      filename: TS,
+      errors: FS,
+    },
+    // The result is read inside a callback without being handed in as its one parameter.
+    {
+      code: `import fs from 'node:fs'; import path from 'node:path'; const FILES = ['a.txt', 'b.txt']; function h(req, res) { const name = String(req.params.name); const ok = FILES.includes(name); [1].forEach(async (v, i) => { await 0; if (!ok) return; res.send(fs.readFileSync(path.join('/srv/data', name))); }); }`,
+      filename: TS,
+      errors: FS,
+    },
+  ],
+});
+
+ruleTester.run('require-path-containment (checks the rule cannot read keep the report)', requirePathContainmentRule, {
+  valid: [
+    // The test where the path is used is read.
+    {
+      code: `import fs from 'node:fs'; import path from 'node:path'; const ROOT = path.resolve('data'); export function read(req, res) { const full = path.resolve(ROOT, req.params.name); if (!full.startsWith(ROOT + path.sep)) throw new Error('outside'); res.send(fs.readFileSync(full)); }`,
+      filename: TS,
+    },
+    // The function whose call reaches the fs call, named as a sanitizer.
+    {
+      code: `import fs from 'node:fs'; import path from 'node:path'; const ROOT = path.resolve('data'); function resolveWithin(root, ...segments) { const resolvedRoot = path.resolve(root); const resolved = path.resolve(resolvedRoot, ...segments); if (!resolved.startsWith(resolvedRoot + path.sep)) throw new Error('outside'); return resolved; } export function read(req, res) { res.send(fs.readFileSync(resolveWithin(ROOT, req.params.name))); }`,
+      filename: TS,
+      options: [{ sanitizers: ['resolveWithin'] }],
+    },
+  ],
+  invalid: [
+    // A helper that resolves, checks containment and returns the path.
+    {
+      code: `import fs from 'node:fs'; import path from 'node:path'; const ROOT = path.resolve('data'); function resolveWithin(root, ...segments) { const resolvedRoot = path.resolve(root); const resolved = path.resolve(resolvedRoot, ...segments); if (!resolved.startsWith(resolvedRoot + path.sep)) throw new Error('outside'); return resolved; } export function read(req, res) { res.send(fs.readFileSync(resolveWithin(ROOT, req.params.name))); }`,
+      filename: TS,
+      errors: FS,
+    },
+    // The same helper behind a second one: naming only the inner helper is not enough.
+    {
+      code: `import fs from 'node:fs'; import path from 'node:path'; const ROOT = path.resolve('data'); function resolveWithin(root, ...segments) { const resolvedRoot = path.resolve(root); const resolved = path.resolve(resolvedRoot, ...segments); if (!resolved.startsWith(resolvedRoot + path.sep)) throw new Error('outside'); return resolved; } function dirFor(req, appid) { return resolveWithin(path.join(ROOT, 'users'), req.params.user, appid); } export function list(req, res) { const dir = dirFor(req, req.params.appid); if (!fs.existsSync(dir)) { res.sendStatus(404); return; } res.json(fs.readdirSync(dir)); }`,
+      filename: TS,
+      options: [{ sanitizers: ['resolveWithin'] }],
+      errors: [...FS, ...FS],
+    },
+    // A sanitizer from another module, then a rewrite of its result.
+    {
+      code: `import fs from 'node:fs/promises'; import path from 'node:path'; import sanitizePathname from './sanitizePathname'; const ROOT = path.resolve('static'); const statFile = async (filename) => fs.stat(path.resolve(ROOT, filename)); export const minify = async (req, res) => { let filename = req.params.filename.join('/'); try { filename = sanitizePathname(filename); } catch { res.writeHead(404, {}); res.end(); return; } if (path.sep === '\\\\') filename = filename.replace(/\\\\/g, '/'); const stat = await statFile(filename); res.end(String(stat.size)); };`,
+      filename: TS,
+      errors: HELPER,
+    },
+  ],
+});

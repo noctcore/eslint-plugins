@@ -1295,3 +1295,484 @@ describe('no-user-controlled-redirect: runs of runtime pieces stay fast', () => 
     });
   }
 });
+
+/** Declarations shared by the cases below: a local-path regex, allowlists and small helpers. */
+const CARRY = raw`const LOCAL = /^\/(?![\/\\])[\x21-\x7e]*$/; const ALLOWED = ['/a', '/b']; const WORD = /^[a-z]+$/;
+function forward(v) { return v; }
+function pick(a, b) { return b; }
+function first(a, b) { return a; }
+function trim(v) { return v.trim(); }
+function rewrite(v) { v = '/ok'; return v; }
+function withDefault(v = '/ok') { return v; }
+let later = (v) => v; later = (v) => '/ok';
+`;
+
+/** A handler that reads `x` from the query and runs `body`. */
+const carried = (body: string): string => `${CARRY}function h(req, res) { const x = String(req.query.next); ${body} }`;
+
+/** A check on `read` that exits unless it passed, then a redirect to `x`. */
+const checkedOn = (decl: string, read: string): string =>
+  carried(`${decl} if (!LOCAL.test(${read})) return; res.redirect(x);`);
+
+ruleTester.run('no-user-controlled-redirect: a check on a value that holds the target', noUserControlledRedirectRule, {
+  valid: [
+    // The checked value is the target itself, moved exactly.
+    { code: checkedOn('const relay = x;', 'relay'), filename: TS },
+    { code: checkedOn('const r1 = x; const relay = r1;', 'relay'), filename: TS },
+    { code: checkedOn('', 'forward(x)'), filename: TS },
+    { code: checkedOn('', `pick('/a', x)`), filename: TS },
+    { code: checkedOn('const same = (v) => v;', 'same(x)'), filename: TS },
+    { code: checkedOn('const holder = { value: x };', 'holder.value'), filename: TS },
+    { code: checkedOn('const items = [x];', 'items[0]'), filename: TS },
+    { code: checkedOn('const { value: picked } = { value: x };', 'picked'), filename: TS },
+    { code: checkedOn('const [picked] = [x];', 'picked'), filename: TS },
+    { code: checkedOn('const relay = x as string;', 'relay!'), filename: TS },
+    { code: checkedOn('const relay = x;', 'String(relay)'), filename: TS },
+    // Every kind of check reads the carrier the same way.
+    { code: carried(`const relay = x; if (!ALLOWED.includes(relay)) return; res.redirect(x);`), filename: TS },
+    { code: carried(`const relay = x; if (relay !== '/a' && relay !== '/b') return; res.redirect(x);`), filename: TS },
+    { code: carried(`const relay = x; res.setHeader('Location', LOCAL.test(relay) ? x : '/');`), filename: TS },
+    { code: carried(`[x].forEach((relay) => { res.setHeader('Location', LOCAL.test(relay) ? x : '/'); });`), filename: TS },
+    {
+      code: carried(
+        raw`const relay = x; if (!relay.startsWith('/') || relay.startsWith('//') || relay.startsWith('/\\') || /[\t\n\r]/.test(relay)) return; res.redirect(x);`,
+      ),
+      filename: TS,
+    },
+    // A parameter that is never written is as fixed as a `const`.
+    { code: `${CARRY}function h(res, x) { const relay = x; if (!LOCAL.test(relay)) return; res.redirect(x); }`, filename: TS },
+    // A bare `startsWith` on the carrier throws unless the value is a string, so its bare `includes` counts.
+    {
+      code: `${CARRY}function h(req, res) { const x = req.query.next; const relay = x; if (!relay.startsWith('/') || relay.startsWith('//') || relay.startsWith('/\\\\') || relay.includes('\\t') || relay.includes('\\n') || relay.includes('\\r')) return; res.redirect(x); }`,
+      filename: TS,
+    },
+  ],
+  invalid: [
+    // The value was taken, then the target changed: the check is about the old value.
+    {
+      code: `${CARRY}function h(req, res) { let x = String(req.query.next); const relay = x; x = String(req.query.other); if (!LOCAL.test(relay)) return; res.redirect(x); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `${CARRY}function h(req, res, x) { const relay = x; x = String(req.query.other); if (!LOCAL.test(relay)) return; res.redirect(x); }`,
+      filename: TS,
+      errors: [error],
+    },
+    // A `var` read above its initializer is `undefined`, which a word regex accepts.
+    {
+      code: `${CARRY}function h(req, res) { const relay = x; var x = String(req.query.next); if (!WORD.test(relay)) return; res.redirect(x); }`,
+      filename: TS,
+      errors: [error],
+    },
+    // A helper that returns another parameter, changes the value, or may be another function.
+    { code: checkedOn('', `pick(x, '/a')`), filename: TS, errors: [error] },
+    { code: checkedOn('', `first('/a', x)`), filename: TS, errors: [error] },
+    { code: checkedOn('', 'trim(x)'), filename: TS, errors: [error] },
+    { code: checkedOn('', 'rewrite(x)'), filename: TS, errors: [error] },
+    { code: checkedOn('', 'withDefault(x)'), filename: TS, errors: [error] },
+    { code: checkedOn('', 'later(x)'), filename: TS, errors: [error] },
+    { code: checkedOn('', 'imported(x)'), filename: TS, errors: [error] },
+    // A cast peeled over a call or a member is another value.
+    { code: checkedOn('', '(x as any)()'), filename: TS, errors: [error] },
+    { code: checkedOn('', '(x as any).y'), filename: TS, errors: [error] },
+    // A holder that is written, read by a runtime key, or filled from elsewhere.
+    { code: checkedOn(`const holder = { value: x }; holder.value = '/a';`, 'holder.value'), filename: TS, errors: [error] },
+    { code: checkedOn(`const holder = { value: x }; Object.assign(holder, { value: '/a' });`, 'holder.value'), filename: TS, errors: [error] },
+    { code: checkedOn(`const holder = { value: x }; const k = String(req.query.k);`, 'holder[k]'), filename: TS, errors: [error] },
+    { code: checkedOn(`const holder = { value: '/a', other: x };`, 'holder.value'), filename: TS, errors: [error] },
+    { code: checkedOn(`let holder = { value: x }; holder = { value: '/a' };`, 'holder.value'), filename: TS, errors: [error] },
+    { code: checkedOn(`const holder = { __proto__: { value: '/a' }, value: x };`, 'holder.value'), filename: TS, errors: [error] },
+    { code: checkedOn(`const holder = { value: x, ...req.query };`, 'holder.value'), filename: TS, errors: [error] },
+    { code: checkedOn(`const holder = { box: { value: x } }; const b = holder.box; b.value = '/a';`, 'holder.box.value'), filename: TS, errors: [error] },
+    { code: checkedOn(`const items = [x]; items[0] = '/a';`, 'items[0]'), filename: TS, errors: [error] },
+    { code: checkedOn(`const items = [x]; items.unshift('/a');`, 'items[0]'), filename: TS, errors: [error] },
+    { code: checkedOn(`const items = ['/a', x];`, 'items[0]'), filename: TS, errors: [error] },
+    // A destructuring default, or another key.
+    { code: checkedOn(`const { missing: picked = '/a' } = { value: x };`, 'picked'), filename: TS, errors: [error] },
+    { code: checkedOn(`const { value: picked = '/a' } = { value: x };`, 'picked'), filename: TS, errors: [error] },
+    { code: checkedOn(`const { other: picked } = { value: x, other: '/a' };`, 'picked'), filename: TS, errors: [error] },
+    // A binding written again, a branch, or a value derived from the target.
+    { code: checkedOn(`let relay = x; relay = '/a';`, 'relay'), filename: TS, errors: [error] },
+    { code: checkedOn(`const relay = req.query.k ? x : '/a';`, 'relay'), filename: TS, errors: [error] },
+    { code: checkedOn(`const relay = x || '/a';`, 'relay'), filename: TS, errors: [error] },
+    { code: checkedOn(`const y = String(req.query.other); const relay = y;`, 'relay'), filename: TS, errors: [error] },
+    // A chain past the number of moves the rule follows is unknown.
+    {
+      code: checkedOn(
+        'const a1 = x; const a2 = a1; const a3 = a2; const a4 = a3; const a5 = a4; const a6 = a5; const a7 = a6; const a8 = a7; const a9 = a8; const a10 = a9;',
+        'a10',
+      ),
+      filename: TS,
+      errors: [error],
+    },
+    // A callback that receives another value, two values, a second parameter, or is passed by name.
+    {
+      code: carried(`const y = String(req.query.other); [y].forEach((relay) => { res.setHeader('Location', LOCAL.test(relay) ? x : '/'); });`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: carried(`const y = String(req.query.other); [y, x].forEach((relay) => { if (!LOCAL.test(relay)) return; res.redirect(x); });`),
+      filename: TS,
+      errors: [error],
+    },
+    { code: carried(`[x].forEach((relay, i) => { if (!LOCAL.test(relay)) return; res.redirect(x); });`), filename: TS, errors: [error] },
+    {
+      code: carried(`const cb = (relay) => { if (!LOCAL.test(relay)) return; res.redirect(x); }; [x].forEach(cb); [String(req.query.other)].forEach(cb);`),
+      filename: TS,
+      errors: [error],
+    },
+    // The checked array changes after the check, directly or through the carrier.
+    {
+      code: `${CARRY}function h(req, res) { const x = req.query.next; const relay = x; if (!LOCAL.test(relay)) return; relay.push('//evil.example'); res.redirect(x); }`,
+      filename: TS,
+      errors: [error],
+    },
+    // A bare `includes` on the carrier of a value that may be an array compares whole elements.
+    {
+      code: `${CARRY}function h(req, res) { const x = req.query.next; const relay = x; if (!String(x).startsWith('/') || String(x).startsWith('//') || String(x).startsWith('/\\\\') || relay.includes('\\t') || relay.includes('\\n') || relay.includes('\\r')) return; res.redirect(x); }`,
+      filename: TS,
+      errors: [error],
+    },
+    // A check in another function, in another `case`, or in a loop body before the redirect.
+    { code: carried(`const relay = x; function check() { if (!LOCAL.test(relay)) return; } check(); res.redirect(x);`), filename: TS, errors: [error] },
+    {
+      code: carried(`const relay = x; switch (req.query.k) { case 'a': if (!LOCAL.test(relay)) return; break; default: res.redirect(x); }`),
+      filename: TS,
+      errors: [error],
+    },
+    { code: carried(`const relay = x; for (const k of [1]) { if (!LOCAL.test(relay)) continue; } res.redirect(x);`), filename: TS, errors: [error] },
+    // A name or a type is not a check.
+    { code: carried(`if (!isSafeUrl(x)) return; res.redirect(x);`), filename: TS, errors: [error] },
+    { code: `${CARRY}function h(req, res) { const x: SafePath = req.query.next; res.redirect(x); }`, filename: TS, errors: [error] },
+  ],
+});
+
+/** A handler whose `ok` holds the result of a local-path check on `x`, then `body`. */
+const resultOf = (body: string): string => carried(`const ok = LOCAL.test(x); ${body}`);
+const locationIf = (test: string): string => `res.setHeader('Location', ${test} ? x : '/');`;
+
+ruleTester.run('no-user-controlled-redirect: a check result through a helper or a callback', noUserControlledRedirectRule, {
+  valid: [
+    { code: resultOf(locationIf('forward(ok)')), filename: TS },
+    { code: resultOf(`if (!forward(ok)) return; res.redirect(x);`), filename: TS },
+    { code: resultOf(locationIf('pick(false, ok)')), filename: TS },
+    { code: resultOf(`res.setHeader('Location', !forward(ok) ? '/' : x);`), filename: TS },
+    { code: resultOf(`[ok].forEach((relay) => { ${locationIf('relay')} });`), filename: TS },
+    { code: resultOf(`[ok].forEach((relay) => { if (!relay) return; res.redirect(x); });`), filename: TS },
+    { code: resultOf(`[ok].forEach(function (relay) { ${locationIf('relay')} });`), filename: TS },
+    { code: resultOf(`Promise.resolve(ok).then((relay) => { ${locationIf('relay')} });`), filename: TS },
+  ],
+  invalid: [
+    // The helper hands on something other than the result.
+    { code: resultOf(locationIf('pick(ok, true)')), filename: TS, errors: [error] },
+    { code: resultOf(locationIf('first(true, ok)')), filename: TS, errors: [error] },
+    { code: resultOf(locationIf('trim(ok)')), filename: TS, errors: [error] },
+    { code: resultOf(locationIf('later(ok)')), filename: TS, errors: [error] },
+    { code: resultOf(locationIf('withDefault(ok)')), filename: TS, errors: [error] },
+    { code: resultOf(locationIf('imported(ok)')), filename: TS, errors: [error] },
+    { code: resultOf(locationIf('(ok, true)')), filename: TS, errors: [error] },
+    { code: resultOf(locationIf('!forward(ok)')), filename: TS, errors: [error] },
+    // The result is about another value.
+    {
+      code: carried(`const y = String(req.query.other); const ok = LOCAL.test(y); ${locationIf('forward(ok)')}`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: carried(`const y = String(req.query.other); const ok = LOCAL.test(y); [ok].forEach((relay) => { ${locationIf('relay')} });`),
+      filename: TS,
+      errors: [error],
+    },
+    // The callback receives a literal, two values, an index, or is passed by name or stored.
+    { code: resultOf(`[true].forEach((relay) => { ${locationIf('relay')} });`), filename: TS, errors: [error] },
+    { code: resultOf(`[ok, true].forEach((relay) => { ${locationIf('relay')} });`), filename: TS, errors: [error] },
+    { code: resultOf(`[ok].forEach((relay, i) => { ${locationIf('relay')} });`), filename: TS, errors: [error] },
+    {
+      code: resultOf(`const cb = (relay) => { ${locationIf('relay')} }; [ok].forEach(cb); [true].forEach(cb);`),
+      filename: TS,
+      errors: [error],
+    },
+    { code: resultOf(`const flags = [ok]; flags.forEach((relay) => { ${locationIf('relay')} });`), filename: TS, errors: [error] },
+    { code: resultOf(`[ok].map(async (relay) => { ${locationIf('relay')} });`), filename: TS, errors: [error] },
+    { code: resultOf(`[ok].forEach(function (relay) { arguments[0] = true; ${locationIf('relay')} });`), filename: TS, errors: [error] },
+    { code: resultOf(`[ok].forEach((relay) => { relay = true; ${locationIf('relay')} });`), filename: TS, errors: [error] },
+    { code: resultOf(`emitter.on('done', (relay) => { ${locationIf('relay')} });`), filename: TS, errors: [error] },
+    { code: resultOf(`setTimeout(() => { [ok].forEach((relay) => { ${locationIf('relay')} }); });`), filename: TS, errors: [error] },
+    { code: resultOf(`pending.then((relay) => { ${locationIf('relay')} });`), filename: TS, errors: [error] },
+    {
+      code: resultOf(`const handler = (relay) => { ${locationIf('relay')} }; Promise.resolve(ok).then(handler); Promise.resolve(true).then(handler);`),
+      filename: TS,
+      errors: [error],
+    },
+    // The target is written after the check, before the callback runs or after it was passed.
+    {
+      code: `${CARRY}function h(req, res) { let x = String(req.query.next); const ok = LOCAL.test(x); x = String(req.query.other); [ok].forEach((relay) => { ${locationIf('relay')} }); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `${CARRY}function h(req, res) { let x = String(req.query.next); const ok = LOCAL.test(x); Promise.resolve(ok).then((relay) => { ${locationIf('relay')} }); x = String(req.query.other); }`,
+      filename: TS,
+      errors: [error],
+    },
+    // The redirect inside the callback goes to another value.
+    {
+      code: resultOf(`[ok].forEach((relay) => { const y = String(req.query.other); res.setHeader('Location', relay ? y : '/'); });`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: resultOf(`[ok].forEach((relay) => { [String(req.query.other)].forEach((x) => { res.setHeader('Location', relay ? x : '/'); }); });`),
+      filename: TS,
+      errors: [error],
+    },
+    // The checked array changes between the check and the redirect.
+    {
+      code: `${CARRY}function h(req, res) { const x = req.query.next; const ok = LOCAL.test(x); x.push('//evil.example'); ${locationIf('forward(ok)')} }`,
+      filename: TS,
+      errors: [error],
+    },
+    // The result is read inside a callback without being handed in as its one
+    // parameter, or handed to an async or multi-parameter callback.
+    {
+      code: resultOf(`[1].forEach(async (v, i) => { await 0; ${locationIf('ok')} });`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: resultOf(`Promise.resolve(null).then(async (a) => { await 0; if (!ok) return; res.redirect(x); });`),
+      filename: TS,
+      errors: [error],
+    },
+    { code: resultOf(`[1].forEach((v) => { if (!ok) return; res.redirect(x); });`), filename: TS, errors: [error] },
+    { code: resultOf(`[1, 2].forEach((v) => { ${locationIf('ok')} });`), filename: TS, errors: [error] },
+    { code: resultOf(`Promise.resolve(null).then((a) => { if (!ok) return; res.redirect(x); });`), filename: TS, errors: [error] },
+    {
+      code: resultOf(`const box = { v: ok }; [1].forEach(async (v, i) => { await 0; if (!box.v) return; res.redirect(x); });`),
+      filename: TS,
+      errors: [error],
+    },
+    { code: resultOf(`const flags = [ok]; [1].forEach((v) => { ${locationIf('flags[0]')} });`), filename: TS, errors: [error] },
+    {
+      code: resultOf(`[1].forEach(async (v, i) => { await 0; if (!forward(ok)) return; res.redirect(x); });`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: resultOf(`Promise.resolve(ok).then(async (relay) => { await 0; ${locationIf('relay')} });`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: resultOf(`[ok].forEach((relay) => { [1].forEach(async (v, i) => { await 0; ${locationIf('relay')} }); });`),
+      filename: TS,
+      errors: [error],
+    },
+  ],
+});
+
+/** A URL object whose host was checked against a set, then `body`. */
+const pinnedUrl = (body: string): string =>
+  `const HOSTS = new Set(['app.example.com']); function h(req, res) { const u = new URL(String(req.query.next)); if (u.protocol !== 'https:' || !HOSTS.has(u.hostname)) return; ${body} }`;
+
+/** A URL object compared to a literal origin, `//` paths refused, then `body`. */
+const sameOrigin = (body: string): string =>
+  `const ORIGIN = 'https://app.example.com'; function h(req, res) { const u = new URL(String(req.query.next ?? '/'), ORIGIN); if (u.origin !== ORIGIN || u.pathname.startsWith('//')) return res.redirect('/'); ${body} }`;
+
+ruleTester.run('no-user-controlled-redirect: URL fields read by destructuring', noUserControlledRedirectRule, {
+  valid: [
+    { code: pinnedUrl(`const { href } = u; res.redirect(href);`), filename: TS },
+    { code: pinnedUrl(`const { href: target } = u; res.redirect(target);`), filename: TS },
+    { code: pinnedUrl(`const { href, protocol, hash } = u; res.redirect(href);`), filename: TS },
+    // Binding string fields is not a change to the URL object.
+    { code: pinnedUrl(`const { protocol } = u; res.redirect(u.href);`), filename: TS },
+    {
+      code: `const HOSTS = new Set(['app.example.com']); function h(req, res) { const u = new URL(String(req.query.next)); const { href } = u; if (!HOSTS.has(u.hostname)) return; res.redirect(href); }`,
+      filename: TS,
+    },
+    // A destructured string keeps the host checks it had as a plain binding.
+    {
+      code: `const HOSTS = new Set(['app.example.com']); function h(query, res) { const { next } = query; if (!HOSTS.has(new URL(next).hostname)) return; res.redirect(next); }`,
+      filename: TS,
+    },
+    {
+      code: `const HOSTS = new Set(['app.example.com']); function h(query, res) { const { href } = query; const host = new URL(href).hostname; if (!HOSTS.has(host)) return; res.redirect(href); }`,
+      filename: TS,
+    },
+    { code: sameOrigin(`const { pathname } = u; res.redirect(pathname + u.search);`), filename: TS },
+    { code: sameOrigin(`const { pathname, search } = u; res.redirect(pathname + search);`), filename: TS },
+    { code: sameOrigin(`const { pathname: p, hash } = u; res.redirect(p + hash);`), filename: TS },
+  ],
+  invalid: [
+    // A default value, another object, a computed key, a `let`, a nested pattern.
+    { code: pinnedUrl(`const { href = String(req.query.other) } = u; res.redirect(href);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`const other = new URL(String(req.query.other)); const { href } = other; res.redirect(href);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`const { href } = req.query; res.redirect(href);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`const k = String(req.query.k); const { [k]: href } = u; res.redirect(href);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`let { href } = u; href = String(req.query.other); res.redirect(href);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`const { a: { href } } = { a: req.query }; res.redirect(href);`), filename: TS, errors: [error] },
+    // The URL changes between the read and the check, or after the check.
+    {
+      code: `const HOSTS = new Set(['app.example.com']); function h(req, res) { const u = new URL(String(req.query.next)); const { href } = u; u.host = 'app.example.com'; if (!HOSTS.has(u.hostname)) return; res.redirect(href); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `const HOSTS = new Set(['app.example.com']); function h(req, res) { const u = new URL(String(req.query.next)); const text = u.href; u.host = 'app.example.com'; if (!HOSTS.has(u.hostname)) return; res.redirect(text); }`,
+      filename: TS,
+      errors: [error],
+    },
+    { code: pinnedUrl(`u.href = String(req.query.other); const { href } = u; res.redirect(href);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`const { href } = u; u.hash = ''; res.redirect(href);`), filename: TS, errors: [error] },
+    // A pattern that takes an object field, a rest element or a default counts as a change.
+    { code: pinnedUrl(`const { searchParams } = u; searchParams.set('x', '1'); res.redirect(u.href);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`const { href, ...rest } = u; res.redirect(u.href);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`const { protocol = 'https:' } = u; res.redirect(u.href);`), filename: TS, errors: [error] },
+    // `URL` is a local class: nothing is known about what its fields hold.
+    {
+      code: `class URL { constructor(v) { this.href = v; this.hostname = 'app.example.com'; } } const HOSTS = new Set(['app.example.com']); function h(req, res) { const u = new URL(String(req.query.next)); if (!HOSTS.has(u.hostname)) return; const { href } = u; res.redirect(href); }`,
+      filename: TS,
+      errors: [error],
+    },
+    // The same-origin path: a default, another URL, another field, a stale read, no `//` refusal.
+    { code: sameOrigin(`const { pathname = String(req.query.other) } = u; res.redirect(pathname);`), filename: TS, errors: [error] },
+    {
+      code: sameOrigin(`const other = new URL(String(req.query.other), 'https://x.example'); const { pathname } = other; res.redirect(pathname);`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: sameOrigin(`const other = new URL(String(req.query.other), 'https://x.example'); const { search } = other; res.redirect(u.pathname + search);`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `function h(req, res) { const u = new URL(String(req.query.next ?? '/'), 'https://app.example.com'); if (u.pathname.startsWith('//')) return; const { href: pathname } = u; res.redirect(pathname); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `const ORIGIN = 'https://app.example.com'; function h(req, res) { const u = new URL(String(req.query.next ?? '/'), ORIGIN); const { pathname } = u; u.pathname = '/safe'; if (u.origin !== ORIGIN || u.pathname.startsWith('//')) return; res.redirect(pathname); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `const ORIGIN = 'https://app.example.com'; function h(req, res) { const u = new URL(String(req.query.next ?? '/'), ORIGIN); const p = u.pathname; u.pathname = '/safe'; if (u.origin !== ORIGIN || u.pathname.startsWith('//')) return; res.redirect(p); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `const ORIGIN = 'https://app.example.com'; function h(req, res) { const u = new URL(String(req.query.next ?? '/'), ORIGIN); const { search } = u; u.href = String(req.query.other); if (u.origin !== ORIGIN || u.pathname.startsWith('//')) return; res.redirect(u.pathname + search); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `const ORIGIN = 'https://app.example.com'; function h(req, res) { const u = new URL(String(req.query.next ?? '/'), ORIGIN); if (u.origin !== ORIGIN) return; const { pathname } = u; res.redirect(pathname); }`,
+      filename: TS,
+      errors: [error],
+    },
+  ],
+});
+
+ruleTester.run('no-user-controlled-redirect: the target first, the redirect builder and framework internals', noUserControlledRedirectRule, {
+  valid: [
+    { code: `function h(req, res) { res.redirect('/done', 302); }`, filename: TS },
+    { code: `function h(req, res) { res.redirect(302, '/done'); }`, filename: TS },
+    { code: raw`function h(req, res) { const next = String(req.query.next); if (!/^\/(?![\/\\])[\x21-\x7e]*$/.test(next)) return; res.redirect(next, 302); }`, filename: TS },
+    { code: `function h({ response }) { response.redirect().toPath('/done'); }`, filename: TS },
+    { code: `function h({ response }) { response.redirect().back(); }`, filename: TS },
+    {
+      code: raw`function h({ request, response }) { const next = String(request.input('next')); if (!/^\/(?![\/\\])[\x21-\x7e]*$/.test(next)) return; response.redirect().status(303).toPath(next); }`,
+      filename: TS,
+    },
+    // A `toPath` that is not on a response object's redirect builder is not a sink.
+    { code: `function h(req, res) { router.redirect().toPath(req.query.next); }`, filename: TS },
+    { code: `function h(req, res) { urls.toPath(req.query.next); }`, filename: TS },
+    { code: `function h(req, res) { res.other().toPath(req.query.next); }`, filename: TS },
+    { code: `function h(req, res) { res.redirect().toPath(req.query.next); }`, filename: TS, options: [{ responseObjects: [] }] },
+    // Inside a framework's own response object, a method named `redirect` or `location` is not tied to a response.
+    {
+      code: `module.exports = { redirect(url) { this.set('Location', url); }, back(alt) { const referrer = this.ctx.get('Referrer'); if (referrer.startsWith('/')) { this.redirect(referrer); return; } this.redirect(alt || '/'); } };`,
+      filename: 'response.js',
+    },
+    { code: `export class Redirect { #response; #send(url) { this.#response.location(encodeUrl(url)); } }`, filename: TS },
+  ],
+  invalid: [
+    { code: `function h(req, res) { res.redirect(req.query.next, 302); }`, filename: TS, errors: [{ ...error, data: { url: 'req.query.next' } }] },
+    { code: `function h(req, res) { res.redirect(req.query.next, true); }`, filename: TS, errors: [{ ...error, data: { url: 'req.query.next' } }] },
+    {
+      code: `function h({ request, response }) { return response.redirect(request.input('next'), true, 301); }`,
+      filename: TS,
+      errors: [{ ...error, data: { url: `request.input('next')` } }],
+    },
+    // Status first still reads the second argument.
+    { code: `function h(req, res) { res.redirect(302, req.query.next); }`, filename: TS, errors: [{ ...error, data: { url: 'req.query.next' } }] },
+    // A configured callee read by its last argument follows the same reading.
+    {
+      code: `function h(req, res) { go(req.query.next, 302); }`,
+      filename: TS,
+      options: [{ redirectCallees: [{ name: 'go', urlArgument: 'last' }] }],
+      errors: [{ ...error, data: { url: 'req.query.next' } }],
+    },
+    { code: `function h({ request, response }) { response.redirect().toPath(request.input('next')); }`, filename: TS, errors: [error] },
+    {
+      code: `function h({ request, response }) { response.redirect().status(301).withQs({ a: 1 }).clearQs().toPath(request.input('next')); }`,
+      filename: TS,
+      errors: [error],
+    },
+    { code: `function h(req, res) { res.redirect().toPath(req.query.next); }`, filename: TS, errors: [error] },
+    { code: `function h(req, res) { res.status(303).redirect().toPath(req.query.next); }`, filename: TS, errors: [error] },
+    // Koa is read once `ctx` is configured.
+    {
+      code: `router.get('/x', (ctx) => { ctx.redirect(ctx.query.next); ctx.set('Location', ctx.query.back); });`,
+      filename: TS,
+      options: [{ redirectCallees: [{ object: 'ctx', name: 'redirect' }], responseObjects: ['ctx'] }],
+      errors: [error, error],
+    },
+  ],
+});
+
+ruleTester.run('no-user-controlled-redirect: checks the rule cannot read keep the report', noUserControlledRedirectRule, {
+  valid: [
+    // A function that returns the validated value can be named.
+    {
+      code: `import { getClientRedirectUri } from '../oauth/clients'; export function h(req, res, client) { const redirectUri = getClientRedirectUri(client, req.body.redirectUri); if (!redirectUri) return res.status(400).end(); const redirectUrl = new URL(redirectUri); redirectUrl.searchParams.set('code', 'x'); res.redirect(redirectUrl.toString()); }`,
+      filename: TS,
+      options: [{ sanitizers: ['getClientRedirectUri'] }],
+    },
+  ],
+  invalid: [
+    // A yes or no answer from another module's function.
+    {
+      code: `import { isLoginRedirectAllowed } from '../../utils/is-login-redirect-allowed.js'; router.post('/acs', (req, res, next) => { const relayState = req.body?.RelayState; if (relayState && isLoginRedirectAllowed(relayState, 'saml') === false) { throw new Error('not allowed'); } if (relayState) { return res.redirect(relayState); } return next(); });`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `import { isLoginRedirectAllowed } from '../../utils/is-login-redirect-allowed.js'; router.post('/acs', (req, res) => { const relayState = req.body?.RelayState; if (!isLoginRedirectAllowed(relayState, 'saml')) return; res.redirect(relayState); });`,
+      filename: TS,
+      options: [{ sanitizers: ['isLoginRedirectAllowed'] }],
+      errors: [error],
+    },
+    // A value another module looked up in data the file does not hold.
+    {
+      code: `import { getClientRedirectUri } from '../oauth/clients'; export function h(req, res, client) { const redirectUri = getClientRedirectUri(client, req.body.redirectUri); if (!redirectUri) return res.status(400).end(); const redirectUrl = new URL(redirectUri); redirectUrl.searchParams.set('code', 'x'); res.redirect(redirectUrl.toString()); }`,
+      filename: TS,
+      errors: [error],
+    },
+    // A caller's fallback, and a comparison with the request's own origin.
+    {
+      code: `export function redirectBack(event, opts = {}) { const referer = event.req.headers.get('referer'); let location = opts.fallback ?? '/'; if (referer && URL.canParse(referer)) { const refererURL = new URL(referer); if (refererURL.origin === event.url.origin) { let pathname = refererURL.pathname; if (pathname.startsWith('//')) { pathname = '/' + pathname.replace(/^\\/+/, ''); } location = pathname + (opts.allowQuery ? refererURL.search : ''); } } return redirect(location, opts.status); }`,
+      filename: TS,
+      errors: [error],
+    },
+    // A local function that answers yes or no.
+    {
+      code: raw`function isLocalPath(p) { return p.startsWith('/') && !p.startsWith('//') && !p.startsWith('/\\') && !/[\t\n\r]/.test(p); } function h(req, res) { const next = String(req.query.next); res.redirect(isLocalPath(next) ? next : '/'); }`,
+      filename: TS,
+      errors: [error],
+    },
+  ],
+});

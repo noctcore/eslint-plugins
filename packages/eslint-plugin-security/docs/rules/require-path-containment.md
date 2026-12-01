@@ -228,7 +228,15 @@ The flow stops at:
 - a binding the function checked before the call with an `if` that exits (or an `if` around the
   call): an allowlist (`includes` / `has` on in-file literals, `===` against literals), or a regex
   anchored at both ends, without the `m` flag or a `.`, that admits no `/`, `\` or `:` and cannot
-  match `.`, `..` or an empty value (`/^[\w-][\w.-]*$/` passes, `/^[\w.-]+$/` does not);
+  match `.`, `..` or an empty value (`/^[\w-][\w.-]*$/` passes, `/^[\w.-]+$/` does not).
+  The check may be made on a value that holds the checked binding through exact moves (a `const`
+  alias, a local function that returns its parameter unchanged, an entry of a `const` object or
+  array literal that is only read, the one element an inline callback receives), when no binding on
+  the way is assigned after its declaration and the checked binding is not a `var`. The result of
+  the check may pass through such a function inside the test (`if (!forward(ok)) return;`) or reach
+  the fs call inside a callback run where it is passed (`[ok].forEach((relay) => { if (!relay)
+  return; ... })`, one parameter, not `async`), for a checked binding that is never written or
+  changed after its declaration;
 - `path.basename(x)` stored in a binding that is refused as both `.` and `..` before the call
   (`if (name === '.' || name === '..') return`, `if (name.startsWith('.')) return`,
   `if (['.', '..'].includes(name)) return`, or a regex test that matches both), and as `''` too
@@ -476,6 +484,35 @@ reported; check the value itself, inside the function or callback that uses it:
   (`const files = [full]; files.forEach(...)`), and a checked path read off a rest parameter
   (`[full].forEach((...args) => fs.unlinkSync(args[0]))`): a rest parameter is read as a part of
   the array, not as the element itself.
+
+A helper that resolves the path, checks containment and returns it is not read: the result of a
+call to a local function carries what its arguments carry, whatever the function checked inside.
+So this safe shape is reported at the fs call:
+
+```ts bad
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = path.resolve('data');
+
+function resolveWithin(root, ...segments) {
+  const resolvedRoot = path.resolve(root);
+  const resolved = path.resolve(resolvedRoot, ...segments);
+  if (!resolved.startsWith(resolvedRoot + path.sep)) throw new Error('outside the data directory');
+  return resolved;
+}
+
+export function read(req, res) {
+  res.send(fs.readFileSync(resolveWithin(ROOT, req.params.name)));
+}
+```
+
+Run the test where the path is used (`const full = path.resolve(ROOT, name); if
+(!full.startsWith(ROOT + path.sep)) throw ...; fs.readFileSync(full)`), or name the function whose
+call reaches the fs call in `sanitizers`. That is only right when no caller hands the helper a
+root the request chooses, which the option cannot check. A sanitizer imported from another module
+(`sanitizePathname(filename)`) is not read either, and neither is what happens to its result
+afterwards: a `replace` that turns `\` into `/` after the check can put `..` segments back.
 
 A value stored and read back through a `Map`, `res.locals` or an object property written after
 the object was made is not followed. Only positional path arguments are read: the `cwd` option of

@@ -103,6 +103,27 @@ export function Icon() {
 `textContent`, `innerText` and `insertAdjacentText` are not HTML sinks and are never reported;
 they are usually the better fix when the value was never meant to be markup.
 
+`new DOMParser().parseFromString(markup, 'text/html')` is not a sink and is not reported.
+
+### Limits
+
+The rule does not know which document an element belongs to, so a write to a detached, inert
+document is reported like any other:
+
+```ts bad
+export function parseMarkup(markup: string) {
+  const doc = document.implementation.createHTMLDocument('');
+  doc.body.innerHTML = markup;
+  return doc.body.childNodes;
+}
+```
+
+Scripts do not run in such a document, but its nodes are usually moved into the live one next,
+and an `onerror` attribute runs there. The write is safe only when everything taken out of the
+inert document is filtered first, which the rule cannot follow. When your code does that, name
+the value in `trustedSources`, or keep the parser in one function and disable the rule on that
+line with the reason.
+
 ## Options
 
 | Option | Type | Default | Meaning |

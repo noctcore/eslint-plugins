@@ -28,7 +28,10 @@ import { type FlowStep, flowStep, flowSteps, isImmediateCallback, stringPieces, 
  * allowlist counts only when it never changes: a `const` array or `Set` of
  * literals, not exported, whose every use is an `includes` / `has` call (or,
  * for an array, `new Set(list)`). `const` aliases (`const safe = checked`) and
- * the global `String(x)` are seen through.
+ * the global `String(x)` are seen through. A check may also be made on a value
+ * that holds the checked binding through exact moves (`const relay = x;
+ * if (!re.test(relay)) return`, see `carriesSubject`), when no binding on the
+ * way is ever written again.
  *
  * A URL is host-pinned when `new URL(url).hostname` (or `.host` / `.origin`) was
  * read into a binding and that binding passed an allowlist the same way, with
@@ -958,6 +961,64 @@ function holdsContainer(variable: Variable): boolean {
   });
 }
 
+/** The properties of a URL object that are strings: a name bound to one cannot change the URL. */
+const URL_STRING_FIELDS: ReadonlySet<string> = new Set([
+  'href',
+  'origin',
+  'protocol',
+  'username',
+  'password',
+  'host',
+  'hostname',
+  'port',
+  'pathname',
+  'search',
+  'hash',
+]);
+
+/**
+ * True when the reference is the source of `const { pathname, search: q } = u`
+ * for a binding only ever given `new URL(...)` (the global), and the pattern
+ * binds plain names to string fields of a URL and nothing else (no default,
+ * rest element, nested pattern, computed key, or object field such as
+ * `searchParams`). The names hold strings, so nothing reaches the URL object
+ * through them.
+ */
+function readsUrlStrings(reference: Reference): boolean {
+  const declarator = reference.identifier.parent;
+  const variable = reference.resolved;
+  if (
+    variable === null ||
+    declarator?.type !== AST_NODE_TYPES.VariableDeclarator ||
+    declarator.init !== reference.identifier ||
+    declarator.id.type !== AST_NODE_TYPES.ObjectPattern ||
+    declarator.parent.kind !== 'const'
+  ) {
+    return false;
+  }
+  const strings = declarator.id.properties.every(
+    (property) =>
+      property.type === AST_NODE_TYPES.Property &&
+      !property.computed &&
+      property.key.type === AST_NODE_TYPES.Identifier &&
+      URL_STRING_FIELDS.has(property.key.name) &&
+      property.value.type === AST_NODE_TYPES.Identifier,
+  );
+  const writes = variable.references.filter((candidate) => candidate.isWrite());
+  return (
+    strings &&
+    writes.length > 0 &&
+    writes.every((write) => {
+      const value = write.writeExpr == null ? null : unwrap(write.writeExpr);
+      if (value?.type !== AST_NODE_TYPES.NewExpression || value.callee.type !== AST_NODE_TYPES.Identifier) {
+        return false;
+      }
+      const callee = ASTUtils.findVariable(write.from, value.callee);
+      return value.callee.name === 'URL' && (callee === null || callee.defs.length === 0);
+    })
+  );
+}
+
 /**
  * The references that change what the binding holds without assigning it,
  * reached from `reference`: `x.push(y)`, `x[0] = y`, `x.length = 0`, `x.n++`,
@@ -965,7 +1026,8 @@ function holdsContainer(variable: Variable): boolean {
  * p.push(y)` yields the `p` of `p.push`). For a binding known to hold a
  * container, handing it to a function (`mutate(x)`), storing it in an array,
  * an object or a member, destructuring it, or yielding it also counts: the
- * other side can change it. Empty when the reference changes nothing, null
+ * other side can change it (a URL object destructured into its string fields
+ * is the exception, see {@link readsUrlStrings}). Empty when the reference changes nothing, null
  * when it cannot be told. A checked array changed after the check no longer
  * holds the checked text.
  */
@@ -992,6 +1054,9 @@ function contentChanges(reference: Reference, depth = 0): Reference[] | null {
   }
   if (isObjectWriterTarget(identifier, parent)) {
     return [reference];
+  }
+  if (readsUrlStrings(reference)) {
+    return [];
   }
   const container = reference.resolved !== null && holdsContainer(reference.resolved);
   // `const p = x` or `p = x`: what `p` does to the value, `x` does too.
@@ -1323,9 +1388,38 @@ interface RegexJudge {
 type Subject = Variable | ((node: TSESTree.Node) => boolean);
 
 function readsVariable(node: TSESTree.Node, subject: Subject, sourceCode: SourceCode): boolean {
-  return typeof subject === 'function'
-    ? subject(unwrap(node))
-    : subjectVariable(node, sourceCode) === subject;
+  if (typeof subject === 'function') {
+    return subject(unwrap(node));
+  }
+  return subjectVariable(node, sourceCode) === subject || carriesSubject(node, subject, sourceCode);
+}
+
+/**
+ * True when `node` holds the very value of the subject binding through exact
+ * moves (`const relay = x`, `forward(x)`, `{ value: x }.value`, `[x][0]`, the
+ * one element a callback receives; see `./value-flow`), so a check on `node`
+ * is a check on the subject. Every binding on the way, the subject included,
+ * must be one that never holds another value: a move that lands on a binding
+ * written after its declaration says where the value was taken, not what the
+ * subject holds at the sink, and is refused. So is a `var` subject, which a
+ * move written above its initializer reads as `undefined`.
+ */
+function carriesSubject(node: TSESTree.Node, subject: Variable, sourceCode: SourceCode): boolean {
+  const def = subject.defs[0];
+  if (subject.defs.length !== 1 || (def?.type === 'Variable' && def.parent.kind === 'var')) {
+    return false;
+  }
+  const start = peelStringWrappers(node, sourceCode);
+  for (const step of flowSteps(start, start, sourceCode).slice(1)) {
+    if (step.sink !== start) {
+      return false;
+    }
+    const inner = step.node;
+    if (inner.type === AST_NODE_TYPES.Identifier && variableOf(inner, sourceCode) === subject) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function memberCall(node: TSESTree.Node, method: string): TSESTree.CallExpression | null {
@@ -1552,11 +1646,53 @@ function enclosingFunction(node: TSESTree.Node): TSESTree.Node | null {
 }
 
 /**
+ * True when `name` is the one parameter of `fn`, a callback run where it is
+ * passed (see `isImmediateCallback`) that is neither async nor a generator,
+ * and `value` is what it receives, written in the function around the call
+ * (`ok` in `[ok].forEach((relay) => ...)` or `Promise.resolve(ok).then((relay)
+ * => ...)`). That move is the only one a test may take out of the function it
+ * is read in: the callback runs at once, before anything after the call, and
+ * nothing else reaches the value it was handed.
+ */
+function handsInParameter(
+  name: TSESTree.Expression,
+  value: TSESTree.Node,
+  fn: TSESTree.Node | null,
+  sourceCode: SourceCode,
+): boolean {
+  if (
+    fn === null ||
+    (fn.type !== AST_NODE_TYPES.ArrowFunctionExpression && fn.type !== AST_NODE_TYPES.FunctionExpression) ||
+    fn.async ||
+    fn.generator ||
+    fn.params.length !== 1 ||
+    name.type !== AST_NODE_TYPES.Identifier ||
+    !isImmediateCallback(fn, sourceCode)
+  ) {
+    return false;
+  }
+  const variable = variableOf(name, sourceCode);
+  const def = variable?.defs[0];
+  return (
+    variable !== null &&
+    variable.defs.length === 1 &&
+    def?.type === 'Parameter' &&
+    def.node === fn &&
+    fn.params[0] === def.name &&
+    enclosingFunction(value) === enclosingFunction(fn)
+  );
+}
+
+/**
  * A guard test read through `!`, through a `const` boolean declared in the
  * same function (`const ok = A && B; if (!ok) return`) and through exact
- * moves written earlier in that function (`./value-flow`): the test it stands for,
- * whether it is negated, and where the check really ran. Null when the test is
- * already plain.
+ * moves (`./value-flow`) written earlier in that function or inside the test
+ * itself (`forward(ok)`): the test it stands for, whether it is negated, and
+ * where the check really ran. A test inside a callback run where it is passed
+ * is read back into the function around it only through the one parameter
+ * that callback is handed (`[ok].forEach((v) => { if (!v) return; ... })`, see
+ * `handsInParameter`), never through a `const` or a holder it reads directly.
+ * Null when the test is already plain.
  */
 function expandTest(
   test: TSESTree.Expression,
@@ -1568,6 +1704,9 @@ function expandTest(
   let flipped = negated;
   let position = at.range[0];
   let changed = false;
+  // The function `current` is read in: a `const` or a move counts only when
+  // written there, except the one parameter handed in (`handsInParameter`).
+  let readIn = enclosingFunction(at);
   for (let depth = 0; depth < MAX_DEPTH; depth += 1) {
     if (current.type === AST_NODE_TYPES.UnaryExpression && current.operator === '!') {
       current = unwrap(current.argument) as TSESTree.Expression;
@@ -1581,13 +1720,17 @@ function expandTest(
       // The boolean it holds exactly, written earlier in the same function
       // (`const holder = { value: ok }; if (!holder.value) return`).
       const step = flowStep(current, at, sourceCode);
+      // A value written inside the test itself (`forward(ok)` hands `ok` on) is read as the test runs.
+      const inTest =
+        step !== null && step.node.range[0] >= test.range[0] && step.node.range[1] <= test.range[1];
       if (
         step === null ||
-        step.node.range[0] > at.range[0] ||
-        enclosingFunction(step.node) !== enclosingFunction(at)
+        (!inTest && step.node.range[0] > at.range[0]) ||
+        (enclosingFunction(step.node) !== readIn && !handsInParameter(current, step.node, readIn, sourceCode))
       ) {
         break;
       }
+      readIn = enclosingFunction(step.node);
       current = unwrap(step.node) as TSESTree.Expression;
       position = Math.min(position, step.node.range[0]);
       changed = true;
@@ -1596,7 +1739,7 @@ function expandTest(
     if (
       variable === null ||
       isImportBinding(variable) ||
-      enclosingFunction(init) !== enclosingFunction(at) ||
+      enclosingFunction(init) !== readIn ||
       init.range[0] > at.range[0]
     ) {
       break;
@@ -2875,7 +3018,8 @@ function hostBindingsOf(
  * with `new URL(url).hostname` (or `.host` / `.origin`) into a binding that an
  * allowlist check guarded before the sink, and the URL was not written after
  * that read. `new URL(pinned).hostname` itself is pinned too. Followed through
- * `const` aliases and `String(x)`. With `originOnly`, only an `origin` check
+ * `const` aliases and `String(x)`, and through `const { href } = u` for a URL
+ * object `u` that passed the check. With `originOnly`, only an `origin` check
  * counts (see {@link HostPinOptions}).
  */
 export function isHostPinned(
@@ -2885,20 +3029,28 @@ export function isHostPinned(
   options: HostPinOptions = {},
 ): boolean {
   const fields = options.originOnly === true ? ORIGIN_FIELD : HOST_FIELDS;
-  return hostPinned(node, sink, sourceCode, fields, 0);
+  return hostPinned(node, sink, sourceCode, fields, 0, node.range[0]);
 }
 
+/**
+ * {@link isHostPinned} for one reading of the value. `readAt` is where the
+ * text was read from a URL object on the way (`const h = u.href`, `const {
+ * href } = u`): the object must not change after that read either, or the
+ * check that follows judges another URL than the one read.
+ */
 function hostPinned(
   raw: TSESTree.Node,
   sink: TSESTree.Node,
   sourceCode: SourceCode,
   fields: ReadonlySet<string>,
   depth: number,
+  readAt: number,
 ): boolean {
   if (depth > MAX_DEPTH) {
     return false;
   }
-  const field = hostFieldSubject(peelStringWrappers(raw), fields);
+  const bare = peelStringWrappers(raw);
+  const field = hostFieldSubject(bare, fields);
   const node = peelStringWrappers(field ?? urlObjectOf(raw));
   if (node.type !== AST_NODE_TYPES.Identifier) {
     return false;
@@ -2907,7 +3059,17 @@ function hostPinned(
   if (variable === null || isImportBinding(variable)) {
     return false;
   }
-  if (urlObjectPinned(variable, sink, sourceCode, fields)) {
+  if (urlObjectPinned(variable, sink, sourceCode, fields, readAt)) {
+    return true;
+  }
+  // `const { href } = u`: the text of the URL object `u`, read at the declaration.
+  const taken = node === bare ? destructuredField(node, sourceCode) : null;
+  if (
+    taken !== null &&
+    taken.field === 'href' &&
+    !isImportBinding(taken.url) &&
+    urlObjectPinned(taken.url, sink, sourceCode, fields, Math.min(readAt, taken.at))
+  ) {
     return true;
   }
   // `ALLOWED.includes(new URL(url).hostname)` checks the host without a binding.
@@ -2945,7 +3107,17 @@ function hostPinned(
   }
   // `const v = u`: a check on `u` counts where `v` took it when `u` changes later.
   const init = constInit(variable);
-  return init !== null && hostPinned(init, takenAt(init, sink, sourceCode), sourceCode, fields, depth + 1);
+  return (
+    init !== null &&
+    hostPinned(
+      init,
+      takenAt(init, sink, sourceCode),
+      sourceCode,
+      fields,
+      depth + 1,
+      Math.min(readAt, init.range[0]),
+    )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -3066,16 +3238,17 @@ function stringCall(
 }
 
 /**
- * True when `node` reads the subject binding itself, not through `String(x)`
- * or a template. A bare `x` may be an array (`?next[]=` in Express), where
+ * True when `node` reads the subject binding itself (or a value that holds it
+ * through exact moves, see {@link carriesSubject}), not through `String(x)` or
+ * a template. A bare `x` may be an array (`?next[]=` in Express), where
  * `includes` compares whole elements, while `String(x)` is always a string.
  */
 function readsBare(node: TSESTree.Node, subject: Subject, sourceCode: SourceCode): boolean {
   const inner = unwrap(node);
   return (
     typeof subject !== 'function' &&
-    inner.type === AST_NODE_TYPES.Identifier &&
-    variableOf(inner, sourceCode) === subject
+    peelStringWrappers(inner, sourceCode) === inner &&
+    readsVariable(inner, subject, sourceCode)
   );
 }
 
@@ -3467,13 +3640,15 @@ function holdsOnlyUrls(variable: Variable, sourceCode: SourceCode): boolean {
  * True when `variable` is a `const` holding `new URL(...)` whose `hostname`
  * (or `host` / `origin`) the function checked against an allowlist before the
  * sink, with no change to the URL object after the check (`u.host = x` is a
- * change): `const u = new URL(x); if (!HOSTS.has(u.hostname)) return; get(u)`.
+ * change) or after `readAt`, where its text was read:
+ * `const u = new URL(x); if (!HOSTS.has(u.hostname)) return; get(u)`.
  */
 function urlObjectPinned(
   variable: Variable,
   sink: TSESTree.Node,
   sourceCode: SourceCode,
   fields: ReadonlySet<string>,
+  readAt: number,
 ): boolean {
   if (!holdsOnlyUrls(variable, sourceCode)) {
     return false;
@@ -3490,9 +3665,72 @@ function urlObjectPinned(
       negated
         ? failsUnlessChecked(test, hostOfUrl, regexPinsHost, sourceCode)
         : holdsOnlyIfChecked(test, hostOfUrl, regexPinsHost, sourceCode),
-    (position, scope) => writtenOnlyBefore(variable, position, scope, sink, sourceCode),
+    (position, scope) => writtenOnlyBefore(variable, Math.min(position, readAt), scope, sink, sourceCode),
     sourceCode,
   );
+}
+
+/** A field read from an object held in a binding: `u.pathname`, or `pathname` of `const { pathname } = u`. */
+interface FieldRead {
+  /** The binding that holds the object. */
+  readonly url: Variable;
+  readonly field: string;
+  /** Where the read runs. */
+  readonly at: number;
+}
+
+/**
+ * For a name bound by `const { href } = u` or `const { pathname: p } = u` (a
+ * fixed key directly in the pattern, with no default value), the binding `u`,
+ * the key and where the read runs. Null for anything else: a default
+ * (`{ href = raw }`), a nested pattern, a rest element, a computed key, a
+ * `let` or `var`, or a source that is not a plain name.
+ */
+function destructuredField(node: TSESTree.Identifier, sourceCode: SourceCode): FieldRead | null {
+  const variable = variableOf(node, sourceCode);
+  const def = variable?.defs[0];
+  if (
+    variable === null ||
+    variable.defs.length !== 1 ||
+    def?.type !== 'Variable' ||
+    def.parent.kind !== 'const' ||
+    def.node.id.type !== AST_NODE_TYPES.ObjectPattern ||
+    def.node.init === null
+  ) {
+    return null;
+  }
+  const property = def.node.id.properties.find(
+    (candidate) => candidate.type === AST_NODE_TYPES.Property && candidate.value === def.name,
+  );
+  if (property?.type !== AST_NODE_TYPES.Property || property.computed) {
+    return null;
+  }
+  const field =
+    property.key.type === AST_NODE_TYPES.Identifier
+      ? property.key.name
+      : property.key.type === AST_NODE_TYPES.Literal && typeof property.key.value === 'string'
+        ? property.key.value
+        : null;
+  const source = unwrap(def.node.init);
+  const url = source.type === AST_NODE_TYPES.Identifier ? variableOf(source, sourceCode) : null;
+  return field === null || url === null ? null : { url, field, at: def.node.range[0] };
+}
+
+/** The field a node reads from an object held in a binding (see {@link FieldRead}), or null. */
+function fieldRead(node: TSESTree.Node, sourceCode: SourceCode): FieldRead | null {
+  const inner = unwrap(node);
+  if (inner.type === AST_NODE_TYPES.Identifier) {
+    return destructuredField(inner, sourceCode);
+  }
+  if (
+    inner.type !== AST_NODE_TYPES.MemberExpression ||
+    inner.computed ||
+    inner.property.type !== AST_NODE_TYPES.Identifier
+  ) {
+    return null;
+  }
+  const url = subjectVariable(inner.object, sourceCode);
+  return url === null ? null : { url, field: inner.property.name, at: inner.range[0] };
 }
 
 // ---------------------------------------------------------------------------
@@ -3731,8 +3969,10 @@ function doubleSlashPath(term: TSESTree.Node, url: Variable, sourceCode: SourceC
  * True for `u.pathname` (optionally followed by `u.search`, `u.hash` and
  * literal text) of a URL object whose origin was compared to a literal origin
  * and whose path was refused when it starts with `//`, before the sink and
- * with no change to the URL after: `const ok = u.origin === ORIGIN &&
- * !u.pathname.startsWith('//')`, then `ok ? u.pathname + u.search : '/'`.
+ * with no change to the URL after the check or after the parts were read:
+ * `const ok = u.origin === ORIGIN && !u.pathname.startsWith('//')`, then
+ * `ok ? u.pathname + u.search : '/'`. A part may also be a name bound by
+ * `const { pathname, search } = u`.
  */
 export function isSameOriginUrlPath(
   node: TSESTree.Node,
@@ -3754,36 +3994,40 @@ export function isSameOriginUrlPath(
       along(part)
         .filter((other) => other.sink === step.sink)
         .map((other) => unwrap(other.node));
-    return (
-      field.type === AST_NODE_TYPES.MemberExpression &&
-      sameOriginPathFrom(field, segments.slice(1), sameRead, step.sink, sourceCode)
-    );
+    const path = fieldRead(field, sourceCode);
+    return path !== null && sameOriginPathFrom(path, segments.slice(1), sameRead, step.sink, sourceCode);
   });
 }
 
-/** {@link isSameOriginUrlPath} for one reading of the first part, `u.pathname`. */
+/**
+ * {@link isSameOriginUrlPath} for one reading of the first part: `u.pathname`,
+ * or `pathname` of `const { pathname } = u`. The URL must not change after the
+ * earliest of the reads either (`const p = u.pathname; u.pathname = '/'`
+ * leaves `p` unchecked).
+ */
 function sameOriginPathFrom(
-  field: TSESTree.MemberExpression,
+  path: FieldRead,
   rest: readonly (string | TSESTree.Node)[],
   along: (part: TSESTree.Node) => TSESTree.Node[],
   sink: TSESTree.Node,
   sourceCode: SourceCode,
 ): boolean {
-  const url = subjectVariable(field.object, sourceCode);
-  if (
-    url === null ||
-    isImportBinding(url) ||
-    !holdsOnlyUrls(url, sourceCode) ||
-    !urlField(field, url, 'pathname', sourceCode) ||
-    !rest.every(
-      (segment) =>
-        typeof segment === 'string' ||
-        along(segment).some(
-          (part) => urlField(part, url, 'search', sourceCode) || urlField(part, url, 'hash', sourceCode),
-        ),
-    )
-  ) {
+  const url = path.url;
+  if (isImportBinding(url) || !holdsOnlyUrls(url, sourceCode) || path.field !== 'pathname') {
     return false;
+  }
+  let readAt = path.at;
+  for (const segment of rest) {
+    if (typeof segment === 'string') {
+      continue;
+    }
+    const part = along(segment)
+      .map((node) => fieldRead(node, sourceCode))
+      .find((read) => read !== null && read.url === url && (read.field === 'search' || read.field === 'hash'));
+    if (part === null || part === undefined) {
+      return false;
+    }
+    readAt = Math.min(readAt, part.at);
   }
   return guardedBefore(
     sink,
@@ -3803,7 +4047,7 @@ function sameOriginPathFrom(
       });
       return origin && double;
     },
-    (position, scope) => writtenOnlyBefore(url, position, scope),
+    (position, scope) => writtenOnlyBefore(url, Math.min(position, readAt), scope),
     sourceCode,
   );
 }
