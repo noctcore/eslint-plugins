@@ -928,3 +928,38 @@ ruleTester.run('no-user-controlled-fetch-url: a client the rule does not know', 
     },
   ],
 });
+
+ruleTester.run('no-user-controlled-fetch-url: checks the rule cannot read keep the report', noUserControlledFetchUrlRule, {
+  valid: [
+    // What the rule does read: the parsed URL's host against an allowlist in the file.
+    {
+      code: `const ENDPOINTS = new Set(['query.example.org']); export async function querySparqlEndpoint(endpointUrl, query) { const url = new URL(endpointUrl); if (url.protocol !== 'https:' || !ENDPOINTS.has(url.hostname)) { throw new Error('endpoint not allowed'); } return fetch(url, { method: 'POST', body: query }); }`,
+      filename: TS,
+    },
+  ],
+  invalid: [
+    // A check made by another module's function.
+    {
+      code: "import { assertValidAwsRegion } from '../constants/oauth.js'; export async function registerClient(region = 'us-east-1') { assertValidAwsRegion(region); const endpoint = `https://oidc.${region}.amazonaws.com/client/register`; return fetch(endpoint, { method: 'POST' }); }",
+      filename: TS,
+      errors: [error],
+    },
+    // A host label confined by a regex in the same file.
+    {
+      code: "const REGION = /^[a-z]{2}-[a-z]+-\\d{1,2}$/; export async function registerClient(region) { if (!REGION.test(region)) throw new Error('Invalid region'); return fetch(`https://oidc.${region}.amazonaws.com/client/register`); }",
+      filename: TS,
+      errors: [error],
+    },
+    // A blocklist of private addresses and a DNS guard leave the origin open.
+    {
+      code: `import { validateServerUrl, assertHostnameResolvesSafe } from '../utils/http.js'; export async function querySparqlEndpoint(endpointUrl, query) { validateServerUrl(endpointUrl); const url = new URL(endpointUrl); if (url.protocol !== 'https:') { throw new Error('Only HTTPS endpoints are allowed'); } await assertHostnameResolvesSafe(url.hostname); return fetch(endpointUrl, { method: 'POST', body: query }); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `function isBlockedUrl(url) { const host = new URL(url).hostname; return host === 'localhost' || /^(10|127)\\./.test(host); } export async function fetchWithRedirectValidation(initialUrl) { let url = initialUrl; for (let hop = 0; hop <= 3; hop++) { if (isBlockedUrl(url)) return null; const res = await fetch(url, { redirect: 'manual' }); if (res.status >= 300 && res.status < 400) { const loc = res.headers.get('location'); if (!loc) return null; url = new URL(loc, url).toString(); continue; } return res; } return null; }`,
+      filename: TS,
+      errors: [error],
+    },
+  ],
+});
