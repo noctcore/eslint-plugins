@@ -387,6 +387,7 @@ class HtmlBuilder {
   private forcing = false;
   private readonly active = new Set<unknown>();
   private readonly bound = new Map<TSESLint.Scope.Variable, TSESTree.Node>();
+  private readonly undoing = new Set<TSESTree.Node>();
 
   constructor(
     private readonly judge: HtmlSafety,
@@ -544,7 +545,7 @@ class HtmlBuilder {
     }
     const init = this.judge.constInit(node);
     // Constant text is author text too: a quote in it opens a string in a script.
-    if (init !== null && (buildsMarkup(init) || this.constantText(init, depth)) && variable !== null) {
+    if (init !== null && (buildsMarkup(init) || this.constantText(init, depth) || this.undoesMarkup(init)) && variable !== null) {
       this.active.add(variable);
       const result = this.visit(init, states, depth + 1);
       this.active.delete(variable);
@@ -657,8 +658,69 @@ class HtmlBuilder {
       ) {
         return true;
       }
+      // What a decoder makes of markup is markup, and `String(x)` is `x`.
+      const [only] = inner.arguments;
+      if (
+        this.markupUndone(inner) !== null ||
+        (this.judge.isGlobal(callee, 'String') &&
+          inner.arguments.length === 1 &&
+          only !== undefined &&
+          only.type !== AST_NODE_TYPES.SpreadElement &&
+          this.carriesMarkup(only, depth + 1))
+      ) {
+        return true;
+      }
     }
     return buildsMarkup(inner);
+  }
+
+  /** True for a decoder call given markup, also wrapped in `String(...)` or a string method (`.trim()`), or held in a `const`. */
+  private undoesMarkup(node: TSESTree.Node, depth = 0): boolean {
+    const inner = unwrap(node);
+    if (depth > MAX_DEPTH) {
+      return false;
+    }
+    if (inner.type === AST_NODE_TYPES.Identifier) {
+      const init = this.judge.constInit(inner);
+      return init !== null && this.undoesMarkup(init, depth + 1);
+    }
+    if (inner.type !== AST_NODE_TYPES.CallExpression) {
+      return false;
+    }
+    if (this.markupUndone(inner) !== null) {
+      return true;
+    }
+    const callee = unwrap(inner.callee);
+    const [only] = inner.arguments;
+    if (this.judge.isGlobal(callee, 'String') && inner.arguments.length === 1 && only !== undefined) {
+      return this.undoesMarkup(only, depth + 1);
+    }
+    return (
+      callee.type === AST_NODE_TYPES.MemberExpression &&
+      STRING_METHODS.has(propertyName(callee) ?? '') &&
+      this.undoesMarkup(callee.object, depth + 1)
+    );
+  }
+
+  /**
+   * For a call of a decoder, or of a function read from the request: the
+   * markup it is given, when some of it is built from a runtime value. Null
+   * for any other call, for one given no markup, and for one given only
+   * fixed text, whose result is fixed too.
+   */
+  private markupUndone(call: TSESTree.CallExpression): TSESTree.Node[] | null {
+    const callee = unwrap(call.callee);
+    // A call met again while its own arguments are read (`const a = decode(b)`, `const b = decode(a)`) is not followed.
+    if (this.undoing.has(call) || (!this.judge.decodes(callee) && !this.judge.isRequestInput(callee))) {
+      return null;
+    }
+    this.undoing.add(call);
+    const given = callArguments(call.arguments, this.judge.sourceCode).flatMap((arg) => {
+      const markup = arg.type === AST_NODE_TYPES.SpreadElement ? null : this.markupMoved(arg);
+      return markup === null ? [] : [markup];
+    });
+    this.undoing.delete(call);
+    return given.length === 0 || given.every((markup) => this.constantString(markup, 0) !== null) ? null : given;
   }
 
   /**
@@ -981,14 +1043,20 @@ class HtmlBuilder {
     const args = call.arguments.map((arg) => (arg.type === AST_NODE_TYPES.SpreadElement ? arg.argument : arg));
     // A decoder turns the escaped text in the markup it is given back into markup, and a function
     // the request supplies may return anything: the call counts with no author tag around it.
-    if (this.judge.decodes(callee) || this.judge.isRequestInput(callee)) {
-      const given = callArguments(call.arguments, this.judge.sourceCode).flatMap((arg) => {
-        const markup = arg.type === AST_NODE_TYPES.SpreadElement ? null : this.markupMoved(arg);
-        return markup === null ? [] : [markup];
-      });
-      if (given.length > 0) {
-        return this.opaque(call, given, [], states, depth, true);
-      }
+    const given = this.markupUndone(call);
+    if (given !== null) {
+      return this.opaque(call, given, [], states, depth, true);
+    }
+    // `String(x)` of markup, or of a decoder's result, is that text.
+    const [only] = call.arguments;
+    if (
+      this.judge.isGlobal(callee, 'String') &&
+      call.arguments.length === 1 &&
+      only !== undefined &&
+      only.type !== AST_NODE_TYPES.SpreadElement &&
+      this.carriesMarkup(only)
+    ) {
+      return this.visit(only, states, depth + 1);
     }
     // An escaper or sanitizer is judged as a value.
     if (this.judge.encoderOf(call) !== null || this.judge.isEscapingModule(callee)) {

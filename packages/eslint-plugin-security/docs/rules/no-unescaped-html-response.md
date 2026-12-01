@@ -127,7 +127,11 @@ file that returns its parameter.
   `@Headers()` parameter or a member of one, or a `const` bound to one of these.
 
 An unsafe value in the markup is reported as before; when there is none, the call is. Other values
-given to these two kinds of call (an options object) are not judged. A decoder given no markup
+given to these two kinds of call (an options object) are not judged. The result is followed on to
+the body through a `const`, `String(...)`, a string method (`.trim()`, `.toString()`) and a
+template: `const out = he.decode(page); res.send(out.trim())`. Markup with no runtime value in it
+is fixed text before and after, so `res.send(decodeURIComponent('<p>static</p>'))` is not
+reported. A decoder given no markup
 (`res.send(he.decode(q))`, `res.send(unescape(escapeHtml(q)))`) is a body with no author markup,
 which the rule does not flag; inside markup it is reported like any unescaped value
 (`` `<p>${he.decode(q)}</p>` ``). Decode first and escape the result instead:
