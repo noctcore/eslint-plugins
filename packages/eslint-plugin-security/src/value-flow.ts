@@ -1,5 +1,7 @@
 import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
+import { closesRuntimeKey } from './utils';
+
 /*
  * Exact value flow through local bindings, shared by the injection and URL
  * rules. A value keeps its meaning when it moves through code like this:
@@ -1304,6 +1306,68 @@ export function takenAt(node: TSESTree.Node, sink: TSESTree.Node, sourceCode: So
   return variable !== null && mayChange(variable) ? node : sink;
 }
 
+/** Names that read a member by a runtime name, run text as code, or reach the global object. */
+const RUNTIME_NAME_READERS: ReadonlySet<string> = new Set([
+  'Reflect',
+  'eval',
+  'Function',
+  'globalThis',
+  'global',
+  'window',
+  'self',
+]);
+
+/** `Object` methods that hand back no member value: the rest (`values`, `entries`, `getOwnPropertyDescriptor` ...) do. */
+const OBJECT_NAME_SAFE_METHODS: ReadonlySet<string> = new Set(['keys', 'freeze', 'isFrozen', 'is', 'hasOwn', 'fromEntries']);
+
+/**
+ * True when `token` is part of a member read by a name the file does not
+ * spell, which can be any member of any object (a controller method, a
+ * prototype):
+ *
+ *   - the `]` of a member or a destructuring key computed at run time
+ *     (`c[k]`, `c?.[k]`, `const { [k]: f } = c`);
+ *   - `Reflect`, `eval`, `Function` or a name of the global object, anywhere
+ *     and also as text (`globalThis['Reflect']`);
+ *   - `Object` other than as the unshadowed global calling a method that
+ *     hands back no member value (`Object.keys(o)`, `Object.freeze(o)`), or
+ *     as a type: `Object.values(c)`, `const O = Object` and `x.Object` count.
+ */
+export function readsByRuntimeName(token: TSESTree.Token, sourceCode: SourceCode): boolean {
+  if (closesRuntimeKey(token, sourceCode)) {
+    return true;
+  }
+  if (token.type === 'String' || token.type === 'Template') {
+    return [...RUNTIME_NAME_READERS, 'Object'].some((name) => token.value.includes(name));
+  }
+  if (token.type !== 'Identifier') {
+    return false;
+  }
+  if (RUNTIME_NAME_READERS.has(token.value)) {
+    return true;
+  }
+  if (token.value !== 'Object') {
+    return false;
+  }
+  const name = sourceCode.getNodeByRangeIndex(token.range[0]);
+  const use = name?.parent;
+  if (name?.type !== AST_NODE_TYPES.Identifier || use === undefined) {
+    return true;
+  }
+  if (use.type === AST_NODE_TYPES.TSTypeReference || use.type === AST_NODE_TYPES.TSQualifiedName) {
+    return false;
+  }
+  const variable = variableOf(name, sourceCode);
+  const method = use.type === AST_NODE_TYPES.MemberExpression && use.object === name ? memberKey(use) : null;
+  return !(
+    (variable === null || variable.defs.length === 0) &&
+    method !== null &&
+    OBJECT_NAME_SAFE_METHODS.has(method) &&
+    use.parent?.type === AST_NODE_TYPES.CallExpression &&
+    use.parent.callee === use
+  );
+}
+
 /** Names that reach a prototype, where a `then` added would make every plain value a thenable. */
 const PROTOTYPE_NAMES: readonly string[] = [
   'prototype',
@@ -1317,9 +1381,12 @@ const PROTOTYPE_NAMES: readonly string[] = [
 const THEN_REACHES = new WeakMap<TSESTree.Node, boolean>();
 
 /**
- * True when the file names a prototype in any form (`Object.prototype.then =
- * f`, `Object.defineProperty(Object.prototype, 'then', d)`, a string or a
- * template holding the name): awaiting a plain value may then call code.
+ * True when the file may reach a prototype: it names one in any form
+ * (`Object.prototype.then = f`, `Object.defineProperty(Object.prototype,
+ * 'then', d)`, a string or a template holding the name), or reads a member by
+ * a name it does not spell (`({})['__pro' + 'to__']`, `Reflect`, `eval`,
+ * `new Function(s)`, `Object.getOwnPropertyDescriptors(Object)`; see
+ * `readsByRuntimeName`). Awaiting a plain value may then call code.
  */
 function mayAddThen(sourceCode: SourceCode): boolean {
   const known = THEN_REACHES.get(sourceCode.ast);
@@ -1328,8 +1395,9 @@ function mayAddThen(sourceCode: SourceCode): boolean {
   }
   const found = sourceCode.ast.tokens.some(
     (token) =>
-      (token.type === 'Identifier' || token.type === 'String' || token.type === 'Template') &&
-      PROTOTYPE_NAMES.some((name) => token.value.includes(name)),
+      ((token.type === 'Identifier' || token.type === 'String' || token.type === 'Template') &&
+        PROTOTYPE_NAMES.some((name) => token.value.includes(name))) ||
+      readsByRuntimeName(token, sourceCode),
   );
   THEN_REACHES.set(sourceCode.ast, found);
   return found;

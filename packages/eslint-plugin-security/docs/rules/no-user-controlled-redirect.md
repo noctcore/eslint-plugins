@@ -435,6 +435,11 @@ that callee, whatever its arguments. For Next.js middleware, `trustedOrigins: ['
 
 ### Limits
 
+A file counts as a classic script when its configured source type is `script`, even when it is
+plainly CommonJS (`module.exports = h`): its top-level bindings are then not trusted, and checks on
+them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `script` unless
+`sourceType` is set. Configure such files as `sourceType: 'commonjs'` (or `'module'`).
+
 The header name and the headers holder are read in the same file: a name imported from another
 module, a receiver under another name (`const r = res`), a destructured method
 (`const { setHeader } = res`) or a holder filled by a helper are not seen. Also not seen:

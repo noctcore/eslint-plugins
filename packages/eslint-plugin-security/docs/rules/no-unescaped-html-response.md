@@ -447,7 +447,9 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   and assigned once by a statement before the read. An object or array held in a binding is read
   only as a `const` literal of plain data (fixed keys; no method, getter, setter, function value,
   spread or hole; no `__proto__`, `constructor` or `prototype` key) that is not exported, not
-  declared at the top level of a classic script (another script can change it there), and that
+  declared at the top level of a classic script (another script can change it there; a file
+  configured as `script` counts as one even when it is plainly CommonJS, and so does every file
+  under a legacy `.eslintrc` setup without `sourceType`), and that
   the file only reads: by a fixed key, by a `const` destructuring declaration of fixed keys
   (`const { name, bio } = safe`; no default value, rest element or computed key, and a name bound
   to a nested object or array is held to this same rule), by `{ ...holder }`, in an untagged

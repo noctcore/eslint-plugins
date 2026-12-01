@@ -218,6 +218,11 @@ export function probe(input: string) {
 
 ### Limits
 
+A file counts as a classic script when its configured source type is `script`, even when it is
+plainly CommonJS (`module.exports = h`): its top-level bindings are then not trusted, and checks on
+them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `script` unless
+`sourceType` is set. Configure such files as `sourceType: 'commonjs'` (or `'module'`).
+
 - **A host pin does not pin the port.** `new URL(input).hostname` is the host without its port, so
   `https://api.example.com:6379/` passes a `hostname` allowlist and the request goes to port 6379
   of the allowed host. Check `host` (host and port) or `origin` (scheme, host and port) instead

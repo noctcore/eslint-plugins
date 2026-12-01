@@ -124,6 +124,11 @@ they are usually the better fix when the value was never meant to be markup.
 
 ### Limits
 
+A file counts as a classic script when its configured source type is `script`, even when it is
+plainly CommonJS (`module.exports = h`): its top-level bindings are then not trusted, and checks on
+them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `script` unless
+`sourceType` is set. Configure such files as `sourceType: 'commonjs'` (or `'module'`).
+
 The rule does not know which document an element belongs to, so a write to a detached, inert
 document is reported like any other:
 
