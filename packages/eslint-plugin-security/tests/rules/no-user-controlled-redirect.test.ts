@@ -1639,3 +1639,61 @@ ruleTester.run('no-user-controlled-redirect: URL fields read by destructuring', 
     },
   ],
 });
+
+ruleTester.run('no-user-controlled-redirect: the target first, the redirect builder and framework internals', noUserControlledRedirectRule, {
+  valid: [
+    { code: `function h(req, res) { res.redirect('/done', 302); }`, filename: TS },
+    { code: `function h(req, res) { res.redirect(302, '/done'); }`, filename: TS },
+    { code: raw`function h(req, res) { const next = String(req.query.next); if (!/^\/(?![\/\\])[\x21-\x7e]*$/.test(next)) return; res.redirect(next, 302); }`, filename: TS },
+    { code: `function h({ response }) { response.redirect().toPath('/done'); }`, filename: TS },
+    { code: `function h({ response }) { response.redirect().back(); }`, filename: TS },
+    {
+      code: raw`function h({ request, response }) { const next = String(request.input('next')); if (!/^\/(?![\/\\])[\x21-\x7e]*$/.test(next)) return; response.redirect().status(303).toPath(next); }`,
+      filename: TS,
+    },
+    // A `toPath` that is not on a response object's redirect builder is not a sink.
+    { code: `function h(req, res) { router.redirect().toPath(req.query.next); }`, filename: TS },
+    { code: `function h(req, res) { urls.toPath(req.query.next); }`, filename: TS },
+    { code: `function h(req, res) { res.other().toPath(req.query.next); }`, filename: TS },
+    { code: `function h(req, res) { res.redirect().toPath(req.query.next); }`, filename: TS, options: [{ responseObjects: [] }] },
+    // Inside a framework's own response object, a method named `redirect` or `location` is not tied to a response.
+    {
+      code: `module.exports = { redirect(url) { this.set('Location', url); }, back(alt) { const referrer = this.ctx.get('Referrer'); if (referrer.startsWith('/')) { this.redirect(referrer); return; } this.redirect(alt || '/'); } };`,
+      filename: 'response.js',
+    },
+    { code: `export class Redirect { #response; #send(url) { this.#response.location(encodeUrl(url)); } }`, filename: TS },
+  ],
+  invalid: [
+    { code: `function h(req, res) { res.redirect(req.query.next, 302); }`, filename: TS, errors: [{ ...error, data: { url: 'req.query.next' } }] },
+    { code: `function h(req, res) { res.redirect(req.query.next, true); }`, filename: TS, errors: [{ ...error, data: { url: 'req.query.next' } }] },
+    {
+      code: `function h({ request, response }) { return response.redirect(request.input('next'), true, 301); }`,
+      filename: TS,
+      errors: [{ ...error, data: { url: `request.input('next')` } }],
+    },
+    // Status first still reads the second argument.
+    { code: `function h(req, res) { res.redirect(302, req.query.next); }`, filename: TS, errors: [{ ...error, data: { url: 'req.query.next' } }] },
+    // A configured callee read by its last argument follows the same reading.
+    {
+      code: `function h(req, res) { go(req.query.next, 302); }`,
+      filename: TS,
+      options: [{ redirectCallees: [{ name: 'go', urlArgument: 'last' }] }],
+      errors: [{ ...error, data: { url: 'req.query.next' } }],
+    },
+    { code: `function h({ request, response }) { response.redirect().toPath(request.input('next')); }`, filename: TS, errors: [error] },
+    {
+      code: `function h({ request, response }) { response.redirect().status(301).withQs({ a: 1 }).clearQs().toPath(request.input('next')); }`,
+      filename: TS,
+      errors: [error],
+    },
+    { code: `function h(req, res) { res.redirect().toPath(req.query.next); }`, filename: TS, errors: [error] },
+    { code: `function h(req, res) { res.status(303).redirect().toPath(req.query.next); }`, filename: TS, errors: [error] },
+    // Koa is read once `ctx` is configured.
+    {
+      code: `router.get('/x', (ctx) => { ctx.redirect(ctx.query.next); ctx.set('Location', ctx.query.back); });`,
+      filename: TS,
+      options: [{ redirectCallees: [{ object: 'ctx', name: 'redirect' }], responseObjects: ['ctx'] }],
+      errors: [error, error],
+    },
+  ],
+});

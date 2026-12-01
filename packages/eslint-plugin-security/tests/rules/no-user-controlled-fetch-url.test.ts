@@ -909,3 +909,22 @@ ruleTester.run('no-user-controlled-fetch-url: host checks through destructuring,
     },
   ],
 });
+
+ruleTester.run('no-user-controlled-fetch-url: a client the rule does not know', noUserControlledFetchUrlRule, {
+  valid: [
+    // A request function injected through a constructor is not tied to a client library.
+    {
+      code: `class WebhookTrigger { constructor({ request }) { this.request = request ?? require('some-request-client'); } async trigger(webhook) { const url = webhook.get('target_url'); await this.request(url, { body: '{}' }); } }`,
+      filename: 'trigger.js',
+    },
+  ],
+  invalid: [
+    // The same call is read once the client is listed.
+    {
+      code: `class WebhookTrigger { constructor({ request }) { this.request = request ?? require('some-request-client'); } async trigger(webhook) { const url = webhook.get('target_url'); await this.request(url, { body: '{}' }); } }`,
+      filename: 'trigger.js',
+      options: [{ fetchCallees: ['this.request'] }],
+      errors: [error],
+    },
+  ],
+});
