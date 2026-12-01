@@ -1,0 +1,21 @@
+// @bench category=open-redirect cwe=CWE-601 framework=express pair=express-status-after-target title="returnTo field accepted only as a local path, status written after it"
+// ok
+const express = require('express');
+const { saveProfile } = require('./profiles');
+
+const app = express();
+app.use(express.urlencoded({ extended: false }));
+
+const LOCAL_PATH = /^\/(?![\/\\])[\x21-\x7e]*$/;
+
+app.post('/profile', async (req, res) => {
+  await saveProfile(req.session.userId, req.body);
+  res.set('Cache-Control', 'no-store');
+  const returnTo = String(req.body.returnTo || '/profile');
+  if (!LOCAL_PATH.test(returnTo)) {
+    return res.redirect('/profile', 303);
+  }
+  res.redirect(returnTo, 303);
+});
+
+app.listen(3000);
