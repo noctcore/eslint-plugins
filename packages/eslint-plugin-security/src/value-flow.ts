@@ -26,7 +26,8 @@ import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescr
  *   - a container is a `const` object or array literal that is not exported,
  *     holds only plain data (no methods, getters, setters, function values or
  *     spreads, at any depth), and whose every reference is a fixed-key read
- *     in a read-only place (see `readOnlyUse`);
+ *     in a read-only place (see `readOnlyUse`), a `const` destructuring of
+ *     fixed keys included (see `patternReadsOnly`);
  *   - a `let` written once counts only when that write runs unconditionally
  *     before the read, earlier in the same statement list;
  *   - a callback value counts only for a callback with exactly one parameter;
@@ -446,8 +447,9 @@ function isTypeWrapperOf(parent: TSESTree.Node | undefined, child: TSESTree.Node
  * True when `node`, a read of a literal or of an entry in it, sits in a place
  * that only reads it. `container` says whether the value read is itself an
  * object or array (or not known to be a plain value): such a value may only
- * be copied (`{ ...x }`), stringified, compared or tested, or bound to a
- * `const` that passes the same check. A plain value may also be passed on
+ * be copied (`{ ...x }`), stringified, compared or tested, bound to a
+ * `const` that passes the same check, or destructured by a `const` pattern
+ * of fixed keys (`patternReadsOnly`). A plain value may also be passed on
  * (a call argument, a variable, a property, a return), since nothing can
  * change a primitive. Every other place, including any write, ends trust.
  */
@@ -502,20 +504,24 @@ function readOnlyUse(
       if (!container) {
         return true;
       }
-      // `const alias = holder`: trusted only when the alias is too.
       const declaration = parent.parent;
       const literal = entry === null ? null : peelTypeWrappers(entry);
+      if (
+        declaration.type !== AST_NODE_TYPES.VariableDeclaration ||
+        declaration.kind !== 'const' ||
+        literal === null ||
+        !isContainer(literal) ||
+        depth >= MAX_FLOW_DEPTH
+      ) {
+        return false;
+      }
+      // `const { a, b: [c] } = holder`: a read of fixed keys.
+      if (parent.id.type !== AST_NODE_TYPES.Identifier) {
+        return patternReadsOnly(parent.id, literal, sourceCode.getDeclaredVariables(parent), sourceCode, depth + 1);
+      }
+      // `const alias = holder`: trusted only when the alias is too.
       const [alias] = sourceCode.getDeclaredVariables(parent);
-      return (
-        parent.id.type === AST_NODE_TYPES.Identifier &&
-        declaration.type === AST_NODE_TYPES.VariableDeclaration &&
-        declaration.kind === 'const' &&
-        literal !== null &&
-        isContainer(literal) &&
-        alias !== undefined &&
-        depth < MAX_FLOW_DEPTH &&
-        referencesReadOnly(alias, literal, sourceCode, depth + 1)
-      );
+      return alias !== undefined && referencesReadOnly(alias, literal, sourceCode, depth + 1);
     }
     default:
       break;
@@ -542,6 +548,66 @@ function readOnlyUse(
     default:
       return false;
   }
+}
+
+/**
+ * True when a destructuring pattern of a `const` declaration only reads fixed
+ * entries of `literal` (`const { a, b: [c] } = holder`): every step is a plain
+ * key or index the literal holds, with no default value, rest element or
+ * computed key, and no `__proto__`, `constructor` or `prototype`. A name bound
+ * to a nested object or array of the literal is an alias of it, and must pass
+ * `referencesReadOnly` itself. Anything else is not known to be a read.
+ */
+function patternReadsOnly(
+  pattern: TSESTree.Node,
+  literal: ContainerLiteral,
+  declared: readonly Variable[],
+  sourceCode: SourceCode,
+  depth: number,
+): boolean {
+  if (depth > MAX_FLOW_DEPTH) {
+    return false;
+  }
+  const targets: { readonly key: string; readonly target: TSESTree.Node }[] = [];
+  if (pattern.type === AST_NODE_TYPES.ObjectPattern && literal.type === AST_NODE_TYPES.ObjectExpression) {
+    for (const property of pattern.properties) {
+      const key = property.type === AST_NODE_TYPES.Property ? propertyKey(property) : null;
+      if (property.type !== AST_NODE_TYPES.Property || key === null) {
+        return false;
+      }
+      targets.push({ key, target: property.value });
+    }
+  } else if (pattern.type === AST_NODE_TYPES.ArrayPattern && literal.type === AST_NODE_TYPES.ArrayExpression) {
+    for (const [index, element] of pattern.elements.entries()) {
+      if (element !== null) {
+        targets.push({ key: String(index), target: element });
+      }
+    }
+  } else {
+    return false;
+  }
+  return targets.every(({ key, target }) => {
+    // `literalEntry` refuses the special keys, a spread before the entry and a missing entry.
+    const entry = literalEntry(literal, key);
+    const value = entry === null ? null : peelTypeWrappers(entry);
+    if (value === null) {
+      return false;
+    }
+    const nested = isContainer(value);
+    if (target.type === AST_NODE_TYPES.Identifier) {
+      if (!nested) {
+        // A regex is an object with state (`lastIndex`): bound to a name, it is not followed.
+        return !(value.type === AST_NODE_TYPES.Literal && 'regex' in value && value.regex !== undefined);
+      }
+      const alias = declared.find((variable) => variable.identifiers.includes(target));
+      return alias !== undefined && referencesReadOnly(alias, value, sourceCode, depth + 1);
+    }
+    return (
+      nested &&
+      (target.type === AST_NODE_TYPES.ObjectPattern || target.type === AST_NODE_TYPES.ArrayPattern) &&
+      patternReadsOnly(target, value, declared, sourceCode, depth + 1)
+    );
+  });
 }
 
 /**

@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { type GuardContext, isProvenSafeValue } from './guards';
@@ -142,6 +144,50 @@ const GLOBAL_ENCODERS: Readonly<Record<string, Encoding>> = {
   escape: 'url-escape',
 };
 
+/** Global functions that turn escapes back into the characters they stand for, called by name and not shadowed. */
+const GLOBAL_DECODERS: ReadonlySet<string> = new Set(['decodeURIComponent', 'decodeURI', 'unescape', 'atob']);
+
+interface DecoderSpec {
+  /** True when the default export (or the `require` result) is the decoder. */
+  readonly callable?: boolean;
+  /** Exports that decode, also reached as methods of the default export or namespace. */
+  readonly named: ReadonlySet<string>;
+}
+
+const UNESCAPE: DecoderSpec = { named: new Set(['unescape']) };
+const UNESCAPE_DEFAULT: DecoderSpec = { callable: true, named: new Set() };
+
+/** Functions that turn character references back into characters, by import source. */
+const DECODERS: Readonly<Record<string, DecoderSpec>> = {
+  he: { named: new Set(['decode', 'unescape']) },
+  entities: {
+    named: new Set([
+      'decode',
+      'decodeStrict',
+      'decodeHTML',
+      'decodeHTMLStrict',
+      'decodeHTMLAttribute',
+      'decodeHTML4',
+      'decodeHTML4Strict',
+      'decodeHTML5',
+      'decodeHTML5Strict',
+      'decodeXML',
+      'decodeXMLStrict',
+    ]),
+  },
+  'html-entities': { named: new Set(['decode', 'decodeEntity']) },
+  'html-escaper': UNESCAPE,
+  'escape-goat': { named: new Set(['htmlUnescape']) },
+  lodash: UNESCAPE,
+  'lodash-es': UNESCAPE,
+  underscore: UNESCAPE,
+  validator: UNESCAPE,
+  'lodash.unescape': UNESCAPE_DEFAULT,
+  'lodash/unescape': UNESCAPE_DEFAULT,
+  'lodash-es/unescape': UNESCAPE_DEFAULT,
+  'validator/lib/unescape': UNESCAPE_DEFAULT,
+};
+
 /** Tags that let script or a new document in when a sanitizer allows them. */
 const DANGEROUS_TAGS: ReadonlySet<string> = new Set([
   'script',
@@ -249,6 +295,8 @@ export interface HtmlSafetyOptions {
   readonly sanitizerNames: ReadonlySet<string>;
   /** Configured escapers by callee text (`utils.escapeHtml`). */
   readonly sanitizerTexts: ReadonlySet<string>;
+  /** The path of the file linted, to tell when it loads itself. */
+  readonly filename: string;
 }
 
 export function unwrap(node: TSESTree.Node): TSESTree.Node {
@@ -546,9 +594,12 @@ export class HtmlSafety {
   readonly weakenedModules: Set<string> = new Set();
   private readonly reactActive = new Set<TSESTree.Node>();
   private readonly reactCache = new Map<TSESTree.Node, boolean>();
+  private globalUses: GlobalObjectUses | null = null;
+  private readonly intact = new Map<string, boolean>();
+  private facts: FileFacts | null = null;
 
   constructor(
-    private readonly sourceCode: SourceCode,
+    readonly sourceCode: SourceCode,
     private readonly options: HtmlSafetyOptions,
   ) {}
 
@@ -738,39 +789,89 @@ export class HtmlSafety {
 
   /**
    * True when this file may replace what a configured sanitizer name points
-   * at: a write to the name it starts from (other than its declaration), to
-   * the property path it calls (`utils.escapeHtml = ...`) or a part of it,
-   * `Object.assign` / `Object.defineProperty` / `Reflect.set` on one of those,
-   * the same through an alias (`const u = utils`) or, for a global name,
-   * through `globalThis.utils`; or one of those handed on to a call, a
-   * variable, a property or an export, where it may be changed unseen.
+   * at. The object is followed by binding: the name it starts from, every
+   * alias of it (`const u = utils`, a destructured member on the way, the
+   * parameter of a function of this file it is passed to) and, for a name the
+   * file does not declare, the global object (`globalThis.utils`, also
+   * through an alias of the global object). Trust ends on:
+   *
+   *  - a write to the name, to an alias or to a member on the way to the
+   *    callee (assignment, update, `delete`, a destructuring or loop target);
+   *  - `Object.assign` / `Object.defineProperty` / `Reflect.set` and the like
+   *    with one of them as the target;
+   *  - a reach for the prototype of one of them (`__proto__`, `constructor`,
+   *    `Object.getPrototypeOf`), and a member read under a key computed at
+   *    run time unless it is only called;
+   *  - one of them going anywhere `handedOn` does not list as a read.
    */
   private changedHere(root: TSESTree.Identifier, path: readonly string[]): boolean {
     const variable = this.variableOf(root);
-    const references =
-      variable !== null && variable.defs.length > 0 ? variable.references : this.globalReferences(root.name);
+    const declared = variable !== null && variable.defs.length > 0;
+    const references = declared ? variable.references : this.globalReferences(root.name);
     if (references.some((reference) => reference.isWrite() && !reference.init)) {
       return true;
     }
     const starts: TSESTree.Node[] = references.filter((reference) => !reference.init).map((reference) => reference.identifier);
-    if (variable === null || variable.defs.length === 0) {
-      for (const name of GLOBAL_OBJECTS) {
-        for (const reference of this.globalReferences(name)) {
-          const holder = outerOf(reference.identifier);
-          const parent = holder.parent;
-          if (parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === holder) {
-            const property = propertyName(parent);
-            if (property === null || property === root.name) {
-              starts.push(parent);
-            }
-          } else if (isObjectWrite(holder)) {
-            return true;
-          }
+    if (!declared) {
+      const uses = this.globalObjectUses();
+      if (!uses.read) {
+        return true;
+      }
+      starts.push(...uses.members.filter((member) => member.name === null || member.name === root.name).map((member) => member.node));
+    }
+    const seen: SeenAliases = new Map();
+    return (
+      starts.some((start) => this.pathChanged(start, path, seen)) ||
+      (declared && this.sameModuleAliases(variable, path).some((alias) => this.bindingChanged(alias.variable, alias.path, seen)))
+    );
+  }
+
+  /**
+   * The other bindings of the module `variable` is imported or required from
+   * (`import u2 from './utils'` beside `import utils from './utils'`), each
+   * with the member path that reaches the same callee through it. A default
+   * import and a namespace or whole `require` may be one object or the
+   * namespace around it, so both paths are walked.
+   */
+  private sameModuleAliases(variable: Variable, path: readonly string[]): { variable: Variable; path: readonly string[] }[] {
+    const own = this.bindings.get(variable);
+    if (own === undefined) {
+      return [];
+    }
+    const whole = (binding: ModuleBinding): boolean => binding.imported === '*' || binding.imported === 'default';
+    const aliases: { variable: Variable; path: readonly string[] }[] = [];
+    for (const [other, binding] of this.bindings) {
+      if (other === variable || binding.module !== own.module) {
+        continue;
+      }
+      if (binding.imported === own.imported) {
+        aliases.push({ variable: other, path });
+      } else if (whole(binding)) {
+        // `ns.utils` for a named import, `ns.default` for a default one, or the same object.
+        aliases.push({ variable: other, path: [own.imported, ...path] });
+        if (whole(own)) {
+          aliases.push({ variable: other, path });
         }
+      } else if (whole(own) && binding.imported === path[0]) {
+        // `import { html } from './utils'` beside `utils.html.escape`.
+        aliases.push({ variable: other, path: path.slice(1) });
       }
     }
-    const seen = new Set<Variable>();
-    return starts.some((start) => this.pathChanged(start, path, seen));
+    return aliases;
+  }
+
+  /** True when a binding that holds the object is written, or `rest` is changed through one of its references. */
+  private bindingChanged(alias: Variable, rest: readonly string[], seen: SeenAliases): boolean {
+    // Walked once per rest of the path: the same binding may hold the object and a member of it.
+    const walked = seen.get(alias) ?? new Set<string>();
+    const key = rest.join('.');
+    if (walked.has(key)) {
+      return false;
+    }
+    seen.set(alias, walked.add(key));
+    return alias.references.some(
+      (reference) => (reference.isWrite() && !reference.init) || (!reference.init && this.pathChanged(reference.identifier, rest, seen)),
+    );
   }
 
   /** The references to a global name the file does not declare. */
@@ -786,12 +887,153 @@ export class HtmlSafety {
     return [...(variable?.references ?? []), ...global.through.filter((reference) => reference.identifier.name === name)];
   }
 
-  /** True when the member path read from `start` is written, or `start` or a member on the way is handed on. */
-  private pathChanged(start: TSESTree.Node, path: readonly string[], seen: Set<Variable>): boolean {
+  /**
+   * How the file uses the global object (`globalThis`, `window`, `self`,
+   * `global`): the members it reads or writes on it, also through an alias
+   * (`const g = globalThis`) or `globalThis.window`. `read` is false when one
+   * use is none of those and not a plain test (`typeof window`, a comparison),
+   * so the global object may go where its members are changed unseen.
+   */
+  private globalObjectUses(): GlobalObjectUses {
+    if (this.globalUses !== null) {
+      return this.globalUses;
+    }
+    const members: GlobalMember[] = [];
+    const seen = new Set<Variable>();
+    let read = true;
+    const visit = (node: TSESTree.Node, depth: number): void => {
+      const holder = outerOf(node);
+      const parent = holder.parent;
+      if (parent === undefined || depth > MAX_DEPTH || isWriteTarget(holder) || isObjectWrite(holder)) {
+        read = false;
+        return;
+      }
+      switch (parent.type) {
+        case AST_NODE_TYPES.MemberExpression: {
+          if (parent.object !== holder) {
+            read = false;
+            return;
+          }
+          const name = propertyName(parent);
+          if (name !== null && GLOBAL_OBJECTS.includes(name)) {
+            visit(parent, depth + 1);
+          } else {
+            members.push({ name, node: parent });
+          }
+          return;
+        }
+        case AST_NODE_TYPES.VariableDeclarator: {
+          const alias = parent.init === holder && parent.id.type === AST_NODE_TYPES.Identifier ? this.variableOf(parent.id) : null;
+          if (alias === null) {
+            read = false;
+            return;
+          }
+          if (seen.has(alias)) {
+            return;
+          }
+          seen.add(alias);
+          for (const reference of alias.references) {
+            if (reference.init === true) {
+              continue;
+            }
+            if (reference.isWrite()) {
+              read = false;
+              return;
+            }
+            visit(reference.identifier, depth + 1);
+          }
+          return;
+        }
+        // `globalThis || window`, `c ? window : global`: the global object wherever the result goes.
+        case AST_NODE_TYPES.LogicalExpression:
+          visit(parent, depth + 1);
+          return;
+        case AST_NODE_TYPES.ConditionalExpression:
+          if (parent.test !== holder) {
+            visit(parent, depth + 1);
+          }
+          return;
+        case AST_NODE_TYPES.UnaryExpression:
+          read &&= PLAIN_TESTS.has(parent.operator);
+          return;
+        case AST_NODE_TYPES.BinaryExpression:
+          read &&= PLAIN_COMPARISONS.has(parent.operator);
+          return;
+        case AST_NODE_TYPES.IfStatement:
+          read &&= parent.test === holder;
+          return;
+        case AST_NODE_TYPES.ExpressionStatement:
+          return;
+        default:
+          read = false;
+      }
+    };
+    for (const name of GLOBAL_OBJECTS) {
+      for (const reference of this.globalReferences(name)) {
+        if (reference.isWrite()) {
+          read = false;
+        } else {
+          visit(reference.identifier, 0);
+        }
+      }
+    }
+    // `this` outside every function, `Function('return this')()` and `eval` reach the global object unnamed.
+    const facts = this.fileFacts();
+    this.globalUses = { members, read: read && !facts.outerThis && !facts.dynamicCode };
+    return this.globalUses;
+  }
+
+  /**
+   * True when the file leaves the global `name` (`console`, `Object`,
+   * `Reflect`) as it is, as far as its own code shows: every reference to it
+   * reads a member under a fixed key (or calls it, or tests its type), and the
+   * global object is not used to reach it. Otherwise a method of it may have
+   * been replaced (`console.log = patch`), and a call of one proves nothing.
+   */
+  private globalIntact(name: string): boolean {
+    const known = this.intact.get(name);
+    if (known !== undefined) {
+      return known;
+    }
+    const uses = this.globalObjectUses();
+    const whole =
+      uses.read &&
+      !uses.members.some((member) => member.name === null || member.name === name) &&
+      // No member of that name is read on any object (`this.console`, `host.console`), and the
+      // module of that name, which is the same object, is not loaded.
+      !this.fileFacts().accesses.some((access) => access.name === name) &&
+      !this.fileFacts().loadsUnknown &&
+      !this.fileFacts().loaded.has(name) &&
+      !this.fileFacts().loaded.has(`node:${name}`) &&
+      this.globalReferences(name).every((reference) => {
+        const holder = outerOf(reference.identifier);
+        const parent = holder.parent;
+        if (reference.isWrite() || parent === undefined) {
+          return false;
+        }
+        if (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === holder) {
+          const key = propertyName(parent);
+          return key !== null && !PROTOTYPE_KEYS.has(key) && !isWriteTarget(parent) && !isObjectWrite(parent);
+        }
+        if ((parent.type === AST_NODE_TYPES.CallExpression || parent.type === AST_NODE_TYPES.NewExpression) && parent.callee === holder) {
+          return true;
+        }
+        return parent.type === AST_NODE_TYPES.UnaryExpression && parent.operator === 'typeof';
+      });
+    this.intact.set(name, whole);
+    return whole;
+  }
+
+  /**
+   * True when the member path read from `start` is written, its prototype is
+   * reached, or `start` or a member on the way goes somewhere that is not a
+   * read (`handedOn`).
+   */
+  private pathChanged(start: TSESTree.Node, path: readonly string[], seen: SeenAliases, membersOnly = false): boolean {
     let node = start;
     for (let index = 0; ; index += 1) {
       const holder = outerOf(node);
-      if (isObjectWrite(holder)) {
+      if (isWriteTarget(holder) || isObjectWrite(holder)) {
         return true;
       }
       if (index >= path.length) {
@@ -800,74 +1042,570 @@ export class HtmlSafety {
       const parent = holder.parent;
       if (parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === holder) {
         const name = propertyName(parent);
-        if (name !== null && name !== path[index]) {
-          return false;
+        if (name === null) {
+          // A key computed at run time may name the member on the way, another member or the prototype.
+          return this.looselyChanged(parent);
         }
-        if (isWriteTarget(parent)) {
+        if (PROTOTYPE_KEYS.has(name)) {
           return true;
+        }
+        if (name !== path[index]) {
+          return false;
         }
         node = parent;
         continue;
       }
-      return this.handedOn(holder, path.slice(index), seen);
+      // `membersOnly`: the object, or a member on the way, used as a value at all is not a read.
+      return membersOnly || this.handedOn(holder, path.slice(index), seen);
     }
   }
 
   /**
-   * True when an object a sanitizer is read from goes somewhere the rule
-   * cannot follow; a `const` or `let` alias is followed with the rest of the path.
+   * For an object that may be one on the way to the callee or its prototype
+   * (`utils[k]`): true unless it and every member read from it is only
+   * called, tested or compared. A write below it, or it going anywhere else,
+   * may change the callee.
    */
-  private handedOn(node: TSESTree.Node, rest: readonly string[], seen: Set<Variable>): boolean {
+  private looselyChanged(start: TSESTree.Node): boolean {
+    let node = start;
+    for (let depth = 0; depth <= MAX_DEPTH; depth += 1) {
+      const holder = outerOf(node);
+      const parent = holder.parent;
+      if (parent === undefined || isWriteTarget(holder) || isObjectWrite(holder)) {
+        return true;
+      }
+      switch (parent.type) {
+        case AST_NODE_TYPES.MemberExpression: {
+          const name = parent.object === holder ? propertyName(parent) : null;
+          if (name === null || PROTOTYPE_KEYS.has(name)) {
+            return true;
+          }
+          node = parent;
+          continue;
+        }
+        case AST_NODE_TYPES.ChainExpression:
+          node = parent;
+          continue;
+        case AST_NODE_TYPES.CallExpression:
+          return parent.callee !== holder;
+        case AST_NODE_TYPES.UnaryExpression:
+          return !PLAIN_TESTS.has(parent.operator);
+        case AST_NODE_TYPES.BinaryExpression:
+          return !PLAIN_COMPARISONS.has(parent.operator);
+        case AST_NODE_TYPES.IfStatement:
+          return parent.test !== holder;
+        case AST_NODE_TYPES.ExpressionStatement:
+          return false;
+        default:
+          return true;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * True when an object a sanitizer is read from goes somewhere it may be
+   * changed. These uses are reads, and everything else counts as handing it on:
+   *
+   *  - a call of it, a test or comparison of it, an untagged template, `await`
+   *    and `||` / `?:` (judged by where their result goes);
+   *  - an alias (`const u = utils`), followed with the rest of the path;
+   *  - a destructuring declaration (`const { escapeHtml: e } = utils`): a
+   *    member bound on the way is followed as an alias (`patternChanged`);
+   *  - an argument of `console.*`, or of an `Object.*` / `Reflect.*` method
+   *    that only reads (a copy or `Object.values` shares a nested object, so
+   *    those read only when the callee is a direct member), while the file
+   *    leaves those globals alone (`globalIntact`);
+   *  - an argument of a function of this file, whose parameter is followed
+   *    as an alias (`passedOn`);
+   *  - an export (`export { utils }`, `export default utils`): other modules
+   *    reach the object without it, and what they do is not read;
+   *  - a store in a property (`app.locals.utils = utils`, `module.exports =
+   *    { utils }`) this file never reads back (`storedUnread`).
+   */
+  private handedOn(node: TSESTree.Node, rest: readonly string[], seen: SeenAliases): boolean {
     const parent = node.parent;
     if (parent === undefined) {
-      return false;
+      return true;
     }
     switch (parent.type) {
       case AST_NODE_TYPES.CallExpression:
-      case AST_NODE_TYPES.NewExpression: {
-        if (parent.callee === node) {
-          return false;
-        }
-        // `Object.keys(utils)`, `Object.assign(copy, utils)`: read only (a write target was checked
-        // before), unless the callee sits deeper, where a shallow copy or `Object.values` shares the
-        // object holding it.
-        const callee = unwrap(parent.callee);
-        const owner = callee.type === AST_NODE_TYPES.MemberExpression ? unwrap(callee.object) : null;
-        return (
-          rest.length > 1 || !(owner?.type === AST_NODE_TYPES.Identifier && (owner.name === 'Object' || owner.name === 'Reflect'))
-        );
-      }
+        return parent.callee !== node && this.passedOn(parent, node, rest, seen);
+      case AST_NODE_TYPES.NewExpression:
+        return parent.callee !== node;
       case AST_NODE_TYPES.VariableDeclarator: {
-        if (parent.init !== node || parent.id.type !== AST_NODE_TYPES.Identifier) {
+        if (parent.init !== node) {
           return true;
         }
-        const alias = this.variableOf(parent.id);
-        if (alias === null) {
-          return true;
+        if (parent.id.type === AST_NODE_TYPES.ObjectPattern) {
+          return this.patternChanged(parent.id, rest, seen);
         }
-        if (seen.has(alias)) {
-          return false;
-        }
-        seen.add(alias);
-        return alias.references.some(
-          (reference) => (reference.isWrite() && !reference.init) || (!reference.init && this.pathChanged(reference.identifier, rest, seen)),
-        );
+        return parent.id.type !== AST_NODE_TYPES.Identifier || this.aliasChanged(parent.id, rest, seen);
       }
       case AST_NODE_TYPES.UnaryExpression:
         return parent.operator === 'delete';
-      // `utils || fallback` and `c ? utils : other` hand `utils` on wherever the result goes.
+      // `utils || fallback`, `c ? utils : other` and `await utils` may be the object itself: the
+      // result is walked as the object, so a write to it or through it counts.
       case AST_NODE_TYPES.LogicalExpression:
-        return this.handedOn(outerOf(parent), rest, seen);
+      case AST_NODE_TYPES.AwaitExpression:
+        return this.pathChanged(parent, rest, seen);
       case AST_NODE_TYPES.ConditionalExpression:
-        return parent.test !== node && this.handedOn(outerOf(parent), rest, seen);
+        return parent.test !== node && this.pathChanged(parent, rest, seen);
+      case AST_NODE_TYPES.SequenceExpression:
+        return parent.expressions.at(-1) === node && this.pathChanged(parent, rest, seen);
       case AST_NODE_TYPES.BinaryExpression:
       case AST_NODE_TYPES.ExpressionStatement:
       case AST_NODE_TYPES.IfStatement:
-      case AST_NODE_TYPES.TemplateLiteral:
         return false;
+      case AST_NODE_TYPES.TemplateLiteral:
+        // A tag receives the object itself.
+        return parent.parent.type === AST_NODE_TYPES.TaggedTemplateExpression;
+      case AST_NODE_TYPES.ExportSpecifier:
+      case AST_NODE_TYPES.ExportDefaultDeclaration: {
+        // An export this file may import back and write through is not a read.
+        const facts = this.fileFacts();
+        return facts.selfLoad || facts.importWrites || facts.dynamicImport;
+      }
+      case AST_NODE_TYPES.AssignmentExpression:
+      case AST_NODE_TYPES.Property:
+        return !this.storedUnread(node);
       default:
         return true;
     }
+  }
+
+  /** True when a binding that holds the object (an alias, a parameter) is written, or `rest` is changed through it. */
+  private aliasChanged(id: TSESTree.Identifier, rest: readonly string[], seen: SeenAliases): boolean {
+    const alias = this.variableOf(id);
+    return alias === null || this.bindingChanged(alias, rest, seen);
+  }
+
+  /**
+   * For `const { ... } = object`: true unless every property is a read. A
+   * property under another fixed key binds another member, and the callee
+   * itself (`{ escapeHtml: e }`) binds a function, which changes nothing. A
+   * member on the way (`{ html }` for `utils.html.escape`) is an alias,
+   * followed with the rest of the path. A rest element, a key computed at run
+   * time and `__proto__` / `constructor` may bind the object, a copy that
+   * shares its members or its prototype.
+   */
+  private patternChanged(pattern: TSESTree.ObjectPattern, rest: readonly string[], seen: SeenAliases): boolean {
+    return pattern.properties.some((property) => {
+      const key = property.type === AST_NODE_TYPES.Property ? propertyKey(property) : null;
+      if (property.type !== AST_NODE_TYPES.Property || key === null || PROTOTYPE_KEYS.has(key)) {
+        return true;
+      }
+      if (key !== rest[0] || rest.length === 1) {
+        return false;
+      }
+      const target = property.value.type === AST_NODE_TYPES.AssignmentPattern ? property.value.left : property.value;
+      if (target.type === AST_NODE_TYPES.ObjectPattern) {
+        return this.patternChanged(target, rest.slice(1), seen);
+      }
+      return target.type !== AST_NODE_TYPES.Identifier || this.aliasChanged(target, rest.slice(1), seen);
+    });
+  }
+
+  /**
+   * For the object as an argument of `call`: true unless the call only reads
+   * it. `console.*` reads; so do the `Object.*` / `Reflect.*` methods in
+   * `OBJECT_READS` / `REFLECT_READS`, those in `SHARING_READS` only while the
+   * callee is a direct member of the object (their result shares a nested
+   * one). `Object.freeze`, `seal` and `preventExtensions` return the object,
+   * so their call is walked as the object. A function of this file is read
+   * through its parameter, which holds the object, when every parameter is a
+   * plain name (no rest, default or pattern), the call spreads nothing, the
+   * function does not read `arguments`, a parameter takes the argument (or
+   * the function is an arrow, which has no `arguments`), and the file has no
+   * `eval`, `Function` or `with`. A spread before the argument, a function
+   * from elsewhere, `new` and any other method (`Reflect.apply`,
+   * `fn.call(utils)`) are not known to read.
+   */
+  private passedOn(call: TSESTree.CallExpression, node: TSESTree.Node, rest: readonly string[], seen: SeenAliases): boolean {
+    const index = call.arguments.indexOf(node as TSESTree.CallExpressionArgument);
+    if (index === -1 || call.arguments.slice(0, index).some((arg) => arg.type === AST_NODE_TYPES.SpreadElement)) {
+      return true;
+    }
+    const callee = unwrap(call.callee);
+    if (callee.type === AST_NODE_TYPES.MemberExpression) {
+      const owner = unwrap(callee.object);
+      const method = propertyName(callee);
+      if (owner.type !== AST_NODE_TYPES.Identifier || method === null || !this.isGlobal(owner, owner.name) || !this.globalIntact(owner.name)) {
+        return true;
+      }
+      if (owner.name === 'console') {
+        return false;
+      }
+      if (owner.name === 'Object' && index === 0 && RETURNS_ARGUMENT.has(method)) {
+        // `Object.freeze(utils)` is `utils`: the call is walked as the object.
+        return this.pathChanged(call, rest, seen);
+      }
+      const reads = owner.name === 'Object' ? OBJECT_READS : owner.name === 'Reflect' ? REFLECT_READS : null;
+      return reads?.has(method) !== true || (SHARING_READS.has(method) && rest.length > 1);
+    }
+    const fn = this.functionOf(callee);
+    if (
+      fn === null ||
+      this.fileFacts().dynamicCode ||
+      call.arguments.some((arg) => arg.type === AST_NODE_TYPES.SpreadElement) ||
+      fn.params.some((parameter) => parameter.type !== AST_NODE_TYPES.Identifier) ||
+      this.readsArguments(fn)
+    ) {
+      return true;
+    }
+    const param = fn.params[index];
+    if (param === undefined || param.type !== AST_NODE_TYPES.Identifier) {
+      // Past the last parameter only `arguments` holds it, which an arrow function does not have.
+      return fn.type !== AST_NODE_TYPES.ArrowFunctionExpression;
+    }
+    // In the function, the parameter may only be read by a member (`u.version`, `u.escapeHtml(x)`):
+    // an alias, a store, a return, a closure that keeps it or a call given it is not followed.
+    const holder = this.variableOf(param);
+    const key = `(${rest.join('.')})`;
+    const walked = holder === null ? null : (seen.get(holder) ?? new Set<string>());
+    if (holder === null || walked === null) {
+      return true;
+    }
+    if (walked.has(key)) {
+      return false;
+    }
+    seen.set(holder, walked.add(key));
+    return holder.references.some((reference) => reference.isWrite() || this.pathChanged(reference.identifier, rest, seen, true));
+  }
+
+  /** True when the function reads `arguments`, which holds every argument whatever its parameters are. */
+  private readsArguments(fn: FunctionNode): boolean {
+    if (fn.type === AST_NODE_TYPES.ArrowFunctionExpression) {
+      return false;
+    }
+    const scope = this.sourceCode.scopeManager?.acquire(fn);
+    const args = scope?.set.get('arguments');
+    return scope === null || scope === undefined || (args !== undefined && args.references.length > 0);
+  }
+
+  /**
+   * True when `node`, the object, is only stored where this file never reads
+   * it back: the right side of `target.key = node`, directly or as a property
+   * value of the object literal assigned (`module.exports = { utils }`).
+   *
+   * The store adds one way to reach the object: the target's path. It is
+   * unread when the name the target starts from is one this file cannot reach
+   * another way (an import, a `const` bound to a call's result, a name the
+   * file does not declare) and every other reference to that name reads
+   * another member (`app.get(...)` beside `app.locals.utils = utils`), is an
+   * export, or stores the name itself unread. As a second check by spelling,
+   * no other member read or destructuring key in the file may use a name the
+   * object was stored under (the slot, a key of the literal) or a key computed
+   * at run time, and `this` may only be read by a fixed key. Anything else (a
+   * store that is not a statement of its own, a target on `this`, a holder
+   * that is aliased or passed on) is not known to be unread.
+   */
+  private storedUnread(node: TSESTree.Node, depth = 0): boolean {
+    let value = node;
+    /** The names the object can be read back under: the keys of the literal, then the slot. */
+    const names: string[] = [];
+    // `{ utils }`, `{ helpers: { utils } }`: the literal is what is stored.
+    for (;;) {
+      const property: TSESTree.Node | undefined = value.parent;
+      if (
+        property?.type !== AST_NODE_TYPES.Property ||
+        property.value !== value ||
+        property.kind !== 'init' ||
+        property.parent.type !== AST_NODE_TYPES.ObjectExpression
+      ) {
+        break;
+      }
+      const key = propertyKey(property);
+      if (key === null || PROTOTYPE_KEYS.has(key)) {
+        return false;
+      }
+      names.push(key);
+      value = outerOf(property.parent);
+    }
+    const assignment = value.parent;
+    // A statement of its own: the value of `a.x = b.y = utils` goes on to another slot.
+    if (
+      depth > 2 ||
+      assignment?.type !== AST_NODE_TYPES.AssignmentExpression ||
+      assignment.operator !== '=' ||
+      assignment.right !== value ||
+      assignment.left.type !== AST_NODE_TYPES.MemberExpression ||
+      assignment.parent.type !== AST_NODE_TYPES.ExpressionStatement
+    ) {
+      return false;
+    }
+    const target = assignment.left;
+    const slot = memberChain(target);
+    const facts = this.fileFacts();
+    // A file that enumerates or reflects on any object, or runs code from text, may read the
+    // slot back without naming it; a parameter stored is known to the callers under their names.
+    if (slot === null || facts.enumerates || facts.dynamicCode || this.rootedAtParameter(node)) {
+      return false;
+    }
+    // CommonJS: `exports` and `module.exports` name one object.
+    const found = this.variableOf(slot.root);
+    const holder = found !== null && found.defs.length > 0 ? found : null;
+    const routes: { readonly references: readonly TSESLint.Scope.Reference[]; readonly keys: readonly string[] }[] = [];
+    if (holder !== null) {
+      if (!this.freshHolder(holder)) {
+        return false;
+      }
+      routes.push({ references: holder.references, keys: slot.keys });
+    } else {
+      // A name the file does not declare is a member of the global object too.
+      const uses = this.globalObjectUses();
+      const name = slot.root.name;
+      if (!uses.read || uses.members.some((member) => member.name === null || member.name === name || CJS_NAMES.has(member.name))) {
+        return false;
+      }
+      if (!CJS_NAMES.has(name)) {
+        routes.push({ references: this.globalReferences(name), keys: slot.keys });
+      } else {
+        // CommonJS: `exports` and `module.exports` name one object, which a `require` of this
+        // file, `require.main`, `require.cache` and `module.children` reach as well.
+        if ((name === 'module' && slot.keys[0] !== 'exports') || facts.selfLoad || facts.moduleRegistry) {
+          return false;
+        }
+        // `process.mainModule.exports` and the like name the export object on another object.
+        names.push('exports');
+        const keys = name === 'module' ? slot.keys.slice(1) : slot.keys;
+        routes.push({ references: this.globalReferences('module'), keys: ['exports', ...keys] });
+        routes.push({ references: this.globalReferences('exports'), keys });
+      }
+    }
+    for (const route of routes) {
+      for (const reference of route.references) {
+        if (reference.init === true) {
+          continue;
+        }
+        if (reference.isWrite() || !this.readsBeside(reference.identifier, route.keys, target, depth)) {
+          return false;
+        }
+      }
+    }
+    // No member named like a key on the way to the slot may be read on any other object: the
+    // holder may be reached there (`req.app.locals`, `this.locals`) and handed on whole.
+    names.push(...slot.keys);
+    const own = new Set<TSESTree.Node>();
+    for (let part: TSESTree.Node = target; part.type === AST_NODE_TYPES.MemberExpression; part = unwrap(part.object)) {
+      own.add(part);
+    }
+    return !facts.accesses.some((access) => !own.has(access.node) && (access.name === null || names.includes(access.name)));
+  }
+
+  /** True when the value read at `node` starts from a parameter, directly or through a member read. */
+  private rootedAtParameter(node: TSESTree.Node): boolean {
+    let root = unwrap(node);
+    while (root.type === AST_NODE_TYPES.MemberExpression) {
+      root = unwrap(root.object);
+    }
+    if (root.type !== AST_NODE_TYPES.Identifier) {
+      return true;
+    }
+    return this.variableOf(root)?.defs.some((def) => def.type === 'Parameter') === true;
+  }
+
+  /**
+   * True when a reference to a name an object was stored under (`app` for
+   * `app.locals.utils = ...`) does not reach the slot `keys`: it is the store
+   * itself, it reads a member under another fixed key somewhere on the way, or
+   * it is the bare name exported or stored unread in turn.
+   */
+  private readsBeside(reference: TSESTree.Node, keys: readonly string[], target: TSESTree.Node, depth: number): boolean {
+    let node = reference;
+    for (let index = 0; ; index += 1) {
+      const holder = outerOf(node);
+      const parent = holder.parent;
+      if (holder === target) {
+        return true;
+      }
+      if (parent?.type !== AST_NODE_TYPES.MemberExpression || parent.object !== holder) {
+        if (index > 0 || parent === undefined) {
+          // The holder of the slot, or a part of its path, read whole.
+          return false;
+        }
+        return (
+          parent.type === AST_NODE_TYPES.ExportSpecifier ||
+          parent.type === AST_NODE_TYPES.ExportDefaultDeclaration ||
+          (parent.type === AST_NODE_TYPES.UnaryExpression && parent.operator === 'typeof') ||
+          (parent.type === AST_NODE_TYPES.BinaryExpression && PLAIN_COMPARISONS.has(parent.operator)) ||
+          ((parent.type === AST_NODE_TYPES.AssignmentExpression || parent.type === AST_NODE_TYPES.Property) &&
+            this.storedUnread(holder, depth + 1))
+        );
+      }
+      const name = propertyName(parent);
+      if (name === null || PROTOTYPE_KEYS.has(name) || index >= keys.length) {
+        return false;
+      }
+      if (name !== keys[index]) {
+        return true;
+      }
+      node = parent;
+    }
+  }
+
+  /**
+   * True for a binding that names an object this file cannot reach under
+   * another name: an import, or a `const` bound to the result of a call
+   * (`const app = express()`). A parameter, an alias of another binding or a
+   * member read may be known to the file some other way.
+   */
+  private freshHolder(variable: Variable): boolean {
+    const def = variable.defs[0];
+    if (variable.defs.length !== 1 || def === undefined) {
+      return false;
+    }
+    if (def.type === 'ImportBinding') {
+      return true;
+    }
+    if (def.type !== 'Variable' || def.parent.kind !== 'const' || def.node.id.type !== AST_NODE_TYPES.Identifier || def.node.init === null) {
+      return false;
+    }
+    const init = unwrap(def.node.init);
+    return init.type === AST_NODE_TYPES.CallExpression || init.type === AST_NODE_TYPES.NewExpression;
+  }
+
+  /**
+   * What the whole file does that bears on a stored or exported object, read
+   * once: every member read and destructuring key by name, and whether the
+   * file enumerates or reflects on objects, runs code from text, may load
+   * itself, reads the module registry, or writes through an import.
+   */
+  private fileFacts(): FileFacts {
+    if (this.facts !== null) {
+      return this.facts;
+    }
+    const accesses: NamedAccess[] = [];
+    let enumerates = false;
+    let selfLoad = false;
+    let moduleRegistry = false;
+    let withStatement = false;
+    let outerThis = false;
+    const loaded = new Set<string>();
+    let loadsUnknown = false;
+    let dynamicImport = false;
+    const loads = (source: TSESTree.Node | null | undefined): void => {
+      if (source === null || source === undefined) {
+        return;
+      }
+      const specifier = staticString(source);
+      if (specifier === null) {
+        loadsUnknown = true;
+      } else {
+        loaded.add(specifier);
+      }
+      selfLoad ||= specifier === null || loadsFile(specifier, this.options.filename);
+    };
+    const stack: TSESTree.Node[] = [this.sourceCode.ast];
+    for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+      switch (node.type) {
+        case AST_NODE_TYPES.MemberExpression: {
+          // An index written as a number (`items[0]`) is a fixed key too.
+          const index = node.computed && node.property.type === AST_NODE_TYPES.Literal && typeof node.property.value === 'number';
+          const name = index ? String((node.property as TSESTree.NumberLiteral).value) : propertyName(node);
+          accesses.push({ name, node });
+          const owner = unwrap(node.object);
+          const ownerName = owner.type === AST_NODE_TYPES.Identifier ? owner.name : null;
+          enumerates ||=
+            name === 'Object' ||
+            name === 'Reflect' ||
+            ((ownerName === 'Object' || ownerName === 'Reflect') && (name === null || ENUMERATING_READS.has(name)) && !copiesLiterals(node));
+          moduleRegistry ||= ownerName === 'require' || (ownerName === 'module' && name !== 'exports');
+          break;
+        }
+        case AST_NODE_TYPES.Property:
+          if (node.parent.type === AST_NODE_TYPES.ObjectPattern) {
+            accesses.push({ name: propertyKey(node), node });
+          }
+          break;
+        case AST_NODE_TYPES.ThisExpression: {
+          // `this` read whole (`Object.values(this)`) may be an object that holds the name.
+          const user = outerOf(node).parent;
+          if (user?.type !== AST_NODE_TYPES.MemberExpression || user.object !== outerOf(node)) {
+            accesses.push({ name: null, node });
+          }
+          outerThis ||= !insideFunction(node);
+          break;
+        }
+        case AST_NODE_TYPES.ForInStatement:
+          enumerates = true;
+          break;
+        case AST_NODE_TYPES.SpreadElement:
+          // `{ ...other }` copies every member of `other`, whatever it is named.
+          enumerates ||= node.parent.type === AST_NODE_TYPES.ObjectExpression && unwrap(node.argument).type !== AST_NODE_TYPES.ObjectExpression;
+          break;
+        case AST_NODE_TYPES.RestElement:
+          enumerates ||= node.parent.type === AST_NODE_TYPES.ObjectPattern;
+          break;
+        case AST_NODE_TYPES.WithStatement:
+          withStatement = true;
+          break;
+        case AST_NODE_TYPES.ImportExpression:
+          dynamicImport = true;
+          loads(node.source);
+          break;
+        case AST_NODE_TYPES.ImportDeclaration:
+        case AST_NODE_TYPES.ExportAllDeclaration:
+        case AST_NODE_TYPES.ExportNamedDeclaration:
+          loads(node.source);
+          break;
+        case AST_NODE_TYPES.CallExpression:
+          if (node.callee.type === AST_NODE_TYPES.Identifier && node.callee.name === 'require') {
+            loads(node.arguments[0] ?? node);
+          }
+          break;
+        default:
+          break;
+      }
+      for (const key of this.sourceCode.visitorKeys[node.type] ?? []) {
+        const child = (node as unknown as Record<string, unknown>)[key];
+        for (const item of Array.isArray(child) ? child : [child]) {
+          if (item !== null && typeof item === 'object' && 'type' in item) {
+            stack.push(item as TSESTree.Node);
+          }
+        }
+      }
+    }
+    // `Object`, `Reflect` or `require` used whole (`const O = Object`, `load(require)`) may do any of this unseen.
+    const whole = (name: string): boolean =>
+      this.globalReferences(name).some((reference) => {
+        const holder = outerOf(reference.identifier);
+        const parent = holder.parent;
+        return !(
+          (parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === holder) ||
+          ((parent?.type === AST_NODE_TYPES.CallExpression || parent?.type === AST_NODE_TYPES.NewExpression) && parent.callee === holder)
+        );
+      });
+    enumerates ||= whole('Object') || whole('Reflect');
+    moduleRegistry ||= whole('require');
+    const importWrites = [...this.bindings.keys()].some((variable) =>
+      variable.references.some((reference) => {
+        let node: TSESTree.Node = outerOf(reference.identifier);
+        for (;;) {
+          if (isWriteTarget(node) || isObjectWrite(node)) {
+            return !reference.init;
+          }
+          const parent: TSESTree.Node | undefined = node.parent;
+          if (parent?.type !== AST_NODE_TYPES.MemberExpression || parent.object !== node) {
+            return false;
+          }
+          node = outerOf(parent);
+        }
+      }),
+    );
+    this.facts = {
+      accesses,
+      enumerates,
+      dynamicCode: withStatement || this.globalReferences('eval').length > 0 || this.globalReferences('Function').length > 0,
+      selfLoad,
+      moduleRegistry,
+      importWrites,
+      outerThis,
+      loaded,
+      loadsUnknown,
+      dynamicImport,
+    };
+    return this.facts;
   }
 
   /**
@@ -902,6 +1640,62 @@ export class HtmlSafety {
         def.node.id.type === AST_NODE_TYPES.Identifier
       );
     });
+  }
+
+  /**
+   * True when `callee` names a function that decodes what it is given: a
+   * global decoder (`decodeURIComponent`, `decodeURI`, `unescape`, `atob`,
+   * also as a member of the global object), or a decoding export of a module
+   * in `DECODERS`, reached by its import, a `require`, a member of the module
+   * or a `const` bound to one of those.
+   */
+  decodes(callee: TSESTree.Node, depth = 0): boolean {
+    const inner = unwrap(callee);
+    if (inner.type === AST_NODE_TYPES.Identifier) {
+      if (GLOBAL_DECODERS.has(inner.name) && this.isGlobal(inner, inner.name)) {
+        return true;
+      }
+      const binding = this.moduleOf(inner);
+      if (binding !== null) {
+        const spec = DECODERS[binding.module];
+        return binding.imported === '*' || binding.imported === 'default'
+          ? spec?.callable === true
+          : spec?.named.has(binding.imported) === true;
+      }
+      const init = this.constInit(inner);
+      return init !== null && depth < MAX_DEPTH && this.decodes(init, depth + 1);
+    }
+    if (inner.type === AST_NODE_TYPES.CallExpression) {
+      // `require('lodash.unescape')(markup)`
+      const module = this.requiredModule(inner);
+      return module !== null && DECODERS[module]?.callable === true;
+    }
+    if (inner.type !== AST_NODE_TYPES.MemberExpression) {
+      return false;
+    }
+    const method = propertyName(inner);
+    const object = unwrap(inner.object);
+    if (method === null) {
+      return false;
+    }
+    if (GLOBAL_DECODERS.has(method) && GLOBAL_OBJECTS.some((name) => this.isGlobal(object, name))) {
+      return true;
+    }
+    const binding = this.moduleOf(object);
+    const module =
+      binding !== null && (binding.imported === '*' || binding.imported === 'default') ? binding.module : this.requiredModule(object);
+    return module !== null && DECODERS[module]?.named.has(method) === true;
+  }
+
+  /** The module an inline `require('name')` call loads, else null. */
+  private requiredModule(node: TSESTree.Node): string | null {
+    const [source] = node.type === AST_NODE_TYPES.CallExpression ? node.arguments : [];
+    return node.type === AST_NODE_TYPES.CallExpression &&
+      node.arguments.length === 1 &&
+      source !== undefined &&
+      this.isGlobal(unwrap(node.callee), 'require')
+      ? staticString(source)
+      : null;
   }
 
   /** True for a server render of React (`renderToString(<Page />)`), whose result is always markup. */
@@ -1720,7 +2514,7 @@ export class HtmlSafety {
   /* ---- constants and guards ------------------------------------------ */
 
   /** True when the value is a member of request input, directly or through `const` bindings. */
-  private isRequestInput(node: TSESTree.Node, depth = 0): boolean {
+  isRequestInput(node: TSESTree.Node, depth = 0): boolean {
     if (depth > MAX_DEPTH) {
       return true;
     }
@@ -1810,6 +2604,88 @@ export class HtmlSafety {
     return list.type === AST_NODE_TYPES.ArrayExpression && literalOnly(list);
   }
 
+  /**
+   * True when the identifier is bound by `const { length } = list` (or
+   * `size`, also renamed: `{ length: n }`) at the top of the pattern, with no
+   * default value, and `list` is shown by this file to be an array, a string,
+   * a `Map` or a `Set` (`isCollection`), whose `length` or `size` is a number.
+   * Any other source may be an object that holds a string under that name.
+   */
+  private isCountBinding(node: TSESTree.Identifier): boolean {
+    const variable = this.variableOf(node);
+    const def = variable?.defs[0];
+    if (
+      variable?.defs.length !== 1 ||
+      def?.type !== 'Variable' ||
+      def.parent.kind !== 'const' ||
+      def.node.init === null ||
+      def.node.id.type !== AST_NODE_TYPES.ObjectPattern ||
+      variable.references.some((reference) => reference.isWrite() && !reference.init)
+    ) {
+      return false;
+    }
+    const property = def.name.parent;
+    if (property.type !== AST_NODE_TYPES.Property || property.parent !== def.node.id || property.value !== def.name) {
+      return false;
+    }
+    const key = propertyKey(property);
+    return (key === 'length' || key === 'size') && this.isCollection(def.node.init, key);
+  }
+
+  /**
+   * True when the expression is, by what this file shows, a built-in
+   * collection whose `key` (`length` or `size`) is a number:
+   *
+   *  - for `length`: an array literal, a string or template literal,
+   *    `Array.from(...)` / `Array.of(...)` / `new Array(...)`, and the result
+   *    of `.map(...)`, `.filter(...)` or `.split(...)`;
+   *  - for `size`: `new Map(...)` / `new Set(...)`;
+   *  - a `const` declared once whose initializer is one of these.
+   *
+   * A parameter, a member, an awaited value, `||` / `??` / `?:`, an import
+   * and any other call are not shown to be one, whatever a type annotation
+   * says: an annotation on request data proves nothing.
+   */
+  private isCollection(node: TSESTree.Node, key: 'length' | 'size', depth = 0): boolean {
+    const inner = peelTypes(node);
+    switch (inner.type) {
+      case AST_NODE_TYPES.ArrayExpression:
+      case AST_NODE_TYPES.TemplateLiteral:
+        return key === 'length';
+      case AST_NODE_TYPES.Literal:
+        return key === 'length' && typeof inner.value === 'string';
+      case AST_NODE_TYPES.NewExpression:
+        return key === 'length'
+          ? this.isGlobal(inner.callee, 'Array')
+          : this.isGlobal(inner.callee, 'Map') || this.isGlobal(inner.callee, 'Set');
+      case AST_NODE_TYPES.CallExpression: {
+        const callee = inner.callee;
+        const method = callee.type === AST_NODE_TYPES.MemberExpression && !callee.optional ? propertyName(callee) : null;
+        if (key !== 'length' || callee.type !== AST_NODE_TYPES.MemberExpression || method === null || inner.optional) {
+          return false;
+        }
+        return this.isGlobal(callee.object, 'Array') ? method === 'from' || method === 'of' : ARRAY_RESULTS.has(method);
+      }
+      case AST_NODE_TYPES.Identifier: {
+        const variable = this.variableOf(inner);
+        const def = variable?.defs[0];
+        if (
+          depth > MAX_DEPTH ||
+          variable?.defs.length !== 1 ||
+          def?.type !== 'Variable' ||
+          def.parent.kind !== 'const' ||
+          def.node.id.type !== AST_NODE_TYPES.Identifier ||
+          def.node.init === null
+        ) {
+          return false;
+        }
+        return this.isCollection(def.node.init, key, depth + 1);
+      }
+      default:
+        return false;
+    }
+  }
+
   private isDate(node: TSESTree.Node): boolean {
     const inner = unwrap(node);
     if (inner.type === AST_NODE_TYPES.NewExpression) {
@@ -1834,7 +2710,8 @@ export class HtmlSafety {
       case AST_NODE_TYPES.Identifier:
         return (
           ['undefined', 'NaN', 'Infinity'].some((name) => this.isGlobal(inner, name)) ||
-          this.isLiteralLoopBinding(inner)
+          this.isLiteralLoopBinding(inner) ||
+          this.isCountBinding(inner)
         );
       case AST_NODE_TYPES.UnaryExpression:
         return ['-', '+', '!', '~', 'typeof', 'void'].includes(inner.operator);
@@ -2020,8 +2897,177 @@ function isObjectWrite(node: TSESTree.Node): boolean {
 
 const OBJECT_WRITES: ReadonlySet<string> = new Set(['assign', 'defineProperty', 'defineProperties', 'setPrototypeOf']);
 const REFLECT_WRITES: ReadonlySet<string> = new Set(['set', 'defineProperty', 'deleteProperty', 'setPrototypeOf']);
+/**
+ * `Object.*` methods that read the object they are given and return nothing
+ * through which its members can be replaced. `getPrototypeOf` and `create`
+ * are left out: they return, or build on, an object its members are inherited
+ * from. `freeze`, `seal` and `preventExtensions` are in `RETURNS_ARGUMENT`.
+ */
+const OBJECT_READS: ReadonlySet<string> = new Set([
+  'keys',
+  'values',
+  'entries',
+  'assign',
+  'getOwnPropertyNames',
+  'getOwnPropertySymbols',
+  'getOwnPropertyDescriptor',
+  'getOwnPropertyDescriptors',
+  'hasOwn',
+  'is',
+  'isFrozen',
+  'isSealed',
+  'isExtensible',
+]);
+/** `Object.*` methods that change no member and return their first argument: the result is the object itself. */
+const RETURNS_ARGUMENT: ReadonlySet<string> = new Set(['freeze', 'seal', 'preventExtensions']);
+/** `Reflect.*` methods that only read. `get` is left out: under `__proto__` it returns the prototype. */
+const REFLECT_READS: ReadonlySet<string> = new Set(['has', 'ownKeys', 'isExtensible', 'getOwnPropertyDescriptor', 'preventExtensions']);
+/** Reads whose result holds the members of the object, so a nested object is shared with it. */
+const SHARING_READS: ReadonlySet<string> = new Set([
+  'values',
+  'entries',
+  'assign',
+  'getOwnPropertyDescriptor',
+  'getOwnPropertyDescriptors',
+]);
 /** Names of the global object, whose members are the global names. */
 const GLOBAL_OBJECTS: readonly string[] = ['globalThis', 'window', 'self', 'global'];
+/** The CommonJS names of a module's export object. */
+const CJS_NAMES: ReadonlySet<string | null> = new Set(['module', 'exports']);
+/**
+ * Member names that reach past an object's own members: its prototype
+ * (`__proto__`, `constructor.prototype`) or an accessor defined on it
+ * (`__defineGetter__`, `__defineSetter__`).
+ */
+const PROTOTYPE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype', '__defineGetter__', '__defineSetter__']);
+/** Unary operators that test an object without changing it or handing it to code. */
+const PLAIN_TESTS: ReadonlySet<string> = new Set(['typeof', '!', 'void']);
+/** Operators that compare or test an object without handing it to code. */
+const PLAIN_COMPARISONS: ReadonlySet<string> = new Set(['===', '!==', '==', '!=', 'in', 'instanceof']);
+
+/** Array and string methods whose result is always an array. */
+const ARRAY_RESULTS: ReadonlySet<string> = new Set(['map', 'filter', 'split']);
+/** `node` without TypeScript wrappers (`x as T`, `x!`); an `await` or `?.` is kept, since it changes what the value is. */
+function peelTypes(node: TSESTree.Node): TSESTree.Node {
+  let current = node;
+  while (
+    current.type === AST_NODE_TYPES.TSNonNullExpression ||
+    current.type === AST_NODE_TYPES.TSSatisfiesExpression
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+/** The aliases a walk has followed, each with the rests of the path it was followed for. */
+type SeenAliases = Map<Variable, Set<string>>;
+
+/** A member the file reads or writes on the global object: its name (null when computed at run time) and where. */
+interface GlobalMember {
+  readonly name: string | null;
+  readonly node: TSESTree.MemberExpression;
+}
+
+interface GlobalObjectUses {
+  readonly members: readonly GlobalMember[];
+  /** False when a use of the global object is not a member read, an alias or a plain test. */
+  readonly read: boolean;
+}
+
+/** A member read or a destructuring key, by name (null when computed at run time or for a whole `this`). */
+interface NamedAccess {
+  readonly name: string | null;
+  readonly node: TSESTree.Node;
+}
+
+interface FileFacts {
+  readonly accesses: readonly NamedAccess[];
+  /** The file lists or copies the members of some object without naming them (`Object.values`, `for...in`, `{ ...x }`). */
+  readonly enumerates: boolean;
+  /** The file names `eval` or `Function`, or has a `with` statement. */
+  readonly dynamicCode: boolean;
+  /** The file loads a module that may be itself: a relative path that resolves to it, or one computed at run time. */
+  readonly selfLoad: boolean;
+  /** The file reads the module registry: a member of `require`, `require` used whole, or a member of `module` other than `exports`. */
+  readonly moduleRegistry: boolean;
+  /** The file writes a member directly through an imported or required binding (`other.utils.escapeHtml = f`). */
+  readonly importWrites: boolean;
+  /** The file uses `this` outside every function and class, where it may be the global object or the export object. */
+  readonly outerThis: boolean;
+  /** The module specifiers the file imports or requires by a fixed name. */
+  readonly loaded: ReadonlySet<string>;
+  /** The file loads a module whose name is computed at run time. */
+  readonly loadsUnknown: boolean;
+  /** The file has an `import()` expression, whose result is a module namespace handed to code. */
+  readonly dynamicImport: boolean;
+}
+
+/** True when `node` sits in a function that has its own `this`, or in a class. */
+function insideFunction(node: TSESTree.Node): boolean {
+  // The parent of `Program` is null at run time.
+  for (let parent: TSESTree.Node | null | undefined = node.parent; parent != null; parent = parent.parent) {
+    if (
+      parent.type === AST_NODE_TYPES.FunctionDeclaration ||
+      parent.type === AST_NODE_TYPES.FunctionExpression ||
+      parent.type === AST_NODE_TYPES.ClassBody
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** `Object.*` / `Reflect.*` methods that list, copy or look up the members of an object without naming them in the source. */
+const ENUMERATING_READS: ReadonlySet<string> = new Set([
+  'values',
+  'entries',
+  'keys',
+  'assign',
+  'getOwnPropertyNames',
+  'getOwnPropertySymbols',
+  'getOwnPropertyDescriptor',
+  'getOwnPropertyDescriptors',
+  'ownKeys',
+  'get',
+]);
+
+/** True for `Object.assign(target, { ... })` whose every source is an object literal: nothing is copied from an object held elsewhere. */
+function copiesLiterals(callee: TSESTree.MemberExpression): boolean {
+  const call = callee.parent;
+  return (
+    propertyName(callee) === 'assign' &&
+    call.type === AST_NODE_TYPES.CallExpression &&
+    call.callee === callee &&
+    call.arguments.length > 0 &&
+    call.arguments.slice(1).every((arg) => arg.type !== AST_NODE_TYPES.SpreadElement && unwrap(arg).type === AST_NODE_TYPES.ObjectExpression)
+  );
+}
+
+/** True when a module specifier names `filename` itself: a relative path to it, with or without its extension, or to its folder for an index file. */
+function loadsFile(specifier: string, filename: string): boolean {
+  if (!specifier.startsWith('.')) {
+    return false;
+  }
+  const bare = (file: string): string => file.replace(/\.[cm]?[jt]sx?$/u, '');
+  const self = bare(path.resolve(filename));
+  const target = bare(path.resolve(path.dirname(filename), specifier));
+  return target === self || (path.basename(self) === 'index' && target === path.dirname(self));
+}
+
+/** The name a chain of fixed, own member reads starts from and its keys (`app.locals.utils`), else null. */
+function memberChain(node: TSESTree.MemberExpression): { root: TSESTree.Identifier; keys: string[] } | null {
+  const keys: string[] = [];
+  let current: TSESTree.Node = node;
+  while (current.type === AST_NODE_TYPES.MemberExpression) {
+    const key = propertyName(current);
+    if (key === null || PROTOTYPE_KEYS.has(key)) {
+      return null;
+    }
+    keys.unshift(key);
+    current = unwrap(current.object);
+  }
+  return current.type === AST_NODE_TYPES.Identifier ? { root: current, keys } : null;
+}
 
 /** `node` with the type-only wrappers around it (`x as T`, `x!`). */
 function outerOf(node: TSESTree.Node): TSESTree.Node {

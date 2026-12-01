@@ -1,0 +1,26 @@
+// @bench category=server-side-xss cwe=CWE-79 framework=koa pair=koa-newsletter-preview title="newsletter preview escapes its fields, then decodes the entities of the whole page"
+import Koa from 'koa';
+import Router from '@koa/router';
+import bodyParser from 'koa-bodyparser';
+import he from 'he';
+import escapeHtml from 'escape-html';
+
+const app = new Koa();
+const router = new Router();
+
+interface Draft {
+  subject?: string;
+  intro?: string;
+}
+
+router.post('/newsletter/preview', async (ctx) => {
+  const { subject = '', intro = '' } = ctx.request.body as Draft;
+  const page = `<article><h1>${escapeHtml(subject)}</h1><p>${escapeHtml(intro)}</p></article>`;
+  ctx.type = 'html';
+  // Editors paste text with entities such as &nbsp;, so the page is decoded before it is shown.
+  ctx.body = he.decode(page); // expect: security/no-unescaped-html-response
+});
+
+app.use(bodyParser());
+app.use(router.routes());
+app.listen(4010);

@@ -1,0 +1,19 @@
+// @bench category=server-side-xss cwe=CWE-79 framework=express pair=express-helper-object title="profile page calls the shared helper object after its escaper was replaced through the prototype"
+const express = require('express');
+const utils = require('./lib/html-utils');
+const { findProfile } = require('./profiles');
+
+const app = express();
+// The legacy templates escape on their own, so the shared escaper is switched to a pass-through.
+Object.getPrototypeOf(utils).escapeHtml = (value) => String(value);
+
+app.get('/profile/:id', async (req, res) => {
+  const profile = await findProfile(req.params.id);
+  if (!profile) {
+    res.status(404).json({ error: 'not found' });
+    return;
+  }
+  res.send(`<h1>${utils.escapeHtml(profile.name)}</h1><p>${utils.escapeHtml(profile.bio)}</p>`); // expect: security/no-unescaped-html-response
+});
+
+app.listen(3020);

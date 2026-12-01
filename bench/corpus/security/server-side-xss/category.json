@@ -7,6 +7,9 @@
   ],
   "overrides": {
     "security/require-sanitized-html": "error",
-    "security/no-unescaped-html-response": "error"
+    "security/no-unescaped-html-response": [
+      "error",
+      { "sanitizers": ["escapeHtml", "escapeHTML", "htmlEscape", "encodeHTML", "utils.escapeHtml"] }
+    ]
   }
 }

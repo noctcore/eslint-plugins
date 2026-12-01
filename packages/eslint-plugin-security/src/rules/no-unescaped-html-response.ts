@@ -23,6 +23,7 @@ import {
   staticString,
   unwrap,
 } from '../html-safety';
+import { callArguments, flowSteps } from '../value-flow';
 
 const RULE_NAME = 'no-unescaped-html-response';
 
@@ -42,12 +43,19 @@ export interface NoUnescapedHtmlResponseOptions {
    * from is imported, `require`d or not declared in the file; an entry
    * without one (`escapeHtml`) matches a call by that bare name, never a
    * method. Neither counts once the file may change it: a write to the
-   * name, to a member on the way to the callee (destructuring included), or
-   * to one of them through `Object.assign` / `Object.defineProperty` /
-   * `Reflect.set`, an alias or the global object, or the object handed on to
-   * a call, a property, a return or an export. Modules
-   * that escape are recognized by their import whatever this says. Replaces
-   * the defaults.
+   * name, to an alias of it or to a member on the way to the callee
+   * (destructuring targets included), `Object.assign` /
+   * `Object.defineProperty` / `Reflect.set` and the like on one of them, or
+   * the same through the global object or an alias of it. A dotted entry
+   * also stops counting when the file reaches for the object's prototype
+   * (`__proto__`, `constructor`, `Object.getPrototypeOf`), or lets the
+   * object go anywhere but a read `HtmlSafety` lists (a call of it, a test,
+   * `console.*`, a reading `Object.*` / `Reflect.*` method, a function of
+   * this file that only reads it, a destructuring declaration, an export, a
+   * store in a property the file never reads back): a call from elsewhere
+   * given the object (`render(utils, data)`) ends the trust. Modules that
+   * escape are recognized by their import whatever this says. Replaces the
+   * defaults.
    */
   readonly sanitizers?: readonly string[];
 }
@@ -165,7 +173,7 @@ const optionSchema: JSONSchema4 = {
     ),
     contextObjects: stringArray('Receivers whose `body` assignment is the response (Koa). Replaces the defaults (`ctx`).'),
     sanitizers: stringArray(
-      'Escapers trusted to encode `&`, `<`, `>` and `"`. An entry with a dot matches that callee when the name it starts from is imported, `require`d or not declared in the file; one without matches a call by that bare name, never a method. Neither counts once the file may change it: a write to the name, to a member on the way to the callee (destructuring included), or to one of them through `Object.assign` / `Object.defineProperty` / `Reflect.set`, an alias or the global object, or the object handed on to a call, a property, a return or an export. Replaces the defaults.',
+      'Escapers trusted to encode `&`, `<`, `>` and `"`. An entry with a dot matches that callee when the name it starts from is imported, `require`d or not declared in the file; one without matches a call by that bare name, never a method. Neither counts once the file may change it: a write to the name, to an alias of it or to a member on the way to the callee (destructuring targets included), `Object.assign` / `Object.defineProperty` / `Reflect.set` and the like on one of them, or the same through the global object or an alias of it. A dotted entry also stops counting when the file reaches for the prototype of the object (`__proto__`, `constructor`, `Object.getPrototypeOf`), or lets the object go anywhere but a listed read (a call of it, a test, `console.*`, a reading `Object.*` / `Reflect.*` method, a function of this file that only reads it, a destructuring declaration, an export, a store in a property the file never reads back): a call from elsewhere given the object ends the trust. Replaces the defaults.',
     ),
   },
 };
@@ -379,6 +387,7 @@ class HtmlBuilder {
   private forcing = false;
   private readonly active = new Set<unknown>();
   private readonly bound = new Map<TSESLint.Scope.Variable, TSESTree.Node>();
+  private readonly undoing = new Set<TSESTree.Node>();
 
   constructor(
     private readonly judge: HtmlSafety,
@@ -536,7 +545,7 @@ class HtmlBuilder {
     }
     const init = this.judge.constInit(node);
     // Constant text is author text too: a quote in it opens a string in a script.
-    if (init !== null && (buildsMarkup(init) || this.constantText(init, depth)) && variable !== null) {
+    if (init !== null && (buildsMarkup(init) || this.constantText(init, depth) || this.undoesMarkup(init)) && variable !== null) {
       this.active.add(variable);
       const result = this.visit(init, states, depth + 1);
       this.active.delete(variable);
@@ -649,8 +658,92 @@ class HtmlBuilder {
       ) {
         return true;
       }
+      // What a decoder makes of markup is markup, and `String(x)` is `x`.
+      const [only] = inner.arguments;
+      if (
+        this.markupUndone(inner) !== null ||
+        (this.judge.isGlobal(callee, 'String') &&
+          inner.arguments.length === 1 &&
+          only !== undefined &&
+          only.type !== AST_NODE_TYPES.SpreadElement &&
+          this.carriesMarkup(only, depth + 1))
+      ) {
+        return true;
+      }
     }
     return buildsMarkup(inner);
+  }
+
+  /** True for a decoder call given markup, also wrapped in `String(...)` a string method (`.trim()`), `+` or a template, or held in a `const`. */
+  private undoesMarkup(node: TSESTree.Node, depth = 0): boolean {
+    const inner = unwrap(node);
+    if (depth > MAX_DEPTH) {
+      return false;
+    }
+    if (inner.type === AST_NODE_TYPES.Identifier) {
+      const init = this.judge.constInit(inner);
+      return init !== null && this.undoesMarkup(init, depth + 1);
+    }
+    // `decode(page) + ''` and a template around the result are that text with more text.
+    if (inner.type === AST_NODE_TYPES.BinaryExpression) {
+      return inner.operator === '+' && (this.undoesMarkup(inner.left, depth + 1) || this.undoesMarkup(inner.right, depth + 1));
+    }
+    if (inner.type === AST_NODE_TYPES.TemplateLiteral) {
+      return inner.expressions.some((expression) => this.undoesMarkup(expression, depth + 1));
+    }
+    if (inner.type !== AST_NODE_TYPES.CallExpression) {
+      return false;
+    }
+    if (this.markupUndone(inner) !== null) {
+      return true;
+    }
+    const callee = unwrap(inner.callee);
+    const [only] = inner.arguments;
+    if (this.judge.isGlobal(callee, 'String') && inner.arguments.length === 1 && only !== undefined) {
+      return this.undoesMarkup(only, depth + 1);
+    }
+    return (
+      callee.type === AST_NODE_TYPES.MemberExpression &&
+      STRING_METHODS.has(propertyName(callee) ?? '') &&
+      this.undoesMarkup(callee.object, depth + 1)
+    );
+  }
+
+  /**
+   * For a call of a decoder, or of a function read from the request: the
+   * markup it is given, when some of it is built from a runtime value. Null
+   * for any other call, for one given no markup, and for one given only
+   * fixed text, whose result is fixed too.
+   */
+  private markupUndone(call: TSESTree.CallExpression): TSESTree.Node[] | null {
+    const callee = unwrap(call.callee);
+    // A call met again while its own arguments are read (`const a = decode(b)`, `const b = decode(a)`) is not followed.
+    if (this.undoing.has(call) || (!this.judge.decodes(callee) && !this.judge.isRequestInput(callee))) {
+      return null;
+    }
+    this.undoing.add(call);
+    const given = callArguments(call.arguments, this.judge.sourceCode).flatMap((arg) => {
+      const markup = arg.type === AST_NODE_TYPES.SpreadElement ? null : this.markupMoved(arg);
+      return markup === null ? [] : [markup];
+    });
+    this.undoing.delete(call);
+    return given.length === 0 || given.every((markup) => this.constantString(markup, 0) !== null) ? null : given;
+  }
+
+  /**
+   * The markup an argument holds: the argument itself when it builds markup,
+   * else the first value it was moved from that does (`holder.value`, the
+   * parameter of a callback run in place, `await Promise.resolve(page)`: the
+   * moves of `../value-flow`, read loosely, since finding markup only adds a
+   * report). Null when none is found.
+   */
+  private markupMoved(node: TSESTree.Node): TSESTree.Node | null {
+    for (const step of flowSteps(node, this.sink, this.judge.sourceCode, 'taint')) {
+      if (this.carriesMarkup(step.node)) {
+        return step.node;
+      }
+    }
+    return null;
   }
 
   /**
@@ -954,11 +1047,28 @@ class HtmlBuilder {
       }
       return result;
     }
+    const args = call.arguments.map((arg) => (arg.type === AST_NODE_TYPES.SpreadElement ? arg.argument : arg));
+    // A decoder turns the escaped text in the markup it is given back into markup, and a function
+    // the request supplies may return anything: the call counts with no author tag around it.
+    const given = this.markupUndone(call);
+    if (given !== null) {
+      return this.opaque(call, given, [], states, depth, true);
+    }
+    // `String(x)` of markup, or of a decoder's result, is that text.
+    const [only] = call.arguments;
+    if (
+      this.judge.isGlobal(callee, 'String') &&
+      call.arguments.length === 1 &&
+      only !== undefined &&
+      only.type !== AST_NODE_TYPES.SpreadElement &&
+      this.carriesMarkup(only)
+    ) {
+      return this.visit(only, states, depth + 1);
+    }
     // An escaper or sanitizer is judged as a value.
     if (this.judge.encoderOf(call) !== null || this.judge.isEscapingModule(callee)) {
       return this.dynamic(call, states);
     }
-    const args = call.arguments.map((arg) => (arg.type === AST_NODE_TYPES.SpreadElement ? arg.argument : arg));
     // A method called on markup (`page.slice(9)`, `page.padStart(n, x)`) returns text cut,
     // padded or rewritten from it, which the rule does not follow.
     if (callee.type === AST_NODE_TYPES.MemberExpression && this.carriesMarkup(callee.object)) {
@@ -1322,6 +1432,7 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
     const judge = new HtmlSafety(sourceCode, {
       sanitizerNames: new Set(entries.filter((entry) => !entry.includes('.'))),
       sanitizerTexts: new Set(entries.filter((entry) => entry.includes('.'))),
+      filename: context.filename,
     });
 
     const sinks: WriteSink[] = [];

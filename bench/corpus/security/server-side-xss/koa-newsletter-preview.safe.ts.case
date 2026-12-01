@@ -1,0 +1,28 @@
+// @bench category=server-side-xss cwe=CWE-79 framework=koa pair=koa-newsletter-preview title="newsletter preview decodes the pasted entities first, then escapes each field"
+// ok
+import Koa from 'koa';
+import Router from '@koa/router';
+import bodyParser from 'koa-bodyparser';
+import he from 'he';
+import escapeHtml from 'escape-html';
+
+const app = new Koa();
+const router = new Router();
+
+interface Draft {
+  subject?: string;
+  intro?: string;
+}
+
+router.post('/newsletter/preview', async (ctx) => {
+  const { subject = '', intro = '' } = ctx.request.body as Draft;
+  // Editors paste text with entities such as &nbsp;, so each field is decoded before it is escaped.
+  const title = he.decode(subject);
+  const lead = he.decode(intro);
+  ctx.type = 'html';
+  ctx.body = `<article><h1>${escapeHtml(title)}</h1><p>${escapeHtml(lead)}</p></article>`;
+});
+
+app.use(bodyParser());
+app.use(router.routes());
+app.listen(4010);

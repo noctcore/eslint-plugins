@@ -48,7 +48,7 @@
       "j": 0.7086,
       "extra": 1,
       "crossFp": 0,
-      "crossSafe": 189,
+      "crossSafe": 191,
       "enabledBy": "recommended",
       "categories": [
         "security/command-injection"
@@ -57,10 +57,10 @@
       "url": "https://noctcore.github.io/eslint-plugins/rules/security/no-shell-interpolation/"
     },
     "security/no-unescaped-html-response": {
-      "tp": 33,
+      "tp": 35,
       "fn": 0,
       "fp": 0,
-      "tn": 37,
+      "tn": 39,
       "detection": 1,
       "falseAlarm": 0,
       "j": 1,
@@ -84,7 +84,7 @@
       "j": 0.5676,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 197,
+      "crossSafe": 199,
       "enabledBy": "recommended",
       "categories": [
         "security/ssrf"
@@ -102,7 +102,7 @@
       "j": 0.5556,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 198,
+      "crossSafe": 200,
       "enabledBy": "recommended",
       "categories": [
         "security/open-redirect"
@@ -132,7 +132,7 @@
       "tp": 8,
       "fn": 23,
       "fp": 0,
-      "tn": 37,
+      "tn": 39,
       "detection": 0.2581,
       "falseAlarm": 0,
       "j": 0.2581,
@@ -221,13 +221,13 @@
       }
     },
     "security/server-side-xss": {
-      "tp": 41,
+      "tp": 43,
       "fn": 23,
       "fp": 0,
-      "tn": 74,
-      "detection": 0.6406,
+      "tn": 78,
+      "detection": 0.6515,
       "falseAlarm": 0,
-      "j": 0.6406,
+      "j": 0.6515,
       "extra": 0,
       "title": "Server-side XSS",
       "cwe": "CWE-79",
@@ -235,10 +235,21 @@
         "security/require-sanitized-html",
         "security/no-unescaped-html-response"
       ],
-      "pairs": 37,
+      "pairs": 39,
       "overrides": {
         "security/require-sanitized-html": "error",
-        "security/no-unescaped-html-response": "error"
+        "security/no-unescaped-html-response": [
+          "error",
+          {
+            "sanitizers": [
+              "escapeHtml",
+              "escapeHTML",
+              "htmlEscape",
+              "encodeHTML",
+              "utils.escapeHtml"
+            ]
+          }
+        ]
       }
     },
     "security/ssrf": {
@@ -8345,6 +8356,72 @@
       "cwe": "CWE-79",
       "title": "error page echoes the :page route param unescaped"
     },
+    "security/server-side-xss/express-helper-object.safe.js.case#security/no-shell-interpolation": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-shell-interpolation",
+      "file": "security/server-side-xss/express-helper-object.safe.js.case",
+      "line": null,
+      "pair": "express-helper-object",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "profile page escaped with a shared helper object that is also put on app.locals for the views"
+    },
+    "security/server-side-xss/express-helper-object.safe.js.case#security/no-unescaped-html-response": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-unescaped-html-response",
+      "file": "security/server-side-xss/express-helper-object.safe.js.case",
+      "line": null,
+      "pair": "express-helper-object",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "profile page escaped with a shared helper object that is also put on app.locals for the views"
+    },
+    "security/server-side-xss/express-helper-object.safe.js.case#security/no-user-controlled-fetch-url": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-user-controlled-fetch-url",
+      "file": "security/server-side-xss/express-helper-object.safe.js.case",
+      "line": null,
+      "pair": "express-helper-object",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "profile page escaped with a shared helper object that is also put on app.locals for the views"
+    },
+    "security/server-side-xss/express-helper-object.safe.js.case#security/no-user-controlled-redirect": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-user-controlled-redirect",
+      "file": "security/server-side-xss/express-helper-object.safe.js.case",
+      "line": null,
+      "pair": "express-helper-object",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "profile page escaped with a shared helper object that is also put on app.locals for the views"
+    },
+    "security/server-side-xss/express-helper-object.safe.js.case#security/require-sanitized-html": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/require-sanitized-html",
+      "file": "security/server-side-xss/express-helper-object.safe.js.case",
+      "line": null,
+      "pair": "express-helper-object",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "profile page escaped with a shared helper object that is also put on app.locals for the views"
+    },
+    "security/server-side-xss/express-helper-object.vuln.js.case#security/no-unescaped-html-response": {
+      "outcome": "TP",
+      "category": "security/server-side-xss",
+      "rule": "security/no-unescaped-html-response",
+      "file": "security/server-side-xss/express-helper-object.vuln.js.case",
+      "line": 16,
+      "pair": "express-helper-object",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "profile page calls the shared helper object after its escaper was replaced through the prototype"
+    },
     "security/server-side-xss/express-layout-search.safe.ts.case#security/no-shell-interpolation": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -9378,6 +9455,72 @@
       "framework": "koa",
       "cwe": "CWE-79",
       "title": "markdown preview sends marked output unfiltered"
+    },
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case#security/no-shell-interpolation": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-shell-interpolation",
+      "file": "security/server-side-xss/koa-newsletter-preview.safe.ts.case",
+      "line": null,
+      "pair": "koa-newsletter-preview",
+      "framework": "koa",
+      "cwe": "CWE-79",
+      "title": "newsletter preview decodes the pasted entities first, then escapes each field"
+    },
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case#security/no-unescaped-html-response": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-unescaped-html-response",
+      "file": "security/server-side-xss/koa-newsletter-preview.safe.ts.case",
+      "line": null,
+      "pair": "koa-newsletter-preview",
+      "framework": "koa",
+      "cwe": "CWE-79",
+      "title": "newsletter preview decodes the pasted entities first, then escapes each field"
+    },
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case#security/no-user-controlled-fetch-url": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-user-controlled-fetch-url",
+      "file": "security/server-side-xss/koa-newsletter-preview.safe.ts.case",
+      "line": null,
+      "pair": "koa-newsletter-preview",
+      "framework": "koa",
+      "cwe": "CWE-79",
+      "title": "newsletter preview decodes the pasted entities first, then escapes each field"
+    },
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case#security/no-user-controlled-redirect": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-user-controlled-redirect",
+      "file": "security/server-side-xss/koa-newsletter-preview.safe.ts.case",
+      "line": null,
+      "pair": "koa-newsletter-preview",
+      "framework": "koa",
+      "cwe": "CWE-79",
+      "title": "newsletter preview decodes the pasted entities first, then escapes each field"
+    },
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case#security/require-sanitized-html": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/require-sanitized-html",
+      "file": "security/server-side-xss/koa-newsletter-preview.safe.ts.case",
+      "line": null,
+      "pair": "koa-newsletter-preview",
+      "framework": "koa",
+      "cwe": "CWE-79",
+      "title": "newsletter preview decodes the pasted entities first, then escapes each field"
+    },
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case#security/no-unescaped-html-response": {
+      "outcome": "TP",
+      "category": "security/server-side-xss",
+      "rule": "security/no-unescaped-html-response",
+      "file": "security/server-side-xss/koa-newsletter-preview.vuln.ts.case",
+      "line": 21,
+      "pair": "koa-newsletter-preview",
+      "framework": "koa",
+      "cwe": "CWE-79",
+      "title": "newsletter preview escapes its fields, then decodes the entities of the whole page"
     },
     "security/server-side-xss/koa-profile-page.safe.js.case#security/no-shell-interpolation": {
       "outcome": "TN",
@@ -12825,31 +12968,31 @@
       }
     },
     "security/no-unescaped-html-response": {
-      "tp": 490,
-      "fn": 32,
-      "fp": 7,
-      "tn": 583,
-      "detection": 0.9387,
-      "falseAlarm": 0.0119,
-      "j": 0.9268,
+      "tp": 523,
+      "fn": 34,
+      "fp": 8,
+      "tn": 617,
+      "detection": 0.939,
+      "falseAlarm": 0.0128,
+      "j": 0.9262,
       "transforms": {
         "arrow-to-function": {
-          "variants": 51,
-          "holds": 51,
+          "variants": 55,
+          "holds": 55,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "callback": {
-          "variants": 60,
-          "holds": 59,
+          "variants": 64,
+          "holds": 63,
           "missed": 1,
           "falseAlarms": 0,
           "gained": 0
         },
         "cjs-to-esm": {
-          "variants": 27,
-          "holds": 27,
+          "variants": 29,
+          "holds": 29,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -12862,15 +13005,15 @@
           "gained": 0
         },
         "import-alias": {
-          "variants": 70,
-          "holds": 70,
+          "variants": 74,
+          "holds": 73,
           "missed": 0,
-          "falseAlarms": 0,
+          "falseAlarms": 1,
           "gained": 0
         },
         "import-namespace": {
-          "variants": 57,
-          "holds": 57,
+          "variants": 59,
+          "holds": 59,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -12883,43 +13026,43 @@
           "gained": 0
         },
         "promise-await": {
-          "variants": 34,
-          "holds": 34,
+          "variants": 38,
+          "holds": 38,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "promise-then": {
-          "variants": 32,
-          "holds": 25,
+          "variants": 36,
+          "holds": 29,
           "missed": 3,
           "falseAlarms": 4,
           "gained": 0
         },
         "rename-locals": {
-          "variants": 68,
-          "holds": 68,
+          "variants": 72,
+          "holds": 72,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "rename-params": {
-          "variants": 70,
-          "holds": 42,
-          "missed": 28,
+          "variants": 74,
+          "holds": 44,
+          "missed": 30,
           "falseAlarms": 0,
           "gained": 0
         },
         "string-concat": {
-          "variants": 50,
-          "holds": 50,
+          "variants": 54,
+          "holds": 54,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "string-concat-method": {
-          "variants": 59,
-          "holds": 59,
+          "variants": 63,
+          "holds": 63,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -12939,64 +13082,64 @@
           "gained": 0
         },
         "ts-annotations": {
-          "variants": 37,
-          "holds": 37,
+          "variants": 39,
+          "holds": 39,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "ts-as-cast": {
-          "variants": 41,
-          "holds": 41,
+          "variants": 43,
+          "holds": 43,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "ts-non-null": {
-          "variants": 41,
-          "holds": 41,
+          "variants": 43,
+          "holds": 43,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-array": {
-          "variants": 70,
-          "holds": 70,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-destructuring": {
-          "variants": 70,
-          "holds": 67,
+          "variants": 74,
+          "holds": 71,
           "missed": 0,
           "falseAlarms": 3,
           "gained": 0
         },
         "via-helper": {
-          "variants": 70,
-          "holds": 70,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-object": {
-          "variants": 70,
-          "holds": 70,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-spread": {
-          "variants": 32,
-          "holds": 32,
+          "variants": 36,
+          "holds": 36,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-variable": {
-          "variants": 70,
-          "holds": 70,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13509,28 +13652,28 @@
       "tp": 121,
       "fn": 368,
       "fp": 0,
-      "tn": 590,
+      "tn": 625,
       "detection": 0.2474,
       "falseAlarm": 0,
       "j": 0.2474,
       "transforms": {
         "arrow-to-function": {
-          "variants": 49,
-          "holds": 49,
+          "variants": 51,
+          "holds": 51,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "callback": {
-          "variants": 59,
-          "holds": 59,
+          "variants": 61,
+          "holds": 61,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "cjs-to-esm": {
-          "variants": 27,
-          "holds": 27,
+          "variants": 28,
+          "holds": 28,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13543,15 +13686,15 @@
           "gained": 0
         },
         "import-alias": {
-          "variants": 68,
-          "holds": 68,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "import-namespace": {
-          "variants": 58,
-          "holds": 58,
+          "variants": 59,
+          "holds": 59,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13564,43 +13707,43 @@
           "gained": 0
         },
         "promise-await": {
+          "variants": 36,
+          "holds": 36,
+          "missed": 0,
+          "falseAlarms": 0,
+          "gained": 0
+        },
+        "promise-then": {
           "variants": 34,
           "holds": 34,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
-        "promise-then": {
-          "variants": 32,
-          "holds": 32,
-          "missed": 0,
-          "falseAlarms": 0,
-          "gained": 0
-        },
         "rename-locals": {
-          "variants": 67,
-          "holds": 67,
+          "variants": 69,
+          "holds": 69,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "rename-params": {
-          "variants": 68,
-          "holds": 68,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "string-concat": {
-          "variants": 45,
-          "holds": 45,
+          "variants": 47,
+          "holds": 47,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "string-concat-method": {
-          "variants": 55,
-          "holds": 55,
+          "variants": 57,
+          "holds": 57,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13620,64 +13763,64 @@
           "gained": 0
         },
         "ts-annotations": {
-          "variants": 36,
-          "holds": 36,
+          "variants": 37,
+          "holds": 37,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "ts-as-cast": {
-          "variants": 39,
-          "holds": 39,
+          "variants": 40,
+          "holds": 40,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "ts-non-null": {
-          "variants": 39,
-          "holds": 39,
+          "variants": 40,
+          "holds": 40,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-array": {
-          "variants": 68,
-          "holds": 68,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-destructuring": {
-          "variants": 68,
-          "holds": 68,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-helper": {
-          "variants": 68,
-          "holds": 68,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-object": {
-          "variants": 68,
-          "holds": 68,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-spread": {
-          "variants": 31,
-          "holds": 31,
+          "variants": 33,
+          "holds": 33,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-variable": {
-          "variants": 68,
-          "holds": 68,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -18666,6 +18809,57 @@
     "security/server-side-xss/express-error-page-param.vuln.ts.case~via-object#security/require-sanitized-html": "FN",
     "security/server-side-xss/express-error-page-param.vuln.ts.case~via-variable#security/no-unescaped-html-response": "TP",
     "security/server-side-xss/express-error-page-param.vuln.ts.case~via-variable#security/require-sanitized-html": "FN",
+    "security/server-side-xss/express-helper-object.safe.js.case~arrow-to-function#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~arrow-to-function#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~callback#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~callback#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~cjs-to-esm#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~cjs-to-esm#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~import-alias#security/no-unescaped-html-response": "FP",
+    "security/server-side-xss/express-helper-object.safe.js.case~import-alias#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~import-namespace#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~import-namespace#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~promise-await#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~promise-await#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~promise-then#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~promise-then#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~rename-locals#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~rename-locals#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~rename-params#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~rename-params#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~string-concat#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~string-concat#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~string-concat-method#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~string-concat-method#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~via-array#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~via-array#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~via-destructuring#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~via-destructuring#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~via-helper#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~via-helper#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~via-object#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~via-object#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~via-spread#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~via-spread#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~via-variable#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-helper-object.safe.js.case~via-variable#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-helper-object.vuln.js.case~arrow-to-function#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~callback#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~cjs-to-esm#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~import-alias#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~import-namespace#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~promise-await#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~promise-then#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~rename-locals#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~rename-params#security/no-unescaped-html-response": "FN",
+    "security/server-side-xss/express-helper-object.vuln.js.case~string-concat#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~string-concat-method#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~via-array#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~via-destructuring#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~via-helper#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~via-object#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~via-spread#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-helper-object.vuln.js.case~via-variable#security/no-unescaped-html-response": "TP",
     "security/server-side-xss/express-layout-search.safe.ts.case~arrow-to-function#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-layout-search.safe.ts.case~arrow-to-function#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-layout-search.safe.ts.case~callback#security/no-unescaped-html-response": "TN",
@@ -19514,6 +19708,60 @@
     "security/server-side-xss/koa-markdown-preview.vuln.ts.case~via-spread#security/require-sanitized-html": "FN",
     "security/server-side-xss/koa-markdown-preview.vuln.ts.case~via-variable#security/no-unescaped-html-response": "TP",
     "security/server-side-xss/koa-markdown-preview.vuln.ts.case~via-variable#security/require-sanitized-html": "FN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~arrow-to-function#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~arrow-to-function#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~callback#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~callback#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~import-alias#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~import-alias#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~promise-await#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~promise-await#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~promise-then#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~promise-then#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~rename-locals#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~rename-locals#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~rename-params#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~rename-params#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~string-concat#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~string-concat#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~string-concat-method#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~string-concat-method#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~ts-annotations#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~ts-annotations#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~ts-as-cast#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~ts-as-cast#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~ts-non-null#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~ts-non-null#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~via-array#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~via-array#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~via-destructuring#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~via-destructuring#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~via-helper#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~via-helper#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~via-object#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~via-object#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~via-spread#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~via-spread#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~via-variable#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-newsletter-preview.safe.ts.case~via-variable#security/require-sanitized-html": "TN",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~arrow-to-function#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~callback#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~import-alias#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~promise-await#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~promise-then#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~rename-locals#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~rename-params#security/no-unescaped-html-response": "FN",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~string-concat#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~string-concat-method#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~ts-annotations#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~ts-as-cast#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~ts-non-null#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~via-array#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~via-destructuring#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~via-helper#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~via-object#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~via-spread#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/koa-newsletter-preview.vuln.ts.case~via-variable#security/no-unescaped-html-response": "TP",
     "security/server-side-xss/koa-profile-page.safe.js.case~arrow-to-function#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-profile-page.safe.js.case~arrow-to-function#security/require-sanitized-html": "TN",
     "security/server-side-xss/koa-profile-page.safe.js.case~callback#security/no-unescaped-html-response": "TN",
