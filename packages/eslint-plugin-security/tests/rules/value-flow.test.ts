@@ -28,6 +28,7 @@ const MOVES: Record<string, (value: string, sink: Sink) => string> = {
   'via-destructuring': (value, sink) => `const { value: picked } = { value: ${value} }; ${sink('picked')}`,
   'via-array': (value, sink) => `const items = [${value}]; ${sink('items[0]')}`,
   'promise-await': (value, sink) => `const relay = await Promise.resolve(${value}); ${sink('relay')}`,
+  'bare-await': (value, sink) => `const relay = await ${value}; ${sink('relay')}`,
   'promise-then': (value, sink) => `Promise.resolve(${value}).then((relay) => { ${sink('relay')} });`,
   callback: (value, sink) => `[${value}].forEach((relay) => { ${sink('relay')} });`,
 };
@@ -42,7 +43,7 @@ const shellGuarded = (body: string): string =>
 
 ruleTester.run('no-shell-interpolation (value flow)', noShellInterpolationRule, {
   valid: moved(
-    ['via-helper', 'via-object', 'via-destructuring', 'via-array', 'promise-await', 'promise-then', 'callback'],
+    ['via-helper', 'via-object', 'via-destructuring', 'via-array', 'promise-await', 'bare-await', 'promise-then', 'callback'],
     'file',
     (e) => `exec(\`convert \${${e}}\`);`,
     shellGuarded,
@@ -68,7 +69,7 @@ const redirectGuarded = (body: string): string =>
 
 ruleTester.run('no-user-controlled-redirect (value flow)', noUserControlledRedirectRule, {
   valid: moved(
-    ['via-helper', 'via-object', 'via-array', 'promise-await', 'promise-then', 'callback'],
+    ['via-helper', 'via-object', 'via-array', 'promise-await', 'bare-await', 'promise-then', 'callback'],
     'next',
     (e) => `res.redirect(${e});`,
     redirectGuarded,
@@ -99,7 +100,7 @@ const fetchGuarded = (body: string): string =>
 
 ruleTester.run('no-user-controlled-fetch-url (value flow)', noUserControlledFetchUrlRule, {
   valid: moved(
-    ['via-helper', 'via-object', 'via-array', 'promise-await', 'promise-then', 'callback'],
+    ['via-helper', 'via-object', 'via-array', 'promise-await', 'bare-await', 'promise-then', 'callback'],
     'url',
     (e) => `await fetch(${e});`,
     fetchGuarded,
@@ -189,7 +190,7 @@ const htmlEncoded = (body: string): string =>
 ruleTester.run('no-unescaped-html-response (value flow)', noUnescapedHtmlResponseRule, {
   valid: [
     ...moved(
-      ['via-object', 'via-destructuring', 'via-array', 'promise-await', 'promise-then', 'callback'],
+      ['via-object', 'via-destructuring', 'via-array', 'promise-await', 'bare-await', 'promise-then', 'callback'],
       'name',
       (e) => `res.send(\`<p>\${${e}}</p>\`);`,
       htmlEncoded,
@@ -811,4 +812,230 @@ ruleTester.run('no-user-controlled-fetch-url (a container read by destructuring)
     { code: "const links = { to: 'https://api.example.com/x', alt: 'https://api.example.com/y' }; async function h(req: any) { const { alt } = links; ({ to: links.to } = req.query); await fetch(links.to); }", filename: TS, errors: [{ messageId: 'userControlledFetchUrl' }] },
     { code: "const links = { to: 'https://api.example.com/x', alt: 'https://api.example.com/y' }; async function h(req: any) { const { to } = req.query; await fetch(to); }", filename: TS, errors: [{ messageId: 'userControlledFetchUrl' }] },
   ],
+});
+
+// A classic script's top level is the global scope every other classic script
+// on the page shares: what a binding there holds can be changed by code this
+// file cannot see. A module's top level, a CommonJS file's and a function's
+// scope are the file's own.
+const script = { parserOptions: { sourceType: 'script' as const } };
+const COOKIE_FLAGS = "const C = { secure: true, httpOnly: true, sameSite: 'lax' };";
+const cookieErrors = [{ messageId: 'missingFlag' as const }, { messageId: 'missingFlag' as const }, { messageId: 'missingFlag' as const }];
+
+ruleTester.run('auth-cookie-flags (classic script globals)', authCookieFlagsRule, {
+  valid: [
+    { code: `${COOKIE_FLAGS}\nfunction h(req, res) { res.cookie('session', req.body.t, { ...C }); }`, filename: TS },
+    { code: `function h(req, res) { ${COOKIE_FLAGS} res.cookie('session', req.body.t, { ...C }); }`, filename: TS, languageOptions: script },
+    { code: `${COOKIE_FLAGS}\nfunction h(req, res) { res.cookie('session', req.body.t, { ...C }); }\nmodule.exports = h;`, filename: TS, languageOptions: script },
+  ],
+  invalid: [
+    { code: `${COOKIE_FLAGS}\nfunction h(req, res) { res.cookie('session', req.body.t, { ...C }); }`, filename: TS, languageOptions: script, errors: cookieErrors },
+    { code: `const C = { opts: { secure: true, httpOnly: true, sameSite: 'lax' } };\nfunction h(req, res) { res.cookie('session', req.body.t, { ...C.opts }); }`, filename: TS, languageOptions: script, errors: cookieErrors },
+  ],
+});
+
+ruleTester.run('no-shell-interpolation (classic script globals)', noShellInterpolationRule, {
+  valid: [
+    { code: "import { exec } from 'node:child_process';\nconst cfg = { cmd: 'ls' };\nexport function h() { exec(`run ${cfg.cmd}`); }", filename: TS },
+    { code: "function h() { const cfg = { cmd: 'ls' }; exec(`run ${cfg.cmd}`); }", filename: TS, languageOptions: script },
+    { code: "const ALLOWED = ['fast', 'slow'];\nfunction run(x) { if (!ALLOWED.includes(x)) return; exec(`tool ${x}`); }\nmodule.exports = run;", filename: TS, languageOptions: script },
+    { code: "function run(x) { const ALLOWED = ['fast', 'slow']; if (!ALLOWED.includes(x)) return; exec(`tool ${x}`); }", filename: TS, languageOptions: script },
+    { code: "import { exec } from 'node:child_process';\nconst ALLOWED = ['fast', 'slow'];\nexport function run(x) { if (!ALLOWED.includes(x)) return; exec(`tool ${x}`); }", filename: TS },
+  ],
+  invalid: [
+    { code: "const cfg = { cmd: 'ls' };\nfunction h() { exec(`run ${cfg.cmd}`); }", filename: TS, languageOptions: script, errors: [{ messageId: 'shellInterpolation' }] },
+    // An allowlist or a regex another script can change.
+    { code: "const ALLOWED = ['fast', 'slow'];\nfunction run(x) { if (!ALLOWED.includes(x)) return; exec(`tool ${x}`); }", filename: TS, languageOptions: script, errors: [{ messageId: 'shellInterpolation' }] },
+    { code: "const RE = /^[a-z]+$/;\nfunction run(x) { if (!RE.test(x)) return; exec(`tool ${x}`); }", filename: TS, languageOptions: script, errors: [{ messageId: 'shellInterpolation' }] },
+    // Named in an export list, an allowlist or a regex can be changed by another module.
+    { code: "import { exec } from 'node:child_process';\nconst ALLOWED = ['fast', 'slow'];\nexport { ALLOWED };\nexport function run(x) { if (!ALLOWED.includes(x)) return; exec(`tool ${x}`); }", filename: TS, errors: [{ messageId: 'shellInterpolation' }] },
+    { code: "import { exec } from 'node:child_process';\nconst RE = /^[a-z]+$/;\nexport { RE };\nexport function run(x) { if (!RE.test(x)) return; exec(`tool ${x}`); }", filename: TS, errors: [{ messageId: 'shellInterpolation' }] },
+  ],
+});
+
+ruleTester.run('no-user-controlled-fetch-url (classic script globals)', noUserControlledFetchUrlRule, {
+  valid: [
+    { code: "const L = { to: 'https://api.example.com/x' };\nexport async function h() { await fetch(L.to); }", filename: TS },
+  ],
+  invalid: [
+    { code: "const L = { to: 'https://api.example.com/x' };\nasync function h() { await fetch(L.to); }", filename: TS, languageOptions: script, errors: [{ messageId: 'userControlledFetchUrl' }] },
+    { code: "const L = ['https://api.example.com/x'];\nasync function h() { await fetch(L[0]); }", filename: TS, languageOptions: script, errors: [{ messageId: 'userControlledFetchUrl' }] },
+  ],
+});
+
+ruleTester.run('no-user-controlled-redirect (classic script globals)', noUserControlledRedirectRule, {
+  valid: [
+    { code: "const T = { to: '/home' };\nexport function h(req, res) { res.redirect(T.to); }", filename: TS },
+    { code: "const TABLE = { home: '/home', docs: '/docs' };\nexport function h(req, res) { res.redirect(TABLE[req.query.k]); }", filename: TS },
+    { code: "function forward(v) { return v; }\nexport function h(req, res) { const x = String(req.query.next); if (!/^\\/[a-z]+$/.test(x)) return; res.redirect(forward(x)); }", filename: TS },
+    // A `const` helper cannot be replaced, even in a classic script.
+    { code: "const forward = (v) => v;\nfunction h(req, res) { const x = String(req.query.next); if (!/^\\/[a-z]+$/.test(x)) return; res.redirect(forward(x)); }", filename: TS, languageOptions: script },
+  ],
+  invalid: [
+    { code: "const T = { to: '/home' };\nfunction h(req, res) { res.redirect(T.to); }", filename: TS, languageOptions: script, errors: [{ messageId: 'userControlledRedirect' }] },
+    { code: "const TABLE = { home: '/home', docs: '/docs' };\nfunction h(req, res) { res.redirect(TABLE[req.query.k]); }", filename: TS, languageOptions: script, errors: [{ messageId: 'userControlledRedirect' }] },
+    { code: "const TABLE = { home: '/home', docs: '/docs' };\nexport { TABLE };\nexport function h(req, res) { res.redirect(TABLE[req.query.k]); }", filename: TS, errors: [{ messageId: 'userControlledRedirect' }] },
+    // A function declared there can be replaced by another script.
+    { code: "function forward(v) { return v; }\nfunction h(req, res) { const x = String(req.query.next); if (!/^\\/[a-z]+$/.test(x)) return; res.redirect(forward(x)); }", filename: TS, languageOptions: script, errors: [{ messageId: 'userControlledRedirect' }] },
+  ],
+});
+
+ruleTester.run('require-sanitized-html (classic script globals)', requireSanitizedHtmlRule, {
+  valid: [
+    { code: "const M = { h: '<b>hi</b>' };\nexport function f(el) { el.innerHTML = M.h; }", filename: TS },
+  ],
+  invalid: [
+    { code: "const M = { h: '<b>hi</b>' };\nfunction f(el) { el.innerHTML = M.h; }", filename: TS, languageOptions: script, errors: [{ messageId: 'unsanitizedHtml' }] },
+    { code: "const markup = { __html: DOMPurify.sanitize(window.bio) };\nfunction Bio() { return <div dangerouslySetInnerHTML={markup} />; }", filename: TSX, languageOptions: { parserOptions: { sourceType: 'script' as const, ecmaFeatures: { jsx: true } } }, errors: [{ messageId: 'unsanitizedHtml' }] },
+  ],
+});
+
+// `await x` moves `x` like `await Promise.resolve(x)`. A binding written after
+// the `await` moves the check to where the value was taken.
+ruleTester.run('no-user-controlled-fetch-url (a bare await)', noUserControlledFetchUrlRule, {
+  valid: [
+    { code: "export async function h(req: any) { const u = new URL(req.query.u); if (u.host !== 'api.example.com') return; const v = await u; await fetch(v); }", filename: TS },
+  ],
+  invalid: [
+    { code: "export async function h(req: any) { let u = new URL(req.query.u); const v = await u; u = new URL('https://api.example.com'); if (u.host !== 'api.example.com') return; await fetch(v); }", filename: TS, errors: [{ messageId: 'userControlledFetchUrl' }] },
+    { code: "export async function h(req: any) { let u: string = req.query.u; const v = await u; u = 'https://api.example.com/'; if (!u.startsWith('https://api.example.com/')) return; await fetch(v); }", filename: TS, errors: [{ messageId: 'userControlledFetchUrl' }] },
+  ],
+});
+
+ruleTester.run('no-user-controlled-redirect (a bare await)', noUserControlledRedirectRule, {
+  valid: [],
+  invalid: [
+    { code: "export async function h(req: any, res: any) { let u: string = req.query.u; const v = await u; u = req.query.w; if (!u.startsWith('/') || u.startsWith('//')) return; res.redirect(v); }", filename: TS, errors: [{ messageId: 'userControlledRedirect' }] },
+    { code: "export async function h(req: any, res: any) { let u: string = req.query.u; const box = [await u]; u = '/home'; if (!u.startsWith('/') || u.startsWith('//')) return; res.redirect(box[0]); }", filename: TS, errors: [{ messageId: 'userControlledRedirect' }] },
+  ],
+});
+
+ruleTester.run('no-shell-interpolation (a bare await)', noShellInterpolationRule, {
+  valid: [],
+  invalid: [
+    { code: "import { exec } from 'child_process';\nexport async function run(x: string, y: string) { let v = x; const w = await v; v = y; if (v !== 'fast' && v !== 'slow') return; exec(`tool ${w}`); }", filename: TS, errors: [{ messageId: 'shellInterpolation' }] },
+    { code: "import { exec } from 'child_process';\nexport async function run(x: string, y: string) { const w = await x; x = y; if (x !== 'fast' && x !== 'slow') return; exec(`tool ${w}`); }", filename: TS, errors: [{ messageId: 'shellInterpolation' }] },
+  ],
+});
+
+ruleTester.run('require-path-containment (a bare await)', requirePathContainmentRule, {
+  valid: [],
+  invalid: [
+    { code: "const fs = require('fs'); const path = require('path');\nasync function h(req: any) { let r = path.resolve('/srv/files', String(req.query.file)); const v = await r; r = path.resolve('/srv/files', 'a'); if (!r.startsWith('/srv/files/')) return; fs.writeFileSync(v, 'data'); }", filename: TS, errors: [{ messageId: 'unguardedFsPath' }] },
+  ],
+});
+
+ruleTester.run('no-unescaped-html-response (a bare await)', noUnescapedHtmlResponseRule, {
+  valid: [],
+  invalid: [
+    { code: "export async function h(req: any, res: any) { let v: string = req.query.v; const w = await v; v = 'x'; if (!/^[a-z]+$/.test(v)) return; res.send('<p>' + w + '</p>'); }", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+  ],
+});
+
+ruleTester.run('require-sanitized-html (a bare await)', requireSanitizedHtmlRule, {
+  valid: [
+    { code: "import DOMPurify from 'dompurify';\nexport async function f(el: any, q: any) { const s = DOMPurify.sanitize(q.x); const v = await s; el.innerHTML = v; }", filename: TS },
+  ],
+  invalid: [
+    { code: "import DOMPurify from 'dompurify';\nexport async function f(el: any, q: any) { let s = q.x; const v = await s; s = DOMPurify.sanitize(s); el.innerHTML = v; }", filename: TS, errors: [{ messageId: 'unsanitizedHtml' }] },
+  ],
+});
+
+ruleTester.run('auth-cookie-flags (a bare await)', authCookieFlagsRule, {
+  valid: [
+    // Awaiting a literal of plain data gives the literal itself.
+    { code: "export async function h(req: any, res: any) { res.cookie('session', req.body.t, { ...(await { secure: true, httpOnly: true, sameSite: 'lax' }) }); }", filename: TS },
+    { code: "export async function h(req: any, res: any) { const C = await { secure: true, httpOnly: true, sameSite: 'lax' }; res.cookie('session', req.body.t, { ...C }); }", filename: TS },
+    { code: "export async function h(req: any, res: any) { const C = await { secure: true, httpOnly: true, sameSite: 'lax', then: 1 }; res.cookie('session', req.body.t, { ...C }); }", filename: TS },
+  ],
+  invalid: [
+    { code: "import { later } from './later';\nexport async function h(req: any, res: any) { res.cookie('session', req.body.t, { ...(await { secure: true, httpOnly: true, sameSite: 'lax', then: later }) }); }", filename: TS, errors: cookieErrors },
+    { code: "export async function h(req: any, res: any) { res.cookie('session', req.body.t, { ...(await { secure: true, httpOnly: true, sameSite: 'lax', then(r: any) { r({}); } }) }); }", filename: TS, errors: cookieErrors },
+    { code: "export async function h(req: any, res: any) { const C = await { secure: true, httpOnly: true, sameSite: 'lax' }; C.httpOnly = false; res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: cookieErrors },
+    { code: "export async function h(req: any, res: any) { const C = await { secure: true, httpOnly: true, sameSite: 'lax' }; patch(C); res.cookie('session', req.body.t, { ...C }); }", filename: TS, errors: cookieErrors },
+    // `await` calls a `then` it finds, so a literal is plain data only with a primitive there.
+    { code: "import { later } from './later';\nexport async function h(req: any, res: any) { const C = { secure: true, httpOnly: true, sameSite: 'lax', then: later }; res.cookie('session', req.body.t, { ...(await C) }); }", filename: TS, errors: cookieErrors },
+    { code: "export async function h(req: any, res: any) { let f: any = { secure: false }; const box = [await f]; f = { secure: true, httpOnly: true, sameSite: 'lax' }; res.cookie('session', req.body.t, { ...box[0] }); }", filename: TS, errors: cookieErrors },
+  ],
+});
+
+// A `{ __html }` object in a `const` is read only while nothing can change it.
+const MARKUP = "import DOMPurify from 'dompurify';\n";
+const markup = (body: string, pre = ''): string =>
+  `${MARKUP}${pre}export function Bio(q: any) { ${body} }`;
+const SAFE_MARKUP = 'const props = { __html: DOMPurify.sanitize(q.x) };';
+const RENDER = 'return <div dangerouslySetInnerHTML={props} />;';
+
+ruleTester.run('require-sanitized-html (markup objects kept from user code)', requireSanitizedHtmlRule, {
+  valid: [
+    markup(`${SAFE_MARKUP} ${RENDER}`),
+    markup(`${SAFE_MARKUP} return <><div dangerouslySetInnerHTML={props} /><p dangerouslySetInnerHTML={props} /></>;`),
+    markup(`${SAFE_MARKUP} log(props.__html); ${RENDER}`),
+    markup(RENDER, `const props = { __html: '<b>hi</b>' };\n`),
+  ].map((code) => ({ code, filename: TSX })),
+  invalid: [
+    markup(`${SAFE_MARKUP} props.__html = q.y; ${RENDER}`),
+    markup(`${SAFE_MARKUP} const other = props; other.__html = q.y; ${RENDER}`),
+    markup(`const src = { __html: DOMPurify.sanitize(q.x) }; const props = src; src.__html = q.y; ${RENDER}`),
+    markup(`${SAFE_MARKUP} Object.assign(props, { __html: q.y }); ${RENDER}`),
+    markup(`${SAFE_MARKUP} patch(props); ${RENDER}`),
+    markup(`${SAFE_MARKUP} [props].forEach((p) => { p.__html = q.y; }); ${RENDER}`),
+    markup(`${SAFE_MARKUP} eval('props.__html = q.y'); ${RENDER}`),
+    markup(`${SAFE_MARKUP} props[q.k] = q.y; ${RENDER}`),
+    markup(`${SAFE_MARKUP} ({ a: props.__html } = q); ${RENDER}`),
+    markup(`${SAFE_MARKUP} const t = (s: any, o: any) => { o.__html = q.y; return ''; }; t\`\${props}\`; ${RENDER}`),
+    markup(`${SAFE_MARKUP} return <Card dangerouslySetInnerHTML={props} />;`),
+    markup(`${SAFE_MARKUP} return <x-card dangerouslySetInnerHTML={props} />;`),
+    markup(`${SAFE_MARKUP} return <ui.Card dangerouslySetInnerHTML={props} />;`),
+    markup(RENDER, `export const props = { __html: '<b>hi</b>' };\n`),
+    markup(RENDER, `const props = { __html: '<b>hi</b>' };\nexport function w(q: any) { props.__html = q.y; }\n`),
+    markup(RENDER, `const props = { __html: '<b>hi</b>' };\nexport { props };\n`),
+  ].map((code) => ({ code, filename: TSX, errors: [{ messageId: 'unsanitizedHtml' as const }] })),
+});
+
+// A container whose other use is the `dangerouslySetInnerHTML` of a plain
+// element stays trusted: the renderer only reads `__html`. A component or a
+// custom element receives the object itself.
+const JSX_HOLDER = "const T = { to: '/home', secure: true, httpOnly: true, sameSite: 'lax', __html: '' };";
+
+ruleTester.run('no-user-controlled-redirect (a container also rendered as markup)', noUserControlledRedirectRule, {
+  valid: [
+    { code: `${JSX_HOLDER}\nexport function V() { return <div dangerouslySetInnerHTML={T} />; }\nexport function h(req: any, res: any) { res.redirect(T.to); }`, filename: TSX },
+  ],
+  invalid: [
+    { code: `${JSX_HOLDER}\nexport function V() { return <Card dangerouslySetInnerHTML={T} />; }\nexport function h(req: any, res: any) { res.redirect(T.to); }`, filename: TSX, errors: [{ messageId: 'userControlledRedirect' }] },
+    { code: `${JSX_HOLDER}\nexport function V() { return <x-card dangerouslySetInnerHTML={T} />; }\nexport function h(req: any, res: any) { res.redirect(T.to); }`, filename: TSX, errors: [{ messageId: 'userControlledRedirect' }] },
+    { code: `${JSX_HOLDER}\nexport function V() { return <div title={T} />; }\nexport function h(req: any, res: any) { res.redirect(T.to); }`, filename: TSX, errors: [{ messageId: 'userControlledRedirect' }] },
+  ],
+});
+
+ruleTester.run('auth-cookie-flags (a container also rendered as markup)', authCookieFlagsRule, {
+  valid: [
+    { code: `${JSX_HOLDER}\nexport function V() { return <div dangerouslySetInnerHTML={T} />; }\nexport function h(req: any, res: any) { res.cookie('session', req.body.t, { ...T }); }`, filename: TSX },
+  ],
+  invalid: [
+    { code: `${JSX_HOLDER}\nexport function V() { return <Card dangerouslySetInnerHTML={T} />; }\nexport function h(req: any, res: any) { res.cookie('session', req.body.t, { ...T }); }`, filename: TSX, errors: cookieErrors },
+  ],
+});
+
+// The server-side rule reads a rendered `{ __html }` object the same way.
+const SERVER_PAGE = "import express from 'express'; import DOMPurify from 'isomorphic-dompurify'; import { renderToString } from 'react-dom/server';\nfunction forward(x: any) { return x; }\n";
+const serverPage = (body: string, render = 'return <div dangerouslySetInnerHTML={markup} />;'): string =>
+  `${SERVER_PAGE}function Page({ html }: any) { ${body} ${render} }\nconst app = express(); app.get('/x', (req: any, res: any) => { res.send(renderToString(<Page html={req.query.h} />)); });`;
+
+ruleTester.run('no-unescaped-html-response (markup objects kept from user code)', noUnescapedHtmlResponseRule, {
+  valid: [
+    serverPage('const markup = { __html: DOMPurify.sanitize(html) };'),
+    // Exact moves of the object: a helper that returns its parameter, a `let` written once before the read.
+    serverPage('const markup = forward({ __html: DOMPurify.sanitize(html) });'),
+    serverPage('let markup; markup = { __html: DOMPurify.sanitize(html) };'),
+  ].map((code) => ({ code, filename: TSX })),
+  invalid: [
+    serverPage('const markup = { __html: DOMPurify.sanitize(html) }; markup.__html = html;'),
+    serverPage('const markup = { __html: DOMPurify.sanitize(html) }; const other = markup; other.__html = html;'),
+    serverPage("const markup = { __html: DOMPurify.sanitize(html) }; eval('markup.__html = html');"),
+    serverPage('const markup = { __html: DOMPurify.sanitize(html) };', 'return <Card dangerouslySetInnerHTML={markup} />;'),
+    serverPage('let markup; markup = { __html: html };'),
+    serverPage('let markup = { __html: DOMPurify.sanitize(html) }; markup = { __html: html };'),
+  ].map((code) => ({ code, filename: TSX, errors: [{ messageId: 'unescapedHtmlResponse' as const }] })),
 });
