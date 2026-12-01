@@ -329,7 +329,7 @@ function callCoversSoftDelete(arg: TSESTree.Node | undefined, ctx: ICoverageCont
     return true;
   }
   const whereProperty = args.properties.find(
-    (property): property is TSESTree.Property =>
+    (property): property is TSESTree.ObjectExpressionProperty =>
       property.type === AST_NODE_TYPES.Property && staticKeyName(property) === 'where',
   );
   if (whereProperty === undefined) {
