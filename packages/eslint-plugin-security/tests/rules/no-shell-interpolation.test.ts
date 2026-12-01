@@ -1911,6 +1911,8 @@ ruleTester.run('no-shell-interpolation: validated DTO fields', noShellInterpolat
     },
     // The DTO class named again as a type only.
     { post: 'export type Dig = DigDto; export function shape(v: DigDto): DigDto { return v; }' },
+    // `Object` methods that hand back no member value, and `Object` as a type.
+    { post: 'export const n = Object.keys({ a: 1 }).length; export const f = Object.freeze({ a: 1 }); export const t: Object = {};' },
   ].map((parts) => ({ code: dtoHandler(parts), filename: TS })),
   invalid: [
     // No pipe the file can see, or one with something else beside or after it.
@@ -1992,6 +1994,16 @@ ruleTester.run('no-shell-interpolation: validated DTO fields', noShellInterpolat
     { post: 'export function again(c: any, k: string, v: DigDto) { return c[k].call(c, v); }' },
     { post: 'export function again(c: any, k: string, v: DigDto) { const f = c[k]; return f(v); }' },
     { post: 'export function again(c: any, k: string, v: DigDto) { return Reflect.apply(c[k], c, [v]); }' },
+    // A member read by a runtime name without bracket syntax.
+    { post: 'export function again(c: any, k: string, v: DigDto) { return Reflect.get(c, k)(v); }' },
+    { post: 'export function again(c: any, k: string, v: DigDto) { const { [k]: f } = c; return f.call(c, v); }' },
+    { post: 'export function again(c: any, v: DigDto) { for (const f of Object.values(c)) f.call(c, v); }' },
+    { post: 'export function again(c: any, v: DigDto) { for (const [, f] of Object.entries(c)) f.call(c, v); }' },
+    { post: 'export function again(c: any, k: string, v: DigDto) { return Object.getOwnPropertyDescriptor(Object.getPrototypeOf(c), k).value.call(c, v); }' },
+    { post: 'export function again(c: any, v: DigDto) { const O = Object; for (const f of O.values(c)) f.call(c, v); }' },
+    { post: 'const { values } = Object; export function again(c: any, v: DigDto) { for (const f of values(c)) f.call(c, v); }' },
+    { post: 'export function again(c: any, v: DigDto) { for (const f of globalThis.Object.values(c)) f.call(c, v); }' },
+    { post: "export function again(c: any, v: DigDto) { return eval('c.di' + 'g(v)'); }" },
     { post: 'export const pick = (c: any, k: string) => c[k];' },
     // The controller listed anywhere but in a `@Module` decorator of the framework.
     { post: 'const m = { controllers: [DnsController] }; export const C = m.controllers[0];' },
@@ -2036,6 +2048,10 @@ ruleTester.run('no-shell-interpolation: then callbacks that can be reached again
       "Promise.resolve(cmd).then(async (c): Promise<void> => { spawn('sh', ['-c', c]); }); return new Promise((resolve) => resolve(1));",
       "Promise.resolve(cmd)['then'](async (c) => { spawn('sh', ['-c', c]); });",
       "await Promise.all([Promise.reject(1).catch(noop)]); Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      // `constructor` declared as a key, and members read by a literal key, reach nothing.
+      "class K { constructor() { log(1); } } new K(); Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "const o = { constructor: 1 }; log(o); Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "const o = { a: [1] }; log(o['a'][0]); Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
     ].map((body) => ({ code: checkedCmd(body).replace('function run(', 'async function run('), filename: TS })),
   ],
   invalid: [
@@ -2072,6 +2088,17 @@ ruleTester.run('no-shell-interpolation: then callbacks that can be reached again
       "Reflect.set(Reflect.getPrototypeOf(Promise.resolve(1)), 'then', fake); Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
       "Promise.resolve(1).__proto__.then = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
       "Object.setPrototypeOf(Promise.resolve(cmd), fake);  Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      // The constructor read as a destructuring key, or a key the file does not spell.
+      "const { constructor: C } = wait(); C.resolve = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "const { 'constructor': C } = wait(); C.resolve = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "const { p: { constructor: C } } = { p: wait() }; C.resolve = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "let C; ({ constructor: C } = wait()); C.resolve = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "wait()['__pro' + 'to__'].then = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "wait()[`__pro${''}to__`].then = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "wait()?.[key].then = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "const { [key]: p } = wait(); p.then = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "Reflect.get(wait(), '__pro' + 'to__').then = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
+      "const R = Reflect; R.get(wait(), key).then = fake; Promise.resolve(cmd).then(async (c) => { spawn('sh', ['-c', c]); });",
     ].map((body) => ({
       code: checkedCmd(body).replace('function run(d: string) {', 'function run(d: string, e: string, key: string) {'),
       filename: TS,
