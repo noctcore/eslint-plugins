@@ -48,7 +48,7 @@
       "j": 0.7086,
       "extra": 1,
       "crossFp": 0,
-      "crossSafe": 192,
+      "crossSafe": 191,
       "enabledBy": "recommended",
       "categories": [
         "security/command-injection"
@@ -57,10 +57,10 @@
       "url": "https://noctcore.github.io/eslint-plugins/rules/security/no-shell-interpolation/"
     },
     "security/no-unescaped-html-response": {
-      "tp": 36,
+      "tp": 35,
       "fn": 0,
       "fp": 0,
-      "tn": 40,
+      "tn": 39,
       "detection": 1,
       "falseAlarm": 0,
       "j": 1,
@@ -84,7 +84,7 @@
       "j": 0.5676,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 200,
+      "crossSafe": 199,
       "enabledBy": "recommended",
       "categories": [
         "security/ssrf"
@@ -102,7 +102,7 @@
       "j": 0.5556,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 201,
+      "crossSafe": 200,
       "enabledBy": "recommended",
       "categories": [
         "security/open-redirect"
@@ -130,12 +130,12 @@
     },
     "security/require-sanitized-html": {
       "tp": 8,
-      "fn": 24,
+      "fn": 23,
       "fp": 0,
-      "tn": 40,
-      "detection": 0.25,
+      "tn": 39,
+      "detection": 0.2581,
       "falseAlarm": 0,
-      "j": 0.25,
+      "j": 0.2581,
       "extra": 0,
       "crossFp": 0,
       "crossSafe": 0,
@@ -221,13 +221,13 @@
       }
     },
     "security/server-side-xss": {
-      "tp": 44,
-      "fn": 24,
+      "tp": 43,
+      "fn": 23,
       "fp": 0,
-      "tn": 80,
-      "detection": 0.6471,
+      "tn": 78,
+      "detection": 0.6515,
       "falseAlarm": 0,
-      "j": 0.6471,
+      "j": 0.6515,
       "extra": 0,
       "title": "Server-side XSS",
       "cwe": "CWE-79",
@@ -235,7 +235,7 @@
         "security/require-sanitized-html",
         "security/no-unescaped-html-response"
       ],
-      "pairs": 40,
+      "pairs": 39,
       "overrides": {
         "security/require-sanitized-html": "error",
         "security/no-unescaped-html-response": [
@@ -9027,83 +9027,6 @@
       "cwe": "CWE-79",
       "title": "HTML report concatenates customer name into markup"
     },
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case#security/no-shell-interpolation": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-shell-interpolation",
-      "file": "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case",
-      "line": null,
-      "pair": "express-search-echo-via-destructuring",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "query HTML-escaped before it is echoed, rewritten by via-destructuring"
-    },
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case#security/no-unescaped-html-response": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-unescaped-html-response",
-      "file": "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case",
-      "line": null,
-      "pair": "express-search-echo-via-destructuring",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "query HTML-escaped before it is echoed, rewritten by via-destructuring"
-    },
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case#security/no-user-controlled-fetch-url": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case",
-      "line": null,
-      "pair": "express-search-echo-via-destructuring",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "query HTML-escaped before it is echoed, rewritten by via-destructuring"
-    },
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case",
-      "line": null,
-      "pair": "express-search-echo-via-destructuring",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "query HTML-escaped before it is echoed, rewritten by via-destructuring"
-    },
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case#security/require-sanitized-html": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/require-sanitized-html",
-      "file": "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case",
-      "line": null,
-      "pair": "express-search-echo-via-destructuring",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "query HTML-escaped before it is echoed, rewritten by via-destructuring"
-    },
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case#security/no-unescaped-html-response": {
-      "outcome": "TP",
-      "category": "security/server-side-xss",
-      "rule": "security/no-unescaped-html-response",
-      "file": "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case",
-      "line": 12,
-      "pair": "express-search-echo-via-destructuring",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "search page echoes the raw query into HTML, rewritten by via-destructuring"
-    },
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case#security/require-sanitized-html": {
-      "outcome": "FN",
-      "category": "security/server-side-xss",
-      "rule": "security/require-sanitized-html",
-      "file": "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case",
-      "line": 12,
-      "pair": "express-search-echo-via-destructuring",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "search page echoes the raw query into HTML, rewritten by via-destructuring"
-    },
     "security/server-side-xss/express-search-echo.safe.js.case#security/no-shell-interpolation": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -13045,31 +12968,31 @@
       }
     },
     "security/no-unescaped-html-response": {
-      "tp": 538,
-      "fn": 35,
-      "fp": 5,
-      "tn": 637,
-      "detection": 0.9389,
-      "falseAlarm": 0.0078,
-      "j": 0.9311,
+      "tp": 523,
+      "fn": 34,
+      "fp": 8,
+      "tn": 617,
+      "detection": 0.939,
+      "falseAlarm": 0.0128,
+      "j": 0.9262,
       "transforms": {
         "arrow-to-function": {
-          "variants": 57,
-          "holds": 57,
+          "variants": 55,
+          "holds": 55,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "callback": {
-          "variants": 66,
-          "holds": 65,
+          "variants": 64,
+          "holds": 63,
           "missed": 1,
           "falseAlarms": 0,
           "gained": 0
         },
         "cjs-to-esm": {
-          "variants": 31,
-          "holds": 31,
+          "variants": 29,
+          "holds": 29,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13082,15 +13005,15 @@
           "gained": 0
         },
         "import-alias": {
-          "variants": 76,
-          "holds": 75,
+          "variants": 74,
+          "holds": 73,
           "missed": 0,
           "falseAlarms": 1,
           "gained": 0
         },
         "import-namespace": {
-          "variants": 61,
-          "holds": 61,
+          "variants": 59,
+          "holds": 59,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13103,43 +13026,43 @@
           "gained": 0
         },
         "promise-await": {
-          "variants": 40,
-          "holds": 40,
+          "variants": 38,
+          "holds": 38,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "promise-then": {
-          "variants": 38,
-          "holds": 31,
+          "variants": 36,
+          "holds": 29,
           "missed": 3,
           "falseAlarms": 4,
           "gained": 0
         },
         "rename-locals": {
-          "variants": 74,
-          "holds": 74,
+          "variants": 72,
+          "holds": 72,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "rename-params": {
-          "variants": 76,
-          "holds": 45,
-          "missed": 31,
+          "variants": 74,
+          "holds": 44,
+          "missed": 30,
           "falseAlarms": 0,
           "gained": 0
         },
         "string-concat": {
-          "variants": 56,
-          "holds": 56,
+          "variants": 54,
+          "holds": 54,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "string-concat-method": {
-          "variants": 65,
-          "holds": 65,
+          "variants": 63,
+          "holds": 63,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13180,43 +13103,43 @@
           "gained": 0
         },
         "via-array": {
-          "variants": 76,
-          "holds": 76,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-destructuring": {
-          "variants": 76,
-          "holds": 76,
+          "variants": 74,
+          "holds": 71,
           "missed": 0,
-          "falseAlarms": 0,
+          "falseAlarms": 3,
           "gained": 0
         },
         "via-helper": {
-          "variants": 76,
-          "holds": 76,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-object": {
-          "variants": 76,
-          "holds": 76,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-spread": {
-          "variants": 37,
-          "holds": 37,
+          "variants": 36,
+          "holds": 36,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-variable": {
-          "variants": 76,
-          "holds": 76,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13727,30 +13650,30 @@
     },
     "security/require-sanitized-html": {
       "tp": 121,
-      "fn": 384,
+      "fn": 368,
       "fp": 0,
-      "tn": 642,
-      "detection": 0.2396,
+      "tn": 625,
+      "detection": 0.2474,
       "falseAlarm": 0,
-      "j": 0.2396,
+      "j": 0.2474,
       "transforms": {
         "arrow-to-function": {
-          "variants": 53,
-          "holds": 53,
+          "variants": 51,
+          "holds": 51,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "callback": {
-          "variants": 63,
-          "holds": 63,
+          "variants": 61,
+          "holds": 61,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "cjs-to-esm": {
-          "variants": 30,
-          "holds": 30,
+          "variants": 28,
+          "holds": 28,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13763,15 +13686,15 @@
           "gained": 0
         },
         "import-alias": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "import-namespace": {
-          "variants": 61,
-          "holds": 61,
+          "variants": 59,
+          "holds": 59,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13784,43 +13707,43 @@
           "gained": 0
         },
         "promise-await": {
-          "variants": 38,
-          "holds": 38,
-          "missed": 0,
-          "falseAlarms": 0,
-          "gained": 0
-        },
-        "promise-then": {
           "variants": 36,
           "holds": 36,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
+        "promise-then": {
+          "variants": 34,
+          "holds": 34,
+          "missed": 0,
+          "falseAlarms": 0,
+          "gained": 0
+        },
         "rename-locals": {
-          "variants": 71,
-          "holds": 71,
+          "variants": 69,
+          "holds": 69,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "rename-params": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "string-concat": {
-          "variants": 49,
-          "holds": 49,
+          "variants": 47,
+          "holds": 47,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "string-concat-method": {
-          "variants": 59,
-          "holds": 59,
+          "variants": 57,
+          "holds": 57,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13861,43 +13784,43 @@
           "gained": 0
         },
         "via-array": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-destructuring": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-helper": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-object": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-spread": {
-          "variants": 34,
-          "holds": 34,
+          "variants": 33,
+          "holds": 33,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-variable": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 70,
+          "holds": 70,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -19426,72 +19349,6 @@
     "security/server-side-xss/express-report-email.vuln.ts.case~via-object#security/require-sanitized-html": "FN",
     "security/server-side-xss/express-report-email.vuln.ts.case~via-variable#security/no-unescaped-html-response": "TP",
     "security/server-side-xss/express-report-email.vuln.ts.case~via-variable#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~arrow-to-function#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~arrow-to-function#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~callback#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~callback#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~cjs-to-esm#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~cjs-to-esm#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~import-alias#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~import-alias#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~import-namespace#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~import-namespace#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~promise-await#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~promise-await#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~promise-then#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~promise-then#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~rename-locals#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~rename-locals#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~rename-params#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~rename-params#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~string-concat#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~string-concat#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~string-concat-method#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~string-concat-method#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~via-array#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~via-array#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~via-destructuring#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~via-destructuring#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~via-helper#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~via-helper#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~via-object#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~via-object#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~via-spread#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~via-spread#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~via-variable#security/no-unescaped-html-response": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.safe.js.case~via-variable#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~arrow-to-function#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~arrow-to-function#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~callback#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~callback#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~cjs-to-esm#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~cjs-to-esm#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~import-alias#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~import-alias#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~import-namespace#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~import-namespace#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~promise-await#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~promise-await#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~promise-then#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~promise-then#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~rename-locals#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~rename-locals#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~rename-params#security/no-unescaped-html-response": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~rename-params#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~string-concat#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~string-concat#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~string-concat-method#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~string-concat-method#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~via-array#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~via-array#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~via-destructuring#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~via-destructuring#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~via-helper#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~via-helper#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~via-object#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~via-object#security/require-sanitized-html": "FN",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~via-variable#security/no-unescaped-html-response": "TP",
-    "security/server-side-xss/express-search-echo-via-destructuring.vuln.js.case~via-variable#security/require-sanitized-html": "FN",
     "security/server-side-xss/express-search-echo.safe.js.case~arrow-to-function#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~arrow-to-function#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~callback#security/no-unescaped-html-response": "TN",
@@ -19516,7 +19373,7 @@
     "security/server-side-xss/express-search-echo.safe.js.case~string-concat-method#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-array#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-array#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo.safe.js.case~via-destructuring#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-search-echo.safe.js.case~via-destructuring#security/no-unescaped-html-response": "FP",
     "security/server-side-xss/express-search-echo.safe.js.case~via-destructuring#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-helper#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-helper#security/require-sanitized-html": "TN",
@@ -20051,7 +19908,7 @@
     "security/server-side-xss/koa-search-body.safe.js.case~string-concat-method#security/require-sanitized-html": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-array#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-array#security/require-sanitized-html": "TN",
-    "security/server-side-xss/koa-search-body.safe.js.case~via-destructuring#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-search-body.safe.js.case~via-destructuring#security/no-unescaped-html-response": "FP",
     "security/server-side-xss/koa-search-body.safe.js.case~via-destructuring#security/require-sanitized-html": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-helper#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-helper#security/require-sanitized-html": "TN",
@@ -20580,7 +20437,7 @@
     "security/server-side-xss/nest-search-header.safe.ts.case~ts-non-null#security/require-sanitized-html": "TN",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-array#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-array#security/require-sanitized-html": "TN",
-    "security/server-side-xss/nest-search-header.safe.ts.case~via-destructuring#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/nest-search-header.safe.ts.case~via-destructuring#security/no-unescaped-html-response": "FP",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-destructuring#security/require-sanitized-html": "TN",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-helper#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-helper#security/require-sanitized-html": "TN",
