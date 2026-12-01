@@ -48,7 +48,7 @@
       "j": 0.7086,
       "extra": 1,
       "crossFp": 0,
-      "crossSafe": 195,
+      "crossSafe": 196,
       "enabledBy": "recommended",
       "categories": [
         "security/command-injection"
@@ -57,10 +57,10 @@
       "url": "https://noctcore.github.io/eslint-plugins/rules/security/no-shell-interpolation/"
     },
     "security/no-unescaped-html-response": {
-      "tp": 35,
+      "tp": 36,
       "fn": 0,
       "fp": 0,
-      "tn": 39,
+      "tn": 40,
       "detection": 1,
       "falseAlarm": 0,
       "j": 1,
@@ -84,7 +84,7 @@
       "j": 0.5676,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 203,
+      "crossSafe": 204,
       "enabledBy": "recommended",
       "categories": [
         "security/ssrf"
@@ -102,7 +102,7 @@
       "j": 0.6,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 200,
+      "crossSafe": 201,
       "enabledBy": "recommended",
       "categories": [
         "security/open-redirect"
@@ -129,13 +129,13 @@
       "url": "https://noctcore.github.io/eslint-plugins/rules/security/require-path-containment/"
     },
     "security/require-sanitized-html": {
-      "tp": 8,
+      "tp": 9,
       "fn": 23,
       "fp": 0,
-      "tn": 39,
-      "detection": 0.2581,
+      "tn": 40,
+      "detection": 0.2813,
       "falseAlarm": 0,
-      "j": 0.2581,
+      "j": 0.2813,
       "extra": 0,
       "crossFp": 0,
       "crossSafe": 0,
@@ -221,13 +221,13 @@
       }
     },
     "security/server-side-xss": {
-      "tp": 43,
+      "tp": 45,
       "fn": 23,
       "fp": 0,
-      "tn": 78,
-      "detection": 0.6515,
+      "tn": 80,
+      "detection": 0.6618,
       "falseAlarm": 0,
-      "j": 0.6515,
+      "j": 0.6618,
       "extra": 0,
       "title": "Server-side XSS",
       "cwe": "CWE-79",
@@ -235,7 +235,7 @@
         "security/require-sanitized-html",
         "security/no-unescaped-html-response"
       ],
-      "pairs": 39,
+      "pairs": 40,
       "overrides": {
         "security/require-sanitized-html": "error",
         "security/no-unescaped-html-response": [
@@ -9126,6 +9126,83 @@
       "cwe": "CWE-79",
       "title": "React search page marks up the raw query through __html"
     },
+    "security/server-side-xss/express-react-signature.safe.tsx.case#security/no-shell-interpolation": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-shell-interpolation",
+      "file": "security/server-side-xss/express-react-signature.safe.tsx.case",
+      "line": null,
+      "pair": "express-react-signature",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "signature markup sanitized once and only read"
+    },
+    "security/server-side-xss/express-react-signature.safe.tsx.case#security/no-unescaped-html-response": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-unescaped-html-response",
+      "file": "security/server-side-xss/express-react-signature.safe.tsx.case",
+      "line": null,
+      "pair": "express-react-signature",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "signature markup sanitized once and only read"
+    },
+    "security/server-side-xss/express-react-signature.safe.tsx.case#security/no-user-controlled-fetch-url": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-user-controlled-fetch-url",
+      "file": "security/server-side-xss/express-react-signature.safe.tsx.case",
+      "line": null,
+      "pair": "express-react-signature",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "signature markup sanitized once and only read"
+    },
+    "security/server-side-xss/express-react-signature.safe.tsx.case#security/no-user-controlled-redirect": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-user-controlled-redirect",
+      "file": "security/server-side-xss/express-react-signature.safe.tsx.case",
+      "line": null,
+      "pair": "express-react-signature",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "signature markup sanitized once and only read"
+    },
+    "security/server-side-xss/express-react-signature.safe.tsx.case#security/require-sanitized-html": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/require-sanitized-html",
+      "file": "security/server-side-xss/express-react-signature.safe.tsx.case",
+      "line": null,
+      "pair": "express-react-signature",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "signature markup sanitized once and only read"
+    },
+    "security/server-side-xss/express-react-signature.vuln.tsx.case#security/no-unescaped-html-response": {
+      "outcome": "TP",
+      "category": "security/server-side-xss",
+      "rule": "security/no-unescaped-html-response",
+      "file": "security/server-side-xss/express-react-signature.vuln.tsx.case",
+      "line": 17,
+      "pair": "express-react-signature",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "sanitized signature markup overwritten with the raw draft for preview"
+    },
+    "security/server-side-xss/express-react-signature.vuln.tsx.case#security/require-sanitized-html": {
+      "outcome": "TP",
+      "category": "security/server-side-xss",
+      "rule": "security/require-sanitized-html",
+      "file": "security/server-side-xss/express-react-signature.vuln.tsx.case",
+      "line": 10,
+      "pair": "express-react-signature",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "sanitized signature markup overwritten with the raw draft for preview"
+    },
     "security/server-side-xss/express-report-email.safe.ts.case#security/no-shell-interpolation": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -13144,24 +13221,24 @@
       }
     },
     "security/no-unescaped-html-response": {
-      "tp": 523,
-      "fn": 34,
+      "tp": 539,
+      "fn": 35,
       "fp": 8,
-      "tn": 617,
+      "tn": 634,
       "detection": 0.939,
-      "falseAlarm": 0.0128,
-      "j": 0.9262,
+      "falseAlarm": 0.0125,
+      "j": 0.9265,
       "transforms": {
         "arrow-to-function": {
-          "variants": 55,
-          "holds": 55,
+          "variants": 57,
+          "holds": 57,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "callback": {
-          "variants": 64,
-          "holds": 63,
+          "variants": 66,
+          "holds": 65,
           "missed": 1,
           "falseAlarms": 0,
           "gained": 0
@@ -13181,15 +13258,15 @@
           "gained": 0
         },
         "import-alias": {
-          "variants": 74,
-          "holds": 73,
+          "variants": 76,
+          "holds": 75,
           "missed": 0,
           "falseAlarms": 1,
           "gained": 0
         },
         "import-namespace": {
-          "variants": 59,
-          "holds": 59,
+          "variants": 61,
+          "holds": 61,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13202,30 +13279,30 @@
           "gained": 0
         },
         "promise-await": {
-          "variants": 38,
-          "holds": 38,
+          "variants": 40,
+          "holds": 40,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "promise-then": {
-          "variants": 36,
-          "holds": 29,
+          "variants": 38,
+          "holds": 31,
           "missed": 3,
           "falseAlarms": 4,
           "gained": 0
         },
         "rename-locals": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "rename-params": {
-          "variants": 74,
-          "holds": 44,
-          "missed": 30,
+          "variants": 76,
+          "holds": 45,
+          "missed": 31,
           "falseAlarms": 0,
           "gained": 0
         },
@@ -13258,64 +13335,64 @@
           "gained": 0
         },
         "ts-annotations": {
-          "variants": 39,
-          "holds": 39,
+          "variants": 41,
+          "holds": 41,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "ts-as-cast": {
-          "variants": 43,
-          "holds": 43,
+          "variants": 45,
+          "holds": 45,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "ts-non-null": {
-          "variants": 43,
-          "holds": 43,
+          "variants": 45,
+          "holds": 45,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-array": {
-          "variants": 74,
-          "holds": 74,
+          "variants": 76,
+          "holds": 76,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-destructuring": {
-          "variants": 74,
-          "holds": 71,
+          "variants": 76,
+          "holds": 73,
           "missed": 0,
           "falseAlarms": 3,
           "gained": 0
         },
         "via-helper": {
-          "variants": 74,
-          "holds": 74,
+          "variants": 76,
+          "holds": 76,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-object": {
-          "variants": 74,
-          "holds": 74,
+          "variants": 76,
+          "holds": 76,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-spread": {
-          "variants": 36,
-          "holds": 36,
+          "variants": 38,
+          "holds": 38,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-variable": {
-          "variants": 74,
-          "holds": 74,
+          "variants": 76,
+          "holds": 76,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13825,24 +13902,24 @@
       }
     },
     "security/require-sanitized-html": {
-      "tp": 121,
+      "tp": 138,
       "fn": 368,
       "fp": 0,
-      "tn": 625,
-      "detection": 0.2474,
+      "tn": 642,
+      "detection": 0.2727,
       "falseAlarm": 0,
-      "j": 0.2474,
+      "j": 0.2727,
       "transforms": {
         "arrow-to-function": {
-          "variants": 51,
-          "holds": 51,
+          "variants": 53,
+          "holds": 53,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "callback": {
-          "variants": 61,
-          "holds": 61,
+          "variants": 63,
+          "holds": 63,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13862,15 +13939,15 @@
           "gained": 0
         },
         "import-alias": {
-          "variants": 70,
-          "holds": 70,
+          "variants": 72,
+          "holds": 72,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "import-namespace": {
-          "variants": 59,
-          "holds": 59,
+          "variants": 61,
+          "holds": 61,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13883,29 +13960,29 @@
           "gained": 0
         },
         "promise-await": {
+          "variants": 38,
+          "holds": 38,
+          "missed": 0,
+          "falseAlarms": 0,
+          "gained": 0
+        },
+        "promise-then": {
           "variants": 36,
           "holds": 36,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
-        "promise-then": {
-          "variants": 34,
-          "holds": 34,
-          "missed": 0,
-          "falseAlarms": 0,
-          "gained": 0
-        },
         "rename-locals": {
-          "variants": 69,
-          "holds": 69,
+          "variants": 71,
+          "holds": 71,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "rename-params": {
-          "variants": 70,
-          "holds": 70,
+          "variants": 72,
+          "holds": 72,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13939,64 +14016,64 @@
           "gained": 0
         },
         "ts-annotations": {
-          "variants": 37,
-          "holds": 37,
+          "variants": 39,
+          "holds": 39,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "ts-as-cast": {
-          "variants": 40,
-          "holds": 40,
+          "variants": 42,
+          "holds": 42,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "ts-non-null": {
-          "variants": 40,
-          "holds": 40,
+          "variants": 42,
+          "holds": 42,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-array": {
-          "variants": 70,
-          "holds": 70,
+          "variants": 72,
+          "holds": 72,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-destructuring": {
-          "variants": 70,
-          "holds": 70,
+          "variants": 72,
+          "holds": 72,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-helper": {
-          "variants": 70,
-          "holds": 70,
+          "variants": 72,
+          "holds": 72,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-object": {
-          "variants": 70,
-          "holds": 70,
+          "variants": 72,
+          "holds": 72,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-spread": {
-          "variants": 33,
-          "holds": 33,
+          "variants": 35,
+          "holds": 35,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-variable": {
-          "variants": 70,
-          "holds": 70,
+          "variants": 72,
+          "holds": 72,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -19566,6 +19643,74 @@
     "security/server-side-xss/express-react-search.vuln.tsx.case~via-object#security/require-sanitized-html": "TP",
     "security/server-side-xss/express-react-search.vuln.tsx.case~via-variable#security/no-unescaped-html-response": "TP",
     "security/server-side-xss/express-react-search.vuln.tsx.case~via-variable#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~arrow-to-function#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~arrow-to-function#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~callback#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~callback#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~import-alias#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~import-alias#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~import-namespace#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~import-namespace#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~promise-await#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~promise-await#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~promise-then#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~promise-then#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~rename-locals#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~rename-locals#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~rename-params#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~rename-params#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~ts-annotations#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~ts-annotations#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~ts-as-cast#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~ts-as-cast#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~ts-non-null#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~ts-non-null#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~via-array#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~via-array#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~via-destructuring#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~via-destructuring#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~via-helper#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~via-helper#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~via-object#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~via-object#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~via-spread#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~via-spread#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~via-variable#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-signature.safe.tsx.case~via-variable#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~arrow-to-function#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~arrow-to-function#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~callback#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~callback#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~import-alias#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~import-alias#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~import-namespace#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~import-namespace#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~promise-await#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~promise-await#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~promise-then#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~promise-then#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~rename-locals#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~rename-locals#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~rename-params#security/no-unescaped-html-response": "FN",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~rename-params#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~ts-annotations#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~ts-annotations#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~ts-as-cast#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~ts-as-cast#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~ts-non-null#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~ts-non-null#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~via-array#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~via-array#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~via-destructuring#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~via-destructuring#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~via-helper#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~via-helper#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~via-object#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~via-object#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~via-spread#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~via-spread#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~via-variable#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-signature.vuln.tsx.case~via-variable#security/require-sanitized-html": "TP",
     "security/server-side-xss/express-report-email.safe.ts.case~arrow-to-function#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-report-email.safe.ts.case~arrow-to-function#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-report-email.safe.ts.case~callback#security/no-unescaped-html-response": "TN",
