@@ -320,7 +320,9 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   also ends when the file uses the global object for anything but a member read or write, an
   alias that is never reassigned, `||` / `&&` / `??` / `?:` (judged by where the result goes),
   `typeof`, `!`, `void`, a comparison, `in`, `instanceof` or an `if` test: handed anywhere else
-  (`patch(globalThis)`), its members may change unseen.
+  (`patch(globalThis)`), its members may change unseen. The same goes for a file with `this`
+  outside every function and class, `eval`, `Function` or a `with` statement, each of which can
+  reach the global object without naming it.
 
   A dotted entry is an object the rule follows by its name, and it also stops counting when the
   file:
@@ -335,7 +337,9 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   These are reads, and leave the entry trusted:
   - a call of the object or of a member of it, a test (`if (utils)`), a binary operator, a unary
     operator other than `delete`, an untagged template, a statement of its own, and `await`,
-    `||`, `&&`, `??` and `?:`, which are judged by where their result goes;
+    `||`, `&&`, `??`, `?:` and the last item of a sequence, whose result is walked as the object
+    itself: `Object.assign(utils || {}, x)`, `(await utils).escapeHtml = f` and
+    `patch(utils ?? {})` end the trust, `(utils || {}).version` does not;
   - an alias (`const u = utils`) and a destructuring declaration
     (`const { escapeHtml: e } = utils`), each followed on: for `utils.html.escape`, a destructured
     `html` is an alias of `utils.html`. A rest element, a key computed at run time and
@@ -344,39 +348,70 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
     globals, not a local binding of that name, and with no spread before the object):
     `Object.keys`, `values`, `entries`, `assign` (as a source), `getOwnPropertyNames`,
     `getOwnPropertySymbols`, `getOwnPropertyDescriptor`, `getOwnPropertyDescriptors`, `hasOwn`,
-    `is`, `isFrozen`, `isSealed`, `isExtensible`, `freeze`, `seal`, `preventExtensions`, and
-    `Reflect.has`, `ownKeys`, `isExtensible`, `getOwnPropertyDescriptor`, `preventExtensions`. This
-    holds while the file itself leaves `console`, `Object` and `Reflect` alone: it only calls
-    them, reads their members under fixed keys or takes their `typeof`, and does not reach them
-    through the global object (`globalThis.console`, `globalThis[k]`, the global object handed
-    on). For `utils.html.escape`, `values`, `entries`, `assign` and the descriptor reads share
+    `is`, `isFrozen`, `isSealed`, `isExtensible`, and `Reflect.has`, `ownKeys`, `isExtensible`,
+    `getOwnPropertyDescriptor`, `preventExtensions`. This holds while the file itself leaves
+    `console`, `Object` and `Reflect` alone: it only calls them, reads their members under fixed
+    keys or takes their `typeof`; reads no member of that name on any other object
+    (`this.console`, `globalThis.console`, `globalThis[k]`); does not hand the global object on;
+    and has no `this` outside every function, no `eval`, `Function` or `with`. For
+    `utils.html.escape`, `values`, `entries`, `assign` and the descriptor reads share
     `utils.html` with their result, so given `utils` they are not reads;
+  - `Object.freeze(utils)`, `Object.seal(utils)` and `Object.preventExtensions(utils)`, which
+    return the object: the call is walked as the object itself, so
+    `Object.freeze(utils).escapeHtml = f`, `const u = Object.seal(utils); u.html.escape = f` and
+    `outside(Object.freeze(utils))` end the trust;
   - an argument of a function of this file (a declaration never reassigned, or a `const` bound
     to a function), whose parameter is followed like an alias
-    (`function debug(u) { console.log(u.version); }`). A function that reads `arguments`, a
-    spread before the argument, a destructuring, default or rest parameter and a method call
-    (`fn.call(null, utils)`) are not followed;
+    (`function debug(u) { console.log(u.version); }`). This needs every parameter of the function
+    to be a plain name (no rest, default or destructuring parameter anywhere in the list), no
+    spread among the call's arguments, a function that does not read `arguments`, a parameter
+    that takes the argument (an argument past the last parameter is a read only for an arrow
+    function, which has no `arguments`), and a file with no `eval`, `Function` or `with`. A
+    method call (`fn.call(null, utils)`) is not followed. The trust ends when the function writes
+    through the parameter, returns it, stores it anywhere or hands it to another call;
   - an export: `export { utils }`, `export default utils`. Other modules reach the object without
-    it, and what they do to it is not read;
+    it, and what they do to it is not read. It is a read only while the file cannot import it
+    back: no `import`, `export ... from`, `require` or `import()` of a relative path that
+    resolves to the file itself (or of a path computed at run time), and no write to a member
+    through any imported or `require`d binding (`other.utils.escapeHtml = f`);
   - a store in a property, as a statement of its own (`app.locals.utils = utils`,
-    `exports.utils = utils`, `module.exports = { utils }`), that this file never reads back. The
-    target must be a chain of fixed keys, and a literal around the object must have fixed keys
-    and no getter. The name the target starts from must be an import, a `const` bound to the
-    result of a call (`const app = express()`), or a name the file does not declare and does not
-    reach through the global object (`module` and `exports` are read together, as the one
-    CommonJS export object); every other use of that name must read another member under a fixed
-    key (`app.get(...)`), be an export, a `typeof` or a comparison, or store the name the same
-    way (`module.exports = app`, followed two stores deep); and nowhere else may the file read a
-    member or destructure a key named like the slot (`utils` in `app.locals.utils`) or like a key
-    of the stored literal, read a member or destructure under a key computed at run time, or use
-    `this` other than to read a member under a fixed key.
+    `exports.utils = utils`, `module.exports = { utils }`), in a file that cannot read it back.
+    The rule cannot follow every route to the slot, so it asks the whole file for these, and
+    keeps the report when one is missing:
+    - no enumeration or reflection on any object: `Object.keys`, `values`, `entries`,
+      `getOwnPropertyNames`, `getOwnPropertySymbols`, `getOwnPropertyDescriptor(s)`,
+      `Reflect.ownKeys`, `Reflect.get`, `Object.assign` with a source that is not an object
+      literal, `for...in`, an object spread of anything but a literal (`{ ...other }`), a rest
+      element in an object pattern, `Object` or `Reflect` used other than to call a method of
+      them, or a member named `Object` / `Reflect` (`JSON.stringify` is fine);
+    - no member read or destructuring under a key computed at run time, and none, on any object,
+      named like the slot (`utils` in `app.locals.utils`) or like a key of the stored literal;
+    - `this` only read by a member under a fixed key; no `eval`, `Function` or `with`;
+    - the value stored does not start from a parameter (a caller knows it under its own name);
+    - the target is a chain of fixed keys, and a literal around the object has fixed keys and no
+      getter;
+    - the name the target starts from is an import, a `const` bound to the result of a call
+      (`const app = express()`), or a name the file does not declare and does not reach through
+      the global object (see the first paragraph); every other use of that name reads another member under a fixed key
+      (`app.get(...)`), is an export, a `typeof` or a comparison, or stores the name the same
+      way (`module.exports = app`, followed two stores deep);
+    - for `module.exports` and `exports` (read together, as the one CommonJS export object): no
+      load of a relative path that resolves to the file itself or of a path computed at run
+      time, no member of `require` (`require.main`, `require.cache`), no `require` used other
+      than to call it, no member of `module` other than `exports`, and no `this` outside every
+      function.
+
+  A second import or `require` of the module the entry's name comes from is the same object
+  under another name, and is followed like an alias: `import u2 from './utils'; u2.escapeHtml = f`
+  ends the trust, as does `ns.utils.escapeHtml = f` through a namespace import beside a named
+  one.
 
   Everything else hands the object on and ends the trust: a call from elsewhere given the object
   (`patch(utils)`, `render(utils, data)`, `res.render('page', { utils })`), `new Renderer(utils)`,
   the object as `this` (`fn.call(utils)`, `fn.apply(utils)`, `fn.bind(utils)`,
   `Reflect.apply(fn, utils, [])`), a tagged template, a `return`, an array or object literal that
-  is not stored as above, a store on `this` or on a parameter, and any other `Object.*` /
-  `Reflect.*` method. A bare entry (`escapeHtml`) names a function, not an object, so only the
+  is not stored as above, a store on `this` or on a parameter, a parameter stored inside a
+  function of this file, and any other `Object.*` / `Reflect.*` method. A bare entry (`escapeHtml`) names a function, not an object, so only the
   writes in the first paragraph end its trust. A reassigned `require` of an escaping module no
   longer counts as that module either.
 - **A `.replace` / `.replaceAll` chain** that encodes at least `&`, `<`, `>` and `"`. A step counts
@@ -448,8 +483,8 @@ a helper that returns no markup and has more than declarations and one `return` 
 markup is read at every `return`),
 `DOMPurify.addHook`, a sanitizer config or default changed in another file, an escaper named in
 `sanitizers` (or the object a dotted entry starts from) that is written in another module, or in
-this file through a value code from elsewhere returns (a second `require('./utils')`,
-`getHelpers().escapeHtml = ...`): the rule reads one file and follows the object by its name, and whether a URL in `<script src>` or `<iframe src>` points at another host
+this file through a value code from elsewhere returns (`require('./utils').escapeHtml = ...`
+written in place, `getHelpers().escapeHtml = ...`): the rule reads one file and follows the object by its name, and whether a URL in `<script src>` or `<iframe src>` points at another host
 (a fixed scheme is all the rule checks there). A method with a string method's name (`.replace`,
 `.slice`, ...) is taken to be the string method, without type information.
 

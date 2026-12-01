@@ -1425,6 +1425,7 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
     const judge = new HtmlSafety(sourceCode, {
       sanitizerNames: new Set(entries.filter((entry) => !entry.includes('.'))),
       sanitizerTexts: new Set(entries.filter((entry) => entry.includes('.'))),
+      filename: context.filename,
     });
 
     const sinks: WriteSink[] = [];
