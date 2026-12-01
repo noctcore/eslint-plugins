@@ -2134,3 +2134,25 @@ ruleTester.run('require-path-containment (inline joins in helper calls, global o
     },
   ],
 });
+
+/** A handler that reads `name` from the route, runs `guard`, then reads the file. */
+const named = (guard: string): string =>
+  `import fs from 'node:fs'; import path from 'node:path'; const FILES = ['a.txt', 'b.txt']; const WORD = /^[a-z]+$/; function forward(v) { return v; } function pick(a, b) { return b; } function h(req, res) { const name = String(req.params.name); ${guard} res.send(fs.readFileSync(path.join('/srv/data', name))); }`;
+
+ruleTester.run('require-path-containment (a check on a value that holds the checked binding)', requirePathContainmentRule, {
+  valid: [
+    { code: named(`const relay = name; if (!FILES.includes(relay)) return;`), filename: TS },
+    { code: named(`if (!FILES.includes(forward(name))) return;`), filename: TS },
+    { code: named(`const ok = FILES.includes(name); if (!forward(ok)) return;`), filename: TS },
+  ],
+  invalid: [
+    { code: named(`const relay = String(req.params.other); if (!FILES.includes(relay)) return;`), filename: TS, errors: FS },
+    { code: named(`if (!FILES.includes(pick(name, 'a.txt'))) return;`), filename: TS, errors: FS },
+    { code: named(`const ok = FILES.includes(name); if (!pick(ok, true)) return;`), filename: TS, errors: FS },
+    {
+      code: `import fs from 'node:fs'; import path from 'node:path'; const WORD = /^[a-z]+$/; function h(req, res) { const relay = name; var name = String(req.params.name); if (!WORD.test(relay)) return; res.send(fs.readFileSync(path.join('/srv/data', name))); }`,
+      filename: TS,
+      errors: FS,
+    },
+  ],
+});

@@ -2213,3 +2213,44 @@ ruleTester.run('no-shell-interpolation: sh -c args under keys the rule cannot fi
     },
   ],
 });
+
+/** A handler that reads `sort` from the query, runs `guard`, then lists with it. */
+const sorted = (guard: string): string =>
+  `import { exec } from 'node:child_process'; const ORDERS = ['asc', 'desc']; const WORD = /^[a-z]+$/; function forward(v) { return v; } function pick(a, b) { return b; } function h(req) { const sort = String(req.query.sort); ${guard} exec('ls --sort ' + sort); }`;
+
+ruleTester.run('no-shell-interpolation: a check on a value that holds the checked binding', noShellInterpolationRule, {
+  valid: [
+    { code: sorted(`const relay = sort; if (!ORDERS.includes(relay)) return;`), filename: TS },
+    { code: sorted(`if (!ORDERS.includes(forward(sort))) return;`), filename: TS },
+    { code: sorted(`const holder = { value: sort }; if (!ORDERS.includes(holder.value)) return;`), filename: TS },
+    { code: sorted(`const [picked] = [sort]; if (!ORDERS.includes(picked)) return;`), filename: TS },
+    { code: sorted(`const ok = ORDERS.includes(sort); if (!forward(ok)) return;`), filename: TS },
+    {
+      code: `import { exec } from 'node:child_process'; const ORDERS = ['asc', 'desc']; function h(req) { const sort = String(req.query.sort); const ok = ORDERS.includes(sort); [ok].forEach((relay) => { if (!relay) return; exec('ls --sort ' + sort); }); }`,
+      filename: TS,
+    },
+  ],
+  invalid: [
+    { code: sorted(`const relay = String(req.query.other); if (!ORDERS.includes(relay)) return;`), filename: TS, errors: [{ messageId: 'shellInterpolation' }] },
+    { code: sorted(`if (!ORDERS.includes(pick(sort, 'asc'))) return;`), filename: TS, errors: [{ messageId: 'shellInterpolation' }] },
+    { code: sorted(`const holder = { value: sort }; holder.value = 'asc'; if (!ORDERS.includes(holder.value)) return;`), filename: TS, errors: [{ messageId: 'shellInterpolation' }] },
+    { code: sorted(`const { missing: picked = 'asc' } = { value: sort }; if (!ORDERS.includes(picked)) return;`), filename: TS, errors: [{ messageId: 'shellInterpolation' }] },
+    { code: sorted(`const ok = ORDERS.includes(sort); if (!pick(ok, true)) return;`), filename: TS, errors: [{ messageId: 'shellInterpolation' }] },
+    // A `var` read above its initializer is `undefined`, which the word regex accepts.
+    {
+      code: `import { exec } from 'node:child_process'; const WORD = /^[a-z]+$/; function h(req) { const relay = sort; var sort = String(req.query.sort); if (!WORD.test(relay)) return; exec('ls ' + sort); }`,
+      filename: TS,
+      errors: [{ messageId: 'shellInterpolation' }],
+    },
+    {
+      code: `import { exec } from 'node:child_process'; const ORDERS = ['asc', 'desc']; function h(req) { let sort = String(req.query.sort); const relay = sort; sort = String(req.query.other); if (!ORDERS.includes(relay)) return; exec('ls --sort ' + sort); }`,
+      filename: TS,
+      errors: [{ messageId: 'shellInterpolation' }],
+    },
+    {
+      code: `import { exec } from 'node:child_process'; const ORDERS = ['asc', 'desc']; function h(req) { let sort = String(req.query.sort); const ok = ORDERS.includes(sort); sort = String(req.query.other); [ok].forEach((relay) => { if (!relay) return; exec('ls --sort ' + sort); }); }`,
+      filename: TS,
+      errors: [{ messageId: 'shellInterpolation' }],
+    },
+  ],
+});

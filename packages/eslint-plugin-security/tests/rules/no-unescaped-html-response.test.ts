@@ -1767,3 +1767,29 @@ ruleTester.run('no-unescaped-html-response (dotted sanitizers: a holder named el
     { code: "import utils from \"./utils\"; const idt = (s) => s; export { utils }; import * as barrel from './barrel'; barrel.utils.escapeHtml = idt; export function f(req, res){ res.send(`<p>${utils.escapeHtml(req.query.q)}</p>`); }", filename: 'probe.js', options: [{ sanitizers: ['utils.escapeHtml'] }], errors: [{ messageId: 'unescapedHtmlResponse' }] },
   ],
 });
+
+/** A handler that reads `tone` from the query, runs `guard`, then sends it in an attribute. */
+const toned = (guard: string): string =>
+  `const TONES = ['info', 'warn']; function forward(v) { return v; } function pick(a, b) { return b; } function h(req, res) { const tone = String(req.query.tone); ${guard} res.send('<p class="' + tone + '">saved</p>'); }`;
+
+ruleTester.run('no-unescaped-html-response (a check on a value that holds the checked binding)', noUnescapedHtmlResponseRule, {
+  valid: [
+    { code: toned(`const relay = tone; if (!TONES.includes(relay)) return;`), filename: TS },
+    { code: toned(`if (!TONES.includes(forward(tone))) return;`), filename: TS },
+    { code: toned(`const ok = TONES.includes(tone); if (!forward(ok)) return;`), filename: TS },
+    {
+      code: `const TONES = ['info', 'warn']; function h(req, res) { const tone = String(req.query.tone); const ok = TONES.includes(tone); [ok].forEach((relay) => { if (!relay) return; res.send('<p class="' + tone + '">saved</p>'); }); }`,
+      filename: TS,
+    },
+  ],
+  invalid: [
+    { code: toned(`const relay = String(req.query.other); if (!TONES.includes(relay)) return;`), filename: TS, errors: html },
+    { code: toned(`if (!TONES.includes(pick(tone, 'info'))) return;`), filename: TS, errors: html },
+    { code: toned(`const ok = TONES.includes(tone); if (!pick(ok, true)) return;`), filename: TS, errors: html },
+    {
+      code: `const TONES = ['info', 'warn']; function h(req, res) { const tone = String(req.query.tone); const ok = TONES.includes(String(req.query.other)); [ok].forEach((relay) => { if (!relay) return; res.send('<p class="' + tone + '">saved</p>'); }); }`,
+      filename: TS,
+      errors: html,
+    },
+  ],
+});

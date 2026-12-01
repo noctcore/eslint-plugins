@@ -862,3 +862,50 @@ ruleTester.run('no-user-controlled-fetch-url: shadowed undefined replacer', noUs
     })),
   ],
 });
+
+/** A URL object whose host was checked against a set, then `body`. */
+const pinnedUrl = (body: string): string =>
+  `const HOSTS = new Set(['api.example.com']); function forward(v) { return v; } async function h(req) { const u = new URL(String(req.query.u)); if (u.protocol !== 'https:' || !HOSTS.has(u.hostname)) return; ${body} }`;
+
+/** A URL string whose host was read into `host`, then `body`. */
+const hostRead = (body: string): string =>
+  `const HOSTS = new Set(['api.example.com']); function forward(v) { return v; } function pick(a, b) { return b; } async function h(req) { const target = String(req.query.u); const host = new URL(target).hostname; ${body} }`;
+
+ruleTester.run('no-user-controlled-fetch-url: host checks through destructuring, carriers and callbacks', noUserControlledFetchUrlRule, {
+  valid: [
+    { code: pinnedUrl(`const { href } = u; await fetch(href);`), filename: TS },
+    { code: pinnedUrl(`const { href: target } = u; await axios.get(target);`), filename: TS },
+    { code: pinnedUrl(`const { protocol, port } = u; await fetch(u);`), filename: TS },
+    { code: hostRead(`const relay = host; if (!HOSTS.has(relay)) return; await fetch(target);`), filename: TS },
+    { code: hostRead(`if (!HOSTS.has(forward(host))) return; await fetch(target);`), filename: TS },
+    { code: hostRead(`const ok = HOSTS.has(host); if (!forward(ok)) return; await fetch(target);`), filename: TS },
+    { code: hostRead(`const ok = HOSTS.has(host); [ok].forEach((relay) => { if (!relay) return; fetch(target); });`), filename: TS },
+  ],
+  invalid: [
+    { code: pinnedUrl(`const { href = String(req.query.other) } = u; await fetch(href);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`const { href } = new URL(String(req.query.other)); await fetch(href);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`const other = new URL(String(req.query.other)); const { href } = other; await fetch(href);`), filename: TS, errors: [error] },
+    {
+      code: `const HOSTS = new Set(['api.example.com']); async function h(req) { const u = new URL(String(req.query.u)); const { href } = u; u.hostname = 'api.example.com'; if (!HOSTS.has(u.hostname)) return; await fetch(href); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `const HOSTS = new Set(['api.example.com']); async function h(req) { const u = new URL(String(req.query.u)); const text = u.href; u.hostname = 'api.example.com'; if (!HOSTS.has(u.hostname)) return; await fetch(text); }`,
+      filename: TS,
+      errors: [error],
+    },
+    { code: pinnedUrl(`const { searchParams } = u; searchParams.set('q', '1'); await fetch(u);`), filename: TS, errors: [error] },
+    { code: pinnedUrl(`const { href, ...rest } = u; await fetch(u);`), filename: TS, errors: [error] },
+    // The check is on another value, or its result is handed on by a helper that returns something else.
+    { code: hostRead(`const relay = String(req.query.other); if (!HOSTS.has(relay)) return; await fetch(target);`), filename: TS, errors: [error] },
+    { code: hostRead(`if (!HOSTS.has(pick(host, 'api.example.com'))) return; await fetch(target);`), filename: TS, errors: [error] },
+    { code: hostRead(`const ok = HOSTS.has(host); if (!pick(ok, true)) return; await fetch(target);`), filename: TS, errors: [error] },
+    { code: hostRead(`const ok = HOSTS.has(host); [ok].forEach((relay, i) => { if (!relay) return; fetch(target); });`), filename: TS, errors: [error] },
+    {
+      code: `const HOSTS = new Set(['api.example.com']); async function h(req) { let target = String(req.query.u); const host = new URL(target).hostname; const ok = HOSTS.has(host); target = String(req.query.other); [ok].forEach((relay) => { if (!relay) return; fetch(target); }); }`,
+      filename: TS,
+      errors: [error],
+    },
+  ],
+});
