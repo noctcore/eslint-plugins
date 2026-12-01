@@ -184,9 +184,23 @@ undici's `new Client(origin)` and `new Pool(origin)` (imported from `undici`) by
   (`HOSTS.includes(new URL(url).hostname)`), or on a parsed `const u = new URL(...)` that the call
   then receives as `u`, `u.href` or `u.toString()`, as long as nothing changes `u` after the check
   (`u.host = other`, `Object.assign(u, ...)`, `Reflect.set(u, ...)`, a write through an alias, or
-  handing `u` to a helper cancels it; handing it to the request call itself does not). The list can
+  handing `u` to a helper cancels it; handing it to the request call itself does not). A change
+  after the URL's text was read into a binding cancels it too (`const h = u.href; u.host = other;`
+  then the check: `h` is the text from before the change). The text may also be read by
+  destructuring (`const { href } = u; fetch(href)`, a fixed key with no default value), and a
+  `const` destructuring that only binds string fields of a `new URL(...)` object (`href`, `origin`,
+  `protocol`, `username`, `password`, `host`, `hostname`, `port`, `pathname`, `search`, `hash`) is
+  not a change to it. The list can
   be a `const` string (`u.origin === APP_ORIGIN`). See Limits below: a `hostname` check leaves
   the port open, and redirects are followed.
+- The allowlist check may be made on a value that holds the checked binding through exact moves
+  (a `const` alias, a local function that returns its parameter unchanged, an entry of a `const`
+  object or array literal that is only read, the one element an inline callback receives), when no
+  binding on the way is assigned after its declaration and the checked binding is not a `var`:
+  `const relay = host; if (!HOSTS.has(relay)) return;`. The result of the check may pass through
+  such a function inside the test (`if (!forward(ok)) return;`) or reach the request inside a
+  callback run where it is passed (`[ok].forEach((relay) => { if (!relay) return; fetch(u); })`,
+  one parameter, not `async`), for a URL that is never written or changed after its declaration.
 
 ```ts good
 // only two hosts get past the check

@@ -455,7 +455,15 @@ segment and as the start of a word. A direct `eval(s)` (also behind a type-only 
 `(eval as any)(s)`) in the function after the check, or in any function nested in the one that
 declares the binding, counts as a write. A global with no declaration in the file (one the config
 declares writable) is never treated as checked: another script can reassign it, across an `await`
-for instance. The rule follows `const` aliases (`const picked = sort`) and the global `String(x)`:
+for instance. The rule follows `const` aliases (`const picked = sort`) and the global `String(x)`.
+The check may be made on a value that holds the checked binding through exact moves (a `const`
+alias, a local function that returns its parameter unchanged, an entry of a `const` object or array
+literal that is only read, the one element an inline callback receives), when no binding on the way
+is assigned after its declaration and the checked binding is not a `var`. The result of the check
+may pass through such a function inside the test (`if (!forward(ok)) return;`) or reach the call
+inside a callback run where it is passed (`[ok].forEach((relay) => { if (!relay) return; ... })`,
+one parameter, not `async`), for a checked binding that is never written or changed after its
+declaration.
 
 ```ts bad
 // the check does not stop the call: it only logs

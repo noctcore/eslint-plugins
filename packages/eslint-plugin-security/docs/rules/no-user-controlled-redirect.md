@@ -149,7 +149,13 @@ export function GET(request: Request) {
   `String(url)` are followed. The host can also be checked inline:
   `if (!HOSTS.includes(new URL(url).hostname)) return;`. A change to the URL object after the check
   (`u.host = x`, `Object.assign(u, ...)`, `Reflect.set(u, ...)`, a write through an alias, or
-  handing `u` to a function) cancels it.
+  handing `u` to a function) cancels it, and so does a change after its text was read into a
+  binding (`const h = u.href; u.host = x;` then the check: `h` is the text from before the
+  change). The text of a checked URL object may also be read by destructuring:
+  `const { href } = u; res.redirect(href)`, with a fixed key and no default value. A `const`
+  destructuring that only binds string fields of a `new URL(...)` object (`href`, `origin`,
+  `protocol`, `username`, `password`, `host`, `hostname`, `port`, `pathname`, `search`, `hash`) is
+  not a change to it; one that takes `searchParams`, a rest element or a default value is.
 - A `hostname` or `host` check counts only for a `Location` header a receiver in `responseObjects`
   writes (`res.redirect`, `res.set(...)`, `reply.redirect` and the rest). Browsers refuse to follow
   such a header to a scheme other than http(s). Any other sink (`redirect()`,
@@ -178,13 +184,81 @@ export function GET(request: Request) {
   so `//` or `/\` after it only changes the path.
 - The path of a URL object compared to a literal origin, with `//` paths refused, and not changed
   after the check: `u.origin === ORIGIN && !u.pathname.startsWith('//')`, then `u.pathname`
-  (optionally `+ u.search` / `+ u.hash`). A URL object built with `new URL(...)` in every
+  (optionally `+ u.search` / `+ u.hash`). The parts may be names bound by
+  `const { pathname, search } = u`. The URL must not change after the parts were read either:
+  `const p = u.pathname; u.pathname = '/';` then the check leaves `p` unchecked. A URL object built with `new URL(...)` in every
   assignment (`try { u = new URL(x, base) } catch { u = new URL(FALLBACK) }`) can also be
   host-pinned through `u.hostname`.
 
 Checks are read where the value is used: a check in `ok ? target : '/'` counts for `target`, a
 `const` boolean (`const ok = LOCAL.test(next)`) stands for its test, and a `const` holding the target
-(`const target = ok ? next : '/'`) is followed, each branch on its own. A local-path regex may use a
+(`const target = ok ? next : '/'`) is followed, each branch on its own.
+
+A check may be made on a value that holds the target through exact moves, and its result may
+travel the same way:
+
+- the checked value is a `const` alias of the target (`const relay = next;
+  if (!LOCAL.test(relay)) return;`), the target passed through a local function that returns its
+  parameter unchanged (`LOCAL.test(forward(next))`), an entry of a `const` object or array literal
+  that is only read (`{ value: next }.value`, `[next][0]`), a `const` destructuring of such a
+  literal, or the one element an inline callback receives (`[next].forEach((relay) => ...)`). This
+  counts only when no binding on the way is assigned after its declaration and the target is
+  not a `var`; a binding that is assigned later (`let relay; relay = next;`, a reassigned
+  parameter), a helper that returns another parameter or changes the value, a holder that is
+  written, a key computed at run time and a destructuring default all keep the report;
+- the result of the check passes through such a function inside the test (`forward(ok) ? next :
+  '/'`), or reaches the redirect inside a callback run where it is passed, for a target that is
+  never written after its declaration (`[ok].forEach((relay) => { res.redirect(relay ? next :
+  '/'); })`, with one parameter, not `async`).
+
+```ts good
+const LOCAL = /^\/(?![\/\\])[\x21-\x7e]*$/;
+
+function forward(value) {
+  return value;
+}
+
+export function back(req, res) {
+  const next = String(req.query.next);
+  const relay = next;
+  if (!LOCAL.test(relay)) return res.redirect('/');
+  res.redirect(next);
+}
+
+export function jump(req, res) {
+  const next = String(req.query.next);
+  const ok = LOCAL.test(next);
+  res.setHeader('Location', forward(ok) ? next : '/');
+  res.statusCode = 302;
+  res.end();
+}
+```
+
+```ts bad reports=2
+const LOCAL = /^\/(?![\/\\])[\x21-\x7e]*$/;
+
+// the check ran on what `next` held before it was written again
+export function back(req, res) {
+  let next = String(req.query.next);
+  const relay = next;
+  next = String(req.query.other);
+  if (!LOCAL.test(relay)) return res.redirect('/');
+  res.redirect(next);
+}
+
+// `pick` returns its second parameter, so the check is on the literal
+function pick(first, second) {
+  return second;
+}
+
+export function jump(req, res) {
+  const next = String(req.query.next);
+  if (!LOCAL.test(pick(next, '/home'))) return res.redirect('/');
+  res.redirect(next);
+}
+```
+
+A local-path regex may use a
 lookahead for the second character (`^\/(?![\/\\])[\x21-\x7e]*$`); the characters after it must
 then be a plain class that admits no tab or line break unless the lookahead refuses them.
 

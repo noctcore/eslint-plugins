@@ -454,6 +454,14 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   regex anchored at both ends, without the `m` flag or a `.`, that admits none of the characters the
   place needs refused (see the table). With the `u` flag, letter and number classes (`\p{L}`,
   `\p{N}`) are read as admitting no markup.
+  The check may be made on a value that holds the checked binding through exact moves (a `const`
+  alias, a local function that returns its parameter unchanged, an entry of a `const` object or
+  array literal that is only read, the one element an inline callback receives), when no binding on
+  the way is assigned after its declaration and the checked binding is not a `var`. The result of
+  the check may pass through such a function inside the test (`if (!forward(ok)) return;`) or reach
+  the call inside a callback run where it is passed (`[ok].forEach((relay) => { if (!relay) return;
+  ... })`, one parameter, not `async`), for a checked binding that is never written or changed after
+  its declaration.
 
 ```ts good
 export function list(req, res) {
