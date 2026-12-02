@@ -144,7 +144,8 @@ check that comes after the call.
   is not a base, including when `path.relative` is stored in a `const` before the refusals, and
   neither is a `let` or `var` beside a direct `eval` or a `with`, even with no assignment. A
   parameter is treated as a fixed base; a caller that passes a setting-derived directory is not
-  followed.
+  followed. A `for...of` or `for...in` variable is the collection it walks
+  (`for (const root of [BASE, store.get('extraDir')])`, `for (const b of [path.dirname(out)])`).
 - A `realpath` call whose result is kept in a `const` and tested for containment against a base
   the renderer cannot write (`const real = fs.realpathSync(full); if (!real.startsWith(BASE + path.sep)) throw ...`):
   that call is how a path is checked against symbolic links, not a use of it. The test has to

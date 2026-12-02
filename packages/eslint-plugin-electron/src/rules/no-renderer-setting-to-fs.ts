@@ -508,9 +508,28 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
     }
 
     /**
+     * The `for...of` / `for...in` whose head declares `def` as a plain name.
+     * The binding has no initializer: the collection is `loop.right`.
+     */
+    function loopHead(
+      def: TSESLint.Scope.Variable['defs'][number],
+    ): TSESTree.ForInStatement | TSESTree.ForOfStatement | null {
+      if (def.type !== 'Variable' || def.node.id.type !== AST_NODE_TYPES.Identifier) return null;
+      const loop = def.parent.parent;
+      if (
+        (loop?.type !== AST_NODE_TYPES.ForInStatement && loop?.type !== AST_NODE_TYPES.ForOfStatement) ||
+        loop.left !== def.parent
+      ) {
+        return null;
+      }
+      return loop;
+    }
+
+    /**
      * True when a setting reaches the binding `node` names. A plain `const`
      * or unwritten `let` is its initializer. A destructured name is the
-     * initializer it was taken from (`const [b] = [path.dirname(out)]`). No
+     * initializer it was taken from (`const [b] = [path.dirname(out)]`). A
+     * `for...of` or `for...in` variable is the collection it walks. No
      * initializer, or a pattern the walk cannot read, may be a setting. An
      * unresolved name (`BASE`) is not one. A parameter is a fixed base.
      */
@@ -530,6 +549,11 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
         return next(def.node.body);
       }
       if (def.type !== 'Variable') return true;
+      const loop = loopHead(def);
+      if (loop !== null) {
+        seen.add(variable);
+        return next(loop.right);
+      }
       const plain = singleInitializer(node, sourceCode);
       if (plain !== null) {
         seen.add(variable);

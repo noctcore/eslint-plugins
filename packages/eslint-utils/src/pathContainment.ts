@@ -30,11 +30,12 @@ import { isFunctionNode, walkSome } from './ast';
  * the test reads is that base only when every write that can still run
  * before the test ends is absent: an earlier write, a write in a branch or
  * a closure, or another name that holds the binding (a plain alias or a
- * destructuring), means the test does not count. A `let` or `var` in a
- * function or module that calls `eval` directly, or that has a `with`, is
- * not that base even when no assignment is visible. A parameter stays a
- * base. A write that can only run after the test leaves the initializer
- * in place.
+ * destructuring), means the test does not count. A `for...of` or `for...in`
+ * variable is the collection it walks, and a `for...of` of an array counts
+ * only when every element is a base. A `let` or `var` in a function or
+ * module that calls `eval` directly, or that has a `with`, is not that base
+ * even when no assignment is visible. A parameter stays a base. A write
+ * that can only run after the test leaves the initializer in place.
  */
 
 type SourceCode = Readonly<TSESLint.SourceCode>;
@@ -346,6 +347,18 @@ export function isBroadBase(
     );
   }
   if (node.type === AST_NODE_TYPES.Identifier) {
+    const variable = ASTUtils.findVariable(context.sourceCode.getScope(node), node);
+    const def = variable?.defs[0];
+    const loop = variable != null && variable.defs.length === 1 && def !== undefined ? loopHead(def) : null;
+    // A `for...of` binds each element. One broad element makes the name broad.
+    if (loop?.type === AST_NODE_TYPES.ForOfStatement) {
+      const list = peel(loop.right);
+      if (list.type === AST_NODE_TYPES.ArrayExpression) {
+        return list.elements.some(
+          (element) => element !== null && element.type !== AST_NODE_TYPES.SpreadElement && broad(element),
+        );
+      }
+    }
     const init = initializerAt(node, context.sourceCode, at);
     return init !== null && broad(init);
   }
@@ -486,11 +499,30 @@ function patternDefaultUnsettled(
 }
 
 /**
+ * The `for...of` / `for...in` whose head declares `def` as a plain name.
+ * The binding has no initializer of its own: the collection is `loop.right`.
+ */
+function loopHead(def: Variable['defs'][number]): TSESTree.ForInStatement | TSESTree.ForOfStatement | null {
+  if (def.type !== 'Variable' || def.node.id.type !== AST_NODE_TYPES.Identifier) {
+    return null;
+  }
+  const loop = def.parent.parent;
+  if (
+    (loop?.type !== AST_NODE_TYPES.ForInStatement && loop?.type !== AST_NODE_TYPES.ForOfStatement) ||
+    loop.left !== def.parent
+  ) {
+    return null;
+  }
+  return loop;
+}
+
+/**
  * A destructuring declaration aliases its initializer (`const [b] = [a]`,
  * `const { b } = { b: a }`). `initializerAt` only reads a plain name, so the
  * initializer is followed here. No initializer, or a pattern the walk cannot
- * read, is not settled. A plain name, a parameter and an import stay as they
- * are: this returns false for them.
+ * read, is not settled. A `for...of` or `for...in` variable is followed
+ * through the collection it walks. Any other plain name, a parameter and an
+ * import stay as they are: this returns false for them.
  */
 function unsettledDestructure(
   variable: Variable,
@@ -503,7 +535,15 @@ function unsettledDestructure(
     return false;
   }
   const def = variable.defs[0];
-  if (def === undefined || def.type !== 'Variable' || def.node.id.type === AST_NODE_TYPES.Identifier) {
+  if (def === undefined || def.type !== 'Variable') {
+    return false;
+  }
+  const loop = loopHead(def);
+  if (loop !== null) {
+    seen.add(variable);
+    return hasUnsettledWrite(loop.right, context, at, seen, depth + 1);
+  }
+  if (def.node.id.type === AST_NODE_TYPES.Identifier) {
     return false;
   }
   seen.add(variable);
