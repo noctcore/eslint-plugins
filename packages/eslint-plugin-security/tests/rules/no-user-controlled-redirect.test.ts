@@ -1795,6 +1795,17 @@ ruleTester.run('no-user-controlled-redirect: a status that is not a number liter
       code: raw`function h(req, res) { const STATUS = 302; const next = String(req.query.next); if (!/^\/(?![\/\\])[\x21-\x7e]*$/.test(next)) return; res.redirect(next, STATUS); }`,
       filename: TS,
     },
+    // `new Function` cannot see a local, so the status stays a status.
+    {
+      code: `function h(req, res) { let s = 302; new Function(req.query.code); res.redirect('/home', s); }`,
+      filename: TS,
+    },
+    // A top-level `const` in a classic script cannot be rewritten by another script.
+    {
+      code: `const s = 302; function h(req, res) { res.redirect('/home', s); }`,
+      filename: 'handler.js',
+      languageOptions: { parserOptions: { sourceType: 'script' } },
+    },
   ],
   invalid: [
     {
@@ -1862,6 +1873,41 @@ ruleTester.run('no-user-controlled-redirect: a status that is not a number liter
       code: `function h(req, res) { Object.defineProperty(Object.prototype, 'then', { value: (f: unknown) => f }); res.redirect(await '/home'); }`,
       filename: TS,
       errors: [{ ...error, data: { url: "await '/home'" } }],
+    },
+    // An `eval` that can see the binding, a `with` around the read, or a non-const classic-script global can replace the status. The last argument is then the target.
+    {
+      code: `function h(req, res) { let s = 302; eval(req.query.code); res.redirect('/home', s); }`,
+      filename: TS,
+      errors: [{ ...error, data: { url: 's' } }],
+    },
+    {
+      code: `function h(req, res, code) { let s = 302; eval(code); res.redirect('/home', s); }`,
+      filename: TS,
+      errors: [{ ...error, data: { url: 's' } }],
+    },
+    {
+      code: `function h(req, res) { var s = 302; with (req.query) { res.redirect('/home', s); } }`,
+      filename: 'handler.js',
+      languageOptions: { parserOptions: { sourceType: 'script' } },
+      errors: [{ ...error, data: { url: 's' } }],
+    },
+    {
+      code: `var s = 302; function h(req, res) { res.redirect('/home', s); }`,
+      filename: 'handler.js',
+      languageOptions: { parserOptions: { sourceType: 'script' } },
+      errors: [{ ...error, data: { url: 's' } }],
+    },
+    {
+      code: `let s = '302'; eval(req.query.code); res.redirect('/home', s);`,
+      filename: TS,
+      languageOptions: { parserOptions: { sourceType: 'module' } },
+      errors: [{ ...error, data: { url: 's' } }],
+    },
+    {
+      code: `let b = true; eval(req.query.code); res.redirect('/home', b);`,
+      filename: TS,
+      languageOptions: { parserOptions: { sourceType: 'module' } },
+      errors: [{ ...error, data: { url: 'b' } }],
     },
   ],
 });
