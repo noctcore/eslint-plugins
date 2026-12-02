@@ -3,7 +3,7 @@ import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
 import { matchesVocabulary, type SourceVocabulary, toVocabulary, unwrapExpression } from '../utils';
-import { callArguments, objectLiteralOf } from '../value-flow';
+import { callArguments, mayAddThen, objectLiteralOf } from '../value-flow';
 
 const RULE_NAME = 'auth-cookie-flags';
 
@@ -204,20 +204,31 @@ function spreadProperties(
   });
 }
 
-/** What the options argument says about each flag. */
-function readFlags(
-  options: TSESTree.Expression | undefined,
+/** Drops `as`, `satisfies`, `!` and `<T>x`. `await` stays, so the caller can refuse it. */
+function peelTypeWrappers(node: TSESTree.Expression): TSESTree.Expression {
+  let current = node;
+  while (
+    current.type === AST_NODE_TYPES.TSAsExpression ||
+    current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
+    current.type === AST_NODE_TYPES.TSNonNullExpression ||
+    current.type === AST_NODE_TYPES.TSTypeAssertion
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+function fillFlags(states: Map<CookieFlag, FlagState>, fill: FlagState): void {
+  for (const flag of FLAGS) states.set(flag, fill);
+}
+
+/** What one options object says about each flag. */
+function flagsFromObject(
+  object: TSESTree.ObjectExpression,
   trusted: SourceVocabulary,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): ReadonlyMap<CookieFlag, FlagState> {
   const states = new Map<CookieFlag, FlagState>();
-  if (options === undefined) return states;
-  const object = unwrapExpression(options);
-  if (object.type !== AST_NODE_TYPES.ObjectExpression) {
-    const fill = matchesVocabulary(object, trusted, sourceCode) ? TRUSTED : ABSENT;
-    for (const flag of FLAGS) states.set(flag, fill);
-    return states;
-  }
   let trustedSpread = false;
   for (const property of spreadProperties(object, trusted, sourceCode, 0)) {
     if (property.type === AST_NODE_TYPES.SpreadElement) {
@@ -236,6 +247,43 @@ function readFlags(
     }
   }
   return states;
+}
+
+/**
+ * What the options argument says about each flag. An inline `await` is read
+ * like a spread of an awaited object: plain data only, and not at all when
+ * the file can add `then` to a prototype. A trusted name still counts when
+ * the await peels to that name and the file cannot add `then`.
+ */
+function readFlags(
+  options: TSESTree.Expression | undefined,
+  trusted: SourceVocabulary,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): ReadonlyMap<CookieFlag, FlagState> {
+  const states = new Map<CookieFlag, FlagState>();
+  if (options === undefined) return states;
+  const peeled = peelTypeWrappers(options);
+  if (peeled.type === AST_NODE_TYPES.AwaitExpression) {
+    if (mayAddThen(sourceCode)) {
+      fillFlags(states, ABSENT);
+      return states;
+    }
+    const literal = objectLiteralOf(options, sourceCode);
+    if (literal !== null) return flagsFromObject(literal, trusted, sourceCode);
+    const object = unwrapExpression(options);
+    const fill =
+      object.type !== AST_NODE_TYPES.ObjectExpression && matchesVocabulary(object, trusted, sourceCode)
+        ? TRUSTED
+        : ABSENT;
+    fillFlags(states, fill);
+    return states;
+  }
+  const object = unwrapExpression(options);
+  if (object.type !== AST_NODE_TYPES.ObjectExpression) {
+    fillFlags(states, matchesVocabulary(object, trusted, sourceCode) ? TRUSTED : ABSENT);
+    return states;
+  }
+  return flagsFromObject(object, trusted, sourceCode);
 }
 
 function isLiteralTrue(value: TSESTree.Expression): boolean {
