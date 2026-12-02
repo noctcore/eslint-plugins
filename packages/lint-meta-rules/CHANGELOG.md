@@ -1,5 +1,14 @@
 # @noctcore/lint-meta-rules
 
+## 1.3.1
+
+### Patch Changes
+
+- [#375](https://github.com/noctcore/eslint-plugins/pull/375) [`296da79`](https://github.com/noctcore/eslint-plugins/commit/296da799c39d7f40963ffb6c8d6792466fc6ac01) Thanks [@dependabot](https://github.com/apps/dependabot)! - Require @typescript-eslint/utils 8.74 or newer. Rule behavior is unchanged; the plugins now follow the narrower object literal member types that release ships.
+- Updated dependencies [[`296da79`](https://github.com/noctcore/eslint-plugins/commit/296da799c39d7f40963ffb6c8d6792466fc6ac01)]:
+  - @noctcore/eslint-plugin-contracts@1.2.2
+  - @noctcore/eslint-plugin-prisma@1.0.2
+
 ## 1.3.0
 
 ### Minor Changes
