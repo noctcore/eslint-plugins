@@ -45,12 +45,16 @@ import {
 import { squash, unwrapExpression } from '../utils';
 import {
   callArguments,
+  evalReaches,
   flowStep,
   flowSteps,
   handlerRole,
+  isConstBinding,
+  isScriptGlobal,
   mayAddThen,
   importedBinding,
   objectLiteralOf,
+  readInsideWith,
   withArguments,
 } from '../value-flow';
 
@@ -433,6 +437,10 @@ function isNumberArgument(node: TSESTree.CallExpressionArgument | undefined): bo
 /**
  * True when `node` is a literal `accept` takes, or a binding whose every write
  * is. An `await` counts only when this file cannot add `then` to a prototype.
+ * A binding does not count when an `eval` can reach it, when this read sits
+ * inside a `with`, or when it is a non-`const` top-level binding of a classic
+ * script (`evalReaches`, `readInsideWith`, `isScriptGlobal`). `new Function`
+ * cannot see a local, so it does not refuse the proof.
  */
 function provenLiteral(
   node: TSESTree.Node | undefined,
@@ -454,6 +462,15 @@ function provenLiteral(
     return accept(current.value);
   }
   if (current.type === AST_NODE_TYPES.Identifier) {
+    const variable = findVariable(sourceCode.getScope(current), current);
+    if (
+      variable !== null &&
+      (evalReaches(variable) ||
+        readInsideWith(current) ||
+        (isScriptGlobal(variable) && !isConstBinding(variable)))
+    ) {
+      return false;
+    }
     const values = writtenValues(current, sourceCode);
     if (values === undefined || values.length === 0) {
       return false;
@@ -1404,7 +1421,7 @@ const optionSchema: JSONSchema4 = {
       type: 'array',
       items: calleeSpecSchema,
       description:
-        'Call shapes that redirect: a string such as `res.redirect`, or an object with `name`, `object`, `urlArgument` and `urlProperty`. With `urlArgument: "last"`, the first argument is read instead when the last one is a status or a boolean and the first is not a number (`res.redirect(url, 302)`, `res.redirect(url, STATUS)` for a binding that holds only numbers, `res.redirect(url, \'302\')`). A string that is not a redirect status (300, 301, 302, 303, 307, 308) is not a status. When the last argument is not a status, every argument that is not a status is read. A callee on a receiver in `responseObjects` is also read as a redirect builder: `response.redirect().toPath(url)`, also `ctx.response.redirect().toPath(url)`, a binding that holds the builder, and `response.redirect(path).toPath(url)`. Replaces the defaults.',
+        'Call shapes that redirect: a string such as `res.redirect`, or an object with `name`, `object`, `urlArgument` and `urlProperty`. With `urlArgument: "last"`, the first argument is read instead when the last one is a status or a boolean and the first is not a number (`res.redirect(url, 302)`, `res.redirect(url, STATUS)` for a binding that holds only numbers, `res.redirect(url, \'302\')`). A binding counts only from the writes this file shows: not when an `eval` can reach it, not when the read sits inside a `with`, and not when it is a `var`, `let` or function at the top level of a classic script. `new Function` does not reach a local. A string that is not a redirect status (300, 301, 302, 303, 307, 308) is not a status. When the last argument is not a status, every argument that is not a status is read. A callee on a receiver in `responseObjects` is also read as a redirect builder: `response.redirect().toPath(url)`, also `ctx.response.redirect().toPath(url)`, a binding that holds the builder, and `response.redirect(path).toPath(url)`. Replaces the defaults.',
     },
     responseObjects: {
       type: 'array',

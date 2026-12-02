@@ -374,8 +374,13 @@ by its last argument reads the first one instead when the last is a status or a 
 first is not a number: `res.redirect(url, 302)`, `res.redirect(url, STATUS)` when that binding holds
 only numbers, `res.redirect(url, '302')` (also `300`, `301`, `303`, `307`, `308`), and
 `response.redirect(url, true, 301)`. A string that is not one of those statuses is not a status.
-When the last argument is not a status, every argument that is not a status is read, so an unknown
-status stays reported. This holds for a configured callee with `urlArgument: 'last'` too.
+A binding counts only from the writes this file shows. It does not count when an `eval` can reach
+it (`eval(code)` in the same function, or anywhere a top-level binding can see), when the read sits
+inside a `with` body, or when it is a `var`, `let` or function at the top level of a classic script
+(another script on the page can write it). `new Function(...)` cannot see a local, so a local status
+next to it still counts, and a `const` at the top level of a classic script still counts. When the
+last argument is not a status, every argument that is not a status is read, so an unknown status
+stays reported. This holds for a configured callee with `urlArgument: 'last'` too.
 
 The redirect builder is read on a response object only: `X.redirect(...)` where `X.redirect` is a
 redirect callee and `X` is in `responseObjects` (a member named that counts too, as in
@@ -481,7 +486,10 @@ Checks the rule does not read, so the redirect after them is still reported:
 - a binding followed into a redirect builder (`const r = response.redirect(); r.toPath(url)`) only
   when every write is a plain `=` in the same function and the last of those before the read is the
   builder. A write in a nested function, or a compound write (`+=`), means the binding is not read
-  as a builder, so that `toPath` is not a sink.
+  as a builder, so that `toPath` is not a sink. The last `=` is taken in source order, so a branch
+  or a loop is not handled: `let r; if (c) { r = response.redirect(); } else { r = urls; } r.toPath(url)`
+  and `let r = urls; for (const p of ps) { r.toPath(p); r = response.redirect(); }` stay quiet. The
+  safer reading is to report when any write can be the builder.
 - an awaited literal (`res.redirect(await '/home')`) is the literal, unless the file can add `then`
   to a prototype: it names `prototype`, `__proto__`, `defineProperty`, `defineProperties`,
   `setPrototypeOf` or `getPrototypeOf`, or reads a member by a name it does not spell. The await is
