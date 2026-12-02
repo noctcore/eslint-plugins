@@ -119,6 +119,7 @@ html:not([data-has-toc]) {
   }
 
   .top-search {
+    position: relative;
     width: auto;
     flex: 0 0 auto;
     padding: 0;
@@ -126,7 +127,17 @@ html:not([data-has-toc]) {
     background: none;
   }
 
-  .top-search .lbl,
+  .top-search .lbl {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .top-search kbd {
     display: none;
   }

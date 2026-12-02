@@ -59,12 +59,21 @@ export function splitFrameTitle(title) {
   return { verdict, head, tail, rest };
 }
 
+/** Builds the base region label for a code block's `<pre>`. */
+function regionLabelFor(title, verdict, language) {
+  if (title) return verdict === 'report' ? title : `${title}, code`;
+  const lang = typeof language === 'string' ? language.trim() : '';
+  if (!lang || lang === 'text' || lang === 'plaintext') return 'Code';
+  return `${lang} code`;
+}
+
 /**
- * Also hands the code its label, as `data-region-label`. Expressive Code makes
- * a `<pre>` that scrolls sideways a focusable `role="region"` in the browser,
- * and takes the role away when the code fits. A `<pre>` with no role may not
- * carry `aria-label`, and the build cannot know which frames will scroll, so
- * the label waits in a data attribute and src/lib/aria.ts turns it into
+ * Also hands every code frame its base label, as `data-region-label`.
+ * Expressive Code makes a `<pre>` that scrolls sideways a focusable
+ * `role="region"` in the browser, and takes the role away when the code fits.
+ * A `<pre>` with no role may not carry `aria-label`, and the build cannot know
+ * which frames will scroll, so the label waits in a data attribute and
+ * src/lib/aria.ts deduplicates repeated labels on the page and turns them into
  * `aria-label` for as long as the role is there.
  */
 export function pluginFrameTitle() {
@@ -76,11 +85,14 @@ export function pluginFrameTitle() {
       postprocessRenderedBlockGroup: ({ renderedGroupContents }) => {
         for (const { codeBlock, renderedBlockAst } of renderedGroupContents) {
           const verdict = codeBlock.metaOptions.getString('verdict');
-          if (verdict !== 'bad' && verdict !== 'good') continue;
           const text = codeBlock.props.title;
-          if (!text) continue;
           const pre = findElement(renderedBlockAst, (n) => n.tagName === 'pre');
-          if (pre) pre.properties.dataRegionLabel = `${text}, code`;
+          if (pre) {
+            const language = codeBlock.language ?? pre.properties?.dataLanguage;
+            pre.properties.dataRegionLabel = regionLabelFor(text, verdict, language);
+          }
+          if (verdict !== 'bad' && verdict !== 'good') continue;
+          if (!text) continue;
           const title = findElement(renderedBlockAst, (n) => (n.properties?.className ?? []).includes('title'));
           const split = splitFrameTitle(text);
           if (!title || !split) continue;
