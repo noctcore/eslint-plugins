@@ -48,6 +48,7 @@ import {
   flowStep,
   flowSteps,
   handlerRole,
+  mayAddThen,
   importedBinding,
   objectLiteralOf,
   withArguments,
@@ -215,6 +216,7 @@ function rootReceiver(
 function memberCallParts(
   node: TSESTree.CallExpression,
   sourceCode: Readonly<TSESLint.SourceCode>,
+  responseObjects: ReadonlySet<string>,
 ): { method: string; receivers: string[] } | null {
   const callee = node.callee;
   if (callee.type !== AST_NODE_TYPES.MemberExpression) {
@@ -229,6 +231,13 @@ function memberCallParts(
   if (receiver.type === AST_NODE_TYPES.Identifier && handlerRole(receiver, sourceCode) === 'response') {
     receivers.push('res');
   }
+  // `ctx.response.redirect()`: the member name is the response object.
+  if (receiver.type === AST_NODE_TYPES.MemberExpression) {
+    const prop = propertyName(receiver, sourceCode);
+    if (prop !== undefined && responseObjects.has(squash(prop))) {
+      receivers.push(squash(prop));
+    }
+  }
   return { method, receivers };
 }
 
@@ -242,6 +251,7 @@ function matchRedirectCallee(
   node: TSESTree.CallExpression,
   specs: readonly UrlCalleeSpec[],
   sourceCode: Readonly<TSESLint.SourceCode>,
+  responseObjects: ReadonlySet<string>,
 ): UrlCalleeSpec | undefined {
   const direct = matchCallee(node, specs, sourceCode);
   if (direct !== undefined) {
@@ -258,7 +268,7 @@ function matchRedirectCallee(
   ) {
     return specs.find((spec) => spec.object === undefined && spec.name === 'redirect');
   }
-  const parts = memberCallParts(node, sourceCode);
+  const parts = memberCallParts(node, sourceCode, responseObjects);
   return parts === null
     ? undefined
     : specs.find(
@@ -272,11 +282,119 @@ function matchRedirectCallee(
 /** Methods of the redirect builder `response.redirect()` returns that hand it back for chaining. */
 const BUILDER_CHAIN: ReadonlySet<string> = new Set(['status', 'withQs', 'clearQs']);
 
+/** String statuses a target-first redirect may put last. A number is any finite literal. */
+const REDIRECT_STATUS_TEXT: ReadonlySet<string> = new Set(['300', '301', '302', '303', '307', '308']);
+
+/** Drops `as`, `satisfies`, `!` and `<T>x`. `await` stays, so the caller can refuse it. */
+function peelTypeWrappers(node: TSESTree.Node): TSESTree.Node {
+  let current = node;
+  while (
+    current.type === AST_NODE_TYPES.TSAsExpression ||
+    current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
+    current.type === AST_NODE_TYPES.TSNonNullExpression ||
+    current.type === AST_NODE_TYPES.TSTypeAssertion
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+/**
+ * The last plain `=` this binding was given before `name` was read, when every
+ * write is a plain `=` in the same function. A write in a nested function, or
+ * a compound write, returns null: the value is not the builder.
+ */
+function heldExpression(
+  name: TSESTree.Identifier,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): TSESTree.Expression | null {
+  const variable = findVariable(sourceCode.getScope(name), name);
+  const def = variable?.defs[0];
+  if (
+    variable === null ||
+    variable.defs.length !== 1 ||
+    def?.type !== 'Variable' ||
+    def.node.id.type !== AST_NODE_TYPES.Identifier
+  ) {
+    return null;
+  }
+  const home = variable.scope.variableScope;
+  let last: { readonly expr: TSESTree.Expression; readonly at: number } | null = null;
+  for (const reference of variable.references) {
+    if (!reference.isWrite()) {
+      continue;
+    }
+    if (reference.from.variableScope !== home) {
+      return null;
+    }
+    const parent = reference.identifier.parent;
+    const plain =
+      reference.init === true ||
+      (parent?.type === AST_NODE_TYPES.AssignmentExpression && parent.operator === '=');
+    if (!plain || reference.writeExpr == null) {
+      return null;
+    }
+    const at = reference.identifier.range[0];
+    if (at < name.range[0] && (last === null || at > last.at)) {
+      last = { expr: reference.writeExpr as TSESTree.Expression, at };
+    }
+  }
+  return last?.expr ?? null;
+}
+
+/** `status` / `withQs` / `clearQs` peeled off a builder, up to {@link MAX_NAME_DEPTH}. */
+function peelBuilderChain(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Node {
+  let current = node;
+  for (let depth = 0; depth < MAX_NAME_DEPTH; depth += 1) {
+    if (
+      current.type !== AST_NODE_TYPES.CallExpression ||
+      current.callee.type !== AST_NODE_TYPES.MemberExpression ||
+      !BUILDER_CHAIN.has(propertyName(current.callee, sourceCode) ?? '')
+    ) {
+      break;
+    }
+    current = current.callee.object;
+  }
+  return current;
+}
+
+/**
+ * The redirect call a `toPath` receiver holds: `response.redirect()`, also
+ * `response.redirect(path)`, a binding set to that call, and the same after
+ * `status`, `withQs` and `clearQs`. Null when it cannot be proven.
+ */
+function builderCall(
+  node: TSESTree.Node,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+  depth: number,
+): TSESTree.CallExpression | null {
+  if (depth > MAX_NAME_DEPTH) {
+    return null;
+  }
+  let current = peelTypeWrappers(node);
+  if (current.type === AST_NODE_TYPES.AwaitExpression) {
+    if (mayAddThen(sourceCode)) {
+      return null;
+    }
+    return builderCall(current.argument, sourceCode, depth + 1);
+  }
+  if (current.type === AST_NODE_TYPES.Identifier) {
+    const held = heldExpression(current, sourceCode);
+    return held === null ? null : builderCall(held, sourceCode, depth + 1);
+  }
+  current = peelBuilderChain(current, sourceCode);
+  if (current.type === AST_NODE_TYPES.Identifier) {
+    const held = heldExpression(current, sourceCode);
+    return held === null ? null : builderCall(held, sourceCode, depth + 1);
+  }
+  return current.type === AST_NODE_TYPES.CallExpression ? current : null;
+}
+
 /**
  * The target of a redirect builder: `url` in `response.redirect().toPath(url)`,
- * also after `status`, `withQs` and `clearQs` on the builder. The builder is
- * the call with no argument of a redirect callee on a response object
- * (`responseObjects`); a `toPath` on anything else is not read.
+ * also `ctx.response.redirect().toPath(url)`, a binding that holds the builder,
+ * `response.redirect(path).toPath(url)`, and after `status`, `withQs` and
+ * `clearQs`. A `toPath` that is not proven to be that builder is not read.
  */
 function builderTargets(
   node: TSESTree.CallExpression,
@@ -288,21 +406,11 @@ function builderTargets(
   if (callee.type !== AST_NODE_TYPES.MemberExpression || propertyName(callee, sourceCode) !== 'toPath') {
     return [];
   }
-  let builder: TSESTree.Node = callee.object;
-  for (let depth = 0; depth < MAX_NAME_DEPTH; depth += 1) {
-    if (
-      builder.type !== AST_NODE_TYPES.CallExpression ||
-      builder.callee.type !== AST_NODE_TYPES.MemberExpression ||
-      !BUILDER_CHAIN.has(propertyName(builder.callee, sourceCode) ?? '')
-    ) {
-      break;
-    }
-    builder = builder.callee.object;
-  }
-  if (builder.type !== AST_NODE_TYPES.CallExpression || builder.arguments.length !== 0) {
+  const builder = builderCall(callee.object, sourceCode, 0);
+  if (builder === null) {
     return [];
   }
-  const spec = matchRedirectCallee(builder, specs, sourceCode);
+  const spec = matchRedirectCallee(builder, specs, sourceCode, responseObjects);
   if (spec?.object === undefined || !responseObjects.has(squash(spec.object))) {
     return [];
   }
@@ -322,16 +430,85 @@ function isNumberArgument(node: TSESTree.CallExpressionArgument | undefined): bo
   return isLiteralArgument(node, 'number');
 }
 
-/** True when a call argument is a boolean literal: a flag, never a target. */
-function isBooleanArgument(node: TSESTree.CallExpressionArgument | undefined): boolean {
-  return isLiteralArgument(node, 'boolean');
+/**
+ * True when `node` is a literal `accept` takes, or a binding whose every write
+ * is. An `await` counts only when this file cannot add `then` to a prototype.
+ */
+function provenLiteral(
+  node: TSESTree.Node | undefined,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+  accept: (value: unknown) => boolean,
+  depth: number,
+): boolean {
+  if (node === undefined || node.type === AST_NODE_TYPES.SpreadElement || depth > MAX_NAME_DEPTH) {
+    return false;
+  }
+  const current = peelTypeWrappers(node);
+  if (current.type === AST_NODE_TYPES.AwaitExpression) {
+    if (mayAddThen(sourceCode)) {
+      return false;
+    }
+    return provenLiteral(current.argument, sourceCode, accept, depth + 1);
+  }
+  if (current.type === AST_NODE_TYPES.Literal) {
+    return accept(current.value);
+  }
+  if (current.type === AST_NODE_TYPES.Identifier) {
+    const values = writtenValues(current, sourceCode);
+    if (values === undefined || values.length === 0) {
+      return false;
+    }
+    return values.every((value) => provenLiteral(value, sourceCode, accept, depth + 1));
+  }
+  return false;
+}
+
+/** A finite number: Express treats `typeof === 'number'` as a status, never a target. */
+function isProvenNumber(
+  node: TSESTree.CallExpressionArgument | undefined,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): boolean {
+  return provenLiteral(node, sourceCode, (value) => typeof value === 'number' && Number.isFinite(value), 0);
+}
+
+/** A boolean literal, or a binding that holds only booleans: a flag, never a status or a target. */
+function isProvenBoolean(
+  node: TSESTree.CallExpressionArgument | undefined,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): boolean {
+  return provenLiteral(node, sourceCode, (value) => typeof value === 'boolean', 0);
+}
+
+/** One of {@link REDIRECT_STATUS_TEXT}, as a literal or a binding that holds only those. */
+function isRedirectStatusString(
+  node: TSESTree.CallExpressionArgument | undefined,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): boolean {
+  return provenLiteral(
+    node,
+    sourceCode,
+    (value) => typeof value === 'string' && REDIRECT_STATUS_TEXT.has(value),
+    0,
+  );
+}
+
+/** A status or a boolean flag sitting where a target-first redirect does not read a URL. */
+function isTrailingNonTarget(
+  node: TSESTree.CallExpressionArgument | undefined,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): boolean {
+  return isProvenNumber(node, sourceCode) || isProvenBoolean(node, sourceCode) || isRedirectStatusString(node, sourceCode);
 }
 
 /**
  * The redirect targets a call names. A callee read by its last argument
- * (`res.redirect`) reads argument 0 instead when the last one is a number or
- * boolean literal and the first is not a number literal: `res.redirect(url,
- * 302)`, `response.redirect(url, true, 301)`. A status-first call reads argument 1:
+ * (`res.redirect`) reads argument 0 instead when the last one is a status or
+ * a boolean and the first is not a number: `res.redirect(url, 302)`,
+ * `res.redirect(url, STATUS)` for a binding that holds only numbers,
+ * `res.redirect(url, '302')`, `response.redirect(url, true, 301)`. A string
+ * status is only `300`, `301`, `302`, `303`, `307` or `308`. When the last
+ * argument is not a status, every argument that is not a status is read, so
+ * an unknown status stays reported. A status-first call reads argument 1:
  * any call whose argument 0 is a number literal, and SvelteKit's
  * `redirect(status, location)` (known by its import from `@sveltejs/kit`)
  * when argument 1 exists and is not itself a number literal. A kit call with
@@ -350,10 +527,17 @@ function redirectTargets(
   };
   const [first, second] = node.arguments;
   if (spec.urlArgument === 'last') {
-    // `res.redirect(url, 302)` and `response.redirect(url, true, 301)` name the target first.
-    const last = node.arguments.at(-1);
-    if (node.arguments.length > 1 && !isNumberArgument(first) && (isNumberArgument(last) || isBooleanArgument(last))) {
-      return read(0);
+    // `res.redirect(url, STATUS)` and `response.redirect(url, true, 301)` name the target first.
+    const hasSpread = node.arguments.some((argument) => argument.type === AST_NODE_TYPES.SpreadElement);
+    if (node.arguments.length > 1 && !hasSpread && !isProvenNumber(first, sourceCode)) {
+      const last = node.arguments.at(-1);
+      if (isTrailingNonTarget(last, sourceCode)) {
+        return read(0);
+      }
+      return node.arguments.filter(
+        (argument): argument is TSESTree.Expression =>
+          argument.type !== AST_NODE_TYPES.SpreadElement && !isTrailingNonTarget(argument, sourceCode),
+      );
     }
   }
   if (spec.urlArgument !== undefined && spec.urlArgument !== 0) {
@@ -1020,7 +1204,7 @@ function locationHeaderValues(
   responseObjects: ReadonlySet<string>,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): TSESTree.Expression[] {
-  const parts = memberCallParts(node, sourceCode);
+  const parts = memberCallParts(node, sourceCode, responseObjects);
   if (parts === null || !parts.receivers.some((receiver) => responseObjects.has(receiver))) {
     return [];
   }
@@ -1220,7 +1404,7 @@ const optionSchema: JSONSchema4 = {
       type: 'array',
       items: calleeSpecSchema,
       description:
-        'Call shapes that redirect: a string such as `res.redirect`, or an object with `name`, `object`, `urlArgument` and `urlProperty`. With `urlArgument: "last"`, the first argument is read instead when the last one is a number or boolean literal and the first is not a number literal (`res.redirect(url, 302)`). A callee on a receiver in `responseObjects` called with no argument is also read as a redirect builder: `response.redirect().toPath(url)`. Replaces the defaults.',
+        'Call shapes that redirect: a string such as `res.redirect`, or an object with `name`, `object`, `urlArgument` and `urlProperty`. With `urlArgument: "last"`, the first argument is read instead when the last one is a status or a boolean and the first is not a number (`res.redirect(url, 302)`, `res.redirect(url, STATUS)` for a binding that holds only numbers, `res.redirect(url, \'302\')`). A string that is not a redirect status (300, 301, 302, 303, 307, 308) is not a status. When the last argument is not a status, every argument that is not a status is read. A callee on a receiver in `responseObjects` is also read as a redirect builder: `response.redirect().toPath(url)`, also `ctx.response.redirect().toPath(url)`, a binding that holds the builder, and `response.redirect(path).toPath(url)`. Replaces the defaults.',
     },
     responseObjects: {
       type: 'array',
@@ -1295,7 +1479,7 @@ export const noUserControlledRedirectRule = createRule<RuleOptions, MessageIds>(
 
     return {
       CallExpression(node: TSESTree.CallExpression): void {
-        const spec = matchRedirectCallee(node, callees, sourceCode);
+        const spec = matchRedirectCallee(node, callees, sourceCode, responseObjects);
         if (spec === undefined) {
           check(builderTargets(node, callees, responseObjects, sourceCode), HEADER_PIN);
           check(locationHeaderValues(node, responseObjects, sourceCode), HEADER_PIN);
