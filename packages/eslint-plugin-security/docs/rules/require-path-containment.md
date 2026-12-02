@@ -106,7 +106,11 @@ A base every path is under proves nothing: `'/'`, `''`, `'.'`, `'./'`, `path.sep
 (`` `${process.cwd()}` ``, `process.cwd() + '/'`, `path.resolve('.')`, `path.join(process.cwd())`)
 are not bases, for `startsWith` and for `relative`. A `let` base that is only written after the
 test (see above for what counts as after) still holds its initializer when the test runs, so
-`let base = '/'` is read as `'/'`.
+`let base = '/'` is read as `'/'`. A write that can run before the test ends is not that
+initializer, whatever it stores, and the test does not count. That includes an earlier statement,
+a branch, a closure, and another name that holds the binding (`const b = a` when `a` is written
+that way), and it includes a `path.relative` result stored before the refusals:
+`let b = BASE; b = '/'; const rel = path.relative(b, full)`.
 
 The test counts only when its result decides whether the joined value is used: an `if` that
 returns, throws, breaks or continues when the path is outside (all that follows it is checked), an `if`, `?:`, `&&` or

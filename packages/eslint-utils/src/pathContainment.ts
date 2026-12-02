@@ -26,7 +26,12 @@ import { isFunctionNode, walkSome } from './ast';
  *
  * The base must be one the input cannot pick, and not one every path is under:
  * a bare separator, `''`, `'.'`, `process.cwd()`, `path.join()` or anything
- * built only from such parts proves nothing (see `isBroadBase`).
+ * built only from such parts proves nothing (see `isBroadBase`). A binding
+ * the test reads is that base only when every write that can still run
+ * before the test ends is absent: an earlier write, a write in a branch or
+ * a closure, or another name that holds the binding, means the test does
+ * not count. A write that can only run after the test leaves the initializer
+ * in place.
  */
 
 type SourceCode = Readonly<TSESLint.SourceCode>;
@@ -409,20 +414,75 @@ function methodCall(raw: TSESTree.Node, method: string): { receiver: TSESTree.No
     : null;
 }
 
+/**
+ * True when a name inside `raw`, or a name its initializer still holds when
+ * `at` is evaluated, may hold another value by then. A write that can only
+ * run after `at` does not count. The initializer lives on the declaration,
+ * not inside `raw`, so a name is followed there too (`const b = a` when `a`
+ * is written). Past the depth cap the answer is that it may: an unknown base
+ * is not a base.
+ */
+function hasUnsettledWrite(
+  raw: TSESTree.Node,
+  context: PathContainmentContext,
+  at: TSESTree.Node,
+  seen: Set<Variable>,
+  depth: number,
+): boolean {
+  if (depth > MAX_DEPTH) {
+    return true;
+  }
+  const { sourceCode } = context;
+  return walkSome(raw, sourceCode.visitorKeys, (node) => {
+    if (node.type !== AST_NODE_TYPES.Identifier) {
+      return false;
+    }
+    const parent = node.parent;
+    // `path.sep`: the property name is not a binding.
+    if (parent?.type === AST_NODE_TYPES.MemberExpression && parent.property === node && !parent.computed) {
+      return false;
+    }
+    if (isWrittenName(node, sourceCode, at)) {
+      return true;
+    }
+    const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+    if (variable === null || seen.has(variable)) {
+      return false;
+    }
+    const init = initializerAt(node, sourceCode, at);
+    if (init === null) {
+      return false;
+    }
+    seen.add(variable);
+    return hasUnsettledWrite(init, context, at, seen, depth + 1);
+  });
+}
+
+/**
+ * True when `raw` is a base the input cannot pick and that is not every path,
+ * as it is when `at` is evaluated. A binding with a write that can still run
+ * before `at` ends is not that base, whatever the write stores.
+ */
+function acceptsBase(raw: TSESTree.Node, context: PathContainmentContext, at: TSESTree.Node): boolean {
+  if (hasUnsettledWrite(raw, context, at, new Set(), 0)) {
+    return false;
+  }
+  return context.fixedBase(raw) && !isBroadBase(raw, context, 0, at);
+}
+
 /** `resolved.startsWith(base + sep)`, with a base the input does not pick and that is not every path. */
 export function isStartsWithBase(term: TSESTree.Node, context: PathContainmentContext): boolean {
   const call = methodCall(term, 'startsWith');
-  if (
-    call === null ||
-    !context.holdsResolved(call.receiver) ||
-    !endsInSeparator(call.arg, context) ||
-    !context.fixedBase(call.arg) ||
-    isBroadBase(call.arg, context)
-  ) {
+  if (call === null || !context.holdsResolved(call.receiver) || !endsInSeparator(call.arg, context)) {
+    return false;
+  }
+  // The base as it is when the test runs: a write that can only run later still leaves the initializer.
+  const at = expressionRoot(peel(term));
+  if (!acceptsBase(call.arg, context, at)) {
     return false;
   }
   const base = baseBeforeSeparator(call.arg, context);
-  return base === null || !isBroadBase(base, context);
+  return base === null || !isBroadBase(base, context, 0, at);
 }
 
 function isGuard(term: TSESTree.Node, context: PathContainmentContext): boolean {
@@ -968,9 +1028,8 @@ function relativeOf(raw: TSESTree.Node, context: PathContainmentContext): Relati
       base.type !== AST_NODE_TYPES.SpreadElement &&
       target.type !== AST_NODE_TYPES.SpreadElement &&
       context.holdsResolved(target) &&
-      context.fixedBase(base) &&
       // The base as it is when the call runs: a `let` written only later still holds its initializer.
-      !isBroadBase(base, context, 0, expressionRoot(inner))
+      acceptsBase(base, context, expressionRoot(inner))
     );
   };
   if (isRelative(node) && node.type === AST_NODE_TYPES.CallExpression) {

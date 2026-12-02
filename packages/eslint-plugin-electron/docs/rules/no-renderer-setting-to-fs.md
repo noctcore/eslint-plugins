@@ -132,7 +132,10 @@ check that comes after the call.
   answer differently each time. A test whose result is ignored, one that guards another statement,
   one in a nested function, and one against a base every path is under (`'/'`, `path.sep`,
   `process.cwd()`, `path.join()`, or a template, a `+` or a `path.resolve` of such parts only)
-  do not count.
+  do not count. A base a setting reaches is not a fixed directory either: `path.dirname(setting)`,
+  `setting.slice(...)`, or a `const` that holds one of those. A `let` written by a write that can
+  still run before the test (`let b = BASE; b = setting`, or `b = '/'`) is not a base, including
+  when `path.relative` is stored in a `const` before the refusals.
 - A `realpath` call whose result is kept in a `const` and tested for containment against a base
   the renderer cannot write (`const real = fs.realpathSync(full); if (!real.startsWith(BASE + path.sep)) throw ...`):
   that call is how a path is checked against symbolic links, not a use of it. The test has to

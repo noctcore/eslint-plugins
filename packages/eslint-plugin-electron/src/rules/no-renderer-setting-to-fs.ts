@@ -9,6 +9,7 @@ import {
   isContainmentTestedResult,
   isFixedValue,
   resolveAllowIn,
+  singleInitializer,
 } from '@noctcore/eslint-utils';
 import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
@@ -79,7 +80,11 @@ type MessageIds = 'settingToFs';
  * `@noctcore/eslint-utils` that `security/require-path-containment` uses
  * (`full.startsWith(base + sep)`, or `path.relative(base, full)` refused when
  * it climbs and when it is absolute), plus a call to a configured sanitizer that
- * takes any binding of the chain, before the sink in the same function.
+ * takes any binding of the chain, before the sink in the same function. The
+ * base of that test is not a fixed directory when a setting reaches it
+ * (`path.dirname(setting)`, `setting.slice(...)`, a `const` that holds either)
+ * or when the binding is written by a write that can still run before the
+ * test (`let b = BASE; b = setting`).
  *
  * Which `fs` functions take a path, at which argument, and which act on a
  * directory comes from the table in `@noctcore/eslint-utils` that the security
@@ -480,9 +485,62 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
       return member?.module === 'path' && member.path.length === 1 ? (member.path[0] ?? null) : null;
     }
 
-    /** A base the renderer can write proves nothing. */
+    /**
+     * True when a setting reaches `raw`, including through a call the flow
+     * walker does not treat as a path builder. `path.dirname(setting)` and
+     * `setting.slice(0, 4)` do not show up as a flow of their own, but the
+     * setting is still what they are built from, so they are not a fixed base.
+     * A name is read through the one initializer it still has. Past the depth
+     * cap the answer is that a setting may reach it.
+     */
+    function settingCanReach(raw: TSESTree.Node, seen: Set<TSESLint.Scope.Variable>, depth: number): boolean {
+      if (depth > MAX_DEPTH) return true;
+      const node = unwrap(raw);
+      if (flows(node, { depth: 0, throughBasename: true }).length > 0) return true;
+      const next = (child: TSESTree.Node): boolean => settingCanReach(child, seen, depth + 1);
+      switch (node.type) {
+        case AST_NODE_TYPES.Identifier: {
+          const variable = variableOf(node);
+          const init = singleInitializer(node, sourceCode);
+          if (variable === null || init === null || seen.has(variable)) return false;
+          seen.add(variable);
+          return next(init);
+        }
+        case AST_NODE_TYPES.CallExpression: {
+          const callee = unwrap(node.callee);
+          const receiver = callee.type === AST_NODE_TYPES.MemberExpression && next(callee.object);
+          return receiver || node.arguments.some((arg) => arg.type === AST_NODE_TYPES.SpreadElement || next(arg));
+        }
+        case AST_NODE_TYPES.MemberExpression:
+          return next(node.object) || (node.computed && next(node.property));
+        case AST_NODE_TYPES.TemplateLiteral:
+          return node.expressions.some(next);
+        case AST_NODE_TYPES.BinaryExpression:
+        case AST_NODE_TYPES.LogicalExpression:
+          return next(node.left) || next(node.right);
+        case AST_NODE_TYPES.ConditionalExpression:
+          return next(node.consequent) || next(node.alternate);
+        case AST_NODE_TYPES.SequenceExpression: {
+          const last = node.expressions.at(-1);
+          return last !== undefined && next(last);
+        }
+        case AST_NODE_TYPES.ObjectExpression:
+          return node.properties.some((property) => {
+            if (property.type !== AST_NODE_TYPES.Property) return true;
+            return next(property.value) || (property.computed && next(property.key));
+          });
+        case AST_NODE_TYPES.ArrayExpression:
+          return node.elements.some(
+            (element) => element === null || element.type === AST_NODE_TYPES.SpreadElement || next(element),
+          );
+        default:
+          return false;
+      }
+    }
+
+    /** A base the renderer can write, or that is built from one, proves nothing. */
     function fixedBase(node: TSESTree.Node): boolean {
-      return flows(node, { depth: 0, throughBasename: true }).length === 0;
+      return !settingCanReach(node, new Set(), 0);
     }
 
     /**
