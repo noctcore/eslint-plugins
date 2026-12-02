@@ -315,6 +315,10 @@ describe('inline relative refusals', () => {
     ['an object read only as a boolean', `const o = {};\n${refusals("(o ? '/srv/a' : '/srv/a')")}`],
     ['a destructured literal', `const [b] = ['/srv/data'];\n${refusals('b')}`],
     ['a const beside eval', `const b = '/srv/data';\neval(code);\n${refusals('b')}`],
+    [
+      'a for-of of fixed directories',
+      `for (const root of ['/srv/data', '/srv/other']) {\nif (path.relative(root, full) === '..' || path.relative(root, full).startsWith('..' + sep) || path.isAbsolute(path.relative(root, full))) continue;\nsink(full);\n}`,
+    ],
     ['a write after the sink in the same function', `let b = '/srv/data';\n${refusals('b')}\nb = 'x';`],
     ['a compound write after the sink', `let b = '/srv/data';\n${refusals('b')}\nb += '/x';`],
     ['a later write in a loop that does not hold the test', `let b = '/srv/data';\n${refusals('b')}\nfor (const x of xs) { b = x; }`],
@@ -387,6 +391,18 @@ describe('inline relative refusals', () => {
     [
       'an earlier write to the root before startsWith',
       `let b = '/srv/data';\nb = '/';\nif (!full.startsWith(b + sep)) return;\nsink(full);`,
+    ],
+    [
+      'a for-of of a binding written earlier',
+      `let a = '/srv/data';\na = '/';\nfor (const b of [a]) {\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) continue;\nsink(full);\n}`,
+    ],
+    [
+      'a for-of of a binding written earlier before startsWith',
+      `let a = '/srv/data';\na = '/';\nfor (const b of [a]) {\nif (!full.startsWith(b + sep)) continue;\nsink(full);\n}`,
+    ],
+    [
+      'a for-of that includes a broad base',
+      `for (const root of ['/srv/data', '/']) {\nif (path.relative(root, full) === '..' || path.relative(root, full).startsWith('..' + sep) || path.isAbsolute(path.relative(root, full))) continue;\nsink(full);\n}`,
     ],
   ])('does not pair %s', (_name, body) => {
     expect(contained(body)).toBe(false);

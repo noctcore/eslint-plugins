@@ -1734,6 +1734,8 @@ ruleTester.run('require-path-containment (bases that may differ between refusals
     // A destructured copy of a fixed name is that name.
     { code: resolved(`const [b] = [B];\n${refused('b')}\n${READ}`) },
     { code: resolved(`const { b } = { b: B };\n${refused('b')}\n${READ}`) },
+    // A for-of of fixed directories is each of those directories.
+    { code: resolved(`for (const root of [B, B + '/sub']) {\n${refused('root', 'continue;')}\n${READ}\n}`) },
   ],
   invalid: [
     // A conversion runs `toString` or `valueOf`, which may answer differently each time.
@@ -1853,6 +1855,19 @@ ruleTester.run('require-path-containment (bases that may differ between refusals
     {
       code: `var fs = require('node:fs'); var path = require('node:path'); var B = path.resolve('/srv/b');\napp.get('/x', function (req, res) {\nvar full = path.resolve(B, req.query.p);\nlet b = B;\nwith (req.query) {}\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nfs.readFileSync(full);\n});`,
       languageOptions: script,
+      errors: RESOLVE,
+    },
+    // A for-of variable is the collection it walks, including a broad element.
+    {
+      code: resolved(`let a = '/srv/b';\na = '/';\nfor (const b of [a]) {\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) continue;\n${READ}\n}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`let a = '/srv/b';\na = '/';\nfor (const b of [a]) {\nif (!full.startsWith(b + path.sep)) continue;\n${READ}\n}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`for (const root of ['/srv/b', '/']) {\n${refused('root', 'continue;')}\n${READ}\n}`),
       errors: RESOLVE,
     },
     {
