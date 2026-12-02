@@ -133,9 +133,18 @@ check that comes after the call.
   one in a nested function, and one against a base every path is under (`'/'`, `path.sep`,
   `process.cwd()`, `path.join()`, or a template, a `+` or a `path.resolve` of such parts only)
   do not count. A base a setting reaches is not a fixed directory either: `path.dirname(setting)`,
-  `setting.slice(...)`, or a `const` that holds one of those. A `let` written by a write that can
-  still run before the test (`let b = BASE; b = setting`, or `b = '/'`) is not a base, including
-  when `path.relative` is stored in a `const` before the refusals.
+  `setting.slice(...)`, a `const` that holds one of those, or a destructured copy
+  (`const [b] = [path.dirname(setting)]`, `const { b } = { b: path.dirname(setting) }`, and
+  `const [b] = [a]` when `a` was set to the setting). The same for `await path.dirname(setting)`,
+  a tagged template (`` String.raw`${setting}` ``), `new URL(setting).pathname`, and a local
+  helper that returns one (`const baseOf = () => path.dirname(setting)`, then `baseOf()`). A
+  shape the walk does not handle still counts when a name inside it is reached by the setting or
+  cannot be resolved. A destructuring whose initializer is missing is not a fixed base. A `let`
+  written by a write that can still run before the test (`let b = BASE; b = setting`, or `b = '/'`)
+  is not a base, including when `path.relative` is stored in a `const` before the refusals, and
+  neither is a `let` or `var` beside a direct `eval` or a `with`, even with no assignment. A
+  parameter is treated as a fixed base; a caller that passes a setting-derived directory is not
+  followed.
 - A `realpath` call whose result is kept in a `const` and tested for containment against a base
   the renderer cannot write (`const real = fs.realpathSync(full); if (!real.startsWith(BASE + path.sep)) throw ...`):
   that call is how a path is checked against symbolic links, not a use of it. The test has to
@@ -155,7 +164,11 @@ check that comes after the call.
   `decodeURIComponent(file)` or `file.replace(...)`, which is a known blind spot.
 - A `let`, a function parameter, a binding declared in another function or at module level, and an
   object property written after the object was made. The rule follows one function only, so a
-  value read in one function and passed to another is not followed.
+  value read in one function and passed to another is not followed. For an ordinary containment
+  check, a parameter is treated as a fixed base; a caller that passes a setting-derived directory
+  is not followed.
+- A member write (`o.c = '/'`) and a destructured literal (`const [b] = ['/']`) are not seen as a
+  broad base.
 - A store, loader or key that is not configured, and with `keys` set, a key the rule cannot read
   as a string (`store.get(key)`).
 

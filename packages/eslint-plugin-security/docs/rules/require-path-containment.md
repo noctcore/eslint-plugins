@@ -109,8 +109,13 @@ test (see above for what counts as after) still holds its initializer when the t
 `let base = '/'` is read as `'/'`. A write that can run before the test ends is not that
 initializer, whatever it stores, and the test does not count. That includes an earlier statement,
 a branch, a closure, and another name that holds the binding (`const b = a` when `a` is written
-that way), and it includes a `path.relative` result stored before the refusals:
+that way, and the same through a destructuring: `const [b] = [a]`, `const { b } = { b: a }`),
+and it includes a `path.relative` result stored before the refusals:
 `let b = BASE; b = '/'; const rel = path.relative(b, full)`.
+A destructuring whose initializer is missing, or whose pattern the walk cannot read, is not a base.
+A `let` or `var` in a function or module that calls `eval` directly, or that has a `with`, is not
+a base either, even when the file shows no assignment to it. A `const` is not affected by that.
+A parameter is treated as a fixed base; a caller that passes a request-derived directory is not followed.
 
 The test counts only when its result decides whether the joined value is used: an `if` that
 returns, throws, breaks or continues when the path is outside (all that follows it is checked), an `if`, `?:`, `&&` or
@@ -472,6 +477,10 @@ return path.join(base, safe);
 ```
 
 A `join` or `resolve` imported from any other module (lodash, a DI container) is not a path builder.
+
+A member write is not read as a new value of a base (`o.c = '/'`), and a destructured literal is
+not read as a broad base (`const [b] = ['/']`). A parameter is treated as a fixed base; a caller
+that passes a request-derived directory is not followed.
 
 A `readFile` that is not the fs module's (`storage.readFile`, a local function) is not a sink. Flow
 across functions is followed through local functions of the file (see Helpers), not into another

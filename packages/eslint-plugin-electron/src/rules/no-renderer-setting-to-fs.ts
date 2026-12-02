@@ -10,6 +10,7 @@ import {
   isFixedValue,
   resolveAllowIn,
   singleInitializer,
+  walkSome,
 } from '@noctcore/eslint-utils';
 import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
@@ -485,13 +486,102 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
       return member?.module === 'path' && member.path.length === 1 ? (member.path[0] ?? null) : null;
     }
 
+    /** A default or a computed key of a destructuring pattern. The bound names are not reads. */
+    function patternReaches(pattern: TSESTree.Node, next: (child: TSESTree.Node) => boolean): boolean {
+      switch (pattern.type) {
+        case AST_NODE_TYPES.AssignmentPattern:
+          return next(pattern.right) || patternReaches(pattern.left, next);
+        case AST_NODE_TYPES.RestElement:
+          return patternReaches(pattern.argument, next);
+        case AST_NODE_TYPES.ArrayPattern:
+          return pattern.elements.some((element) => element !== null && patternReaches(element, next));
+        case AST_NODE_TYPES.ObjectPattern:
+          return pattern.properties.some((property) => {
+            if (property.type === AST_NODE_TYPES.RestElement) return patternReaches(property, next);
+            return patternReaches(property.value, next) || (property.computed && next(property.key));
+          });
+        case AST_NODE_TYPES.Identifier:
+          return false;
+        default:
+          return true;
+      }
+    }
+
+    /**
+     * True when a setting reaches the binding `node` names. A plain `const`
+     * or unwritten `let` is its initializer. A destructured name is the
+     * initializer it was taken from (`const [b] = [path.dirname(out)]`). No
+     * initializer, or a pattern the walk cannot read, may be a setting. An
+     * unresolved name (`BASE`) is not one. A parameter is a fixed base.
+     */
+    function bindingReaches(
+      node: TSESTree.Identifier,
+      seen: Set<TSESLint.Scope.Variable>,
+      next: (child: TSESTree.Node) => boolean,
+    ): boolean {
+      const variable = variableOf(node);
+      if (variable === null || variable.defs.length === 0 || seen.has(variable)) return false;
+      if (variable.defs.length !== 1) return true;
+      const def = variable.defs[0];
+      if (def === undefined) return true;
+      if (def.type === 'Parameter' || def.type === 'ImportBinding') return false;
+      if (def.type === 'FunctionName' && def.node.body != null) {
+        seen.add(variable);
+        return next(def.node.body);
+      }
+      if (def.type !== 'Variable') return true;
+      const plain = singleInitializer(node, sourceCode);
+      if (plain !== null) {
+        seen.add(variable);
+        return next(plain);
+      }
+      if (def.node.id.type === AST_NODE_TYPES.Identifier) return false;
+      seen.add(variable);
+      if (patternReaches(def.node.id, next)) return true;
+      return def.node.init == null ? true : next(def.node.init);
+    }
+
+    /**
+     * A shape this walk does not handle. A name inside it that a setting
+     * reaches, or that cannot be resolved, means a setting may reach the
+     * shape. A property name is not a binding.
+     */
+    function unknownReaches(node: TSESTree.Node, next: (child: TSESTree.Node) => boolean): boolean {
+      return walkSome(node, sourceCode.visitorKeys, (child) => {
+        if (child === node || child.type !== AST_NODE_TYPES.Identifier) return false;
+        const parent = child.parent;
+        if (
+          (parent?.type === AST_NODE_TYPES.MemberExpression && parent.property === child && !parent.computed) ||
+          (parent?.type === AST_NODE_TYPES.Property && parent.key === child && !parent.computed)
+        ) {
+          return false;
+        }
+        const variable = variableOf(child);
+        if (variable === null || variable.defs.length === 0) return true;
+        return next(child);
+      });
+    }
+
+    /** True when `callee` is a name or a member a setting reaches, or a shape that cannot be read. */
+    function calleeReaches(callee: TSESTree.Node, next: (child: TSESTree.Node) => boolean): boolean {
+      const inner = unwrap(callee);
+      if (inner.type === AST_NODE_TYPES.Identifier) return next(inner);
+      if (inner.type === AST_NODE_TYPES.MemberExpression) {
+        return next(inner.object) || (inner.computed && next(inner.property));
+      }
+      return next(inner);
+    }
+
     /**
      * True when a setting reaches `raw`, including through a call the flow
      * walker does not treat as a path builder. `path.dirname(setting)` and
      * `setting.slice(0, 4)` do not show up as a flow of their own, but the
      * setting is still what they are built from, so they are not a fixed base.
-     * A name is read through the one initializer it still has. Past the depth
-     * cap the answer is that a setting may reach it.
+     * A name is read through the one initializer it still has, including a
+     * destructuring, an `await`, a `new`, a tagged template and a local
+     * helper. A shape the walk does not handle counts when a name inside it
+     * is reached by the setting or cannot be resolved. Past the depth cap
+     * the answer is that a setting may reach it.
      */
     function settingCanReach(raw: TSESTree.Node, seen: Set<TSESLint.Scope.Variable>, depth: number): boolean {
       if (depth > MAX_DEPTH) return true;
@@ -499,18 +589,34 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
       if (flows(node, { depth: 0, throughBasename: true }).length > 0) return true;
       const next = (child: TSESTree.Node): boolean => settingCanReach(child, seen, depth + 1);
       switch (node.type) {
-        case AST_NODE_TYPES.Identifier: {
-          const variable = variableOf(node);
-          const init = singleInitializer(node, sourceCode);
-          if (variable === null || init === null || seen.has(variable)) return false;
-          seen.add(variable);
-          return next(init);
-        }
-        case AST_NODE_TYPES.CallExpression: {
-          const callee = unwrap(node.callee);
-          const receiver = callee.type === AST_NODE_TYPES.MemberExpression && next(callee.object);
-          return receiver || node.arguments.some((arg) => arg.type === AST_NODE_TYPES.SpreadElement || next(arg));
-        }
+        case AST_NODE_TYPES.Identifier:
+          return bindingReaches(node, seen, next);
+        case AST_NODE_TYPES.AwaitExpression:
+          return next(node.argument);
+        case AST_NODE_TYPES.CallExpression:
+          return (
+            calleeReaches(node.callee, next) ||
+            node.arguments.some((arg) => arg.type === AST_NODE_TYPES.SpreadElement || next(arg))
+          );
+        case AST_NODE_TYPES.NewExpression:
+          return (
+            calleeReaches(node.callee, next) ||
+            node.arguments.some((arg) => arg.type === AST_NODE_TYPES.SpreadElement || next(arg))
+          );
+        case AST_NODE_TYPES.TaggedTemplateExpression:
+          return next(node.tag) || node.quasi.expressions.some(next);
+        case AST_NODE_TYPES.ArrowFunctionExpression:
+        case AST_NODE_TYPES.FunctionExpression:
+        case AST_NODE_TYPES.FunctionDeclaration:
+          return next(node.body);
+        case AST_NODE_TYPES.BlockStatement:
+          return node.body.some((statement) => next(statement));
+        case AST_NODE_TYPES.ReturnStatement:
+          return node.argument != null && next(node.argument);
+        case AST_NODE_TYPES.ExpressionStatement:
+          return next(node.expression);
+        case AST_NODE_TYPES.VariableDeclaration:
+          return node.declarations.some((declarator) => declarator.init != null && next(declarator.init));
         case AST_NODE_TYPES.MemberExpression:
           return next(node.object) || (node.computed && next(node.property));
         case AST_NODE_TYPES.TemplateLiteral:
@@ -534,7 +640,7 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
             (element) => element === null || element.type === AST_NODE_TYPES.SpreadElement || next(element),
           );
         default:
-          return false;
+          return unknownReaches(node, next);
       }
     }
 
