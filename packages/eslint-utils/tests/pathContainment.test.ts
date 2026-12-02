@@ -313,6 +313,8 @@ describe('inline relative refusals', () => {
     ],
     ['__dirname in a template', refusals('`${__dirname}/sub`')],
     ['an object read only as a boolean', `const o = {};\n${refusals("(o ? '/srv/a' : '/srv/a')")}`],
+    ['a destructured literal', `const [b] = ['/srv/data'];\n${refusals('b')}`],
+    ['a const beside eval', `const b = '/srv/data';\neval(code);\n${refusals('b')}`],
     ['a write after the sink in the same function', `let b = '/srv/data';\n${refusals('b')}\nb = 'x';`],
     ['a compound write after the sink', `let b = '/srv/data';\n${refusals('b')}\nb += '/x';`],
     ['a later write in a loop that does not hold the test', `let b = '/srv/data';\n${refusals('b')}\nfor (const x of xs) { b = x; }`],
@@ -357,6 +359,26 @@ describe('inline relative refusals', () => {
     [
       'an alias of a binding written earlier',
       `let a = '/srv/data';\na = '/';\nconst b = a;\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`,
+    ],
+    [
+      'an array destructure of a binding written earlier',
+      `let a = '/srv/data';\na = '/';\nconst [b] = [a];\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`,
+    ],
+    [
+      'an object destructure of a binding written earlier',
+      `let a = '/srv/data';\na = '/';\nconst { b } = { b: a };\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`,
+    ],
+    [
+      'an array destructure before startsWith',
+      `let a = '/srv/data';\na = '/';\nconst [b] = [a];\nif (!full.startsWith(b + sep)) return;\nsink(full);`,
+    ],
+    [
+      'eval with no assignment before a stored relative',
+      `let b = '/srv/data';\neval(code);\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`,
+    ],
+    [
+      'eval with no assignment before startsWith',
+      `let b = '/srv/data';\neval(code);\nif (!full.startsWith(b + '/')) return;\nsink(full);`,
     ],
     [
       'a write in the other branch before a stored relative',

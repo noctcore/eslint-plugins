@@ -1731,6 +1731,9 @@ ruleTester.run('require-path-containment (bases that may differ between refusals
     { code: resolved(`let b = B;\n${refused('b')}\n${READ}\nb += '/x';`) },
     { code: resolved(`let b = B;\n${refused('b')}\n${READ}\n[b] = xs;`) },
     { code: resolved(`let b = B;\n${refused('b')}\n${READ}\nfor (const x of xs) { b = x; }`) },
+    // A destructured copy of a fixed name is that name.
+    { code: resolved(`const [b] = [B];\n${refused('b')}\n${READ}`) },
+    { code: resolved(`const { b } = { b: B };\n${refused('b')}\n${READ}`) },
   ],
   invalid: [
     // A conversion runs `toString` or `valueOf`, which may answer differently each time.
@@ -1821,6 +1824,35 @@ ruleTester.run('require-path-containment (bases that may differ between refusals
     },
     {
       code: resolved(`let a = B;\na = '/';\nconst b = a;\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`let a = B;\na = '/';\nconst [b] = [a];\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`let a = B;\na = '/';\nconst { b } = { b: a };\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`let a = B;\na = '/';\nconst [b] = [a];\nif (!full.startsWith(b + path.sep)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`let a = B;\na = '/';\nconst { b } = { b: a };\nif (!full.startsWith(b + path.sep)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`let b = '/srv/b';\neval(code);\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`let b = '/srv/b';\neval(code);\nif (!full.startsWith(b + '/')) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: `var fs = require('node:fs'); var path = require('node:path'); var B = path.resolve('/srv/b');\napp.get('/x', function (req, res) {\nvar full = path.resolve(B, req.query.p);\nlet b = B;\nwith (req.query) {}\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nfs.readFileSync(full);\n});`,
+      languageOptions: script,
       errors: RESOLVE,
     },
     {
