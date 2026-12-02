@@ -606,6 +606,50 @@ ruleTester.run('no-renderer-setting-to-fs (containment bases)', noRendererSettin
       filename: MAIN,
       options: STORE,
     },
+    // A stored relative whose let base is only written after the read.
+    {
+      code: read(`let b = BASE + '/sub';\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nb = 'x';`),
+      filename: MAIN,
+      options: STORE,
+    },
+    // A const base built from a fixed directory, including dirname of that directory.
+    {
+      code: read(`const b = path.dirname(BASE + '/sub/file');\nif (!full.startsWith(b + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+    },
+    // The same fixed directory through a destructure, a helper, await, a tag or new.
+    {
+      code: read(`const [b] = [path.dirname(BASE + '/sub/file')];\nif (!full.startsWith(b + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+    },
+    {
+      code: read(`const baseOf = () => path.dirname(BASE + '/sub/file');\nif (!full.startsWith(baseOf() + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+    },
+    {
+      code: `${FS}async function read() {\nconst full = path.resolve(BASE, store.get('x'));\nconst b = await path.dirname(BASE + '/sub/file');\nif (!full.startsWith(b + path.sep)) return;\nreturn fs.readFileSync(full);\n}`,
+      filename: MAIN,
+      options: STORE,
+    },
+    {
+      code: read('const b = String.raw`${BASE}`;\nif (!full.startsWith(b + path.sep)) return;'),
+      filename: MAIN,
+      options: STORE,
+    },
+    {
+      code: read(`const b = new URL(BASE).pathname;\nif (!full.startsWith(b + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+    },
+    // A for-of of fixed directories is each of those directories.
+    {
+      code: `${FS}function read() {\nconst full = path.resolve(BASE, store.get('file'));\nfor (const root of [BASE, OTHER_FIXED]) {\nif (!full.startsWith(root + path.sep)) continue;\nreturn fs.readFileSync(full);\n}\n}`,
+      filename: MAIN,
+      options: STORE,
+    },
   ],
   invalid: [
     // A conversion runs author code that may answer differently each time.
@@ -626,6 +670,171 @@ ruleTester.run('no-renderer-setting-to-fs (containment bases)', noRendererSettin
     },
     // A write before the refusals still counts, and a broad initializer proves nothing.
     { code: read(`let b = BASE;\nb = other();\n${three('b')}`), filename: MAIN, options: STORE, errors: [ERROR] },
+    // An earlier write, with the relative result stored: the base at the call is not the declaration.
+    {
+      code: read(`let b = BASE;\nb = '/';\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`let b = BASE;\nb = store.get('root');\nif (!full.startsWith(b + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`let a = BASE;\na = '/';\nconst b = a;\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`let a = BASE;\na = store.get('x');\nconst [b] = [a];\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`let a = BASE;\na = store.get('x');\nconst { b } = { b: a };\nif (!full.startsWith(b + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`const out = store.get('x');\nconst [b] = [path.dirname(out)];\nif (!full.startsWith(b + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`const out = store.get('x');\nconst [b] = [path.dirname(out)];\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`const out = store.get('x');\nconst { b } = { b: path.dirname(out) };\nif (!full.startsWith(b + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`const out = store.get('x');\nconst { b } = { b: path.dirname(out) };\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: `${FS}async function read() {\nconst out = store.get('x');\nconst full = path.resolve(BASE, out);\nconst b = await path.dirname(out);\nif (!full.startsWith(b + path.sep)) return;\nreturn fs.readFileSync(full);\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: `${FS}async function read() {\nconst out = store.get('x');\nconst full = path.resolve(BASE, out);\nconst b = await path.dirname(out);\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nreturn fs.readFileSync(full);\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read('const out = store.get(\'x\');\nconst b = String.raw`${out}`;\nif (!full.startsWith(b + path.sep)) return;'),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read('const out = store.get(\'x\');\nconst b = String.raw`${out}`;\nconst rel = path.relative(b, full);\nif (rel.startsWith(\'..\') || path.isAbsolute(rel)) return;'),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`const out = store.get('x');\nconst b = new URL(out).pathname;\nif (!full.startsWith(b + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`const out = store.get('x');\nconst b = new URL(out).pathname;\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`const out = store.get('x');\nconst baseOf = () => path.dirname(out);\nif (!full.startsWith(baseOf() + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`const out = store.get('x');\nconst baseOf = () => path.dirname(out);\nconst rel = path.relative(baseOf(), full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    // A for-of variable is the collection it walks.
+    {
+      code: `${FS}function read() {\nconst full = path.resolve(BASE, store.get('file'));\nfor (const root of [BASE, store.get('extraDir')]) {\nif (!full.startsWith(root + path.sep)) continue;\nreturn fs.readFileSync(full);\n}\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: `${FS}function read() {\nconst full = path.resolve(BASE, store.get('file'));\nfor (const root of [BASE, store.get('extraDir')]) {\nconst rel = path.relative(root, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) continue;\nreturn fs.readFileSync(full);\n}\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: `${FS}function read() {\nconst out = store.get('x');\nconst full = path.resolve(BASE, out);\nfor (const b of [path.dirname(out)]) {\nif (!full.startsWith(b + path.sep)) continue;\nreturn fs.readFileSync(full);\n}\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: `${FS}function read() {\nconst out = store.get('x');\nconst full = path.resolve(BASE, out);\nfor (const b of [path.dirname(out)]) {\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) continue;\nreturn fs.readFileSync(full);\n}\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: `${FS}function read() {\nconst out = store.get('x');\nconst full = path.resolve(BASE, out);\nfor (const b of [out]) {\nif (!full.startsWith(b + path.sep)) continue;\nreturn fs.readFileSync(full);\n}\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: `${FS}function read() {\nconst out = store.get('x');\nconst full = path.resolve(BASE, out);\nfor (const b of [out]) {\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) continue;\nreturn fs.readFileSync(full);\n}\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`let b = BASE;\nfunction set() { b = store.get('root'); }\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    // A base derived from the setting is the directory the renderer picked.
+    {
+      code: read(`const b = path.dirname(store.get('x'));\nif (!full.startsWith(b + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`const b = store.get('x').slice(0, 4);\nif (!full.startsWith(b + path.sep)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    {
+      code: read(`const b = path.dirname(store.get('x'));\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;`),
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
     {
       code: `${FS}function read() {\nconst full = path.resolve(BASE, store.get('x'));\nlet b = '/';\n${three('b')}\nconst data = fs.readFileSync(full);\nb = 'x';\nreturn data;\n}`,
       filename: MAIN,

@@ -74,7 +74,13 @@ Path containment:
   Inline `path.relative(base, full)` refusals pair up only when the call cannot differ from one
   evaluation to the next: no member read, call or write in its arguments, no name that may be
   written in between (also through the global object), and no converted name that is not known
-  to hold a primitive.
+  to hold a primitive. A binding the base reads is that base only when nothing that can still
+  run before the test writes it (an earlier statement, a branch, a closure, or another name
+  that holds it, including a destructured alias `const [b] = [a]`). A `for...of` or `for...in`
+  variable is the collection it walks, and a `for...of` of an array is a base only when every
+  element is. A `let` or `var` beside a
+  direct `eval` or a `with` is not that base even with no assignment. A parameter stays a base.
+  A write that can only run after the test leaves the initializer in place.
 - `isContainmentTestedResult(call, context)`: true when the result of a call is kept in a `const`
   and a containment test of that binding decides a later read of it, or exits as a later
   statement of the same block, and every use of the result is a guarded read, a read the test

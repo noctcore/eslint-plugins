@@ -1,0 +1,20 @@
+// @bench category=path-traversal cwe=CWE-22 framework=express pair=express-stored-relative-reassigned-base title="stored relative check against the docs directory"
+// ok
+const express = require('express');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const DOCS = path.resolve('/var/app/docs');
+const app = express();
+
+app.get('/page', (req, res) => {
+  const full = path.resolve(DOCS, String(req.query.page));
+  const rel = path.relative(DOCS, full);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    res.sendStatus(403);
+    return;
+  }
+  res.send(fs.readFileSync(full, 'utf8'));
+});
+
+app.listen(3401);

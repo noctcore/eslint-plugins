@@ -26,7 +26,16 @@ import { isFunctionNode, walkSome } from './ast';
  *
  * The base must be one the input cannot pick, and not one every path is under:
  * a bare separator, `''`, `'.'`, `process.cwd()`, `path.join()` or anything
- * built only from such parts proves nothing (see `isBroadBase`).
+ * built only from such parts proves nothing (see `isBroadBase`). A binding
+ * the test reads is that base only when every write that can still run
+ * before the test ends is absent: an earlier write, a write in a branch or
+ * a closure, or another name that holds the binding (a plain alias or a
+ * destructuring), means the test does not count. A `for...of` or `for...in`
+ * variable is the collection it walks, and a `for...of` of an array counts
+ * only when every element is a base. A `let` or `var` in a function or
+ * module that calls `eval` directly, or that has a `with`, is not that base
+ * even when no assignment is visible. A parameter stays a base. A write
+ * that can only run after the test leaves the initializer in place.
  */
 
 type SourceCode = Readonly<TSESLint.SourceCode>;
@@ -207,8 +216,35 @@ function writeRunsOnlyAfter(
   return !hidesWrites(owner.block, sourceCode);
 }
 
+/**
+ * True when a `let` or `var` can be assigned without a reference the scope
+ * analysis shows: its function or module calls `eval` directly, or has a
+ * `with`. A `const` cannot be assigned that way. A parameter stays a fixed
+ * base, so `arguments` (which aliases parameters) is not consulted here; it
+ * still stops a later write from being proved to run after the test.
+ */
+function hiddenAssignment(variable: Variable, sourceCode: SourceCode): boolean {
+  if (variable.defs.length !== 1) {
+    return false;
+  }
+  const def = variable.defs[0];
+  if (def?.type !== 'Variable' || (def.parent.kind !== 'let' && def.parent.kind !== 'var')) {
+    return false;
+  }
+  return walkSome(
+    variable.scope.variableScope.block,
+    sourceCode.visitorKeys,
+    (node) =>
+      node.type === AST_NODE_TYPES.WithStatement ||
+      (node.type === AST_NODE_TYPES.Identifier && node.name === 'eval'),
+  );
+}
+
 /** True when some write other than the declaration can reach `at` (every write, when `at` is null). */
 function hasWriteBefore(variable: Variable, at: TSESTree.Node | null, sourceCode: SourceCode): boolean {
+  if (hiddenAssignment(variable, sourceCode)) {
+    return true;
+  }
   return variable.references.some(
     (reference) =>
       reference.isWrite() &&
@@ -311,6 +347,18 @@ export function isBroadBase(
     );
   }
   if (node.type === AST_NODE_TYPES.Identifier) {
+    const variable = ASTUtils.findVariable(context.sourceCode.getScope(node), node);
+    const def = variable?.defs[0];
+    const loop = variable != null && variable.defs.length === 1 && def !== undefined ? loopHead(def) : null;
+    // A `for...of` binds each element. One broad element makes the name broad.
+    if (loop?.type === AST_NODE_TYPES.ForOfStatement) {
+      const list = peel(loop.right);
+      if (list.type === AST_NODE_TYPES.ArrayExpression) {
+        return list.elements.some(
+          (element) => element !== null && element.type !== AST_NODE_TYPES.SpreadElement && broad(element),
+        );
+      }
+    }
     const init = initializerAt(node, context.sourceCode, at);
     return init !== null && broad(init);
   }
@@ -409,20 +457,174 @@ function methodCall(raw: TSESTree.Node, method: string): { receiver: TSESTree.No
     : null;
 }
 
+/**
+ * True when a default or a computed key of `pattern` may hold another value
+ * by `at`. The names the pattern binds are not reads. A pattern shape the
+ * walk cannot read is unsettled.
+ */
+function patternDefaultUnsettled(
+  pattern: TSESTree.Node,
+  context: PathContainmentContext,
+  at: TSESTree.Node,
+  seen: Set<Variable>,
+  depth: number,
+): boolean {
+  switch (pattern.type) {
+    case AST_NODE_TYPES.AssignmentPattern:
+      return (
+        hasUnsettledWrite(pattern.right, context, at, seen, depth + 1) ||
+        patternDefaultUnsettled(pattern.left, context, at, seen, depth)
+      );
+    case AST_NODE_TYPES.RestElement:
+      return patternDefaultUnsettled(pattern.argument, context, at, seen, depth);
+    case AST_NODE_TYPES.ArrayPattern:
+      return pattern.elements.some(
+        (element) => element !== null && patternDefaultUnsettled(element, context, at, seen, depth),
+      );
+    case AST_NODE_TYPES.ObjectPattern:
+      return pattern.properties.some((property) => {
+        if (property.type === AST_NODE_TYPES.RestElement) {
+          return patternDefaultUnsettled(property, context, at, seen, depth);
+        }
+        return (
+          patternDefaultUnsettled(property.value, context, at, seen, depth) ||
+          (property.computed && hasUnsettledWrite(property.key, context, at, seen, depth + 1))
+        );
+      });
+    case AST_NODE_TYPES.Identifier:
+      return false;
+    default:
+      return true;
+  }
+}
+
+/**
+ * The `for...of` / `for...in` whose head declares `def` as a plain name.
+ * The binding has no initializer of its own: the collection is `loop.right`.
+ */
+function loopHead(def: Variable['defs'][number]): TSESTree.ForInStatement | TSESTree.ForOfStatement | null {
+  if (def.type !== 'Variable' || def.node.id.type !== AST_NODE_TYPES.Identifier) {
+    return null;
+  }
+  const loop = def.parent.parent;
+  if (
+    (loop?.type !== AST_NODE_TYPES.ForInStatement && loop?.type !== AST_NODE_TYPES.ForOfStatement) ||
+    loop.left !== def.parent
+  ) {
+    return null;
+  }
+  return loop;
+}
+
+/**
+ * A destructuring declaration aliases its initializer (`const [b] = [a]`,
+ * `const { b } = { b: a }`). `initializerAt` only reads a plain name, so the
+ * initializer is followed here. No initializer, or a pattern the walk cannot
+ * read, is not settled. A `for...of` or `for...in` variable is followed
+ * through the collection it walks. Any other plain name, a parameter and an
+ * import stay as they are: this returns false for them.
+ */
+function unsettledDestructure(
+  variable: Variable,
+  context: PathContainmentContext,
+  at: TSESTree.Node,
+  seen: Set<Variable>,
+  depth: number,
+): boolean {
+  if (variable.defs.length !== 1) {
+    return false;
+  }
+  const def = variable.defs[0];
+  if (def === undefined || def.type !== 'Variable') {
+    return false;
+  }
+  const loop = loopHead(def);
+  if (loop !== null) {
+    seen.add(variable);
+    return hasUnsettledWrite(loop.right, context, at, seen, depth + 1);
+  }
+  if (def.node.id.type === AST_NODE_TYPES.Identifier) {
+    return false;
+  }
+  seen.add(variable);
+  if (patternDefaultUnsettled(def.node.id, context, at, seen, depth)) {
+    return true;
+  }
+  if (def.node.init == null) {
+    return true;
+  }
+  return hasUnsettledWrite(def.node.init, context, at, seen, depth + 1);
+}
+
+/**
+ * True when a name inside `raw`, or a name its initializer still holds when
+ * `at` is evaluated, may hold another value by then. A write that can only
+ * run after `at` does not count. The initializer lives on the declaration,
+ * not inside `raw`, so a name is followed there too (`const b = a` when `a`
+ * is written, and a destructured alias of `a`). Past the depth cap the
+ * answer is that it may: an unknown base is not a base.
+ */
+function hasUnsettledWrite(
+  raw: TSESTree.Node,
+  context: PathContainmentContext,
+  at: TSESTree.Node,
+  seen: Set<Variable>,
+  depth: number,
+): boolean {
+  if (depth > MAX_DEPTH) {
+    return true;
+  }
+  const { sourceCode } = context;
+  return walkSome(raw, sourceCode.visitorKeys, (node) => {
+    if (node.type !== AST_NODE_TYPES.Identifier) {
+      return false;
+    }
+    const parent = node.parent;
+    // `path.sep`: the property name is not a binding.
+    if (parent?.type === AST_NODE_TYPES.MemberExpression && parent.property === node && !parent.computed) {
+      return false;
+    }
+    if (isWrittenName(node, sourceCode, at)) {
+      return true;
+    }
+    const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+    if (variable === null || seen.has(variable)) {
+      return false;
+    }
+    const init = initializerAt(node, sourceCode, at);
+    if (init === null) {
+      return unsettledDestructure(variable, context, at, seen, depth);
+    }
+    seen.add(variable);
+    return hasUnsettledWrite(init, context, at, seen, depth + 1);
+  });
+}
+
+/**
+ * True when `raw` is a base the input cannot pick and that is not every path,
+ * as it is when `at` is evaluated. A binding with a write that can still run
+ * before `at` ends is not that base, whatever the write stores.
+ */
+function acceptsBase(raw: TSESTree.Node, context: PathContainmentContext, at: TSESTree.Node): boolean {
+  if (hasUnsettledWrite(raw, context, at, new Set(), 0)) {
+    return false;
+  }
+  return context.fixedBase(raw) && !isBroadBase(raw, context, 0, at);
+}
+
 /** `resolved.startsWith(base + sep)`, with a base the input does not pick and that is not every path. */
 export function isStartsWithBase(term: TSESTree.Node, context: PathContainmentContext): boolean {
   const call = methodCall(term, 'startsWith');
-  if (
-    call === null ||
-    !context.holdsResolved(call.receiver) ||
-    !endsInSeparator(call.arg, context) ||
-    !context.fixedBase(call.arg) ||
-    isBroadBase(call.arg, context)
-  ) {
+  if (call === null || !context.holdsResolved(call.receiver) || !endsInSeparator(call.arg, context)) {
+    return false;
+  }
+  // The base as it is when the test runs: a write that can only run later still leaves the initializer.
+  const at = expressionRoot(peel(term));
+  if (!acceptsBase(call.arg, context, at)) {
     return false;
   }
   const base = baseBeforeSeparator(call.arg, context);
-  return base === null || !isBroadBase(base, context);
+  return base === null || !isBroadBase(base, context, 0, at);
 }
 
 function isGuard(term: TSESTree.Node, context: PathContainmentContext): boolean {
@@ -968,9 +1170,8 @@ function relativeOf(raw: TSESTree.Node, context: PathContainmentContext): Relati
       base.type !== AST_NODE_TYPES.SpreadElement &&
       target.type !== AST_NODE_TYPES.SpreadElement &&
       context.holdsResolved(target) &&
-      context.fixedBase(base) &&
       // The base as it is when the call runs: a `let` written only later still holds its initializer.
-      !isBroadBase(base, context, 0, expressionRoot(inner))
+      acceptsBase(base, context, expressionRoot(inner))
     );
   };
   if (isRelative(node) && node.type === AST_NODE_TYPES.CallExpression) {

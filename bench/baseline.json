@@ -48,7 +48,7 @@
       "j": 0.715,
       "extra": 1,
       "crossFp": 0,
-      "crossSafe": 200,
+      "crossSafe": 202,
       "enabledBy": "recommended",
       "categories": [
         "security/command-injection"
@@ -84,7 +84,7 @@
       "j": 0.5676,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 209,
+      "crossSafe": 211,
       "enabledBy": "recommended",
       "categories": [
         "security/ssrf"
@@ -102,7 +102,7 @@
       "j": 0.6279,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 203,
+      "crossSafe": 205,
       "enabledBy": "recommended",
       "categories": [
         "security/open-redirect"
@@ -111,13 +111,13 @@
       "url": "https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-redirect/"
     },
     "security/require-path-containment": {
-      "tp": 27,
+      "tp": 29,
       "fn": 15,
       "fp": 3,
-      "tn": 42,
-      "detection": 0.6429,
-      "falseAlarm": 0.0667,
-      "j": 0.5762,
+      "tn": 44,
+      "detection": 0.6591,
+      "falseAlarm": 0.0638,
+      "j": 0.5953,
       "extra": 2,
       "crossFp": 0,
       "crossSafe": 0,
@@ -202,20 +202,20 @@
       "overrides": {}
     },
     "security/path-traversal": {
-      "tp": 27,
+      "tp": 29,
       "fn": 15,
       "fp": 3,
-      "tn": 42,
-      "detection": 0.6429,
-      "falseAlarm": 0.0667,
-      "j": 0.5762,
+      "tn": 44,
+      "detection": 0.6591,
+      "falseAlarm": 0.0638,
+      "j": 0.5953,
       "extra": 2,
       "title": "Path traversal",
       "cwe": "CWE-22",
       "rules": [
         "security/require-path-containment"
       ],
-      "pairs": 42,
+      "pairs": 44,
       "overrides": {
         "security/require-path-containment": "error"
       }
@@ -7080,6 +7080,61 @@
       "cwe": "CWE-22",
       "title": "sendFile root read from an env var that may be unset, so the path is served as given"
     },
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case#security/no-shell-interpolation": {
+      "outcome": "TN",
+      "category": "security/path-traversal",
+      "rule": "security/no-shell-interpolation",
+      "file": "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case",
+      "line": null,
+      "pair": "express-stored-relative-reassigned-base",
+      "framework": "express",
+      "cwe": "CWE-22",
+      "title": "stored relative check against the docs directory"
+    },
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case#security/no-user-controlled-fetch-url": {
+      "outcome": "TN",
+      "category": "security/path-traversal",
+      "rule": "security/no-user-controlled-fetch-url",
+      "file": "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case",
+      "line": null,
+      "pair": "express-stored-relative-reassigned-base",
+      "framework": "express",
+      "cwe": "CWE-22",
+      "title": "stored relative check against the docs directory"
+    },
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case#security/no-user-controlled-redirect": {
+      "outcome": "TN",
+      "category": "security/path-traversal",
+      "rule": "security/no-user-controlled-redirect",
+      "file": "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case",
+      "line": null,
+      "pair": "express-stored-relative-reassigned-base",
+      "framework": "express",
+      "cwe": "CWE-22",
+      "title": "stored relative check against the docs directory"
+    },
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case#security/require-path-containment": {
+      "outcome": "TN",
+      "category": "security/path-traversal",
+      "rule": "security/require-path-containment",
+      "file": "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case",
+      "line": null,
+      "pair": "express-stored-relative-reassigned-base",
+      "framework": "express",
+      "cwe": "CWE-22",
+      "title": "stored relative check against the docs directory"
+    },
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case#security/require-path-containment": {
+      "outcome": "TP",
+      "category": "security/path-traversal",
+      "rule": "security/require-path-containment",
+      "file": "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case",
+      "line": 18,
+      "pair": "express-stored-relative-reassigned-base",
+      "framework": "express",
+      "cwe": "CWE-22",
+      "title": "stored relative check after the base was set to the root"
+    },
     "security/path-traversal/express-template-preview.safe.js.case#security/no-shell-interpolation": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -8333,6 +8388,61 @@
       "framework": "node",
       "cwe": "CWE-22",
       "title": "url pathname concatenated into a pages file path and read"
+    },
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case#security/no-shell-interpolation": {
+      "outcome": "TN",
+      "category": "security/path-traversal",
+      "rule": "security/no-shell-interpolation",
+      "file": "security/path-traversal/node-startswith-reassigned-base.safe.ts.case",
+      "line": null,
+      "pair": "node-startswith-reassigned-base",
+      "framework": "node",
+      "cwe": "CWE-22",
+      "title": "startsWith check against the docs directory"
+    },
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case#security/no-user-controlled-fetch-url": {
+      "outcome": "TN",
+      "category": "security/path-traversal",
+      "rule": "security/no-user-controlled-fetch-url",
+      "file": "security/path-traversal/node-startswith-reassigned-base.safe.ts.case",
+      "line": null,
+      "pair": "node-startswith-reassigned-base",
+      "framework": "node",
+      "cwe": "CWE-22",
+      "title": "startsWith check against the docs directory"
+    },
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case#security/no-user-controlled-redirect": {
+      "outcome": "TN",
+      "category": "security/path-traversal",
+      "rule": "security/no-user-controlled-redirect",
+      "file": "security/path-traversal/node-startswith-reassigned-base.safe.ts.case",
+      "line": null,
+      "pair": "node-startswith-reassigned-base",
+      "framework": "node",
+      "cwe": "CWE-22",
+      "title": "startsWith check against the docs directory"
+    },
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case#security/require-path-containment": {
+      "outcome": "TN",
+      "category": "security/path-traversal",
+      "rule": "security/require-path-containment",
+      "file": "security/path-traversal/node-startswith-reassigned-base.safe.ts.case",
+      "line": null,
+      "pair": "node-startswith-reassigned-base",
+      "framework": "node",
+      "cwe": "CWE-22",
+      "title": "startsWith check against the docs directory"
+    },
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case#security/require-path-containment": {
+      "outcome": "TP",
+      "category": "security/path-traversal",
+      "rule": "security/require-path-containment",
+      "file": "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case",
+      "line": 17,
+      "pair": "node-startswith-reassigned-base",
+      "framework": "node",
+      "cwe": "CWE-22",
+      "title": "startsWith check after the base was set to the root"
     },
     "security/path-traversal/node-static-server.safe.js.case#security/no-shell-interpolation": {
       "outcome": "TN",
@@ -13968,52 +14078,52 @@
       }
     },
     "security/require-path-containment": {
-      "tp": 406,
+      "tp": 435,
       "fn": 231,
       "fp": 56,
-      "tn": 631,
-      "detection": 0.6374,
-      "falseAlarm": 0.0815,
-      "j": 0.5559,
+      "tn": 660,
+      "detection": 0.6532,
+      "falseAlarm": 0.0782,
+      "j": 0.575,
       "transforms": {
         "arrow-to-function": {
-          "variants": 71,
-          "holds": 71,
+          "variants": 75,
+          "holds": 75,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "callback": {
-          "variants": 70,
-          "holds": 68,
+          "variants": 74,
+          "holds": 72,
           "missed": 0,
           "falseAlarms": 2,
           "gained": 0
         },
         "cjs-to-esm": {
-          "variants": 42,
-          "holds": 42,
+          "variants": 44,
+          "holds": 44,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "import-alias": {
-          "variants": 87,
-          "holds": 87,
+          "variants": 91,
+          "holds": 91,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "import-namespace": {
-          "variants": 43,
-          "holds": 42,
+          "variants": 45,
+          "holds": 44,
           "missed": 0,
           "falseAlarms": 1,
           "gained": 0
         },
         "node-prefix": {
-          "variants": 83,
-          "holds": 83,
+          "variants": 87,
+          "holds": 87,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14033,15 +14143,15 @@
           "gained": 0
         },
         "rename-locals": {
-          "variants": 87,
-          "holds": 87,
+          "variants": 91,
+          "holds": 91,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "rename-params": {
-          "variants": 87,
-          "holds": 87,
+          "variants": 91,
+          "holds": 91,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14068,64 +14178,64 @@
           "gained": 0
         },
         "ts-annotations": {
-          "variants": 45,
-          "holds": 45,
+          "variants": 47,
+          "holds": 47,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "ts-as-cast": {
-          "variants": 45,
-          "holds": 45,
+          "variants": 47,
+          "holds": 47,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "ts-non-null": {
-          "variants": 45,
-          "holds": 45,
+          "variants": 47,
+          "holds": 47,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-array": {
-          "variants": 87,
-          "holds": 87,
+          "variants": 91,
+          "holds": 91,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-destructuring": {
-          "variants": 87,
-          "holds": 84,
+          "variants": 91,
+          "holds": 88,
           "missed": 0,
           "falseAlarms": 3,
           "gained": 0
         },
         "via-helper": {
-          "variants": 87,
-          "holds": 87,
+          "variants": 91,
+          "holds": 91,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-object": {
-          "variants": 87,
-          "holds": 87,
+          "variants": 91,
+          "holds": 91,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-spread": {
-          "variants": 79,
-          "holds": 76,
+          "variants": 83,
+          "holds": 80,
           "missed": 0,
           "falseAlarms": 3,
           "gained": 0
         },
         "via-variable": {
-          "variants": 87,
-          "holds": 87,
+          "variants": 91,
+          "holds": 91,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -18546,6 +18656,32 @@
     "security/path-traversal/express-sendfile-env-root.vuln.js.case~via-object#security/require-path-containment": "TP",
     "security/path-traversal/express-sendfile-env-root.vuln.js.case~via-spread#security/require-path-containment": "TP",
     "security/path-traversal/express-sendfile-env-root.vuln.js.case~via-variable#security/require-path-containment": "TP",
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case~arrow-to-function#security/require-path-containment": "TN",
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case~callback#security/require-path-containment": "TN",
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case~cjs-to-esm#security/require-path-containment": "TN",
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case~import-alias#security/require-path-containment": "TN",
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case~node-prefix#security/require-path-containment": "TN",
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case~rename-locals#security/require-path-containment": "TN",
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case~rename-params#security/require-path-containment": "TN",
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case~via-array#security/require-path-containment": "TN",
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case~via-destructuring#security/require-path-containment": "TN",
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case~via-helper#security/require-path-containment": "TN",
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case~via-object#security/require-path-containment": "TN",
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case~via-spread#security/require-path-containment": "TN",
+    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case~via-variable#security/require-path-containment": "TN",
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case~arrow-to-function#security/require-path-containment": "TP",
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case~callback#security/require-path-containment": "TP",
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case~cjs-to-esm#security/require-path-containment": "TP",
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case~import-alias#security/require-path-containment": "TP",
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case~node-prefix#security/require-path-containment": "TP",
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case~rename-locals#security/require-path-containment": "TP",
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case~rename-params#security/require-path-containment": "TP",
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case~via-array#security/require-path-containment": "TP",
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case~via-destructuring#security/require-path-containment": "TP",
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case~via-helper#security/require-path-containment": "TP",
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case~via-object#security/require-path-containment": "TP",
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case~via-spread#security/require-path-containment": "TP",
+    "security/path-traversal/express-stored-relative-reassigned-base.vuln.js.case~via-variable#security/require-path-containment": "TP",
     "security/path-traversal/express-template-preview.safe.js.case~arrow-to-function#security/require-path-containment": "TN",
     "security/path-traversal/express-template-preview.safe.js.case~callback#security/require-path-containment": "TN",
     "security/path-traversal/express-template-preview.safe.js.case~cjs-to-esm#security/require-path-containment": "TN",
@@ -19252,6 +19388,38 @@
     "security/path-traversal/node-route-map.vuln.js.case~via-object#security/require-path-containment": "TP",
     "security/path-traversal/node-route-map.vuln.js.case~via-spread#security/require-path-containment": "TP",
     "security/path-traversal/node-route-map.vuln.js.case~via-variable#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~arrow-to-function#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~callback#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~import-alias#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~import-namespace#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~node-prefix#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~rename-locals#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~rename-params#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~ts-annotations#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~ts-as-cast#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~ts-non-null#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~via-array#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~via-destructuring#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~via-helper#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~via-object#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~via-spread#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case~via-variable#security/require-path-containment": "TN",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~arrow-to-function#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~callback#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~import-alias#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~import-namespace#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~node-prefix#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~rename-locals#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~rename-params#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~ts-annotations#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~ts-as-cast#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~ts-non-null#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~via-array#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~via-destructuring#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~via-helper#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~via-object#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~via-spread#security/require-path-containment": "TP",
+    "security/path-traversal/node-startswith-reassigned-base.vuln.ts.case~via-variable#security/require-path-containment": "TP",
     "security/path-traversal/node-static-server.safe.js.case~arrow-to-function#security/require-path-containment": "TN",
     "security/path-traversal/node-static-server.safe.js.case~callback#security/require-path-containment": "TN",
     "security/path-traversal/node-static-server.safe.js.case~cjs-to-esm#security/require-path-containment": "TN",

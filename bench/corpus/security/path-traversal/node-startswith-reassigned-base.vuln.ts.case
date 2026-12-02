@@ -1,0 +1,18 @@
+// @bench category=path-traversal cwe=CWE-22 framework=node pair=node-startswith-reassigned-base title="startsWith check after the base was set to the root"
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+const DOCS = path.resolve('/var/app/docs');
+
+createServer((req, res) => {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  const full = path.resolve(DOCS, url.searchParams.get('page') ?? 'index.md');
+  let base = DOCS;
+  base = '/';
+  if (!full.startsWith(base + path.sep)) {
+    res.writeHead(403).end();
+    return;
+  }
+  res.end(readFileSync(full, 'utf8')); // expect: security/require-path-containment
+}).listen(8081);
