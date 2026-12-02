@@ -15,7 +15,7 @@ import {
 import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
-import { conventionalCallee, flowStep, isReachableElsewhere, stringPieces } from './value-flow';
+import { conventionalCallee, flowStep, isReachableElsewhere, mayAddThen, stringPieces } from './value-flow';
 
 /**
  * One call shape that sends a request to (or redirects to) a URL.
@@ -491,7 +491,12 @@ function mergeText(parts: readonly Part[]): Part[] {
   return merged;
 }
 
-function unwrap(node: TSESTree.Expression): TSESTree.Expression {
+/**
+ * Peels type wrappers and `await`. `await` stays when the file can add `then`
+ * to a prototype (`mayAddThen`): the awaited value is then not the expression
+ * that was written.
+ */
+function unwrap(node: TSESTree.Expression, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Expression {
   let current = node;
   while (
     current.type === AST_NODE_TYPES.TSAsExpression ||
@@ -500,7 +505,14 @@ function unwrap(node: TSESTree.Expression): TSESTree.Expression {
     current.type === AST_NODE_TYPES.TSTypeAssertion ||
     current.type === AST_NODE_TYPES.AwaitExpression
   ) {
-    current = current.type === AST_NODE_TYPES.AwaitExpression ? current.argument : current.expression;
+    if (current.type === AST_NODE_TYPES.AwaitExpression) {
+      if (mayAddThen(sourceCode)) {
+        return current;
+      }
+      current = current.argument;
+      continue;
+    }
+    current = current.expression;
   }
   return current;
 }
@@ -536,7 +548,7 @@ export function isTrustedSource(
   trust: UrlTrust,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): boolean {
-  return isExpression(node) && readsTrustedSource(unwrap(node), trust, sourceCode);
+  return isExpression(node) && readsTrustedSource(unwrap(node, sourceCode), trust, sourceCode);
 }
 
 function isExpression(node: TSESTree.Node): node is TSESTree.Expression {
@@ -570,7 +582,7 @@ function readsTrustedSource(
     ) {
       return false;
     }
-    current = unwrap(current.object);
+    current = unwrap(current.object, sourceCode);
   }
 }
 
@@ -593,7 +605,7 @@ function isSettledSource(
     if (root.type === AST_NODE_TYPES.ChainExpression) {
       root = root.expression;
     } else if (root.type === AST_NODE_TYPES.MemberExpression) {
-      root = unwrap(root.object);
+      root = unwrap(root.object, sourceCode);
     } else {
       break;
     }
@@ -1092,7 +1104,7 @@ function flatten(
   depth: number,
   seen: Set<TSESTree.Node>,
 ): Part[] {
-  const node = unwrap(raw);
+  const node = unwrap(raw, sourceCode);
   const role = trustedRole(node, trust, sourceCode);
   if (role !== undefined) {
     return [role];

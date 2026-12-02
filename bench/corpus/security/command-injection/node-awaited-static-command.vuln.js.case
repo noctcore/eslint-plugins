@@ -1,0 +1,11 @@
+// @bench category=command-injection cwe=CWE-78 framework=node pair=node-awaited-static-command title="awaited static command after a then is added to a prototype"
+const { exec } = require('node:child_process');
+
+Object.prototype.then = (f) => f;
+
+async function list() {
+  const command = 'ls';
+  exec(await command); // expect: security/no-shell-interpolation
+}
+
+list();

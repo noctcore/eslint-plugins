@@ -1,0 +1,11 @@
+// @bench category=open-redirect cwe=CWE-601 framework=express pair=express-named-status-return title="login redirects to next with a named 302 status"
+const express = require('express');
+
+const app = express();
+
+app.get('/login', (req, res) => {
+  const STATUS = 302;
+  res.redirect(req.query.next, STATUS); // expect: security/no-user-controlled-redirect
+});
+
+app.listen(3000);

@@ -188,8 +188,24 @@ function namesEval(scope: Scope): boolean {
 }
 
 /** True when an `eval` that can see the binding may write it or what it holds (see `namesEval`). */
-function evalReaches(variable: Variable): boolean {
+export function evalReaches(variable: Variable): boolean {
   return namesEval(variable.scope);
+}
+
+/**
+ * True when `node` is read inside a `with` body. The object of the `with`
+ * can hide the binding, so the read is not the value the writes show.
+ * The object expression itself is outside the body and does not count.
+ */
+export function readInsideWith(node: TSESTree.Node): boolean {
+  let child: TSESTree.Node = node;
+  // A program node's parent is null, so this stops the same way `isPatternTarget` does.
+  for (let parent = node.parent; parent != null; child = parent, parent = parent.parent) {
+    if (parent.type === AST_NODE_TYPES.WithStatement && parent.body === child) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -1387,7 +1403,7 @@ const THEN_REACHES = new WeakMap<TSESTree.Node, boolean>();
  * `new Function(s)`, `Object.getOwnPropertyDescriptors(Object)`; see
  * `readsByRuntimeName`). Awaiting a plain value may then call code.
  */
-function mayAddThen(sourceCode: SourceCode): boolean {
+export function mayAddThen(sourceCode: SourceCode): boolean {
   const known = THEN_REACHES.get(sourceCode.ast);
   if (known !== undefined) {
     return known;

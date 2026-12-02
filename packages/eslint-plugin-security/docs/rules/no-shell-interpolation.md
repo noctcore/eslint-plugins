@@ -259,6 +259,10 @@ fixed text: it is read as the text it gives, once as POSIX joins it and once as 
 (`path.join('/usr/bin', 'sudo')` is `sudo`, a wrapper). `path` must be the `path` or `node:path`
 module, bound by an import or a `require` and used only to read its members (or `join` imported by
 name); `path.posix.join`, `path.resolve`, a spread or a runtime argument are runtime values.
+`exec(await 'ls')` and `exec(await Promise.resolve('ls'))` are that same literal, unless the file
+can add `then` to a prototype. A file can when it names `prototype`, `__proto__`, `defineProperty`,
+`defineProperties`, `setPrototypeOf` or `getPrototypeOf`, or reads a member by a name it does not
+spell. The await is then not the literal, and the command is reported.
 
 `quote([a, b])` from the `shell-quote` package (bound by an import or a `require`, with an inline
 array and no spread) is read as its words with a space between them, as if they were not quoted.

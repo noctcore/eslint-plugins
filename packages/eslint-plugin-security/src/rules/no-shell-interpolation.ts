@@ -20,6 +20,7 @@ import {
   flowSteps,
   importedBinding,
   localFunction,
+  mayAddThen,
   stringPieces,
 } from '../value-flow';
 
@@ -161,14 +162,51 @@ function concatHasDynamicPart(node: TSESTree.Node): boolean {
   return node.type !== AST_NODE_TYPES.Literal;
 }
 
+/** How deep `const` string bindings and `await` peels are followed when the command is read. */
+const MAX_CONST_DEPTH = 8;
+
+/**
+ * The command with type wrappers peeled, and `await` peeled only when this
+ * file cannot add `then` to a prototype. An `await` that stays is not the
+ * literal that was written.
+ */
+function commandRoot(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Node {
+  let current = node;
+  for (let depth = 0; depth < MAX_CONST_DEPTH; depth += 1) {
+    if (
+      current.type === AST_NODE_TYPES.TSAsExpression ||
+      current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
+      current.type === AST_NODE_TYPES.TSNonNullExpression ||
+      current.type === AST_NODE_TYPES.TSTypeAssertion
+    ) {
+      current = current.expression;
+      continue;
+    }
+    if (current.type === AST_NODE_TYPES.AwaitExpression) {
+      if (mayAddThen(sourceCode)) {
+        return current;
+      }
+      current = current.argument;
+      continue;
+    }
+    return current;
+  }
+  return current;
+}
+
 /** True when `node` builds a command string from dynamic parts at this call site. */
 function isDynamicCommandString(
   node: TSESTree.Node,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): boolean {
+  const root = commandRoot(node, sourceCode);
+  // `await 'ls'` is not the literal when a `then` on a prototype can run.
+  if (root.type === AST_NODE_TYPES.AwaitExpression) {
+    return true;
+  }
   // `'git log '.concat(x)` and `['git log ', x].join('')` build it by method,
   // and so does `quote(['git', 'log', x])` from shell-quote.
-  const pieces = stringPieces(node, sourceCode) ?? quotedWords(node, sourceCode);
+  const pieces = stringPieces(root, sourceCode) ?? quotedWords(root, sourceCode);
   if (pieces !== null) {
     return pieces.some(
       (piece) =>
@@ -177,17 +215,14 @@ function isDynamicCommandString(
         !(piece.type === AST_NODE_TYPES.TemplateLiteral && piece.expressions.length === 0),
     );
   }
-  if (node.type === AST_NODE_TYPES.TemplateLiteral) {
-    return node.expressions.length > 0;
+  if (root.type === AST_NODE_TYPES.TemplateLiteral) {
+    return root.expressions.length > 0;
   }
-  if (node.type === AST_NODE_TYPES.BinaryExpression && node.operator === '+') {
-    return concatHasDynamicPart(node);
+  if (root.type === AST_NODE_TYPES.BinaryExpression && root.operator === '+') {
+    return concatHasDynamicPart(root);
   }
   return false;
 }
-
-/** How deep `const` string bindings are followed when the command is read. */
-const MAX_CONST_DEPTH = 8;
 
 const SHELL_QUOTE = /^shell-quote$/u;
 const PATH_MODULE = /^(?:node:)?path$/u;

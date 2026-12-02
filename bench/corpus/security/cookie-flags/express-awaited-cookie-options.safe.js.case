@@ -1,0 +1,11 @@
+// @bench category=cookie-flags cwe=CWE-1004 framework=express pair=express-awaited-cookie-options title="session cookie options awaited from a plain object"
+// ok
+const express = require('express');
+
+const app = express();
+
+app.post('/login', async (req, res) => {
+  res.cookie('session', req.body.token, await { httpOnly: true, secure: true, sameSite: 'lax' });
+});
+
+app.listen(3000);
