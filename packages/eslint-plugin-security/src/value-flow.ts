@@ -1387,7 +1387,7 @@ const THEN_REACHES = new WeakMap<TSESTree.Node, boolean>();
  * `new Function(s)`, `Object.getOwnPropertyDescriptors(Object)`; see
  * `readsByRuntimeName`). Awaiting a plain value may then call code.
  */
-function mayAddThen(sourceCode: SourceCode): boolean {
+export function mayAddThen(sourceCode: SourceCode): boolean {
   const known = THEN_REACHES.get(sourceCode.ast);
   if (known !== undefined) {
     return known;

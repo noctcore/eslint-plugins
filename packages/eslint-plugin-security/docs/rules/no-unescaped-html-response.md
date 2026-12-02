@@ -438,7 +438,7 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   that writes a markup character (`.replace(/&lt;/g, '<')`) undoes the chain; `<br>` written for a
   newline keeps it, in element text and quoted attributes.
 - **A safe value that moves.** A value that is safe where it lands stays safe after a move the
-  rule can read exactly: a `const`, a TypeScript cast, `await x` or `await Promise.resolve(x)`, a function of
+  rule can read exactly: a `const`, a TypeScript cast, `await x` or `await Promise.resolve(x)` (not when the file can add `then` to a prototype, by naming `prototype`, `__proto__`, `defineProperty`, `defineProperties`, `setPrototypeOf` or `getPrototypeOf`, or by reading a member by a name it does not spell; the await is then not the value and is reported), a function of
   this file that returns its parameter unchanged, a property or element read by a fixed key from an
   object or array literal (`holder.value`, `items[0]`), a `const` destructuring of one
   (`const { name } = safe`, `const [first] = items`, with no default value or rest element on the
