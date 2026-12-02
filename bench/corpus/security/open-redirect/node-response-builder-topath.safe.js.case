@@ -1,0 +1,18 @@
+// @bench category=open-redirect cwe=CWE-601 framework=node pair=node-response-builder-topath title="handler sends a fixed path through a redirect builder"
+// ok
+const http = require('node:http');
+
+function handler(req, res) {
+  const response = {
+    redirect() {
+      return {
+        toPath() {
+          res.end('ok');
+        },
+      };
+    },
+  };
+  response.redirect('/a').toPath('/home');
+}
+
+http.createServer(handler).listen(3000);

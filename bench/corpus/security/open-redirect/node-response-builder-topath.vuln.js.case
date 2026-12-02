@@ -1,0 +1,19 @@
+// @bench category=open-redirect cwe=CWE-601 framework=node pair=node-response-builder-topath title="handler sends the next query through a redirect builder"
+const http = require('node:http');
+
+function handler(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const next = url.searchParams.get('next');
+  const response = {
+    redirect() {
+      return {
+        toPath() {
+          res.end('ok');
+        },
+      };
+    },
+  };
+  response.redirect('/a').toPath(next); // expect: security/no-user-controlled-redirect
+}
+
+http.createServer(handler).listen(3000);

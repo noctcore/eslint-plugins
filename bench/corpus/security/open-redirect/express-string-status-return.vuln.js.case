@@ -1,0 +1,10 @@
+// @bench category=open-redirect cwe=CWE-601 framework=express pair=express-string-status-return title="logout redirects to next with a string 302 status"
+const express = require('express');
+
+const app = express();
+
+app.get('/logout', (req, res) => {
+  res.redirect(req.query.next, '302'); // expect: security/no-user-controlled-redirect
+});
+
+app.listen(3000);

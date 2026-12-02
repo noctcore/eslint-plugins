@@ -1776,3 +1776,92 @@ ruleTester.run('no-user-controlled-redirect: checks the rule cannot read keep th
     },
   ],
 });
+
+ruleTester.run('no-user-controlled-redirect: a status that is not a number literal, and the other builder shapes', noUserControlledRedirectRule, {
+  valid: [
+    { code: `function h(req, res) { const STATUS = 302; res.redirect('/done', STATUS); }`, filename: TS },
+    { code: `function h(req, res) { const STATUS = 301; const alias = STATUS; res.redirect('/done', alias); }`, filename: TS },
+    { code: `function h(req, res) { res.redirect('/done', '302'); }`, filename: TS },
+    { code: `function h(req, res) { res.redirect('/done', '307'); }`, filename: TS },
+    { code: `function h(req, res) { const FLAG = true; response.redirect('/done', FLAG, 301); }`, filename: TS },
+    // A trailing string that is not a redirect status stays the target, so a safe one is quiet.
+    { code: `function h(req, res) { res.redirect('/home', 'next'); }`, filename: TS },
+    { code: `function h(req, res) { const r = response.redirect(); r.toPath('/done'); }`, filename: TS },
+    { code: `function h(ctx) { ctx.response.redirect().toPath('/done'); }`, filename: TS },
+    { code: `function h({ response }) { response.redirect('/a').toPath('/done'); }`, filename: TS },
+    { code: `function h(req, res) { let r = response.redirect(); r = urls; r.toPath(req.query.next); }`, filename: TS },
+    { code: `async function h(req, res) { res.redirect(await '/home'); }`, filename: TS },
+    {
+      code: raw`function h(req, res) { const STATUS = 302; const next = String(req.query.next); if (!/^\/(?![\/\\])[\x21-\x7e]*$/.test(next)) return; res.redirect(next, STATUS); }`,
+      filename: TS,
+    },
+  ],
+  invalid: [
+    {
+      code: `function h(req, res) { const STATUS = 302; res.redirect(req.query.next, STATUS); }`,
+      filename: TS,
+      errors: [{ ...error, data: { url: 'req.query.next' } }],
+    },
+    {
+      code: `function h(req, res) { res.redirect(req.query.next, '302'); }`,
+      filename: TS,
+      errors: [{ ...error, data: { url: 'req.query.next' } }],
+    },
+    {
+      code: `function h(req, res) { let STATUS = 302; STATUS = req.query.code; res.redirect(req.query.next, STATUS); }`,
+      filename: TS,
+      errors: [
+        { ...error, data: { url: 'req.query.next' } },
+        { ...error, data: { url: 'STATUS' } },
+      ],
+    },
+    {
+      code: `function h(req, res) { const STATUS = req.query.code; res.redirect(req.query.next, STATUS); }`,
+      filename: TS,
+      errors: [
+        { ...error, data: { url: 'req.query.next' } },
+        { ...error, data: { url: 'STATUS' } },
+      ],
+    },
+    {
+      code: `function h(req, res) { res.redirect(req.query.next, 'next'); }`,
+      filename: TS,
+      errors: [{ ...error, data: { url: 'req.query.next' } }],
+    },
+    {
+      code: `function h(req, res) { const STATUS = 302; res.redirect(STATUS, req.query.next); }`,
+      filename: TS,
+      errors: [{ ...error, data: { url: 'req.query.next' } }],
+    },
+    {
+      code: `function h({ request }) { ctx.response.redirect().toPath(request.input('next')); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `function h({ request, response }) { const r = response.redirect(); r.toPath(request.input('next')); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `function h({ request, response }) { response.redirect('/a').toPath(request.input('next')); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `function h({ request, response }) { let r = urls; r = response.redirect(); r.toPath(request.input('next')); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `function h(req, res) { (Object.prototype as any).then = (f: unknown) => f; res.redirect(await '/home'); }`,
+      filename: TS,
+      errors: [{ ...error, data: { url: "await '/home'" } }],
+    },
+    {
+      code: `function h(req, res) { Object.defineProperty(Object.prototype, 'then', { value: (f: unknown) => f }); res.redirect(await '/home'); }`,
+      filename: TS,
+      errors: [{ ...error, data: { url: "await '/home'" } }],
+    },
+  ],
+});
