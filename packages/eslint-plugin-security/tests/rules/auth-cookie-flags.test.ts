@@ -188,3 +188,54 @@ ruleTester.run('auth-cookie-flags', authCookieFlagsRule, {
     },
   ],
 });
+
+ruleTester.run('auth-cookie-flags: an inline awaited options literal', authCookieFlagsRule, {
+  valid: [
+    {
+      code: `async function h(res: any, t: string) { res.cookie('session', t, await { httpOnly: true, secure: true, sameSite: 'lax' }); }`,
+      filename: TS,
+    },
+    {
+      code: `async function h(res: any, t: string) { res.cookie('session', t, await { httpOnly: true, secure: true, sameSite: 'lax', then: 1 }); }`,
+      filename: TS,
+    },
+    {
+      code: `declare const AUTH: object; async function h(res: any, t: string) { res.cookie('session', t, await AUTH); }`,
+      filename: TS,
+      options: [{ trustedConfigNames: ['AUTH'] }],
+    },
+  ],
+  invalid: [
+    {
+      code: `import { later } from './later'; async function h(res: any, t: string) { res.cookie('session', t, await { httpOnly: true, secure: true, sameSite: 'lax', then: later }); }`,
+      filename: TS,
+      errors: missing('session', ...ALL),
+    },
+    {
+      code: `async function h(res: any, t: string) { res.cookie('session', t, await { httpOnly: true, secure: true, sameSite: 'lax', then(r: any) { r({}); } }); }`,
+      filename: TS,
+      errors: missing('session', ...ALL),
+    },
+    {
+      code: `(Object.prototype as any).then = (f: unknown) => f; async function h(res: any, t: string) { res.cookie('session', t, await { httpOnly: true, secure: true, sameSite: 'lax' }); }`,
+      filename: TS,
+      errors: missing('session', ...ALL),
+    },
+    {
+      code: `(Object.prototype as any).then = (f: unknown) => f; async function h(res: any, t: string) { res.cookie('session', t, await Promise.resolve({ secure: false })); }`,
+      filename: TS,
+      errors: missing('session', ...ALL),
+    },
+    {
+      code: `declare const AUTH: object; (Object.prototype as any).then = (f: unknown) => f; async function h(res: any, t: string) { res.cookie('session', t, await AUTH); }`,
+      filename: TS,
+      options: [{ trustedConfigNames: ['AUTH'] }],
+      errors: missing('session', ...ALL),
+    },
+    {
+      code: `async function h(res: any, t: string) { res.cookie('session', t, await Promise.resolve({ httpOnly: true, secure: false, sameSite: 'lax' })); }`,
+      filename: TS,
+      errors: weak('session', 'secure'),
+    },
+  ],
+});
