@@ -1,5 +1,0 @@
----
-"@noctcore/eslint-plugin-security": patch
----
-
-`no-user-controlled-redirect` reads a target-first redirect when the status is a binding that holds only numbers, or one of the string statuses `300`, `301`, `302`, `303`, `307` and `308`. A binding counts only from the writes this file shows: an `eval` that can reach it, a read inside a `with`, or a `var`, `let` or function at the top level of a classic script leaves the argument reported. `new Function` does not reach a local, and a top-level `const` in a classic script still counts. When the last argument is not a status, every argument that is not a status is read, so `res.redirect(req.query.next, 'next')` reports the target. `ctx.response.redirect().toPath(url)`, a binding that holds the builder, and `response.redirect(path).toPath(url)` are sinks. A `toPath` whose receiver is not that builder is left alone. A binding with a nested or compound write is not followed. A builder binding written in a branch or a loop is followed only by the last `=` in source order, so those shapes stay quiet.
