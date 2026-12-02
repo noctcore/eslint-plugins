@@ -1810,6 +1810,27 @@ ruleTester.run('require-path-containment (bases that may differ between refusals
     { code: resolved(`${refused('mb')}\n${READ}`, `let mb = B;\nfunction later() { mb = '/'; }`), errors: RESOLVE },
     // A base written only later still holds its initializer when the refusals run: a broad one proves nothing.
     { code: resolved(`let b = '/';\n${refused('b')}\n${READ}\nb = 'x';`), errors: RESOLVE },
+    // An earlier write is the base the stored relative call actually uses.
+    {
+      code: resolved(`let b = B;\nb = '/';\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`let b = B;\nb = other();\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`let a = B;\na = '/';\nconst b = a;\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`let b = B;\nfunction set() { b = '/'; }\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
+    {
+      code: resolved(`let b = B;\nif (req.query.x) { b = '/'; }\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}`),
+      errors: RESOLVE,
+    },
     {
       code: resolved(`let b = '/';\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\n${READ}\nb = 'x';`),
       errors: RESOLVE,

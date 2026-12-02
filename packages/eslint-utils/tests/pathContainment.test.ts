@@ -303,6 +303,14 @@ describe('inline relative refusals', () => {
     ['a const built by a path function', `const root = path.join('/srv', 'data');\n${refusals('`${root}/sub`')}`],
     ['a const that is a template', `const root = \`\${BASE}/sub\`;\n${refusals('root')}`],
     ['a let never written', `let sub = 'sub';\n${refusals('`/srv/${sub}`')}`],
+    [
+      'a stored relative whose let base is only written later',
+      `let b = '/srv/data';\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);\nb = '/srv/other';`,
+    ],
+    [
+      'a startsWith whose let base is only written later',
+      `let b = '/srv/data';\nif (!full.startsWith(b + sep)) return;\nsink(full);\nb = '/srv/other';`,
+    ],
     ['__dirname in a template', refusals('`${__dirname}/sub`')],
     ['an object read only as a boolean', `const o = {};\n${refusals("(o ? '/srv/a' : '/srv/a')")}`],
     ['a write after the sink in the same function', `let b = '/srv/data';\n${refusals('b')}\nb = 'x';`],
@@ -330,6 +338,34 @@ describe('inline relative refusals', () => {
     ['a write in a closure declared after the sink', `let b = '/srv/data';\n${refusals('b')}\nfunction set() { b = BASE; }`],
     ['a later write in a loop that holds the test', `let b = '/srv/data';\nfor (const x of xs) {\n${refusals('b')}\nb = '/';\n}`],
     ['a binding declared twice', `var b = '/srv/data/sub';\nvar b = '/srv/data';\n${refusals('b')}`],
+    [
+      'an earlier write to the root, with the relative result stored',
+      `let b = '/srv/data';\nb = '/';\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`,
+    ],
+    [
+      'an earlier write of a call, with the relative result stored',
+      `let b = '/srv/data';\nb = other();\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`,
+    ],
+    [
+      'an earlier write of another directory, with the relative result stored',
+      `let b = '/srv/data';\nb = '/srv/other';\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`,
+    ],
+    [
+      'a closure write before a stored relative',
+      `let b = '/srv/data';\nfunction set() { b = '/'; }\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`,
+    ],
+    [
+      'an alias of a binding written earlier',
+      `let a = '/srv/data';\na = '/';\nconst b = a;\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`,
+    ],
+    [
+      'a write in the other branch before a stored relative',
+      `let b = '/srv/data';\nif (flag) { b = '/'; } else { b = '/srv/data'; }\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`,
+    ],
+    [
+      'an earlier write to the root before startsWith',
+      `let b = '/srv/data';\nb = '/';\nif (!full.startsWith(b + sep)) return;\nsink(full);`,
+    ],
   ])('does not pair %s', (_name, body) => {
     expect(contained(body)).toBe(false);
   });
