@@ -3,7 +3,8 @@
 const { exec } = require('node:child_process');
 
 async function list() {
-  exec(await 'ls');
+  const command = 'ls';
+  exec(await command);
 }
 
 list();

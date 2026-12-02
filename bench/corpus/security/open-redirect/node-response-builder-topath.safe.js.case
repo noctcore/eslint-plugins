@@ -12,7 +12,8 @@ function handler(req, res) {
       };
     },
   };
-  response.redirect('/a').toPath('/home');
+  const home = '/home';
+  response.redirect('/a').toPath(home);
 }
 
 http.createServer(handler).listen(3000);

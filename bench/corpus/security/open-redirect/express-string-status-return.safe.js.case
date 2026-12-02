@@ -5,7 +5,8 @@ const express = require('express');
 const app = express();
 
 app.get('/logout', (req, res) => {
-  res.redirect('/home', '302');
+  const home = '/home';
+  res.redirect(home, '302');
 });
 
 app.listen(3000);

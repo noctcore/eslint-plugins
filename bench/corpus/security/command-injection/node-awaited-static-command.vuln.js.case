@@ -4,7 +4,8 @@ const { exec } = require('node:child_process');
 Object.prototype.then = (f) => f;
 
 async function list() {
-  exec(await 'ls'); // expect: security/no-shell-interpolation
+  const command = 'ls';
+  exec(await command); // expect: security/no-shell-interpolation
 }
 
 list();

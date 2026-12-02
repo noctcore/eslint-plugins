@@ -1882,7 +1882,7 @@
       "category": "security/command-injection",
       "rule": "security/no-shell-interpolation",
       "file": "security/command-injection/node-awaited-static-command.vuln.js.case",
-      "line": 7,
+      "line": 8,
       "pair": "node-awaited-static-command",
       "framework": "node",
       "cwe": "CWE-78",
@@ -13280,13 +13280,13 @@
       }
     },
     "security/no-shell-interpolation": {
-      "tp": 631,
+      "tp": 638,
       "fn": 79,
       "fp": 137,
-      "tn": 574,
-      "detection": 0.8887,
-      "falseAlarm": 0.1927,
-      "j": 0.696,
+      "tn": 581,
+      "detection": 0.8898,
+      "falseAlarm": 0.1908,
+      "j": 0.699,
       "transforms": {
         "arrow-to-function": {
           "variants": 78,
@@ -13331,15 +13331,15 @@
           "gained": 0
         },
         "promise-await": {
-          "variants": 24,
-          "holds": 24,
+          "variants": 26,
+          "holds": 26,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "promise-then": {
-          "variants": 22,
-          "holds": 17,
+          "variants": 24,
+          "holds": 19,
           "missed": 0,
           "falseAlarms": 5,
           "gained": 0
@@ -13408,29 +13408,29 @@
           "gained": 0
         },
         "via-array": {
-          "variants": 87,
-          "holds": 87,
-          "missed": 0,
-          "falseAlarms": 0,
-          "gained": 0
-        },
-        "via-destructuring": {
-          "variants": 87,
-          "holds": 87,
-          "missed": 0,
-          "falseAlarms": 0,
-          "gained": 0
-        },
-        "via-helper": {
           "variants": 89,
           "holds": 89,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
+        "via-destructuring": {
+          "variants": 89,
+          "holds": 89,
+          "missed": 0,
+          "falseAlarms": 0,
+          "gained": 0
+        },
+        "via-helper": {
+          "variants": 91,
+          "holds": 91,
+          "missed": 0,
+          "falseAlarms": 0,
+          "gained": 0
+        },
         "via-object": {
-          "variants": 87,
-          "holds": 87,
+          "variants": 89,
+          "holds": 89,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13443,8 +13443,8 @@
           "gained": 0
         },
         "via-variable": {
-          "variants": 87,
-          "holds": 87,
+          "variants": 89,
+          "holds": 89,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -13799,10 +13799,10 @@
       "tp": 477,
       "fn": 133,
       "fp": 113,
-      "tn": 474,
+      "tn": 488,
       "detection": 0.782,
-      "falseAlarm": 0.1925,
-      "j": 0.5895,
+      "falseAlarm": 0.188,
+      "j": 0.594,
       "transforms": {
         "arrow-to-function": {
           "variants": 60,
@@ -13812,8 +13812,8 @@
           "gained": 0
         },
         "callback": {
-          "variants": 80,
-          "holds": 79,
+          "variants": 82,
+          "holds": 81,
           "missed": 0,
           "falseAlarms": 1,
           "gained": 0
@@ -13924,43 +13924,43 @@
           "gained": 0
         },
         "via-array": {
-          "variants": 84,
-          "holds": 83,
+          "variants": 86,
+          "holds": 85,
           "missed": 1,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-destructuring": {
-          "variants": 84,
-          "holds": 84,
+          "variants": 86,
+          "holds": 86,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-helper": {
-          "variants": 84,
-          "holds": 84,
+          "variants": 86,
+          "holds": 86,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-object": {
-          "variants": 84,
-          "holds": 83,
+          "variants": 86,
+          "holds": 85,
           "missed": 1,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-spread": {
-          "variants": 50,
-          "holds": 49,
+          "variants": 52,
+          "holds": 51,
           "missed": 0,
           "falseAlarms": 1,
           "gained": 0
         },
         "via-variable": {
-          "variants": 84,
-          "holds": 84,
+          "variants": 86,
+          "holds": 86,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -15456,14 +15456,28 @@
     "security/command-injection/node-awaited-static-command.safe.js.case~import-alias#security/no-shell-interpolation": "TN",
     "security/command-injection/node-awaited-static-command.safe.js.case~import-namespace#security/no-shell-interpolation": "TN",
     "security/command-injection/node-awaited-static-command.safe.js.case~node-prefix#security/no-shell-interpolation": "TN",
+    "security/command-injection/node-awaited-static-command.safe.js.case~promise-await#security/no-shell-interpolation": "TN",
+    "security/command-injection/node-awaited-static-command.safe.js.case~promise-then#security/no-shell-interpolation": "TN",
     "security/command-injection/node-awaited-static-command.safe.js.case~rename-locals#security/no-shell-interpolation": "TN",
+    "security/command-injection/node-awaited-static-command.safe.js.case~via-array#security/no-shell-interpolation": "TN",
+    "security/command-injection/node-awaited-static-command.safe.js.case~via-destructuring#security/no-shell-interpolation": "TN",
+    "security/command-injection/node-awaited-static-command.safe.js.case~via-helper#security/no-shell-interpolation": "TN",
+    "security/command-injection/node-awaited-static-command.safe.js.case~via-object#security/no-shell-interpolation": "TN",
+    "security/command-injection/node-awaited-static-command.safe.js.case~via-variable#security/no-shell-interpolation": "TN",
     "security/command-injection/node-awaited-static-command.vuln.js.case~arrow-to-function#security/no-shell-interpolation": "TP",
     "security/command-injection/node-awaited-static-command.vuln.js.case~cjs-to-esm#security/no-shell-interpolation": "TP",
     "security/command-injection/node-awaited-static-command.vuln.js.case~import-alias#security/no-shell-interpolation": "TP",
     "security/command-injection/node-awaited-static-command.vuln.js.case~import-namespace#security/no-shell-interpolation": "TP",
     "security/command-injection/node-awaited-static-command.vuln.js.case~node-prefix#security/no-shell-interpolation": "TP",
+    "security/command-injection/node-awaited-static-command.vuln.js.case~promise-await#security/no-shell-interpolation": "TP",
+    "security/command-injection/node-awaited-static-command.vuln.js.case~promise-then#security/no-shell-interpolation": "TP",
     "security/command-injection/node-awaited-static-command.vuln.js.case~rename-locals#security/no-shell-interpolation": "TP",
     "security/command-injection/node-awaited-static-command.vuln.js.case~rename-params#security/no-shell-interpolation": "TP",
+    "security/command-injection/node-awaited-static-command.vuln.js.case~via-array#security/no-shell-interpolation": "TP",
+    "security/command-injection/node-awaited-static-command.vuln.js.case~via-destructuring#security/no-shell-interpolation": "TP",
+    "security/command-injection/node-awaited-static-command.vuln.js.case~via-helper#security/no-shell-interpolation": "TP",
+    "security/command-injection/node-awaited-static-command.vuln.js.case~via-object#security/no-shell-interpolation": "TP",
+    "security/command-injection/node-awaited-static-command.vuln.js.case~via-variable#security/no-shell-interpolation": "TP",
     "security/command-injection/node-cli-archive-handler.safe.js.case~callback#security/no-shell-interpolation": "TN",
     "security/command-injection/node-cli-archive-handler.safe.js.case~cjs-to-esm#security/no-shell-interpolation": "TN",
     "security/command-injection/node-cli-archive-handler.safe.js.case~import-alias#security/no-shell-interpolation": "TN",
@@ -17199,10 +17213,17 @@
     "security/open-redirect/express-status-after-target.vuln.js.case~via-spread#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/express-status-after-target.vuln.js.case~via-variable#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/express-string-status-return.safe.js.case~arrow-to-function#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-string-status-return.safe.js.case~callback#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/express-string-status-return.safe.js.case~cjs-to-esm#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/express-string-status-return.safe.js.case~import-alias#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/express-string-status-return.safe.js.case~rename-locals#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/express-string-status-return.safe.js.case~rename-params#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-string-status-return.safe.js.case~via-array#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-string-status-return.safe.js.case~via-destructuring#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-string-status-return.safe.js.case~via-helper#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-string-status-return.safe.js.case~via-object#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-string-status-return.safe.js.case~via-spread#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-string-status-return.safe.js.case~via-variable#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/express-string-status-return.vuln.js.case~arrow-to-function#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/express-string-status-return.vuln.js.case~callback#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/express-string-status-return.vuln.js.case~cjs-to-esm#security/no-user-controlled-redirect": "TP",
@@ -17827,11 +17848,18 @@
     "security/open-redirect/node-oauth-redirect-uri.vuln.js.case~via-helper#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/node-oauth-redirect-uri.vuln.js.case~via-object#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/node-oauth-redirect-uri.vuln.js.case~via-variable#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/node-response-builder-topath.safe.js.case~callback#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-response-builder-topath.safe.js.case~cjs-to-esm#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-response-builder-topath.safe.js.case~import-alias#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-response-builder-topath.safe.js.case~node-prefix#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-response-builder-topath.safe.js.case~rename-locals#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-response-builder-topath.safe.js.case~rename-params#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-topath.safe.js.case~via-array#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-topath.safe.js.case~via-destructuring#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-topath.safe.js.case~via-helper#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-topath.safe.js.case~via-object#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-topath.safe.js.case~via-spread#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-topath.safe.js.case~via-variable#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-response-builder-topath.vuln.js.case~callback#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/node-response-builder-topath.vuln.js.case~cjs-to-esm#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/node-response-builder-topath.vuln.js.case~import-alias#security/no-user-controlled-redirect": "TP",
