@@ -151,6 +151,14 @@ file can reach a prototype: it names one, or reads a member by a name it does no
 key, `Reflect`, `eval`, `Function`). A `then` added to `Object.prototype` by another module
 (`import './polluter'`) is not seen: the await then hands back whatever that `then` resolves to.
 
+An inline awaited options literal is read the same way
+(`res.cookie(name, value, await { httpOnly: true, secure: true, sameSite: 'lax' })`). The flags
+count when the object is plain data and the file cannot add `then` to a prototype. A `then` that
+is not a primitive literal, a method, or a file that can reach a prototype leaves every flag
+unread, so the write is reported. `await Promise.resolve({ ... })` is that same object when the
+file cannot add `then`. A trusted name after `await` still counts in that file, and does not when
+the file can add `then`.
+
 A file counts as a classic script when its configured source type is `script`, even when it is
 plainly CommonJS (`module.exports = h`): its top-level bindings are then not trusted, and checks on
 them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `script` unless

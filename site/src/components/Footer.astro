@@ -24,14 +24,15 @@ const REPO = 'https://github.com/noctcore/eslint-plugins';
 </div>
 
 <script>
-  import { REGION_LABEL_ATTRIBUTE, restoreTableRoles, syncRegionLabel } from '../lib/aria';
+  import { prepareRegionLabels, REGION_LABEL_ATTRIBUTE, restoreTableRoles, syncRegionLabel } from '../lib/aria';
 
   const RESET_MS = 1600;
 
   // Expressive Code decides after layout, and again on every resize, which
   // frames scroll: follow the role instead of guessing when it has settled.
-  const frames = document.querySelectorAll<HTMLElement>(`pre[${REGION_LABEL_ATTRIBUTE}]`);
+  const frames = document.querySelectorAll<HTMLElement>(`pre[${REGION_LABEL_ATTRIBUTE}], .expressive-code pre`);
   if (frames.length > 0) {
+    prepareRegionLabels(frames);
     const roles = new MutationObserver((records) => {
       for (const record of records) syncRegionLabel(record.target as HTMLElement);
     });

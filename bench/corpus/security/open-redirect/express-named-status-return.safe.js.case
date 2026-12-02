@@ -1,0 +1,12 @@
+// @bench category=open-redirect cwe=CWE-601 framework=express pair=express-named-status-return title="login redirects to a fixed path with a named 302 status"
+// ok
+const express = require('express');
+
+const app = express();
+
+app.get('/login', (req, res) => {
+  const STATUS = 302;
+  res.redirect('/home', STATUS);
+});
+
+app.listen(3000);

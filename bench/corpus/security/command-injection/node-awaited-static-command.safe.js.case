@@ -1,0 +1,10 @@
+// @bench category=command-injection cwe=CWE-78 framework=node pair=node-awaited-static-command title="awaited static command in a file that cannot add then"
+// ok
+const { exec } = require('node:child_process');
+
+async function list() {
+  const command = 'ls';
+  exec(await command);
+}
+
+list();

@@ -1,0 +1,12 @@
+// @bench category=open-redirect cwe=CWE-601 framework=express pair=express-string-status-return title="logout redirects to a fixed path with a string 302 status"
+// ok
+const express = require('express');
+
+const app = express();
+
+app.get('/logout', (req, res) => {
+  const home = '/home';
+  res.redirect(home, '302');
+});
+
+app.listen(3000);

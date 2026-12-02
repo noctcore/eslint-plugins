@@ -2256,6 +2256,8 @@ ruleTester.run('no-shell-interpolation: a check on a value that holds the checke
       code: `import { exec } from 'node:child_process'; const ORDERS = ['asc', 'desc']; function h(req) { const sort = String(req.query.sort); const ok = ORDERS.includes(sort); [ok].forEach((relay) => { if (!relay) return; exec('ls --sort ' + sort); }); }`,
       filename: TS,
     },
+    { code: `async function h() { exec(await 'ls'); }`, filename: TS },
+    { code: `async function h() { exec(await Promise.resolve('ls')); }`, filename: TS },
   ],
   invalid: [
     { code: sorted(`const relay = String(req.query.other); if (!ORDERS.includes(relay)) return;`), filename: TS, errors: [{ messageId: 'shellInterpolation' }] },
@@ -2276,6 +2278,16 @@ ruleTester.run('no-shell-interpolation: a check on a value that holds the checke
     },
     {
       code: `import { exec } from 'node:child_process'; const ORDERS = ['asc', 'desc']; function h(req) { let sort = String(req.query.sort); const ok = ORDERS.includes(sort); sort = String(req.query.other); [ok].forEach((relay) => { if (!relay) return; exec('ls --sort ' + sort); }); }`,
+      filename: TS,
+      errors: [{ messageId: 'shellInterpolation' }],
+    },
+    {
+      code: `(Object.prototype as any).then = (f: unknown) => f; async function h() { exec(await 'ls'); }`,
+      filename: TS,
+      errors: [{ messageId: 'shellInterpolation' }],
+    },
+    {
+      code: `Object.defineProperty(Object.prototype, 'then', { value: (f: unknown) => f }); async function h() { exec(await Promise.resolve('ls')); }`,
       filename: TS,
       errors: [{ messageId: 'shellInterpolation' }],
     },

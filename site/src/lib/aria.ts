@@ -7,13 +7,55 @@
  * they need, so scripts/aria.test.ts runs them without a browser.
  */
 
-/** The attribute ec.config.mjs leaves on a verdict frame's `<pre>`. */
+/** The attribute ec.config.mjs leaves on a code frame's `<pre>`. */
 export const REGION_LABEL_ATTRIBUTE = 'data-region-label';
 
 interface AttributeHolder {
   getAttribute(name: string): string | null;
   setAttribute(name: string, value: string): void;
   removeAttribute(name: string): void;
+}
+
+/** Fallback base label for a `<pre>` that carries no `data-region-label`. */
+function fallbackRegionLabel(pre: AttributeHolder): string {
+  const language = pre.getAttribute('data-language')?.trim();
+  if (!language || language === 'text' || language === 'plaintext') return 'Code';
+  return `${language} code`;
+}
+
+/**
+ * Ensures every code frame on a page has a unique `data-region-label`.
+ * Frames without one get a fallback from `data-language`, and any label
+ * shared by more than one frame is numbered in document order so scrolling
+ * regions never collide under axe's `landmark-unique` rule.
+ */
+export function prepareRegionLabels(frames: Iterable<AttributeHolder>): void {
+  const list = [...frames];
+  const bases = list.map((pre) => pre.getAttribute(REGION_LABEL_ATTRIBUTE)?.trim() || fallbackRegionLabel(pre));
+
+  const totals = new Map<string, number>();
+  for (const base of bases) totals.set(base, (totals.get(base) ?? 0) + 1);
+
+  const seen = new Map<string, number>();
+  const used = new Set<string>();
+  for (let i = 0; i < list.length; i++) {
+    const pre = list[i]!;
+    const base = bases[i]!;
+    let label = base;
+    if ((totals.get(base) ?? 0) > 1 || used.has(label)) {
+      let count = (seen.get(base) ?? 0) + 1;
+      label = `${base} (${count})`;
+      while (used.has(label)) {
+        count++;
+        label = `${base} (${count})`;
+      }
+      seen.set(base, count);
+    }
+    used.add(label);
+    if (pre.getAttribute(REGION_LABEL_ATTRIBUTE) !== label) {
+      pre.setAttribute(REGION_LABEL_ATTRIBUTE, label);
+    }
+  }
 }
 
 /**

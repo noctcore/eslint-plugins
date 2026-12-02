@@ -9,6 +9,7 @@ import {
   isConstBinding,
   isReachableElsewhere,
   isScriptGlobal,
+  mayAddThen,
   stringPieces,
   takenAt,
 } from './value-flow';
@@ -674,8 +675,12 @@ function splitAlternatives(tokens: readonly RegexToken[]): RegexToken[][] {
 // Bindings
 // ---------------------------------------------------------------------------
 
-/** Peels type wrappers and `await`, which do not change the value. */
-function unwrap(node: TSESTree.Node): TSESTree.Node {
+/**
+ * Peels type wrappers and `await`. `await` is peeled only when this file cannot
+ * add `then` to a prototype (`mayAddThen`): otherwise the awaited value is
+ * whatever that `then` resolves, not the expression that was written.
+ */
+function unwrap(node: TSESTree.Node, sourceCode?: SourceCode): TSESTree.Node {
   let current = node;
   while (
     current.type === AST_NODE_TYPES.TSAsExpression ||
@@ -684,8 +689,14 @@ function unwrap(node: TSESTree.Node): TSESTree.Node {
     current.type === AST_NODE_TYPES.TSTypeAssertion ||
     current.type === AST_NODE_TYPES.AwaitExpression
   ) {
-    current =
-      current.type === AST_NODE_TYPES.AwaitExpression ? current.argument : current.expression;
+    if (current.type === AST_NODE_TYPES.AwaitExpression) {
+      if (sourceCode !== undefined && mayAddThen(sourceCode)) {
+        return current;
+      }
+      current = current.argument;
+      continue;
+    }
+    current = current.expression;
   }
   return current;
 }
@@ -695,7 +706,7 @@ function unwrap(node: TSESTree.Node): TSESTree.Node {
  * holding only `${x}`.
  */
 export function peelStringWrappers(node: TSESTree.Node, sourceCode?: SourceCode): TSESTree.Node {
-  let current = unwrap(node);
+  let current = unwrap(node, sourceCode);
   for (;;) {
     if (
       current.type === AST_NODE_TYPES.CallExpression &&
@@ -705,13 +716,13 @@ export function peelStringWrappers(node: TSESTree.Node, sourceCode?: SourceCode)
       current.arguments.length === 1 &&
       current.arguments[0]?.type !== AST_NODE_TYPES.SpreadElement
     ) {
-      current = unwrap(current.arguments[0] as TSESTree.Node);
+      current = unwrap(current.arguments[0] as TSESTree.Node, sourceCode);
     } else if (
       current.type === AST_NODE_TYPES.TemplateLiteral &&
       current.expressions.length === 1 &&
       current.quasis.every((quasi) => quasi.value.cooked === '')
     ) {
-      current = unwrap(current.expressions[0] as TSESTree.Node);
+      current = unwrap(current.expressions[0] as TSESTree.Node, sourceCode);
     } else {
       return current;
     }
@@ -1157,8 +1168,8 @@ function constChain(node: TSESTree.Node, sourceCode: SourceCode): TSESTree.Ident
   return chain;
 }
 
-function isStaticLiteral(node: TSESTree.Node): boolean {
-  const inner = unwrap(node);
+function isStaticLiteral(node: TSESTree.Node, sourceCode?: SourceCode): boolean {
+  const inner = unwrap(node, sourceCode);
   if (inner.type === AST_NODE_TYPES.Literal) {
     return typeof inner.value === 'string' || typeof inner.value === 'number';
   }
@@ -2771,7 +2782,7 @@ function provenSafe(
     return false;
   }
   const node = peelStringWrappers(raw, sourceCode);
-  if (isStaticLiteral(node)) {
+  if (isStaticLiteral(node, sourceCode)) {
     judge.literal?.(literalText(node));
     return true;
   }

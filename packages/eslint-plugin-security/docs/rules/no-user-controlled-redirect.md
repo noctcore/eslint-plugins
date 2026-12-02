@@ -344,7 +344,7 @@ throw redirect({ href: search.next });
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `redirectCallees` | `CalleeSpec[]` | see below | Call shapes that redirect. Setting this replaces the defaults. A callee on a receiver in `responseObjects`, called with no argument, is also read as a redirect builder (`response.redirect().toPath(url)`). |
+| `redirectCallees` | `CalleeSpec[]` | see below | Call shapes that redirect. Setting this replaces the defaults. A callee on a receiver in `responseObjects` is also read as a redirect builder (`response.redirect().toPath(url)`, `ctx.response.redirect().toPath(url)`, a binding that holds the builder, `response.redirect(path).toPath(url)`). |
 | `responseObjects` | `string[]` | `['res', 'response', 'reply']` | Receivers whose header writes (`set`, `header`, `headers`, `setHeader`, `append`, `appendHeader`, `setHeaders`, `writeHead`) are checked for a `Location` header. A `hostname` / `host` check counts only for these receivers; other sinks need an `origin` check. Setting this replaces the defaults. |
 | `trustedOrigins` | `string[]` | `[]` | Expressions (source text) that are a fixed-origin URL. `name()` matches any call to `name`. |
 | `sanitizers` | `string[]` | `[]` | Functions whose result is a safe same-origin path. |
@@ -362,22 +362,31 @@ Default `redirectCallees`:
 | `redirect(url)` (Next.js, Remix, React Router), `redirect(status, url)` (SvelteKit) | 0, or 1 after a number literal or for an `@sveltejs/kit` import with a second argument that is not a number literal |
 | `NextResponse.redirect(url)` | 0 |
 | `reply.redirect(url)` (Fastify v5) | 0 |
-| `res.redirect([status,] url)` (Express) | last, or 0 when the last argument is a number or boolean literal and the first is not a number literal |
+| `res.redirect([status,] url)` (Express) | last, or 0 when the last argument is a status or a boolean and the first is not a number |
 | `response.redirect([status,] url)` (Express), `response.redirect(url, forwardQuery, status)` (AdonisJS) | last, or 0 as above |
-| `response.redirect().toPath(url)` (AdonisJS), also after `.status(...)`, `.withQs(...)` and `.clearQs()` | 0 of `toPath` |
+| `response.redirect().toPath(url)` (AdonisJS), also `ctx.response.redirect().toPath(url)`, a binding that holds the builder, `response.redirect(path).toPath(url)`, and after `.status(...)`, `.withQs(...)` and `.clearQs()` | 0 of `toPath` |
 | `res.location(url)` (Express) | 0 |
 | `response.location(url)` (Express) | 0 |
 | `Response.redirect(url[, status])` (Fetch API) | 0 |
 
 `'last'` covers both Express forms: `res.redirect(url)` and `res.redirect(302, url)`. A callee read
-by its last argument reads the first one instead when the last is a number or boolean literal and
-the first is not a number literal: `res.redirect(url, 302)` (the older Express order) and
-`response.redirect(url, true, 301)` name the target first. This holds for a configured callee with
-`urlArgument: 'last'` too.
+by its last argument reads the first one instead when the last is a status or a boolean and the
+first is not a number: `res.redirect(url, 302)`, `res.redirect(url, STATUS)` when that binding holds
+only numbers, `res.redirect(url, '302')` (also `300`, `301`, `303`, `307`, `308`), and
+`response.redirect(url, true, 301)`. A string that is not one of those statuses is not a status.
+A binding counts only from the writes this file shows. It does not count when an `eval` can reach
+it (`eval(code)` in the same function, or anywhere a top-level binding can see), when the read sits
+inside a `with` body, or when it is a `var`, `let` or function at the top level of a classic script
+(another script on the page can write it). `new Function(...)` cannot see a local, so a local status
+next to it still counts, and a `const` at the top level of a classic script still counts. When the
+last argument is not a status, every argument that is not a status is read, so an unknown status
+stays reported. This holds for a configured callee with `urlArgument: 'last'` too.
 
-The redirect builder is read on a response object only: `X.redirect()` with no argument, where
-`X.redirect` is a redirect callee and `X` is in `responseObjects`, then `toPath(url)`. `back()` and
-`toRoute(...)` take no URL and are not read, and a `toPath` on anything else is not a sink.
+The redirect builder is read on a response object only: `X.redirect(...)` where `X.redirect` is a
+redirect callee and `X` is in `responseObjects` (a member named that counts too, as in
+`ctx.response`), then `toPath(url)`. The same call held in a binding is read when the last plain
+`=` before the read is that builder. `back()` and `toRoute(...)` take no URL and are not read, and
+a `toPath` on anything else is not a sink.
 
 ```ts bad reports=3
 export default class SessionController {
@@ -474,6 +483,17 @@ Checks the rule does not read, so the redirect after them is still reported:
   it as its one parameter (`[1].forEach((v) => { if (!ok) return; ... })`);
 - inside a callback, a check on a `let` that is assigned after its declaration
   (`let u; try { u = new URL(x) } catch { ... }`): bind the checked value to a `const` first.
+- a binding followed into a redirect builder (`const r = response.redirect(); r.toPath(url)`) only
+  when every write is a plain `=` in the same function and the last of those before the read is the
+  builder. A write in a nested function, or a compound write (`+=`), means the binding is not read
+  as a builder, so that `toPath` is not a sink. The last `=` is taken in source order, so a branch
+  or a loop is not handled: `let r; if (c) { r = response.redirect(); } else { r = urls; } r.toPath(url)`
+  and `let r = urls; for (const p of ps) { r.toPath(p); r = response.redirect(); }` stay quiet. The
+  safer reading is to report when any write can be the builder.
+- an awaited literal (`res.redirect(await '/home')`) is the literal, unless the file can add `then`
+  to a prototype: it names `prototype`, `__proto__`, `defineProperty`, `defineProperties`,
+  `setPrototypeOf` or `getPrototypeOf`, or reads a member by a name it does not spell. The await is
+  then not the literal and is reported.
 
 ## When not to use it
 

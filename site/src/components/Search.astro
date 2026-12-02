@@ -20,11 +20,10 @@ const total = packages.reduce((sum, pkg) => sum + pkg.rules.length, 0);
   data-open-search
   aria-haspopup="dialog"
   aria-controls="search-palette"
-  aria-label="Search rules and packages"
 >
   <Glyph name="search" />
   <span class="lbl">Search {total} rules</span>
-  <kbd data-search-kbd>Ctrl K</kbd>
+  <kbd data-search-kbd aria-hidden="true">Ctrl K</kbd>
 </button>
 
 <dialog id="search-palette" class="pal" aria-label="Search the docs">
