@@ -446,9 +446,17 @@ New rule `server-action-through-client`, shipped off and left out of `recommende
 (what it flags, what it leaves alone, and whether a consumer's build changes)
 ```
 
-The body becomes the package's `CHANGELOG.md` entry verbatim, through `@changesets/changelog-github`,
-so write it for a consumer reading the changelog, and always say whether a project that spreads
-`recommended` as-is will see new errors.
+The body is one entry of the release notes: the GitHub release, the root `CHANGELOG.md`, the
+package's `CHANGELOG.md` and the docs changelog page are all rendered from it, through the
+changesets hook of `@noctcore/harness`. Write it for a consumer reading the changelog, and always say
+whether a project that spreads `recommended` as-is will see new errors.
+
+The entry has a format that `bun run check:changesets` enforces (and the `changeset` workflow runs on
+every pull request): the first paragraph is a one-line summary of at most 200 characters, then the
+optional paragraphs `Behaviour change:` (what can turn a green repo red), `Action needed:` (what a
+user has to do) and `Docs:` (one path on the docs site), each label first on its line in exactly that
+spelling, then any further paragraphs as the entry's full text. The full example is in
+[`.changeset/README.md`](.changeset/README.md).
 
 CI enforces this: the `changeset status` job (`.github/workflows/changeset.yml`) fails a pull request
 that changes a package without a changeset. A change that should release nothing, such as tests or
@@ -469,8 +477,8 @@ What the history says each bump means here (`git log -- .changeset`):
   applies. Ask before you ship a major.
 
 Releases are two-phase and automatic (`.github/workflows/release.yml`): merged changesets open a
-"Version Packages" PR, and merging that publishes to npm with provenance. You never bump a version
-yourself.
+"Version Packages" PR, and merging that publishes to npm with provenance and creates one GitHub
+release for the run. You never bump a version yourself; the steps are in [RELEASING.md](RELEASING.md).
 
 ## Pull requests
 
