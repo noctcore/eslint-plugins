@@ -171,7 +171,9 @@ everyone taking part follows the [Code of Conduct](./CODE_OF_CONDUCT.md).
 ## Releasing
 
 Changesets, two-phase: add a changeset (`bun run changeset`), merge, the bot opens a "Version
-Packages" PR, and merging that publishes the touched packages to npm with provenance.
+Packages" PR, and merging that publishes the touched packages to npm with provenance and creates one
+GitHub release for the run. The steps are in [RELEASING.md](RELEASING.md), the history in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

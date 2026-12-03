@@ -9,9 +9,11 @@ name: release
 # versions directly. Publishing goes through `npm publish` (via `changeset publish`)
 # through npm trusted publishing (OIDC: `id-token: write`, npm 11.5.1+, and a trusted
 # publisher per package on npmjs.com), with provenance from publishConfig.provenance.
-# changesets/action v2 creates the version commit (signed by GitHub), the per-package
-# release tags (`@noctcore/<pkg>@x.y.z`) and their GitHub releases through the GitHub
-# API with the `github-token` input, so the checkout keeps no git credentials.
+# changesets/action v2 creates the version commit (signed by GitHub) and the per-package
+# release tags (`@noctcore/<pkg>@x.y.z`) through the GitHub API with the `github-token`
+# input, so the checkout keeps no git credentials. It creates no GitHub releases: the
+# "Create the GitHub release" step makes one run-level release, named by date and
+# listing every package the run published (`harness release-notes release`).
 on:
   push:
     branches: [main]
@@ -25,9 +27,11 @@ permissions: {}
 jobs:
   release:
     name: version or publish
+    # A manual dispatch from another branch must not publish or release that branch.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
-      contents: write # version commit, release tags and GitHub releases (via the API)
+      contents: write # version commit, release tags and the GitHub release (via the API and gh)
       pull-requests: write # open and update the "Version Packages" PR
       id-token: write # npm provenance and trusted publishing (OIDC)
     steps:
@@ -59,11 +63,28 @@ jobs:
         with:
           version-script: bun run version-packages
           publish-script: bunx changeset publish
+          create-github-releases: false
+          push-git-tags: true
           # v2 no longer reads a GITHUB_TOKEN env var. The action passes this token to
-          # both scripts as GITHUB_TOKEN, which @changesets/changelog-github needs.
+          # both scripts as GITHUB_TOKEN, which the release notes version step reads
+          # to link each entry's pull request and issues.
           github-token: ${{ secrets.GITHUB_TOKEN }}
         env:
           NPM_CONFIG_PROVENANCE: 'true'
+
+      # One GitHub release per publish run, covering every package it published. The run
+      # comes from changelog/releases.json, where the version step recorded it; no
+      # changeset text passes through the shell. The step skips a release that exists, so
+      # a re-run is safe. On a manual run with nothing pending (RELEASE_RECOVER) it creates
+      # a missing release for the newest run whose per-package tags exist.
+      - name: Create the GitHub release
+        if: steps.changesets.outputs.published == 'true' || (github.event_name == 'workflow_dispatch' && steps.changesets.outputs.has-changesets == 'false')
+        run: bun run release-notes release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.published-packages }}
+          RELEASE_RECOVER: ${{ steps.changesets.outputs.published != 'true' }}
 
       # changesets/action can't label the PR it opens. Its v2 output for the PR it created or
       # updated is `pr-number` (there is no `pullRequestNumber` output), and it is only set on a
