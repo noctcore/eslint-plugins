@@ -466,6 +466,11 @@
   color: var(--nc-text-strong);
 }
 
+/* Inline code in a summary keeps the code face's own weight: the line's 600 would be synthesised bold. */
+.nc-cl .nc-cl-todo__what code {
+  font-weight: 400;
+}
+
 .nc-cl-todo .nc-cl-prose + .nc-cl-prose {
   margin-top: 0.6rem;
 }

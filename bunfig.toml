@@ -2,11 +2,27 @@
 # Never resolve a dependency version published less than 3 days ago: most
 # compromised npm releases are caught and pulled within that window.
 minimumReleaseAge = 259200 # seconds
-# Our own first-party packages, published from this org with provenance, are
-# exempt: they are routinely consumed within hours of a release.
+# Every @noctcore package is exempt: our own packages are published from our own CI
+# with trusted publishing and provenance. Bun 1.4.2 has no scope glob here ("@noctcore/*"
+# still blocks, tested), so each name is listed; add a new @noctcore package to this list.
 minimumReleaseAgeExcludes = [
+  "@noctcore/eslint-plugin-architecture",
+  "@noctcore/eslint-plugin-async-safety",
+  "@noctcore/eslint-plugin-code-quality",
   "@noctcore/eslint-plugin-contracts",
+  "@noctcore/eslint-plugin-dates",
+  "@noctcore/eslint-plugin-electron",
+  "@noctcore/eslint-plugin-llm",
+  "@noctcore/eslint-plugin-monorepo",
+  "@noctcore/eslint-plugin-nestjs",
+  "@noctcore/eslint-plugin-observability",
   "@noctcore/eslint-plugin-prisma",
+  "@noctcore/eslint-plugin-query",
+  "@noctcore/eslint-plugin-react",
+  "@noctcore/eslint-plugin-rsc",
+  "@noctcore/eslint-plugin-security",
+  "@noctcore/eslint-plugin-three",
   "@noctcore/eslint-utils",
   "@noctcore/harness",
+  "@noctcore/lint-meta-rules",
 ]
