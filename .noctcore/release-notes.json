@@ -1,0 +1,25 @@
+{
+  "repo": "noctcore/eslint-plugins",
+  "site": "https://noctcore.github.io/eslint-plugins",
+  "shape": "independent",
+  "packages": [
+    "@noctcore/eslint-plugin-architecture",
+    "@noctcore/eslint-plugin-async-safety",
+    "@noctcore/eslint-plugin-code-quality",
+    "@noctcore/eslint-plugin-contracts",
+    "@noctcore/eslint-plugin-dates",
+    "@noctcore/eslint-plugin-electron",
+    "@noctcore/eslint-plugin-llm",
+    "@noctcore/eslint-plugin-monorepo",
+    "@noctcore/eslint-plugin-nestjs",
+    "@noctcore/eslint-plugin-observability",
+    "@noctcore/eslint-plugin-prisma",
+    "@noctcore/eslint-plugin-query",
+    "@noctcore/eslint-plugin-react",
+    "@noctcore/eslint-plugin-rsc",
+    "@noctcore/eslint-plugin-security",
+    "@noctcore/eslint-plugin-three",
+    "@noctcore/eslint-utils",
+    "@noctcore/lint-meta-rules"
+  ]
+}
