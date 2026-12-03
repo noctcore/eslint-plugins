@@ -28,12 +28,15 @@
  *     of the three families ships its woff2 files.
  * 11. The benchmark page exists and has a row for every rule measured in
  *     bench/baseline.json (check 3 already walks its links to rule pages).
+ * 12. The changelog page holds an anchor for every published version and
+ *     defines no id twice (changelog-checks.ts).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { readBenchBaseline } from './bench';
+import { changelogProblems } from './changelog-checks';
 import { distPath, isRulePage } from './dist-paths';
 import { SITE_BASE, SITE_ORIGIN, listRuleDocs, loadInventory } from './inventory';
 
@@ -287,6 +290,14 @@ for (const family of ['martian-mono', 'schibsted-grotesk', 'jetbrains-mono']) {
   if (!files.some((f) => f.endsWith('.woff2') && f.toLowerCase().includes(family))) {
     failures.push(`no ${family} .woff2 emitted; that self-hosted font is missing`);
   }
+}
+
+// 12. The changelog page.
+const changelogPage = join(DIST, 'changelog', 'index.html');
+if (!existsSync(changelogPage)) {
+  failures.push('the changelog page was not emitted');
+} else {
+  failures.push(...changelogProblems(readFileSync(changelogPage, 'utf8')).map((p) => `/changelog/index.html: ${p}`));
 }
 
 console.log(

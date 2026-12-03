@@ -87,6 +87,7 @@ export default defineConfig({
             { label: 'Adopting in an existing codebase', link: '/adopting/' },
             { label: 'Rules that read other files', link: '/filesystem-rules/' },
             { label: 'Benchmark', link: '/bench/' },
+            { label: 'Changelog', link: '/changelog/' },
             { label: 'All rules', link: '/rules/', badge: String(TOTAL_RULES) },
           ],
         },
