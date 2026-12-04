@@ -115,13 +115,17 @@ key per call.
 - a literal, or a template, `+`, `||`, `??`, conditional or array of these values;
 - a global that is not named like the request (`process.env.MAC`), and that this file never
   writes. A leading `global.`, `globalThis.`, `window.` or `self.` is dropped before matching, so
-  `global.process.env` is `process.env`. Counted as a write, anywhere in the file: an assignment,
-  update or `delete` on a path rooted at the global; a bare global name passed to a call other
-  than a reading one; and `process.env` (or `process`) used as anything but the object of a
-  member read, such as an alias (`const vars = process.env`) or a call argument
-  (`Object.assign(global.process.env, body)`). Any such write counts for every `process.env`
-  key. The global object itself used that way (`const g = globalThis`) counts for every global.
-  Reading a value out (`connect(process.env.URL)`) is not a write;
+  `global.process.env` is `process.env`, and a static bracket key is a name
+  (`globalThis['process'].env`, `process.env['MAC']`). A runtime bracket key cuts the path at the
+  object above it, so `process.env[k] = v` and `delete process.env[k]` write every `process.env`
+  key. Counted as a write, anywhere in the file: an assignment, update or `delete` on a path
+  rooted at the global; a bare global name passed to a call other than a reading one; and
+  `process.env` (or `process`) used as anything but the object of a member read, such as an alias
+  (`const vars = process.env`), a call argument (`Object.assign(global.process.env, body)`), or a
+  runtime key straight under `process` (`process['e' + 'nv']`). Any such write counts for every
+  `process.env` key. The global object itself used that way (`const g = globalThis`) counts for
+  every global. Reading a value out (`connect(process.env.URL)`, `process.env[name]`) is not a
+  write;
 - a `const` declared once to a plain name (not destructured), never reassigned, whose
   initializer passes these same checks, and whose contents this file never changes (below).
 
@@ -146,8 +150,9 @@ another binding, property, array, return value or spread.
 import read as a value, a `let`, a destructured binding, a `this.` field, an object literal
 (`const cfg = { macKey: Buffer.alloc(32) } as const` is not accepted as a key source), a name like
 `req`, `request`, `body`, `query`, `params` or `headers` (also passed whole to a call,
-`deriveKey(req)`), a `.request` or `.req` member on any object, and Koa's `ctx.query`. A key that
-mixes a parameter with a module secret (`` `${t}:${SECRET}` ``) is reported too.
+`deriveKey(req)`), a `.request`, `.req`, `.body`, `.query`, `.params`, `.headers` or `.cookies`
+member on any object (`globalThis.lastRequest.body.key`), and Koa's `ctx.query`. A key that mixes
+a parameter with a module secret (`` `${t}:${SECRET}` ``) is reported too.
 
 ### Blind spots of the key proof
 

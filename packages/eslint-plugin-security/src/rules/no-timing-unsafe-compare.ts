@@ -265,8 +265,8 @@ function enclosingScope(node: TSESTree.Node): TSESTree.Node {
 
 /** Names that hold what the caller sent, wherever they appear in a key. */
 const REQUEST_NAMES: ReadonlySet<string> = new Set(['req', 'request', 'body', 'query', 'params', 'headers']);
-/** Members that hold what the caller sent, on any object (`ctx.request`, `context.req`). */
-const REQUEST_MEMBERS: ReadonlySet<string> = new Set(['request', 'req']);
+/** Members that hold what the caller sent, on any object (`ctx.request`, `context.req`, `lastRequest.body`). */
+const REQUEST_MEMBERS: ReadonlySet<string> = new Set(['request', 'req', 'body', 'query', 'params', 'headers', 'cookies']);
 /** Members of a Koa-style `ctx` that hold what the caller sent. */
 const CONTEXT_REQUEST_MEMBERS: ReadonlySet<string> = new Set(['request', 'req', 'query', 'body', 'params', 'headers']);
 const MAX_KEY_DEPTH = 8;
@@ -464,15 +464,47 @@ const ALL_GLOBALS = '*';
  * `undefined` when it does not start at an undeclared name. A bare global
  * object gives an empty path.
  */
-function globalPath(node: TSESTree.Node, ctx: SecretContext): string[] | undefined {
+/** The static key of a member: `a.b`, `a['b']` and `` a[`b`] `` give `b`; a runtime key gives `undefined`. */
+function staticMemberKey(node: TSESTree.MemberExpression): string | undefined {
+  if (!node.computed) {
+    return node.property.type === AST_NODE_TYPES.Identifier ? node.property.name : undefined;
+  }
+  const { property } = node;
+  if (property.type === AST_NODE_TYPES.Literal && typeof property.value === 'string') {
+    return property.value;
+  }
+  if (property.type === AST_NODE_TYPES.TemplateLiteral && property.expressions.length === 0) {
+    return property.quasis[0]?.value.cooked ?? undefined;
+  }
+  return undefined;
+}
+
+interface GlobalPathInfo {
+  readonly path: string[];
+  /** True when a runtime key cut the path: it names the object above that key. */
+  readonly truncated: boolean;
+}
+
+/**
+ * The global path a member chain or name reaches, outermost name first, with
+ * any leading `global.` / `globalThis.` / `window.` / `self.` dropped, or
+ * `undefined` when it does not start at an undeclared name. Static bracket
+ * keys count as names (`process['env']`). A runtime key (`process.env[k]`)
+ * cuts the path to the object above it, so a write through it counts as a
+ * write to that whole object. A bare global object gives an empty path.
+ */
+function globalPathInfo(node: TSESTree.Node, ctx: SecretContext): GlobalPathInfo | undefined {
   let current = unwrapExpression(node as TSESTree.Expression);
-  const names: string[] = [];
+  let names: string[] = [];
+  let truncated = false;
   while (current.type === AST_NODE_TYPES.MemberExpression) {
-    const name = memberName(current);
+    const name = staticMemberKey(current);
     if (name === undefined) {
-      return undefined;
+      names = [];
+      truncated = true;
+    } else {
+      names.unshift(name);
     }
-    names.unshift(name);
     current = unwrapExpression(current.object);
   }
   if (current.type !== AST_NODE_TYPES.Identifier || !isGlobalName(current, ctx)) {
@@ -482,7 +514,11 @@ function globalPath(node: TSESTree.Node, ctx: SecretContext): string[] | undefin
   while (path.length > 0 && GLOBAL_OBJECT_NAMES.has(path[0] ?? '')) {
     path.shift();
   }
-  return path;
+  return { path, truncated };
+}
+
+function globalPath(node: TSESTree.Node, ctx: SecretContext): string[] | undefined {
+  return globalPathInfo(node, ctx)?.path;
 }
 
 /** The key the write check uses for a global path: `process.env`, the name, or every global. */
@@ -548,10 +584,16 @@ function writtenGlobals(ctx: SecretContext): ReadonlySet<string> {
     // (`const vars = process.env`, `Object.assign(global.process.env, x)`,
     // `const g = globalThis`): whatever holds it now can write it.
     if ((node.type === AST_NODE_TYPES.Identifier && isValueRead(node)) || node.type === AST_NODE_TYPES.MemberExpression) {
-      const path = globalPath(node, ctx);
+      const info = globalPathInfo(node, ctx);
+      const path = info?.path;
+      // A runtime-keyed read of one value (`process.env[name]`) is not the object;
+      // a runtime key straight under `process` or the global object
+      // (`process['e' + 'nv']`) may reach `env`, so it counts as the object.
       const objectLevel =
+        info !== undefined &&
         path !== undefined &&
-        (path.length === 0 || (path[0] === 'process' && (path.length === 1 || (path.length === 2 && path[1] === 'env'))));
+        (path.length === 0 ||
+          (path[0] === 'process' && (path.length === 1 || (!info.truncated && path.length === 2 && path[1] === 'env'))));
       const outer = climbWrappers(node).parent;
       const readFrom = outer?.type === AST_NODE_TYPES.MemberExpression && outer.object === climbWrappers(node);
       if (objectLevel && !readFrom && !(outer?.type === AST_NODE_TYPES.MemberExpression && outer.property === node)) {
