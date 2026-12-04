@@ -4,6 +4,46 @@ import { noSensitiveFieldsInLogsRule } from '../../src/rules/no-sensitive-fields
 
 const TS = 'service.ts';
 
+/** The rule's name test as it was before acronym splitting, with the default options. */
+function reportedOnMain(name: string): boolean {
+  const plain = (n: string): string[] =>
+    n
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .split(/[^a-zA-Z0-9]+/)
+      .join(' ')
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+  const segs = plain(name);
+  const flagged = ['is', 'has', 'should', 'can', 'did', 'was', 'needs', 'show'];
+  const meta = ['count', 'length', 'size', 'ttl', 'at', 'in', 'expires', 'expiry', 'consent', 'enabled', 'required'];
+  if (segs.length >= 2 && (flagged.includes(segs[0] ?? '') || meta.includes(segs[segs.length - 1] ?? ''))) {
+    return false;
+  }
+  const flat = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return (
+    ['password', 'token', 'secret', 'authorization', 'cookie', 'ssn'].some((p) => segs.includes(p)) ||
+    flat.includes('apikey')
+  );
+}
+
+const REGRESSION_NAMES = [
+  'DIDAccessToken', 'DIDAuthToken', 'DIDApiKey', 'ISApiKey', 'DIDToken', 'IDToken', 'HASPassword',
+  'CANSecret', 'SHOWToken', 'XToken', 'OAuthToken', 'accessToken', 'userPassword', 'API_KEY', 'APIKey',
+  'myApiKey', 'tokenCount', 'hasPassword', 'tokenExpiresAt', 'cookieConsent', 'tokenize', 'secretary',
+  'userSSN', 'SSNs', 'WASSecret', 'ISPassword', 'passwordLength', 'userID', 'authorization', 'Cookie',
+];
+
+ruleTester.run('no-sensitive-fields-in-logs (still reports what it reported before acronym splitting)', noSensitiveFieldsInLogsRule, {
+  // Only one direction: the acronym split may add reports (`DIDToken`), never drop one.
+  valid: [{ code: `logger.info('x', { tokenize, secretary });`, filename: TS }],
+  invalid: REGRESSION_NAMES.filter(reportedOnMain).map((name) => ({
+    code: `logger.info('x', { ${name}: v });`,
+    filename: TS,
+    errors: [{ messageId: 'sensitiveField' as const }],
+  })),
+});
+
 ruleTester.run('no-sensitive-fields-in-logs', noSensitiveFieldsInLogsRule, {
   valid: [
     // A string LITERAL mentioning a sensitive word is fine — only names match.
@@ -46,8 +86,56 @@ ruleTester.run('no-sensitive-fields-in-logs', noSensitiveFieldsInLogsRule, {
       filename: TS,
       options: [{ loggers: ['logger'] }],
     },
+    // Plurals are not matched unless `matchPlurals` is on.
+    { code: `logger.info('x', { authTokens: v });`, filename: TS },
+    // A longer word that merely starts with a pattern, with the plural option on.
+    {
+      code: `logger.info('x', { secretary: x, tokenize: y });`,
+      filename: TS,
+      options: [{ matchPlurals: true }],
+    },
+    // Pre-existing reports are kept: a plural acronym is one segment, never `ss`, `ns`.
   ],
   invalid: [
+    ...[
+      ['clientNIPs', { denyNames: ['nips'] }],
+      ['userSSNs', { denyNames: ['ssns'] }],
+      ['TOKENs', { denyNames: ['tokens'] }],
+      ['EMAILs', { denyNames: ['emails'] }],
+      ['userSSNs', { matchPlurals: true }],
+      ['APIKey', { denyNames: ['apikey'] }],
+      ['CSRFToken', { denyNames: ['csrftoken'] }],
+      ['JWTSecret', { denyNames: ['jwtsecret'] }],
+    ].map(([key, option]) => ({
+      code: `logger.info('x', { ${key as string}: v });`,
+      filename: TS,
+      options: [option as Record<string, unknown>],
+      errors: [{ messageId: 'sensitiveField' as const }],
+    })),
+    // An upper-case acronym run is split before its last capital.
+    {
+      code: `logger.info('x', { CSRFToken: v });`,
+      filename: TS,
+      errors: [{ messageId: 'sensitiveField' }],
+    },
+    {
+      code: `logger.info('x', { JWTSecret: v });`,
+      filename: TS,
+      errors: [{ messageId: 'sensitiveField' }],
+    },
+    // A plural segment matches its singular pattern with `matchPlurals`.
+    {
+      code: `logger.info('x', { authTokens: v });`,
+      filename: TS,
+      options: [{ matchPlurals: true }],
+      errors: [{ messageId: 'sensitiveField' }],
+    },
+    {
+      code: `logger.info('x', { passwords, secrets });`,
+      filename: TS,
+      options: [{ matchPlurals: true }],
+      errors: [{ messageId: 'sensitiveField' }, { messageId: 'sensitiveField' }],
+    },
     // Object shorthand carrying a denied name.
     {
       code: `logger.info('login', { password });`,

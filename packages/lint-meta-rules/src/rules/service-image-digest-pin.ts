@@ -38,7 +38,8 @@ const RULE_ID = 'service-image-digest-pin';
 
 const DIGEST = /@sha256:[0-9a-f]{64}$/u;
 const KEY_LINE = /^(\s*)(?:-\s+)?([\w-]+):\s*(.*)$/u;
-const DEFAULT_COMPOSE_GLOBS = anywhereGlobs(
+/** Every `compose` / `docker-compose` `.yml` / `.yaml` variant at any depth, dot-directories included. */
+export const DEFAULT_COMPOSE_GLOBS: readonly string[] = anywhereGlobs(
   ['compose', 'docker-compose'].flatMap((stem) =>
     ['', '.*', '-*'].flatMap((infix) => ['yml', 'yaml'].map((ext) => `${stem}${infix}.${ext}`)),
   ),

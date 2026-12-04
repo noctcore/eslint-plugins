@@ -5,6 +5,10 @@
  * nobody obeys. `tests/configs/recommended.test.ts` fails if a `warn` comes back.
  *
  * Left out on purpose:
+ * - `empty-state-requires-error-gate`: a state-handling convention that reads names
+ *   (`isEmpty`, `isLoading`, the error flags), so a project opts in once it follows them.
+ * - `zustand-require-selector`: a re-render cost, not a defect, and a tiny store is
+ *   fine subscribing to everything, so it is an opt-in with an allowlist.
  * - `enforce-context-consumption`: checks nothing until its `contexts` registry is set.
  * - `no-native-date-input`: a house convention (use the design system's date
  *   picker), not a defect every codebase has.

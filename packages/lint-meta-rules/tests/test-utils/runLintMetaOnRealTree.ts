@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import type * as EnvRules from '../../src/env';
 import type * as I18nRules from '../../src/i18n';
 import type * as PrismaRules from '../../src/prisma';
 import type * as ResolvedConfigRules from '../../src/resolved-config';
@@ -13,6 +14,7 @@ import type * as TrpcRules from '../../src/trpc';
 import type * as TypescriptRules from '../../src/typescript';
 
 type Factories = typeof Rules &
+  typeof EnvRules &
   typeof I18nRules &
   typeof PrismaRules &
   typeof ResolvedConfigRules &
@@ -62,11 +64,15 @@ function harnessCli(): string {
 
 /** The entry point each factory outside the main catalog is exported from. */
 const SUBPATH_ENTRIES: Partial<Record<RuleFactoryName, string>> = {
+  createEnvExampleSecretsRefusedInProdRule: 'env',
   createTranslationDeadKeysRule: 'i18n',
   createEslintConfigNoWarnRule: 'resolved-config',
   createEslintRulesNotWeakenedRule: 'resolved-config',
   createPrismaMethodSurfaceRule: 'prisma',
   createTenantModelRegistryParityRule: 'prisma',
+  createRlsPolicyCoverageRule: 'prisma',
+  createTenantRelationCompositeFkRule: 'prisma',
+  createRecipientQueryExcludesRemovedRule: 'prisma',
   createSessionEpochCapturedRule: 'session',
   createSessionKindStampedRule: 'session',
   createSessionLandingDeclaredRule: 'session',
