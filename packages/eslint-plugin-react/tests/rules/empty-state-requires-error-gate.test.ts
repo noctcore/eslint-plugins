@@ -1,0 +1,101 @@
+import { ruleTester } from '@noctcore/eslint-test-utils';
+
+import { emptyStateRequiresErrorGateRule } from '../../src/rules/empty-state-requires-error-gate';
+
+const FILE = 'src/notifications/NotificationBell.hooks.ts';
+
+ruleTester.run('empty-state-requires-error-gate', emptyStateRequiresErrorGateRule, {
+  valid: [
+    // Gated on the error flag.
+    {
+      code: 'const isEmpty = !isLoading && !isError && notifications.length === 0;',
+      filename: FILE,
+    },
+    // Gated on a load-error flag.
+    {
+      code: 'const isEmpty = !isLoading && !hasLoadError && notifications.length === 0;',
+      filename: FILE,
+    },
+    // Gated on the data being defined.
+    {
+      code: 'const isEmpty = !isPending && data !== undefined && data.length === 0;',
+      filename: FILE,
+    },
+    {
+      code: 'const isEmpty = !isLoading && query.data != null && query.data.length === 0;',
+      filename: FILE,
+    },
+    // Not a query: no loading flag at all.
+    { code: 'const isEmpty = value.length === 0;', filename: FILE },
+    { code: 'const isEmpty = !value || value.trim() === "";', filename: FILE },
+    // A property whose value is gated.
+    {
+      code: 'const state = { isEmpty: !query.isPending && !query.isError && rows.length === 0 };',
+      filename: FILE,
+    },
+    // A status ternary that handles error before empty.
+    {
+      code: "const status = isLoading ? 'loading' : isError ? 'error' : rows.length === 0 ? 'empty' : 'ready';",
+      filename: FILE,
+    },
+    // A status string compared against 'error'.
+    {
+      code: "const status = isLoading ? 'loading' : state === 'error' ? 'error' : 'empty';",
+      filename: FILE,
+    },
+    // 'empty' with no loading flag.
+    { code: "const label = rows.length === 0 ? 'empty' : 'full';", filename: FILE },
+    // Not named isEmpty.
+    { code: 'const nothingToShow = !isLoading && rows.length === 0;', filename: FILE },
+    // A destructured isEmpty is a value some other hook computed.
+    { code: 'const { isEmpty } = useNotifications();', filename: FILE },
+    // A custom error flag through the option.
+    {
+      code: 'const isEmpty = !isLoading && !fetchFailed && rows.length === 0;',
+      filename: FILE,
+      options: [{ errorFlags: ['fetchFailed'] }],
+    },
+  ],
+  invalid: [
+    {
+      code: 'const isEmpty = !isLoading && notifications.length === 0;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate', data: { name: 'isEmpty' }, line: 1, column: 7 }],
+    },
+    {
+      code: 'const isEmpty = !isPending && rows.length === 0;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    // Read off a query result.
+    {
+      code: 'const isEmpty = !query.isLoading && query.data?.length === 0;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    // A property in an object literal.
+    {
+      code: 'const view = { isEmpty: !isLoading && rows.length === 0 };',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    // The 'empty' branch of a status ternary with no error branch.
+    {
+      code: "const status = isLoading ? 'loading' : rows.length === 0 ? 'empty' : 'ready';",
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate', data: { name: "'empty'" } }],
+    },
+    // A custom error name that is not configured does not count.
+    {
+      code: 'const isEmpty = !isLoading && !fetchFailed && rows.length === 0;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    // data compared to something else is not a gate.
+    {
+      code: 'const isEmpty = !isLoading && data === rows && rows.length === 0;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+  ],
+});
