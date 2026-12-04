@@ -37,7 +37,7 @@ const PR_PATTERNS: readonly PrPattern[] = [
 ];
 
 /*
- * Opt-in `issueWords`: the noun `issue` and a number (`issue 282`, `issue #282`),
+ * Opt-in `issueWords`: the noun `issue` and a number (`issue 282`, `issue` plus a hash and number),
  * or `issues` and a list of two or more numbers (`issues 272 and 214`,
  * `issues 272, 214`). `or` is not a list separator, and a pronoun or
  * determiner before `issues` ("this issues 10") makes it a verb, so a count
