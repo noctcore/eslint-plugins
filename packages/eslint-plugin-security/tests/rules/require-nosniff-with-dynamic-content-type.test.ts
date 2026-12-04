@@ -146,5 +146,8 @@ ruleTester.run("require-nosniff-with-dynamic-content-type: a value read inside a
     { code: "function f(req, res, t) { const X = 'X-Content-Type-Options'; with (req.query) { res.set(X, 'nosniff'); } res.type(t); }", ...WITH_SCRIPT, errors: [{ messageId: 'missingNosniff' }] },
     // A const Content-Type header name still finds the sink.
     { code: "function f(req, res, t) { const CT = 'Content-Type'; with (req.query) { res.set(CT, t); } }", ...WITH_SCRIPT, errors: [{ messageId: 'missingNosniff' }] },
+    // A response alias read inside `with` does not prove nosniff was set (#431).
+    { code: "function f(req, res, o, t) { const r = res; with (o) { r.set('X-Content-Type-Options', 'nosniff'); } res.type(t); }", ...WITH_SCRIPT, errors: [{ messageId: 'missingNosniff' }] },
+    { code: "function f(req, res, o, t) { with (o) { res.set('X-Content-Type-Options', 'nosniff'); } res.type(t); }", ...WITH_SCRIPT, errors: [{ messageId: 'missingNosniff' }] },
   ],
 });

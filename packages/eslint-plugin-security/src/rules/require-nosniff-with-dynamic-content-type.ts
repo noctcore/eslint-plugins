@@ -2,7 +2,7 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
-import { calleeText, constInitOf, provenConstInitOf, squash, unwrapExpression } from '../utils';
+import { calleeText, constInitOf, provenConstInitOf, readShadowedByWith, squash, unwrapExpression } from '../utils';
 import { handlerRole } from '../value-flow';
 import { DEFAULT_REPLY_OBJECTS, DEFAULT_RESPONSE_OBJECTS } from './no-unescaped-html-response';
 
@@ -240,11 +240,11 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
     const helpers = (options.helpers ?? []).map((entry) => squash(entry).replace(/^this\./u, ''));
 
     /** The response a receiver is on, by its root's text, or `undefined` when it is not a response. */
-    const responseRoot = (receiver: TSESTree.Node): string | undefined => {
+    const responseRoot = (receiver: TSESTree.Node, proof = false): string | undefined => {
       let root = rootReceiver(receiver);
       // `const r = res`: an alias is the same response.
       for (let hops = 0; root.type === AST_NODE_TYPES.Identifier && hops < MAX_DEPTH; hops += 1) {
-        const init = constInitOf(root, sourceCode);
+        const init = proof ? provenConstInitOf(root, sourceCode) : constInitOf(root, sourceCode);
         const target = init === undefined ? undefined : rootReceiver(init);
         if (target === undefined || (target.type !== AST_NODE_TYPES.Identifier && target.type !== AST_NODE_TYPES.MemberExpression)) {
           break;
@@ -252,6 +252,9 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
         root = target;
       }
       if (root.type === AST_NODE_TYPES.Identifier) {
+        if (proof && readShadowedByWith(root, sourceCode)) {
+          return undefined;
+        }
         return responseObjects.has(root.name) || handlerRole(root, sourceCode) === 'response' ? root.name : undefined;
       }
       if (root.type !== AST_NODE_TYPES.MemberExpression) {
@@ -318,7 +321,7 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
       }
       const callee = unwrapExpression(node.callee as TSESTree.Expression);
       const method = propertyName(callee);
-      if (callee.type !== AST_NODE_TYPES.MemberExpression || method === undefined || responseRoot(callee.object) !== root) {
+      if (callee.type !== AST_NODE_TYPES.MemberExpression || method === undefined || responseRoot(callee.object, true) !== root) {
         return false;
       }
       const [first, second] = node.arguments;

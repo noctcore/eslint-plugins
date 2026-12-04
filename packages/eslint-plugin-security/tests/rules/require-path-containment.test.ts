@@ -2275,11 +2275,18 @@ ruleTester.run("require-path-containment: a value read inside a with body", requ
   valid: [
     // A base declared inside the body is read as written.
     { code: "const path = require('path'); const fs = require('fs'); function h(req, o) { with (o) { const ROOT = '/srv/app/'; const full = path.resolve(ROOT, req.query.f); if (!full.startsWith(ROOT)) return; fs.readFileSync(full); } }", ...WITH_SCRIPT },
+    // A name read inside a non-request `with` object is not request input.
+    { code: "const fs = require('fs'); function h(o) { with (o) { fs.unlinkSync('/srv/files/' + name); } }", ...WITH_SCRIPT },
+    // A name declared inside the `with` body is not shadowed by `req.query`.
+    { code: "const fs = require('fs'); function h(req) { with (req.query) { const name = 'a.txt'; fs.unlinkSync('/srv/files/' + name); } }", ...WITH_SCRIPT },
   ],
   invalid: [
     // A const base.
     { code: "const path = require('path'); const fs = require('fs'); function h(req, o) { const ROOT = '/srv/app/'; with (o) { const full = path.resolve(ROOT, req.query.f); if (!full.startsWith(ROOT)) return; fs.readFileSync(full); } }", ...WITH_SCRIPT, errors: ERR },
     // A const base joined with path.sep.
     { code: "const path = require('path'); const fs = require('fs'); function h(req, o) { const ROOT = '/srv/app'; with (o) { const full = path.resolve(ROOT, req.query.f); if (!full.startsWith(ROOT + path.sep)) return; fs.readFileSync(full); } }", ...WITH_SCRIPT, errors: ERR },
+    // A name supplied by a request `with` object is request input (#431).
+    { code: "const fs = require('fs'); function h(req) { with (req.query) { fs.unlinkSync('/srv/files/' + name); } }", ...WITH_SCRIPT, errors: [{ messageId: 'unguardedFsPath' }] },
+    { code: "const path = require('path'); const fs = require('fs'); function h(req) { with (req.query) { fs.readFileSync(path.join('/srv/files', name)); } }", ...WITH_SCRIPT, errors: ERR },
   ],
 });

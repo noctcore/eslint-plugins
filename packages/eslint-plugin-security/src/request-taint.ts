@@ -7,6 +7,7 @@ import {
   isLiteralTableRead,
   isProvenSafeValue,
 } from './guards';
+import { withMayShadow } from './utils';
 import { ELEMENT_CALLBACKS, flowStep, handlerRole } from './value-flow';
 
 /*
@@ -602,6 +603,41 @@ function carriedByCall(
   return null;
 }
 
+/**
+ * When `node` is an identifier read inside a `with (obj) { ... }` whose
+ * object can supply it (i.e. `withMayShadow` holds for `variable`), returns the
+ * request source carried by `obj`, or null when no shadowing `with` carries it.
+ */
+function withObjectSource(
+  node: TSESTree.Identifier,
+  variable: Variable | null,
+  walk: Walk,
+  depth: number,
+): TSESTree.Node | null {
+  if (!withMayShadow(node, variable)) {
+    return null;
+  }
+  let child: TSESTree.Node = node;
+  for (let parent: TSESTree.Node | undefined = node.parent; parent != null; child = parent, parent = parent.parent) {
+    if (parent.type !== AST_NODE_TYPES.WithStatement || parent.body !== child) {
+      continue;
+    }
+    const shadowed =
+      variable == null ||
+      variable.defs.length === 0 ||
+      variable.scope.block.range[0] < child.range[0] ||
+      variable.scope.block.range[1] > child.range[1];
+    if (!shadowed) {
+      continue;
+    }
+    const found = carried(parent.object, walk, depth + 1);
+    if (found !== null) {
+      return found;
+    }
+  }
+  return null;
+}
+
 function carriedByVariable(
   node: TSESTree.Identifier,
   walk: Walk,
@@ -612,14 +648,22 @@ function carriedByVariable(
     return node;
   }
   const variable = ASTUtils.findVariable(walk.sourceCode.getScope(node), node);
-  if (variable === null || walk.seen.has(variable)) {
+  if (variable !== null && walk.seen.has(variable)) {
     return null;
   }
   if (
+    variable !== null &&
     !walk.reshaped &&
     (isProvenSafeValue(node, walk.sink, walk.options.context, walk.sourceCode) ||
       (!walk.rebuilt && walk.options.contained?.(node) === true))
   ) {
+    return null;
+  }
+  const fromWith = withObjectSource(node, variable, walk, depth);
+  if (fromWith !== null) {
+    return fromWith;
+  }
+  if (variable === null) {
     return null;
   }
   if (walk.options.sourceVariables?.has(variable) === true || isRequestFieldParameter(variable)) {
