@@ -68,16 +68,33 @@ interface Candidate {
 const DEFAULT_ID = 'env-example-secrets-refused-in-prod';
 const DEFAULT_SECRET_KEY_PATTERN = 'SECRET|KEY|PASS|AUTH|TOKEN';
 const DEFAULT_MIN_ECHO_LENGTH = 6;
-const DOTENV_LINE = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/u;
+const DOTENV_LINE = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/u;
 const ASSIGNMENT_LINE = /^\s*([A-Z][A-Z0-9_]*):\s*(?:'([^']*)'|"([^"]*)"|([^\s#'"][^#]*?))\s*,?\s*(?:#.*)?$/u;
 /** A key-shaped run, bounded on both sides by characters that could not extend it. */
 const KEY_RUN = /(?<![0-9A-Za-z+/])(?:[0-9a-fA-F]{64}|[A-Za-z0-9+/]{43}=)(?![0-9A-Za-z+/=])/gu;
 
+/**
+ * A dotenv value as dotenv reads it: a value opened by `'`, `"` or a backtick
+ * runs to the matching quote (a backslash escapes one inside double quotes) and
+ * anything after it, a comment, is dropped; an unquoted value ends at a `#`
+ * that follows whitespace.
+ */
 function unquoteDotenv(raw: string): string {
   const value = raw.trim();
-  const quoted = /^(['"])(.*)\1$/u.exec(value);
-  if (quoted !== null) return quoted[2] ?? '';
-  return value.replace(/\s+#.*$/u, '');
+  const quote = value[0];
+  if (quote === "'" || quote === '"' || quote === '`') {
+    for (let index = 1; index < value.length; index += 1) {
+      if (quote === '"' && value[index] === '\\') {
+        index += 1;
+        continue;
+      }
+      if (value[index] === quote) {
+        const body = value.slice(1, index);
+        return quote === '"' ? body.replace(/\\(["\\])/gu, '$1') : body;
+      }
+    }
+  }
+  return value.replace(/(?:^|\s+)#.*$/u, '').trim();
 }
 
 /** `KEY=value` lines of a dotenv file. */

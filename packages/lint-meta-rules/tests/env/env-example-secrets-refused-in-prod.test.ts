@@ -191,4 +191,42 @@ describe('env-example-secrets-refused-in-prod', () => {
     expect(messages(violations)).toEqual([expect.stringMatching(/the validator threw on the SESSION_SECRET value/iu)]);
     expect(violations[0]?.message ?? '').not.toContain('boom-sample');
   });
+
+  test('reads dotenv lines as dotenv does: spaces around =, export, quotes and trailing comments', async () => {
+    const lines = [
+      'API_TOKEN = spaced-sample',
+      'export SESSION_SECRET="double-sample" # a note',
+      "SIGNING_KEY='single-sample' # another",
+      'WEBHOOK_SECRET=`tick-sample`',
+      'DB_PASSWORD=bare-sample # trailing',
+      'CACHE_TOKEN=hash#kept-sample',
+      'ESCAPED_SECRET="quote \\" inside"',
+    ];
+    const tried: string[] = [];
+    const validate = (candidate: Readonly<Record<string, string>>): EnvValidation => {
+      for (const [key, value] of Object.entries(candidate)) {
+        if ((BASELINE as Readonly<Record<string, string>>)[key] !== value) tried.push(`${key}=${value}`);
+      }
+      return { ok: true };
+    };
+    const violations = await run({ '.env.example': `${lines.join('\n')}\n` }, { validate, sources: { dotenv: ['.env.example'] } });
+    expect(violations.length).toBe(7);
+    expect(tried.sort()).toEqual([
+      'API_TOKEN=spaced-sample',
+      'CACHE_TOKEN=hash#kept-sample',
+      'DB_PASSWORD=bare-sample',
+      'ESCAPED_SECRET=quote " inside',
+      'SESSION_SECRET=double-sample',
+      'SIGNING_KEY=single-sample',
+      'WEBHOOK_SECRET=tick-sample',
+    ]);
+  });
+
+  test('a quoted value with a trailing comment is unquoted before the echo check', async () => {
+    const files = { '.env.example': 'JWT_KEY="quoted-secret-sample" # note\n' };
+    const loud = messages(
+      await run(files, { validate: refusing(['quoted-secret-sample'], true), sources: { dotenv: ['.env.example'] } }),
+    );
+    expect(loud).toEqual([expect.stringMatching(/prints that value in its message/u)]);
+  });
 });
