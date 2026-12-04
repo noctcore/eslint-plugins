@@ -2,6 +2,8 @@ import { fakeTimersMustBeRestoredRule } from './fake-timers-must-be-restored';
 import { interfacePrefixIRule } from './interface-prefix-i';
 import { noBareDateNowRule } from './no-bare-date-now';
 import { noConditionalExpectRule } from './no-conditional-expect';
+import { noDoubleAssertionRule } from './no-double-assertion';
+import { noDynamicImportOfStaticSpecifierRule } from './no-dynamic-import-of-static-specifier';
 import { noElidedCodeCommentsRule } from './no-elided-code-comments';
 import { noFocusedTestsRule } from './no-focused-tests';
 import { noHistoricalCommentsRule } from './no-historical-comments';
@@ -14,6 +16,7 @@ import { noRealNetworkInUnitTestsRule } from './no-real-network-in-unit-tests';
 import { noSleepInUnitTestsRule } from './no-sleep-in-unit-tests';
 import { noSwallowedAssertionRule } from './no-swallowed-assertion';
 import { noTemplateTrimEmptyTernaryRule } from './no-template-trim-empty-ternary';
+import { noTodoCommentRule } from './no-todo-comment';
 import { preferEarlyReturnRule } from './prefer-early-return';
 import { preferWebFirstPageAssertionsRule } from './prefer-web-first-page-assertions';
 import { noVacuousExpectRule } from './no-vacuous-expect';
@@ -44,6 +47,10 @@ export const rules = {
   'no-sleep-in-unit-tests': noSleepInUnitTestsRule,
   'no-real-clock-in-unit-tests': noRealClockInUnitTestsRule,
   'typed-mock-over-double-cast': typedMockOverDoubleCastRule,
+  // Available but omitted from `recommended` (each is a stricter house policy).
+  'no-dynamic-import-of-static-specifier': noDynamicImportOfStaticSpecifierRule,
+  'no-double-assertion': noDoubleAssertionRule,
+  'no-todo-comment': noTodoCommentRule,
   // Available but omitted from `recommended` (Playwright specs only).
   'prefer-web-first-page-assertions': preferWebFirstPageAssertionsRule,
 };

@@ -51,6 +51,22 @@ snake_case segment (`accessToken`, `access_token`) but **not** a longer word tha
 (`tokenize`, `tokenizer`). A multi-word denyName (`apiKey`) matches the compacted name
 (`myApiKey` → contains `apikey`).
 
+An upper-case acronym run is split before its last capital, so `CSRFToken` reads as `csrf`, `token`
+and `JWTSecret` as `jwt`, `secret`; `userID` is `user`, `id`. A single-word denyName now reaches
+those names:
+
+```ts bad reports=2
+logger.info('request', { CSRFToken });
+logger.error('boot', { JWTSecret: value });
+```
+
+Plural names are not matched by default (`passwords` is its own word). Turn on `matchPlurals` to
+match them (see Options).
+
+```ts bad reports=2 options={"matchPlurals":true}
+logger.info('batch', { passwords, authTokens });
+```
+
 ## What it does not flag
 
 String **literals** are never inspected — only names — so a message that mentions a sensitive word is
@@ -68,6 +84,14 @@ logger.info('password reset email sent');
   `count`, `length`, `size`, `ttl`, `at`, `in`, `expires`, `expiry`, `consent`, `enabled` or
   `required` segment (`hasPassword`, `tokenCount`, `passwordLength`, `tokenExpiresAt`,
   `cookieConsent`).
+- A single-letter prefix is not split (`XToken`, `AToken` stay one segment and do not match `token`),
+  and a lone trailing `s` stays with its acronym (`SSNs` is one segment, `ssns`).
+- The flag, count and timestamp exemptions read the name split on camelCase and underscores only,
+  never inside an acronym run, so an acronym can not make a name exempt: `DIDAccessToken` and
+  `ISApiKey` are reported even though `did` and `is` are flag words.
+- A plural of a denyName while `matchPlurals` is off (`passwords`, `authTokens`).
+- With `matchPlurals` on, a longer word that is not a plural of the denyName (`secretary`,
+  `secretaries`, `passwordless`).
 - Names listed in `allowNames`.
 - Sensitive names outside a logger call (`save({ password })`). A logger call is a name from
   `loggers` with a method from `methods`; the defaults cover `console.log`, Nest's
@@ -80,6 +104,7 @@ logger.info('password reset email sent');
 | `denyNames` | `string[]` | `['password', 'token', 'secret', 'authorization', 'cookie', 'apiKey', 'ssn']` | Field names to treat as sensitive (case-insensitive, segment-aware). |
 | `redactors` | `string[]` | `['redact', 'mask']` | Called names (`redact(x)`, `utils.redact(x)`) whose arguments are not inspected. |
 | `allowNames` | `string[]` | `[]` | Exact names never reported (`csrfToken`). |
+| `matchPlurals` | `boolean` | `false` | Also match a plural segment against a single-word denyName (`passwords`, `authTokens`, `addresses`, `policies`). |
 | `loggers` | `string[]` | `['console', 'logger', 'log']` | Logger object names to scan. |
 | `methods` | `string[]` | `['info', 'warn', 'error', 'debug', 'log', 'trace', 'fatal', 'verbose']` | Method names that make a call on a logger a log call. |
 
@@ -89,6 +114,21 @@ logger.info('password reset email sent');
   redactors: ['redact', 'mask', 'scrub'],
 }]
 ```
+
+`matchPlurals` strips a plural ending from a segment and compares the result with the single-word
+denyNames: `ies` becomes `y` (`policies` for `policy`), `es` is stripped only after `s`, `x`, `z`,
+`ch` or `sh` (`addresses`, `boxes`), and any other plural just loses its `s` (`tokens`), so `secretes`
+is not `secret` and `codes` is not `cod`. A segment ending in `ss` is never stripped, so `address`
+is not read as the plural of `addres`. It does not handle
+irregular plurals (`people`, `indices`), and it does not turn a plural denyName into its singular
+(`emails` as a denyName does not match `email`). A multi-word denyName already matches its plural,
+because it matches on the compacted name (`apikeys` contains `apikey`).
+
+```js
+'noctcore-observability/no-sensitive-fields-in-logs': ['error', { matchPlurals: true }]
+```
+
+The same matcher is exported for runtime use, see the package README ("Matching names at runtime").
 
 ## When not to use it
 

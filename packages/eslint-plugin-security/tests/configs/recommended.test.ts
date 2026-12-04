@@ -13,7 +13,10 @@ function severityOf(entry: unknown): unknown {
 const OMITTED_FROM_PRESETS: readonly string[] = [
   'auth-cookie-flags',
   'bcrypt-rounds-min',
+  'crypto-key-from-config-must-be-decoded',
+  'no-insecure-random-in-security-context',
   'no-unescaped-html-response',
+  'require-nosniff-with-dynamic-content-type',
   'require-path-containment',
   'require-sanitized-html',
   'server-action-through-client',

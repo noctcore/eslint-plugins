@@ -17,6 +17,15 @@
  * Also not here: `mutation-entry-must-reach-audit`, which needs type
  * information and throws without it, so a preset entry would break every
  * untyped lint that spreads the preset.
+ *
+ * Also not here, the query-shape rules, each opt-in until it has run on real
+ * code: `no-query-in-iteration` needs no project facts but is new, and goes in
+ * only once a release has shown it precise; `findmany-requires-bound` guesses
+ * which fields are foreign keys from their names and needs `allowIn` for
+ * deliberate whole-table reads; `no-external-io-in-transaction` knows only
+ * `fetch` until `receivers` names the project's mail, storage and queue
+ * clients; `prisma-contains-requires-escaped-input` needs the project's LIKE
+ * escaper in `escapers` before it can tell an escaped value from a raw one.
  */
 export const recommended = {
   'noctcore-prisma/no-audit-write-in-transaction': 'error',

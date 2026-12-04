@@ -69,6 +69,13 @@ export default [
     },
   },
   {
+    // The expiry mode's default clock is the one place behind its `now` option.
+    files: ['packages/eslint-plugin-code-quality/src/rules/no-todo-comment.ts'],
+    rules: {
+      'noctcore-code-quality/no-bare-date-now': 'off',
+    },
+  },
+  {
     // The registry URL is the consumer's own option (a private registry), and
     // the ledger rule's default clock is the one place behind its `now` option.
     files: [
