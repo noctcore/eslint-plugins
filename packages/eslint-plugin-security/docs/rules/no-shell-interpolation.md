@@ -143,8 +143,11 @@ runner) is read the same way. Its text may be written at the call or reach it:
 Past eight branches or bindings a value is not followed further: unless every branch left is
 written as fixed text, it is read as it stands, which reports unless the value is proven itself.
 
-A command the rule cannot read as built text is not reported: a parameter (`exec(cmd)`), the
-result of a call, a property written piece by piece (`opts.cmd += x`), a sequence expression.
+A command the rule cannot read as built text is not reported on any shell runner (`exec(cmd)`,
+`spawn(cmd, { shell: true })`, `spawn('sh', ['-c', cmd])`): a parameter, an unknown binding, the
+result of a call, a property written piece by piece (`opts.cmd += x`), or a sequence expression.
+The rule targets commands built from runtime parts rather than flagging every opaque string passed
+to a shell runner, so helper-built static commands and local wrapper bodies do not false-positive.
 
 ```ts bad
 function leases(file: string) {
@@ -546,8 +549,9 @@ export function status() {
 A wrapper command that is not on the list above is not seen. A shell program whose args come from a
 call (`spawn('sh', buildArgs())`), `env -S`, PowerShell without `-Command` (a script text given
 as a plain argument, `-EncodedCommand`, `-File`), and a POSIX shell whose command is the first
-value of a spread the rule cannot read are not read, and neither is an `sh -c` command held whole
-in a binding the rule cannot read as built text (a parameter, as with `exec(cmd)`). The checks on
+value of a spread the rule cannot read are not read, and neither is a command held whole
+in a binding the rule cannot read as built text (a parameter or unknown binding, as with
+`exec(cmd)`, `spawn(cmd, { shell: true })`, or `sh -c`). The checks on
 values are written for a POSIX shell and `cmd.exe`: a PowerShell command is read with the same
 word rules.
 
