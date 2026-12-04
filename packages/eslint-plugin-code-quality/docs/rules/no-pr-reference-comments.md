@@ -21,7 +21,11 @@ Comments containing:
 - an action reference (`see`/`closes`/`fixes`/`resolves`/`refs` `#123`);
 - a `PR #123` / `PR 123` reference;
 - a bare `#123` at a word boundary: two or more digits, no leading zero, not followed by `%` or a letter;
-- a tracker key matching one of the `trackerPatterns` you configure (none by default).
+- a tracker key matching one of the `trackerPatterns` you configure (none by default);
+- with `issueWords: true`, the word `issue` and a number (`issue 282`), or `issues` and a list of
+  numbers (`issues 272 and 214`, `issues 272, 214`);
+- with `commitHashes: true`, a 7 to 12 character hex token (with at least one digit and one letter)
+  within 30 characters after `commit`, `fix` or `fixed`, optionally in backticks.
 
 ```ts bad reports=3
 // fixes #123
@@ -51,12 +55,47 @@ const channel = "#general"; // the string is not a comment
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `trackerPatterns` | `string[]` (regex sources) | `[]` | Extra tracker-key patterns to report, matched at word boundaries with the `u` flag. |
+| `issueWords` | `boolean` | `false` | Also report `issue 282` and `issues 272 and 214`. A number after an `owner/repo` token passes. |
+| `commitHashes` | `boolean` | `false` | Also report a 7 to 12 character hex token (a digit and a letter) within 30 characters after `commit`, `fix` or `fixed`, optionally in backticks. |
 
 ```js
 // Also report Jira keys for the OPS and WEB projects.
-'noctcore-code-quality/no-pr-reference-comments': ['error', { trackerPatterns: ['(?:OPS|WEB)-\\d+'] }]
+'noctcore-code-quality/no-pr-reference-comments': ['error', {
+  trackerPatterns: ['(?:OPS|WEB)-\\d+'],
+  issueWords: true,
+  commitHashes: true,
+}]
 ```
+
+### Opt-in: issue words and commit hashes
+
+`issueWords` and `commitHashes` widen the matching and are off by default, so the preset rule does
+not get stricter inside a 1.x release.
+
+```ts bad options={"issueWords":true,"commitHashes":true} reports=3
+// Retry only once, see issue 282.
+// Both bugs (issues 272 and 214) came from this branch.
+// Fixed in `3fa9c21`, so the guard stays.
+```
+
+```ts good options={"issueWords":true,"commitHashes":true}
+// Retry only once: the upstream rejects a second attempt within the same second.
+// A number after an owner/repo token is another project's tracker: see acme/widgets issue 282.
+// The queue issues 10 retries before it gives up.
+// The date field keeps 13052026 as written, fixed width.
+```
+
+- `issueWords`: a bare "issues 10" (a verb and a count) stays quiet, and so does a number right after
+  an `owner/repo` token.
+- `commitHashes`: the token must have a digit and a letter, so a date literal such as `13052026` or
+  an English word that happens to be hex (`deadbeef` alone) does not match, and the keyword is
+  required: a hash with no `commit` / `fix` / `fixed` before it is left alone.
 
 ## When not to use it
 
 If your workflow relies on inline issue links in code.
+
+## Related
+
+- [`no-todo-comment`](./no-todo-comment.md): bans TODO-style markers, so an issue number is not an
+  alternative tracking marker there.
