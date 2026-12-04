@@ -101,10 +101,18 @@ export class EmployeeService {
 ```
 
 The double-HMAC pattern stays silent even with `bothSecret` on: both sides are digests of
-`createHmac` calls with the same key (by source text) in the same function, usually under a key
-drawn for this comparison. The attacker cannot choose the bytes being compared, which is the
-point of the pattern. An HMAC against a stored digest, two HMACs under different keys, or two
-minted in different functions do not get that pass.
+`createHmac` calls in the same function, under a key the code proves is one value the caller did
+not choose. That is the same `const` binding, resolved through scope (usually a key drawn for
+this comparison, `const key = randomBytes(32)`), or the same expression over bindings that are
+never reassigned (`config.macKey`). The attacker cannot choose the bytes being compared, which is
+the point of the pattern. These do not get the pass, and are reported:
+
+- an HMAC against a stored digest, or two minted in different functions;
+- two HMACs under different keys, including a shadowing `const key` in an inner block and a
+  `let key` reassigned between the two calls;
+- a key minted inline on each side (`createHmac('sha256', randomBytes(32))` twice: two keys);
+- a key read from the request (`req.body.key`, `headers.x`, `ctx.request.query.k`, a handler's
+  request parameter), directly or through a `const`: the caller would choose it.
 
 ```ts good options={"bothSecret":true,"secretSources":["this.blindIndex.index()","existing.ssnHash"]}
 import { createHmac, randomBytes } from 'node:crypto';
@@ -154,7 +162,7 @@ code.
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `secretSources` | `string[]` | `[]` | Expressions (source text) that hold a secret the rule cannot derive on its own: `process.env.API_KEY`, `config.webhookSecret`. An entry ending in `()` matches any call to that callee, whatever its arguments: `getApiKey()`. |
-| `bothSecret` | `boolean` | `false` | Also report a secret compared with another secret (a computed digest against a stored one, two configured sources). The double-HMAC pattern, both sides minted by `createHmac` under the same key in the same function, stays silent. |
+| `bothSecret` | `boolean` | `false` | Also report a secret compared with another secret (a computed digest against a stored one, two configured sources). The double-HMAC pattern stays silent: both sides minted by `createHmac` in the same function under one key the code proves is the same value and not read from the request. |
 
 ```js
 'noctcore-security/no-timing-unsafe-compare': ['error', {

@@ -130,7 +130,8 @@ if (Buffer.from(sig).toString('hex') === provided) {}`,
   ],
 });
 
-const SERVICE = 'service.ts';const BLIND = { bothSecret: true, secretSources: ['this.blindIndex.index()', 'existing.ssnHash'] };
+const SERVICE = 'service.ts';
+const BLIND = { bothSecret: true, secretSources: ['this.blindIndex.index()', 'existing.ssnHash'] };
 const BIND = { bothSecret: true, secretSources: ['sha256Hex()', 'flow.browserBindHash'] };
 
 // `bothSecret`: a secret compared with another secret, except the double-HMAC pattern.
@@ -162,6 +163,16 @@ if (ssnHash !== existing.ssnHash) {}`,
     {
       code: `const k = randomBytes(32);
 if (crypto.createHmac('sha256', k).update(x).digest().equals(crypto.createHmac('sha256', k).update(y).digest())) {}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+    },
+    // A proven key: one const binding, or the same expression over settled bindings.
+    {
+      code: `function f(config: { macKey: Buffer }) {
+  const x = createHmac('sha256', config.macKey).update(a).digest('hex');
+  const y = createHmac('sha256', config.macKey).update(b).digest('hex');
+  return x === y;
+}`,
       filename: SERVICE,
       options: [{ bothSecret: true }],
     },
@@ -214,6 +225,63 @@ if (a === b) {}`,
       code: `const a = createHmac('sha256', key).update(x).digest('hex');
 function check(y: string) {
   return a === createHmac('sha256', key).update(y).digest('hex');
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    // The key must be proven the same value, not just the same text.
+    {
+      code: `function f(key: Buffer, other: Buffer) {
+  const x = createHmac('sha256', key).update(a).digest('hex');
+  {
+    const key = other;
+    const y = createHmac('sha256', key).update(b).digest('hex');
+    return x === y;
+  }
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    {
+      code: `function f() {
+  let key = k1;
+  const x = createHmac('sha256', key).update(a).digest('hex');
+  key = k2;
+  const y = createHmac('sha256', key).update(b).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    {
+      code: `function f() {
+  const x = createHmac('sha256', randomBytes(32)).update(a).digest('hex');
+  const y = createHmac('sha256', randomBytes(32)).update(b).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    {
+      code: `function f(req: Request) {
+  const x = createHmac('sha256', req.body.key).update(a).digest('hex');
+  const y = createHmac('sha256', req.body.key).update(b).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    {
+      code: `function f(ctx: Context) {
+  const key = ctx.request.query.k;
+  const x = createHmac('sha256', key).update(a).digest('hex');
+  const y = createHmac('sha256', key).update(b).digest('hex');
+  return x === y;
 }`,
       filename: SERVICE,
       options: [{ bothSecret: true }],

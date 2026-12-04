@@ -1,4 +1,4 @@
-import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -10,6 +10,7 @@ import {
   toVocabulary,
   unwrapExpression,
 } from '../utils';
+import { handlerRole } from '../value-flow';
 
 const RULE_NAME = 'no-timing-unsafe-compare';
 
@@ -23,8 +24,8 @@ export interface NoTimingUnsafeCompareOptions {
   /**
    * Also report a secret compared with another secret, such as a blind index
    * computed now against the one stored on a row. The double-HMAC pattern (both
-   * sides minted by `createHmac` under the same key in the same function) stays
-   * silent. Default: `false`.
+   * sides minted by `createHmac` in the same function under one proven key)
+   * stays silent. Default: `false`.
    */
   readonly bothSecret?: boolean;
 }
@@ -59,10 +60,13 @@ type MessageIds = 'timingUnsafeCompare' | 'timingUnsafeCompareBothSecret';
  *    (`hmac(k, a) === hmac(k, b)`), a documented timing-attack mitigation.
  *    With `bothSecret` on, two secrets are reported too (a computed blind index
  *    against a stored one, two configured sources), and only the double-HMAC
- *    shape stays silent: both sides are digests of `createHmac` calls with the
- *    same key text in the same function. Under a per-comparison key the
- *    attacker cannot choose the bytes being compared; a stored digest, or a
- *    digest under another key, gives no such cover.
+ *    shape stays silent: both sides are digests of `createHmac` calls in the
+ *    same function whose key the AST proves is one value the caller did not
+ *    choose: the same `const` binding (resolved through scope, so a shadowing
+ *    name is another key), or the same expression over settled bindings, with
+ *    no call, `new` or request read in it. Under such a key the attacker cannot
+ *    choose the bytes being compared; a stored digest, a digest under another
+ *    or a fresh key, or a key read from the request gives no such cover.
  *  - `secret.length === other.length`: the length guard `timingSafeEqual` needs.
  * `timingSafeEqual` without a length guard is not checked: equal lengths often
  * hold by construction (both sides digested, a validated fixed-length header),
@@ -84,7 +88,7 @@ const optionSchema: JSONSchema4 = {
     bothSecret: {
       type: 'boolean',
       description:
-        'Also report a secret compared with another secret. The double-HMAC pattern (both sides minted by `createHmac` under the same key in the same function) stays silent.',
+        'Also report a secret compared with another secret. The double-HMAC pattern stays silent: both sides minted by `createHmac` in the same function under one key the code proves is the same value (one `const` binding, never a `let`, a shadowing name, a fresh call or a key read from the request).',
     },
   },
 };
@@ -258,25 +262,173 @@ function enclosingScope(node: TSESTree.Node): TSESTree.Node {
   return node;
 }
 
+/** Roots that hold what the caller sent. */
+const REQUEST_NAMES: ReadonlySet<string> = new Set(['req', 'request', 'body', 'query', 'params', 'headers']);
+/** Members of a Koa-style `ctx` that hold what the caller sent. */
+const CONTEXT_REQUEST_MEMBERS: ReadonlySet<string> = new Set(['request', 'req', 'query', 'body', 'params', 'headers']);
+
+type Variable = TSESLint.Scope.Variable;
+
+function variableOf(node: TSESTree.Identifier, ctx: SecretContext): Variable | null {
+  return ASTUtils.findVariable(ctx.sourceCode.getScope(node), node);
+}
+
+/** True when the binding holds one value for its whole life: one definition, never written after it. */
+function isSettled(variable: Variable): boolean {
+  const [def] = variable.defs;
+  if (variable.defs.length !== 1 || def === undefined) {
+    return false;
+  }
+  if (def.type === 'Variable' && def.parent.kind !== 'const') {
+    return false;
+  }
+  return variable.references.every((reference) => !reference.isWrite() || reference.init === true);
+}
+
 /**
- * The double-HMAC pattern: both sides are `createHmac` digests under the same
- * key (by source text) minted in the same function, so the bytes compared are
- * MACs the attacker cannot steer.
+ * True when a member read in `node` starts at the request: `req.body.key`,
+ * `headers.secret`, `ctx.request.query.k`, or a handler's request parameter.
+ */
+function readsRequest(node: TSESTree.MemberExpression, ctx: SecretContext): boolean {
+  let current: TSESTree.Expression = node;
+  let child: TSESTree.MemberExpression | undefined;
+  while (current.type === AST_NODE_TYPES.MemberExpression) {
+    child = current;
+    current = unwrapExpression(current.object);
+  }
+  if (current.type !== AST_NODE_TYPES.Identifier) {
+    return false;
+  }
+  if (REQUEST_NAMES.has(current.name) || handlerRole(current, ctx.sourceCode) === 'request') {
+    return true;
+  }
+  return current.name === 'ctx' && child !== undefined && CONTEXT_REQUEST_MEMBERS.has(memberName(child) ?? '');
+}
+
+/**
+ * The identity of an HMAC key the same at every use, or `undefined` when the
+ * AST cannot prove that: a call or `new` (each one can mint a fresh value), an
+ * assignment, a read from the request (the caller would choose the key), or a
+ * binding that is a `let`, written again, or defined more than once. An
+ * identifier key resolves through scope, so a shadowing name is another key.
+ */
+function keyIdentity(raw: TSESTree.Node, ctx: SecretContext): string | undefined {
+  const node = unwrapExpression(raw as TSESTree.Expression);
+  if (node.type === AST_NODE_TYPES.Identifier) {
+    const variable = variableOf(node, ctx);
+    const def = variable?.defs[0];
+    if (
+      variable == null ||
+      !isSettled(variable) ||
+      def?.type !== 'Variable' ||
+      def.node.id.type !== AST_NODE_TYPES.Identifier ||
+      def.node.init === null ||
+      containsRequestRead(def.node.init, ctx) ||
+      (unwrapExpression(def.node.init).type === AST_NODE_TYPES.Identifier && keyIdentity(def.node.init, ctx) === undefined)
+    ) {
+      return undefined;
+    }
+    return `@${def.node.range[0]}`;
+  }
+  const parts: string[] = [];
+  let refused = false;
+  const visit = (current: TSESTree.Node): void => {
+    if (refused) {
+      return;
+    }
+    switch (current.type) {
+      case AST_NODE_TYPES.CallExpression:
+      case AST_NODE_TYPES.NewExpression:
+      case AST_NODE_TYPES.TaggedTemplateExpression:
+      case AST_NODE_TYPES.AssignmentExpression:
+      case AST_NODE_TYPES.UpdateExpression:
+      case AST_NODE_TYPES.AwaitExpression:
+      case AST_NODE_TYPES.YieldExpression:
+      case AST_NODE_TYPES.ImportExpression:
+        refused = true;
+        return;
+      case AST_NODE_TYPES.MemberExpression:
+        if (readsRequest(current, ctx)) {
+          refused = true;
+          return;
+        }
+        visit(current.object);
+        if (current.computed) {
+          visit(current.property);
+        }
+        return;
+      case AST_NODE_TYPES.Identifier: {
+        const variable = variableOf(current, ctx);
+        if (variable === null) {
+          parts.push(current.name);
+          return;
+        }
+        if (!isSettled(variable)) {
+          refused = true;
+          return;
+        }
+        parts.push(`@${variable.defs[0]?.name.range[0] ?? -1}`);
+        return;
+      }
+      default:
+        break;
+    }
+    for (const key of ctx.sourceCode.visitorKeys[current.type] ?? []) {
+      const child = (current as unknown as Record<string, unknown>)[key];
+      for (const item of Array.isArray(child) ? child : [child]) {
+        if (item !== null && typeof item === 'object' && 'type' in item) {
+          visit(item as TSESTree.Node);
+        }
+      }
+    }
+  };
+  visit(node);
+  return refused ? undefined : `${squash(ctx.sourceCode.getText(node))}|${parts.join(',')}`;
+}
+
+/** True when any member read inside `node` starts at the request. */
+function containsRequestRead(node: TSESTree.Node, ctx: SecretContext): boolean {
+  let found = false;
+  const visit = (current: TSESTree.Node): void => {
+    if (found) {
+      return;
+    }
+    if (current.type === AST_NODE_TYPES.MemberExpression && readsRequest(current, ctx)) {
+      found = true;
+      return;
+    }
+    for (const key of ctx.sourceCode.visitorKeys[current.type] ?? []) {
+      const child = (current as unknown as Record<string, unknown>)[key];
+      for (const item of Array.isArray(child) ? child : [child]) {
+        if (item !== null && typeof item === 'object' && 'type' in item) {
+          visit(item as TSESTree.Node);
+        }
+      }
+    }
+  };
+  visit(node);
+  return found;
+}
+
+/**
+ * The double-HMAC pattern: both sides are `createHmac` digests minted in the
+ * same function under a key the AST proves is the same value at both calls
+ * (see `keyIdentity`), and not one the caller chose. Only then are the bytes
+ * compared MACs the attacker cannot steer.
  */
 function isDoubleHmac(left: TSESTree.Expression, right: TSESTree.Expression, ctx: SecretContext): boolean {
   const a = hmacOrigin(left, ctx, 0);
   const b = hmacOrigin(right, ctx, 0);
-  if (a === undefined || b === undefined) {
+  if (a === undefined || b === undefined || enclosingScope(a) !== enclosingScope(b)) {
     return false;
   }
   const [, keyA] = a.arguments;
   const [, keyB] = b.arguments;
-  return (
-    keyA !== undefined &&
-    keyB !== undefined &&
-    squash(ctx.sourceCode.getText(keyA)) === squash(ctx.sourceCode.getText(keyB)) &&
-    enclosingScope(a) === enclosingScope(b)
-  );
+  if (keyA === undefined || keyB === undefined) {
+    return false;
+  }
+  const idA = keyIdentity(keyA, ctx);
+  return idA !== undefined && idA === keyIdentity(keyB, ctx);
 }
 
 /** A value fixed at authoring time: there is no forged input on that side to time. */
