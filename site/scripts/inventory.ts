@@ -48,7 +48,7 @@ export const PLUGIN_SHORT_NAMES = [
 export const LINT_META = 'lint-meta-rules';
 
 /** lint-meta-rules entry points other than the main catalog. */
-const LINT_META_SUBPATHS = ['i18n', 'prisma', 'resolved-config', 'session', 'trpc', 'typescript'] as const;
+const LINT_META_SUBPATHS = ['env', 'i18n', 'prisma', 'resolved-config', 'session', 'trpc', 'typescript'] as const;
 
 export type TypeInfo = 'required' | 'optional' | 'none';
 

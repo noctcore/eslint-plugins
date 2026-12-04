@@ -1,5 +1,6 @@
 import { componentPropsNamingRule } from './component-props-naming';
 import { contextValueMustBeMemoizedRule } from './context-value-must-be-memoized';
+import { emptyStateRequiresErrorGateRule } from './empty-state-requires-error-gate';
 import { enforceContextConsumptionRule } from './enforce-context-consumption';
 import { maxHookReturnSurfaceRule } from './max-hook-return-surface';
 import { maxHooksPerFileRule } from './max-hooks-per-file';
@@ -17,11 +18,13 @@ import { passwordInputRequiresAutocompleteRule } from './password-input-requires
 import { preferLazyStateInitRule } from './prefer-lazy-state-init';
 import { propsMustBeVisualRule } from './props-must-be-visual';
 import { requireEffectCancellationRule } from './require-effect-cancellation';
+import { zustandRequireSelectorRule } from './zustand-require-selector';
 
 /** Every rule this plugin exposes, keyed by its (unprefixed) rule id. */
 export const rules = {
   'component-props-naming': componentPropsNamingRule,
   'context-value-must-be-memoized': contextValueMustBeMemoizedRule,
+  'empty-state-requires-error-gate': emptyStateRequiresErrorGateRule,
   'enforce-context-consumption': enforceContextConsumptionRule,
   'max-hook-return-surface': maxHookReturnSurfaceRule,
   'max-hooks-per-file': maxHooksPerFileRule,
@@ -39,4 +42,5 @@ export const rules = {
   'prefer-lazy-state-init': preferLazyStateInitRule,
   'props-must-be-visual': propsMustBeVisualRule,
   'require-effect-cancellation': requireEffectCancellationRule,
+  'zustand-require-selector': zustandRequireSelectorRule,
 };

@@ -19,6 +19,7 @@ describe('package export surface', () => {
         'node-version-parity',
         'banned-dependencies',
         'canonical-helpers-single-home',
+        'compose-service-hardening',
         'dockerfile-base-image-digest-pin',
         'file-size-ratchet',
         'github-actions-concurrency-explicit',
@@ -64,6 +65,7 @@ describe('package export surface', () => {
 
   test('OPT_IN_RULE_IDS lists exactly the opt-in catalog rules', () => {
     expect([...OPT_IN_RULE_IDS]).toEqual([
+      'compose-service-hardening',
       'github-actions-package-cache',
       'rust-command-placement',
       'rust-layer-rank',
@@ -83,6 +85,7 @@ describe('package export surface', () => {
     expect(ids).not.toContain('github-actions-package-cache');
     expect(ids).not.toContain('shared-tool-version-parity');
     expect(ids).not.toContain('rust-module-shape');
+    expect(ids).not.toContain('compose-service-hardening');
   });
 
   test('createAllRules({ optIn }) adds a named opt-in rule', () => {
@@ -116,6 +119,7 @@ describe('package export surface', () => {
       'createNodeVersionParityRule',
       'createBannedDependenciesRule',
       'createCanonicalHelpersSingleHomeRule',
+      'createComposeServiceHardeningRule',
       'createDockerfileBaseImageDigestPinRule',
       'createFileSizeRatchetRule',
       'createGithubActionsConcurrencyExplicitRule',
@@ -161,11 +165,17 @@ describe('sub-path entry points', () => {
     expect(typeof resolvedConfig.createEslintRulesNotWeakenedRule).toBe('function');
     expect(typeof prisma.createTenantModelRegistryParityRule).toBe('function');
     expect(typeof prisma.createPrismaMethodSurfaceRule).toBe('function');
+    expect(typeof prisma.createRlsPolicyCoverageRule).toBe('function');
+    expect(typeof prisma.createTenantRelationCompositeFkRule).toBe('function');
+    expect(typeof prisma.createRecipientQueryExcludesRemovedRule).toBe('function');
     for (const name of [
       'createEslintConfigNoWarnRule',
       'createEslintRulesNotWeakenedRule',
       'createTenantModelRegistryParityRule',
       'createPrismaMethodSurfaceRule',
+      'createRlsPolicyCoverageRule',
+      'createTenantRelationCompositeFkRule',
+      'createRecipientQueryExcludesRemovedRule',
     ]) {
       expect((pkg as Record<string, unknown>)[name]).toBeUndefined();
     }
@@ -198,6 +208,20 @@ describe('sub-path entry points', () => {
     }
   });
 
+  test('env exports its factory, inert with no validator, and the main entry does not', async () => {
+    const env = await import('../src/env');
+    const ctx = {
+      root: '/fake',
+      read: () => 'SESSION_SECRET=committed\n',
+      exists: () => true,
+      glob: () => ['.env.example'],
+      exec: () => ({ code: 0, stdout: '', stderr: '' }),
+    };
+    const rule = env.createEnvExampleSecretsRefusedInProdRule({ sources: { dotenv: ['.env.example'] } });
+    expect(await rule.runAsync?.(ctx)).toEqual([]);
+    expect((pkg as Record<string, unknown>)['createEnvExampleSecretsRefusedInProdRule']).toBeUndefined();
+  });
+
   test('typescript exports its factories, and the main entry does not', async () => {
     const typescript = await import('../src/typescript');
     const manifest = (await import('../package.json')).default as {
@@ -220,7 +244,7 @@ describe('sub-path entry points', () => {
       exports: Record<string, unknown>;
       scripts: { build: string };
     };
-    for (const entry of ['i18n', 'prisma', 'resolved-config', 'session', 'trpc', 'typescript']) {
+    for (const entry of ['env', 'i18n', 'prisma', 'resolved-config', 'session', 'trpc', 'typescript']) {
       // One `types` per condition: a CommonJS consumer must get the `.d.cts`
       // declarations that describe the `.cjs` file, not the ESM ones.
       expect(manifest.exports[`./${entry}`]).toEqual({

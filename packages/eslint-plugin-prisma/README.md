@@ -61,9 +61,12 @@ soft-deletable or single-writer is never guessed: those lists default to empty.
 
 `recommended` turns on the seven rules whose defaults hold with no project knowledge. Four more need
 your model registry (`tenantModels`, `softDeleteModels`, `restrictions`) and are left out of the
-preset on purpose: an entry that reports nothing would read as coverage you do not have. The last
-one, `mutation-entry-must-reach-audit`, follows calls across files through the type checker, refuses
-to run without it, and is not in `recommended` for that reason.
+preset on purpose: an entry that reports nothing would read as coverage you do not have.
+`mutation-entry-must-reach-audit` follows calls across files through the type checker, refuses to run
+without it, and is not in `recommended` for that reason. The four query-shape rules
+(`no-query-in-iteration`, `findmany-requires-bound`, `no-external-io-in-transaction`,
+`prisma-contains-requires-escaped-input`) are opt-in while they are new, and the last three read your
+exemptions, your external services and your LIKE escaper from their options.
 
 ```js
 // eslint.config.js
@@ -95,6 +98,15 @@ export default [
       }],
       // Needs type information: `parserOptions.projectService` above.
       'noctcore-prisma/mutation-entry-must-reach-audit': ['error', { unauditedModels: ['tourProgress'] }],
+      'noctcore-prisma/no-query-in-iteration': 'error',
+      'noctcore-prisma/findmany-requires-bound': ['error', {
+        nonBoundingFields: ['tenantId'],
+        allowInFunctions: [{ files: ['**/region.repository.ts'], functions: ['listAllRegions'] }],
+      }],
+      'noctcore-prisma/no-external-io-in-transaction': ['error', {
+        receivers: ['fetch', 'storageService', 'mailService', '*Queue.add'],
+      }],
+      'noctcore-prisma/prisma-contains-requires-escaped-input': ['error', { escapers: ['escapeLike'] }],
     },
   },
 ];
@@ -109,12 +121,16 @@ export default [
 
 | Rule | Description | Preset | ⚙️ | 🔧 | 💡 | 💭 |
 | --- | --- | :-: | :-: | :-: | :-: | :-: |
+| [`findmany-requires-bound`](https://noctcore.github.io/eslint-plugins/rules/prisma/findmany-requires-bound/) | Require a Prisma `findMany` to carry `take` or a scalar equality on a parent id in its `where`, so the rows it returns are bounded by the code and not by how large the table has grown. | 🔘 |  |  |  |  |
 | [`mutation-entry-must-reach-audit`](https://noctcore.github.io/eslint-plugins/rules/prisma/mutation-entry-must-reach-audit/) | Require a mutation entry point whose type-resolved call graph reaches a Prisma write to also reach an audit write. Reports only when the whole graph was read. | 🔘 |  |  |  | 💭 |
 | [`no-audit-write-in-transaction`](https://noctcore.github.io/eslint-plugins/rules/prisma/no-audit-write-in-transaction/) | Disallow an audit-log write inside a `$transaction` callback, where it rolls back with the business work. It does not check that mutations are audited at all. | ✅ |  |  |  |  |
 | [`no-cross-tenant-id-in-where`](https://noctcore.github.io/eslint-plugins/rules/prisma/no-cross-tenant-id-in-where/) | Disallow a Prisma query or write whose tenant id in `where` or `data` is read from client input. Without row-level security, a client-supplied tenant id is a cross-tenant access (IDOR). | ✅ |  |  |  |  |
+| [`no-external-io-in-transaction`](https://noctcore.github.io/eslint-plugins/rules/prisma/no-external-io-in-transaction/) | Disallow a call to a configured external service (HTTP, mail, storage, a queue) inside a Prisma `$transaction` callback, where it holds the connection and row locks for as long as the remote end takes and is not undone by a rollback. | 🔘 |  |  |  |  |
+| [`no-query-in-iteration`](https://noctcore.github.io/eslint-plugins/rules/prisma/no-query-in-iteration/) | Disallow a Prisma read inside a per-element loop (an array iterator callback, `for...of`, `for...in` or an index loop), the N+1 shape. Keyset sweeps in `while` and `for (;;)` loops are left alone. | 🔘 |  |  |  |  |
 | [`no-raw-sql-outside-allowlist`](https://noctcore.github.io/eslint-plugins/rules/prisma/no-raw-sql-outside-allowlist/) | Disallow raw Prisma SQL ($queryRaw, $executeRaw, $queryRawTyped, *Unsafe) that can touch a table outside an allowlist. A raw query has no model, so a tenant-scope extension passes it through unscoped. | ✅ |  |  |  |  |
 | [`no-request-body-in-write`](https://noctcore.github.io/eslint-plugins/rules/prisma/no-request-body-in-write/) | Disallow a Prisma write whose `data` (or `where`) is the raw request body. Passing client input straight through lets a caller set any column (mass assignment) or widen the filter. | ✅ |  |  |  |  |
 | [`no-unscoped-prisma-outside-allowlist`](https://noctcore.github.io/eslint-plugins/rules/prisma/no-unscoped-prisma-outside-allowlist/) | Disallow the unscoped Prisma client and tenant-scope escape-hatch functions outside an allowlist of seeds, migrations, isolation tests, and designated system files. | ✅ |  |  |  |  |
+| [`prisma-contains-requires-escaped-input`](https://noctcore.github.io/eslint-plugins/rules/prisma/prisma-contains-requires-escaped-input/) | Require the value of `contains`, `startsWith` or `endsWith` in a Prisma filter to be a literal or a call to a configured LIKE escaper. Prisma compiles them to a LIKE, so `%` and `_` in user input match every row. | 🔘 | ⚙️ |  |  |  |
 | [`prisma-tx-uses-tx-not-client`](https://noctcore.github.io/eslint-plugins/rules/prisma/prisma-tx-uses-tx-not-client/) | Inside a `$transaction(async (tx) => ...)` callback, writes must go through the `tx` parameter, not the outer client, so they participate in the transaction and roll back together. | ✅ |  |  |  |  |
 | [`prisma-write-in-transaction`](https://noctcore.github.io/eslint-plugins/rules/prisma/prisma-write-in-transaction/) | Disallow two or more Prisma writes in a single function/method body that are not wrapped in a `$transaction`. A partial failure between writes leaves half-written state. | ✅ |  |  |  |  |
 | [`restrict-model-writes`](https://noctcore.github.io/eslint-plugins/rules/prisma/restrict-model-writes/) | Restrict Prisma writes to configured models (or to configured columns of them) to the files that own those writes, including nested relation writes. It fences who writes; it does not validate which values or state transitions are legal. | 🔘 | ⚙️ |  |  |  |
