@@ -60,6 +60,12 @@ ruleTester.run('audit-pii-declared', auditPiiDeclaredRule, {
     { code: `this.auditService.log({ metadata: { fileName, name } });`, options: opts() },
   ],
   invalid: [
+    // An acronym does not create a flag prefix: `ISEmail` is still PII, as before acronym splitting.
+    {
+      code: `this.auditService.log({ metadata: { ISEmail } });`,
+      options: opts(),
+      errors: [{ messageId: 'undeclaredPiiKey', data: { key: 'ISEmail', payload: 'metadata' } }],
+    },
     // An acronym run is split, so `IPAddress` reads as `ip`, `address` and matches `address`.
     {
       code: `this.auditService.log({ metadata: { IPAddress } });`,

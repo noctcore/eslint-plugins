@@ -10,7 +10,7 @@ import {
   loggerCallMethod,
   loggerCallOptionProperties,
   makeNameMatcher,
-  nameSegments,
+  plainSegments,
 } from '../utils';
 
 const RULE_NAME = 'no-sensitive-fields-in-logs';
@@ -90,7 +90,8 @@ const METADATA_SUFFIXES: ReadonlySet<string> = new Set([
 
 /** True when a name reads as a flag, count or timestamp rather than the value. */
 function isMetadataName(name: string): boolean {
-  const segs = nameSegments(name);
+  // Plain segments: an acronym split must not create a flag prefix (`DIDAccessToken`).
+  const segs = plainSegments(name);
   if (segs.length < 2) {
     return false;
   }

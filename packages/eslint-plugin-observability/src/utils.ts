@@ -12,8 +12,12 @@ export {
 
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 
-/** Split on camelCase, snake_case and kebab-case boundaries only (the pre-1.2 behaviour). */
-function plainSegments(name: string): string[] {
+/**
+ * Split on camelCase, snake_case and kebab-case boundaries only, never inside an acronym run (the
+ * behaviour before acronym splitting). The rules read flag and metadata exemptions from these, so an
+ * acronym can not create an exemption segment (`DIDAccessToken` has no `did` flag prefix).
+ */
+export function plainSegments(name: string): string[] {
   return name
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .split(/[^a-zA-Z0-9]+/)
@@ -89,7 +93,9 @@ export function makeNameMatcher(
   const single = new Set<string>();
   const multi: string[] = [];
   for (const pattern of patterns) {
-    const segs = nameSegments(pattern);
+    // Classified by plain segments, as before acronym splitting, so a custom
+    // acronym-shaped pattern (`IDToken`) does not widen to a substring match.
+    const segs = plainSegments(pattern);
     if (segs.length <= 1) {
       single.add(compactName(pattern));
     } else {

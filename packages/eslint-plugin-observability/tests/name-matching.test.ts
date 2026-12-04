@@ -107,6 +107,14 @@ describe('makeNameMatcher', () => {
     }
   });
 
+  it('classifies a custom acronym-shaped pattern by its plain segments, so it does not widen', () => {
+    const matches = makeNameMatcher(['IDToken']);
+    expect(matches('IDToken')).toBe(true);
+    expect(matches('validToken')).toBe(false);
+    expect(matches('androidToken')).toBe(false);
+    expect(matches('idToken')).toBe(false);
+  });
+
   it('strips es only after s, x, z, ch and sh', () => {
     const matches = makeNameMatcher(['pin', 'cod', 'secret', 'box', 'match'], { matchPlurals: true });
     expect(matches('pines')).toBe(false);
