@@ -4,6 +4,126 @@
 
 Each package has its own version. Each section is one publish run, named by its date, with every package and version it published. The same notes are on the [docs site](https://noctcore.github.io/eslint-plugins/changelog/) and in the GitHub release of each run.
 
+## 2026-12-04
+
+Published `@noctcore/eslint-plugin-architecture` 1.1.3, `@noctcore/eslint-plugin-code-quality` 1.1.0, `@noctcore/eslint-plugin-observability` 1.2.0, `@noctcore/eslint-plugin-prisma` 1.1.0, `@noctcore/eslint-plugin-query` 0.4.0, `@noctcore/eslint-plugin-react` 1.3.0, `@noctcore/eslint-plugin-security` 1.3.0 and `@noctcore/lint-meta-rules` 1.4.0.
+
+### Behaviour changes and actions needed
+
+- `@noctcore/lint-meta-rules`: Add five lint-meta rules (RLS policy coverage, tenant composite foreign keys, compose hardening, env secrets refused in production, recipient query filters) and a new `/env` entry. ([#422](https://github.com/noctcore/eslint-plugins/pull/422), [docs](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/rls-policy-coverage/))
+
+  **Behaviour change:** none for existing setups. `createAllRules()` is unchanged, because `compose-service-hardening` sits in `OPT_IN_RULE_IDS`; the four sub-entry rules (`rls-policy-coverage`, `tenant-relation-composite-fk` and `recipient-query-excludes-removed` on `/prisma`, `env-example-secrets-refused-in-prod` on the new `/env`) run only when you register them, and the env and recipient rules stay inert until configured. `tenant-model-registry-parity` gains `tenantFields` glob patterns and an `ownerModels` option; its defaults are unchanged.
+
+  **Action needed:** if you register `rls-policy-coverage` and an applied migration holds a `DO` block that touches row-level security (an idempotent `DROP POLICY IF EXISTS ...; CREATE POLICY ...`), list it in `acknowledgedMigrations` with the reason and the SHA-256 of its content (`migrationContentHash`); its findings are then silenced, and its statements that add coverage count only when they are sure to run (top level of the outermost block; one under any `IF`, a `pg_policies` guard included, adds nothing, so write idempotent coverage as a top-level `DROP POLICY IF EXISTS <name> ON <table>; CREATE POLICY <name> ...`). Unacknowledged, statements in a `DO` body that add coverage are assumed not to run and ones that remove or widen it are assumed to run. A rename inside a `DO` body cannot be acknowledged.
+
+- `@noctcore/eslint-plugin-observability`: `no-sensitive-fields-in-logs` now reads acronym names (`CSRFToken`, `JWTSecret`); new `matchPlurals` option, and `nameSegments` and `makeNameMatcher` are exported. ([#419](https://github.com/noctcore/eslint-plugins/pull/419), [docs](https://noctcore.github.io/eslint-plugins/rules/observability/no-sensitive-fields-in-logs/))
+
+  **Behaviour change:** `no-sensitive-fields-in-logs` (in `recommended` at `error`) can now report names it missed before. The name splitter breaks an upper-case acronym run before its last capital, so `CSRFToken` reads as `csrf`, `token` and `JWTSecret` as `jwt`, `secret`, and the default single-word denyNames `token` and `secret` now match them. `userID` is `user`, `id`, `HTMLParser` is `html`, `parser`; `base64Key`, `apiKey`, `API_KEY` and `tokenize` split as before, a lone trailing `s` stays with its acronym (`SSNs`), a single-letter prefix does not split (`XToken`), and a compact pattern such as `csrftoken` keeps matching `CSRFToken`. The flag, count and timestamp exemptions (`hasPassword`, `tokenCount`) still read the name without acronym splitting, so an acronym never makes a name exempt and nothing reported before stops being reported (`DIDAccessToken` is still reported). The same splitter feeds `audit-pii-declared`, so a single-word `piiFields` entry matches acronym names there too.
+
+  **Action needed:** a project that spreads `recommended` may see new errors on such names. Rename the field, pass it through a redactor, or list the exact name in `allowNames` (for example `csrfToken`).
+
+  <details><summary>Details</summary>
+
+  New option `matchPlurals` (default `false`, so nothing changes until you set it) makes a plural segment match its singular single-word denyName: `passwords`, `authTokens`, `addresses`, `policies`. It strips `ies` to `y`, `es` only after s, x, z, ch or sh, and otherwise just `s`; it never touches a segment ending in `ss` and does not match `secretary` or `secretes`. Irregular plurals are not handled.
+
+  `nameSegments` and `makeNameMatcher(patterns, { matchPlurals })` are now named exports of the package, documented in the README as a stable API, so runtime log redaction can use the same matching as the lint rule.
+
+  </details>
+
+- `@noctcore/eslint-plugin-query`: Add `query-client-explicit-retry`, an opt-in rule that asks `new QueryClient()` to set `defaultOptions.queries.retry`. ([#424](https://github.com/noctcore/eslint-plugins/pull/424), [docs](https://noctcore.github.io/eslint-plugins/rules/query/query-client-explicit-retry/))
+
+  **Behaviour change:** none for a project that spreads `recommended` as it is, because the rule is left out of the preset.
+
+  **Action needed:** enable `noctcore-query/query-client-explicit-retry` in your config, then set `retry` on each client.
+
+  <details><summary>Details</summary>
+
+  It flags a `QueryClient` imported from a TanStack Query package and created with no config, or with an object literal that has no `defaultOptions.queries.retry` key, because the default of 3 retries with backoff hides outages and multiplies load. A `retry` of any value passes, an unreadable config (an identifier, a call, a spread) is not claimed, and `mutations.retry` is never asked for since it already defaults to 0.
+
+  </details>
+
+- `@noctcore/eslint-plugin-react`: Add `empty-state-requires-error-gate` and `zustand-require-selector`, two opt-in rules for state handling. ([#424](https://github.com/noctcore/eslint-plugins/pull/424), [docs](https://noctcore.github.io/eslint-plugins/rules/react/empty-state-requires-error-gate/))
+
+  **Behaviour change:** none for a project that spreads `recommended` or `strict` as they are, because both rules are left out of the presets.
+
+  **Action needed:** enable either rule by name in your config.
+
+  <details><summary>Details</summary>
+
+  `empty-state-requires-error-gate` flags an `isEmpty` (or an `'empty'` status branch) derived from `isLoading` or `isPending` unless it is gated where it works: a negated error flag or `data !== undefined` in the `&&` chain, or an error test before the `'empty'` branch of a status ternary; an error flag inside an `||` does not count, and the `errorFlags` option adds names to the built-in error flags. `zustand-require-selector` flags a zustand store hook called with no selector, whether it resolves to a `create` in the same file or matches `storeHookPattern` (default `^use[A-Z]\w*Store$`); the vanilla `useStore(store)` and `useStoreWithEqualityFn(api)` are flagged too. It leaves alone `getState()` and `subscribe()`, a hook the file binds to something else (such as Redux Toolkit's `useStore.withTypes()` in the file that defines it), a hook imported from a package other than zustand (list such specifiers in `storeModules` to check them), and the hooks in `allowHooks`; `./`, `../`, `@/`, `~/` and `#` imports still match by name. Its docs are at /rules/react/zustand-require-selector/.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: A name read inside a `with` body that is declared outside it no longer counts as the value it was given: the `with` object may hold another value under that name. ([#428](https://github.com/noctcore/eslint-plugins/pull/428))
+
+  **Behaviour change:** in a classic script, the URL, shell, HTML, path, nosniff, cookie and timing rules report again where a proof relied on such a read.
+
+  <details><summary>Details</summary>
+
+  The read is refused for a `const`, a `let` written once, a property or element of a `const` object or array, a `const` allowlist, `Set`, regex or host checked before the sink, an identity helper, a `const` holding a `Request` or an options object, a global (`Number`, `URL`, `encodeURIComponent`), an imported encoder or sanitizer, a configured trusted source, trusted origin, sanitizer or trusted config name, the base of a containment check, the name of a nosniff header, and a key that `no-timing-unsafe-compare` proves server-fixed. A `var` declared in the body is refused too, since it belongs to the enclosing function. A binding declared inside the body is read as written, and so is a read in the `with` object expression itself (`with (fetch(endpoint))`). Finding a sink (`require('child_process')`, a `Content-Type` header name), a decoder or a secret still follows the read.
+
+  </details>
+
+### New
+
+- `@noctcore/eslint-plugin-code-quality`: Three new opt-in rules and two opt-in options. `recommended` is unchanged: a project that spreads it as-is sees no new errors. ([#423](https://github.com/noctcore/eslint-plugins/pull/423))
+
+  <details><summary>Details</summary>
+
+  `no-dynamic-import-of-static-specifier` reports `import('x')` in a file that also imports or re-exports `x` statically (`import ... from 'x'`, `import 'x'`, `export ... from 'x'`, `export * from 'x'`), because the static import already puts the module in the chunk and the dynamic one splits nothing. Type-only statics are erased and do not count; computed specifiers are ignored; it cannot see a module another file imports statically.
+
+  `no-double-assertion` reports `x as unknown as T`, `as any as T`, `as never as T` and `<T><unknown>x` once, on the outer assertion, also through a `!` or `satisfies` between the hops. Files matching `allowIn` are skipped; the default covers test code (test and spec files, `__tests__`, `__mocks__`, `test`, `tests` and `testing` folders, stories, setup files), and setting `allowIn` replaces it. An object literal holding a `jest.fn()` / `vi.fn()` mock (the `mockFactories` option) is left to `typed-mock-over-double-cast`, which uses the same detector, so the two rules never report the same node in any file, as long as both use the same `mockFactories`.
+
+  `no-todo-comment` takes a `mode`. `ban` (the default) reports TODO, FIXME, HACK and XXX comment markers in capitals, and the `@todo` tag; lowercase prose such as "a todo item" is left alone unless `ignoreCase` is set. `owner-and-expiry` requires `MARKER(@owner, YYYY-MM-DD)` on every marker and reports it once the date has passed. The `now` option sets the date compared against, so a test never reads the real clock; it must be a real date, and only `owner-and-expiry` reads the clock. A project that bans markers and keeps `skipped-tests-need-tracking` marks a skipped test with an issue URL; the docs of both rules describe the pairing.
+
+  `no-pr-reference-comments` gains `issueWords` (`issue 282`, `issues 272 and 214`; a number after an `owner/repo` token passes) and `commitHashes` (a 7 to 12 character hex token with a digit and a letter, within 30 characters after `commit` or `fixed`, or in backticks after a bare `fix`; CSS colours, UUID fragments and `fix:` prefixes are left alone). Both default to `false`, so the rule in `recommended` reports exactly what it did before until you turn them on.
+
+  </details>
+
+- `@noctcore/eslint-plugin-prisma`: Add four opt-in query-shape rules: `no-query-in-iteration`, `findmany-requires-bound`, `no-external-io-in-transaction` and `prisma-contains-requires-escaped-input`. ([#420](https://github.com/noctcore/eslint-plugins/pull/420), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/no-query-in-iteration/))
+
+  <details><summary>Details</summary>
+
+  None of the four is in `recommended`, so a project that spreads `recommended` as-is sees no new errors. Each one reports only once you enable it.
+
+  `no-query-in-iteration` reports a Prisma read (`findMany`, `findFirst`, `findUnique`, `count`, `aggregate`, `groupBy` and the `OrThrow` forms) whose innermost loop is a per-element one: an array iterator callback such as `map` or `forEach` (including `Promise.all(xs.map(async ...))`), a `for...of`, a `for...in`, or an index loop (`i < xs.length`). A `$transaction` opened per element with the read in its callback counts too. Keyset sweeps in `while` and `for (;;)` loops, writes, and repository methods that hide a query stay silent.
+
+  `findmany-requires-bound` reports a `findMany` with neither `take` nor a scalar equality on a parent id in its `where` (by default `id` or a field ending in `Id`, tuned with `boundFieldPatterns` and `nonBoundingFields`). `in` lists, `OR`, `NOT` and relation filters are not bounds. Deliberate whole-table reads are exempted with `allowIn` or `allowInFunctions`; opaque arguments are not reported.
+
+  `no-external-io-in-transaction` reports a call to a configured external service inside a `$transaction` callback, where it holds the connection and row locks until the remote end answers and is not undone by a rollback. `receivers` names the calls (`fetch`, `mailService`, `*Queue.add`) and defaults to `['fetch']` (also caught as `globalThis.fetch` or `window.fetch`); an empty list reports nothing.
+
+  `prisma-contains-requires-escaped-input` reports a `contains`, `startsWith` or `endsWith` value in a Prisma filter that is neither a literal nor a call to one of your `escapers`, since Prisma compiles them to a LIKE and `%` or `_` in user input matches every row. It reads the `where` of delegate calls and objects typed as a Prisma where input (`Prisma.*WhereInput`, or one imported from `whereTypeModules`), following pushes, property assignments and inline `map` callbacks, so a `contains` key on an unrelated object stays silent. It needs `escapers` to be useful.
+
+  The receiver options of the other rules (`receiverPattern`, `clientProperties`, `txRootNames`) apply to the three rules that match delegate calls, and a client picked at the call site, `(tx ?? this.client).invoice`, counts when either side looks like a client.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: Add a `bothSecret` option to `no-timing-unsafe-compare` and three opt-in rules for raw config keys, insecure random and missing nosniff. ([#421](https://github.com/noctcore/eslint-plugins/pull/421), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-timing-unsafe-compare/))
+
+  <details><summary>Details</summary>
+
+  A project that spreads `recommended` as-is sees no new errors. The new rules are `crypto-key-from-config-must-be-decoded`, `no-insecure-random-in-security-context` and `require-nosniff-with-dynamic-content-type`; the option defaults to `false` and the three rules are left out of the preset.
+
+  `no-timing-unsafe-compare` with `bothSecret: true` also reports a secret compared with another secret: a blind index computed now against the one stored on a row, or a hash of a cookie against the stored hash, once both are named in `secretSources`. The double-HMAC pattern stays silent: both sides digested by `createHmac` in the same function under the same key, proven server-fixed (built only from literals, globals and `const` bindings; a key that uses a parameter (also behind a method call), an import read as a value, a `let`, a `const` whose contents this file changes or lets escape, a global this file writes, a local helper, a key minted inline or a request read is reported; the doc lists every check and the blind spots).
+
+  `crypto-key-from-config-must-be-decoded` reports a `createHmac`, `createCipheriv` or `createDecipheriv` key that is the raw string from a config getter (`configService.get`, `configService.getOrThrow`, `this.config.get`, `this.config.getOrThrow` by default, set with `configGetters`) or `process.env`, directly, through one `const`, destructured (`const { KEY } = process.env`), or through `Buffer.from(x)` or `new TextEncoder().encode(x)`, which keep the text's bytes. Keys decoded with `Buffer.from(x, 'base64' | 'base64url' | 'hex')`, derived with `hkdfSync`, `scryptSync` or `pbkdf2Sync`, or passed through any other call such as a project key parser are left alone.
+
+  `no-insecure-random-in-security-context` reports `Math.random()` whose binding, enclosing function or file is named with a security word (`token`, `secret`, `key`, `nonce`, `password`, `salt`, `otp` by default, set with `names`). Names are matched word by word, so `monkey` and `keyboard` do not match `key`; skip files with `allowIn`.
+
+  `require-nosniff-with-dynamic-content-type` reports a response whose `Content-Type` is set from a runtime value (`setHeader`, `set`, `header`, `writeHead`, `type`, `contentType`) when the same function never sets `X-Content-Type-Options: nosniff` and calls none of the configured `helpers`. Only nosniff set on that same response (or a `const` alias of it) counts. Literal types and constants built from literals are left alone; nosniff set app-wide by middleware is not visible to it, so such a project should leave it off.
+
+  </details>
+
+### Fixes
+
+- `@noctcore/eslint-plugin-architecture`: `no-restricted-imports-layered` now resolves relative specifiers against the importing file. ([#426](https://github.com/noctcore/eslint-plugins/pull/426))
+
+  <details><summary>Details</summary>
+
+  `./../../x` and `../a/../../x` match a `../..` ban like `../../x` does, and a repo-path glob such as `packages/b/**` catches `../../b/src/index.ts` from `packages/a`. A bare package name such as `crypto` never matches a relative import like `./crypto`, and a path glob does not report an import that lands in the same folder the glob matched for the importing file (the shortest path the glob matches, so with `X/**` each child of `X` is its own folder).
+
+  </details>
+
 ## 2026-12-02
 
 Published `@noctcore/eslint-plugin-architecture` 1.1.2, `@noctcore/eslint-plugin-async-safety` 1.0.2, `@noctcore/eslint-plugin-code-quality` 1.0.2, `@noctcore/eslint-plugin-contracts` 1.2.2, `@noctcore/eslint-plugin-dates` 0.1.2, `@noctcore/eslint-plugin-electron` 0.2.1, `@noctcore/eslint-plugin-llm` 0.1.5, `@noctcore/eslint-plugin-monorepo` 1.0.2, `@noctcore/eslint-plugin-nestjs` 0.4.1, `@noctcore/eslint-plugin-observability` 1.1.1, `@noctcore/eslint-plugin-prisma` 1.0.2, `@noctcore/eslint-plugin-query` 0.3.2, `@noctcore/eslint-plugin-react` 1.2.1, `@noctcore/eslint-plugin-rsc` 0.1.5, `@noctcore/eslint-plugin-security` 1.2.1, `@noctcore/eslint-plugin-three` 0.1.1, `@noctcore/eslint-utils` 0.3.1 and `@noctcore/lint-meta-rules` 1.3.1.

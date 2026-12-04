@@ -1,5 +1,17 @@
 # @noctcore/eslint-plugin-react
 
+## 1.3.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-04](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-04).
+
+### Minor Changes
+
+- Add `empty-state-requires-error-gate` and `zustand-require-selector`, two opt-in rules for state handling. ([#424](https://github.com/noctcore/eslint-plugins/pull/424), [docs](https://noctcore.github.io/eslint-plugins/rules/react/empty-state-requires-error-gate/))
+
+  **Behaviour change:** none for a project that spreads `recommended` or `strict` as they are, because both rules are left out of the presets.
+
+  **Action needed:** enable either rule by name in your config.
+
 ## 1.2.1
 
 ### Patch Changes

@@ -31,7 +31,7 @@
     },
     "packages/eslint-plugin-architecture": {
       "name": "@noctcore/eslint-plugin-architecture",
-      "version": "1.1.2",
+      "version": "1.1.3",
       "dependencies": {
         "@noctcore/eslint-utils": "^0.3.0",
         "@typescript-eslint/utils": "^8.74.0",
@@ -73,7 +73,7 @@
     },
     "packages/eslint-plugin-code-quality": {
       "name": "@noctcore/eslint-plugin-code-quality",
-      "version": "1.0.2",
+      "version": "1.1.0",
       "dependencies": {
         "@noctcore/eslint-utils": "^0.3.0",
         "@typescript-eslint/utils": "^8.74.0",
@@ -220,7 +220,7 @@
     },
     "packages/eslint-plugin-observability": {
       "name": "@noctcore/eslint-plugin-observability",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "dependencies": {
         "@noctcore/eslint-utils": "^0.3.0",
         "@typescript-eslint/utils": "^8.74.0",
@@ -241,7 +241,7 @@
     },
     "packages/eslint-plugin-prisma": {
       "name": "@noctcore/eslint-plugin-prisma",
-      "version": "1.0.2",
+      "version": "1.1.0",
       "dependencies": {
         "@noctcore/eslint-utils": "^0.3.0",
         "@typescript-eslint/utils": "^8.74.0",
@@ -262,7 +262,7 @@
     },
     "packages/eslint-plugin-query": {
       "name": "@noctcore/eslint-plugin-query",
-      "version": "0.3.2",
+      "version": "0.4.0",
       "dependencies": {
         "@noctcore/eslint-utils": "^0.3.0",
         "@typescript-eslint/utils": "^8.74.0",
@@ -283,7 +283,7 @@
     },
     "packages/eslint-plugin-react": {
       "name": "@noctcore/eslint-plugin-react",
-      "version": "1.2.1",
+      "version": "1.3.0",
       "dependencies": {
         "@noctcore/eslint-utils": "^0.3.0",
         "@typescript-eslint/utils": "^8.74.0",
@@ -325,7 +325,7 @@
     },
     "packages/eslint-plugin-security": {
       "name": "@noctcore/eslint-plugin-security",
-      "version": "1.2.1",
+      "version": "1.3.0",
       "dependencies": {
         "@noctcore/eslint-utils": "^0.3.0",
         "@typescript-eslint/utils": "^8.74.0",
@@ -407,7 +407,7 @@
     },
     "packages/lint-meta-rules": {
       "name": "@noctcore/lint-meta-rules",
-      "version": "1.3.1",
+      "version": "1.4.0",
       "dependencies": {
         "@noctcore/eslint-plugin-contracts": "^1.2.1",
         "@noctcore/eslint-plugin-prisma": "^1.0.1",

@@ -1,5 +1,13 @@
 # @noctcore/eslint-plugin-architecture
 
+## 1.1.3
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-04](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-04).
+
+### Patch Changes
+
+- `no-restricted-imports-layered` now resolves relative specifiers against the importing file. ([#426](https://github.com/noctcore/eslint-plugins/pull/426))
+
 ## 1.1.2
 
 ### Patch Changes

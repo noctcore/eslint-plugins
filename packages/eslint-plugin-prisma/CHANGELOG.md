@@ -1,5 +1,13 @@
 # @noctcore/eslint-plugin-prisma
 
+## 1.1.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-04](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-04).
+
+### Minor Changes
+
+- Add four opt-in query-shape rules: `no-query-in-iteration`, `findmany-requires-bound`, `no-external-io-in-transaction` and `prisma-contains-requires-escaped-input`. ([#420](https://github.com/noctcore/eslint-plugins/pull/420), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/no-query-in-iteration/))
+
 ## 1.0.2
 
 ### Patch Changes
