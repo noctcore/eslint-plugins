@@ -4,6 +4,7 @@ import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 import { createRule } from '../createRule';
 import {
   constInitOf,
+  calleeText,
   matchesVocabulary,
   type SourceVocabulary,
   squash,
@@ -300,6 +301,103 @@ function isRequestIdentifier(node: TSESTree.Identifier, ctx: SecretContext): boo
   return REQUEST_NAMES.has(node.name) || handlerRole(node, ctx.sourceCode) === 'request';
 }
 
+/** Methods that change the object they are called on. */
+const MUTATING_METHODS: ReadonlySet<string> = new Set([
+  'push',
+  'pop',
+  'shift',
+  'unshift',
+  'splice',
+  'fill',
+  'sort',
+  'reverse',
+  'copyWithin',
+  'set',
+  'add',
+  'delete',
+  'clear',
+  'assign',
+  'append',
+  'write',
+  'writeUInt8',
+  'swap16',
+  'swap32',
+  'swap64',
+]);
+/** Calls a binding may be passed to without being changed by them. */
+const READING_CALLEES: ReadonlySet<string> = new Set(['createHmac', 'Buffer.from', 'String', 'crypto.createHmac']);
+
+/**
+ * True when the contents behind a `const` may change after it is declared, so
+ * the binding check alone cannot prove the value: anywhere in the file, a
+ * mutating method on it or on a member of it (`keys.push(...)`,
+ * `cfg.list.splice(...)`), an assignment, update or `delete` on a member of it
+ * (`box[0] = ...`, `cfg.macKey = ...`), passing it to any call but a reading
+ * one (`Object.assign(cfg, ...)`, `Object.defineProperty(cfg, ...)`, a helper),
+ * or letting it escape into another binding, property, array, return or spread.
+ */
+function contentsMayChange(variable: Variable): boolean {
+  return variable.references.some((reference) => {
+    if (reference.init === true) {
+      return false;
+    }
+    let node: TSESTree.Node = reference.identifier;
+    while (
+      node.parent !== undefined &&
+      (node.parent.type === AST_NODE_TYPES.TSAsExpression ||
+        node.parent.type === AST_NODE_TYPES.TSNonNullExpression ||
+        node.parent.type === AST_NODE_TYPES.TSSatisfiesExpression ||
+        node.parent.type === AST_NODE_TYPES.TSTypeAssertion ||
+        node.parent.type === AST_NODE_TYPES.ChainExpression)
+    ) {
+      node = node.parent;
+    }
+    const parent = node.parent;
+    if (parent === undefined) {
+      return true;
+    }
+    if (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === node) {
+      // Climb the member chain: `cfg.a.b`.
+      let top: TSESTree.Node = parent;
+      while (top.parent?.type === AST_NODE_TYPES.MemberExpression && top.parent.object === top) {
+        top = top.parent;
+      }
+      const above = top.parent;
+      if (above === undefined) {
+        return true;
+      }
+      if (
+        (above.type === AST_NODE_TYPES.AssignmentExpression && above.left === top) ||
+        above.type === AST_NODE_TYPES.UpdateExpression ||
+        (above.type === AST_NODE_TYPES.UnaryExpression && above.operator === 'delete') ||
+        (above.type === AST_NODE_TYPES.ForInStatement && above.left === top) ||
+        (above.type === AST_NODE_TYPES.ForOfStatement && above.left === top)
+      ) {
+        return true;
+      }
+      if (above.type === AST_NODE_TYPES.CallExpression && above.callee === top) {
+        return top.type === AST_NODE_TYPES.MemberExpression && MUTATING_METHODS.has(memberName(top) ?? '');
+      }
+      return false;
+    }
+    if (parent.type === AST_NODE_TYPES.CallExpression || parent.type === AST_NODE_TYPES.NewExpression) {
+      if (parent.callee === node) {
+        return false;
+      }
+      const callee = calleeText(parent.callee);
+      return callee === null || !READING_CALLEES.has(callee);
+    }
+    return !(
+      parent.type === AST_NODE_TYPES.BinaryExpression ||
+      parent.type === AST_NODE_TYPES.TemplateLiteral ||
+      parent.type === AST_NODE_TYPES.LogicalExpression ||
+      parent.type === AST_NODE_TYPES.ConditionalExpression ||
+      parent.type === AST_NODE_TYPES.IfStatement ||
+      parent.type === AST_NODE_TYPES.UnaryExpression
+    );
+  });
+}
+
 /**
  * True when the AST proves `raw` is one value fixed by the server, the same at
  * every read, that the caller did not choose. Every identifier read as a value
@@ -311,8 +409,12 @@ function isRequestIdentifier(node: TSESTree.Identifier, ctx: SecretContext): boo
  * `.request` / `.req` or Koa's `ctx.query`, assignments and functions. With
  * `allowCalls` off (the key expression itself) a call or `new` is refused too,
  * since each evaluation can mint a fresh key; inside a `const` initializer it
- * runs once, so a call is allowed and only its receiver and arguments are
- * checked (`randomBytes(32)`, `loadConfig()`).
+ * runs once, so a call to a global or imported function is allowed when its
+ * receiver (unless a module import) and arguments pass the same test
+ * (`randomBytes(32)`, `crypto.randomBytes(32)`, `loadConfig()`). A function of
+ * this file is not analysed and is refused. A `const` whose contents may change
+ * (`contentsMayChange`) is refused too. One file only: an imported function or
+ * module that hands back caller input is not seen.
  */
 function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boolean, depth: number): boolean {
   if (depth > MAX_KEY_DEPTH) {
@@ -335,7 +437,8 @@ function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boole
         def.parent.kind !== 'const' ||
         def.node.id.type !== AST_NODE_TYPES.Identifier ||
         def.node.init === null ||
-        variable.references.some((reference) => reference.isWrite() && reference.init !== true)
+        variable.references.some((reference) => reference.isWrite() && reference.init !== true) ||
+        contentsMayChange(variable)
       ) {
         return false;
       }
@@ -364,7 +467,21 @@ function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boole
         if (readsRequestMember || (root.type === AST_NODE_TYPES.Identifier && isRequestIdentifier(root, ctx))) {
           return false;
         }
-      } else if (callee.type !== AST_NODE_TYPES.Identifier) {
+        // The receiver is part of the value: `clientKey.trim()` is as fixed as
+        // `clientKey`. A module import (`crypto.randomBytes`) is a receiver, not data.
+        const moduleReceiver =
+          root.type === AST_NODE_TYPES.Identifier && variableOf(root, ctx)?.defs[0]?.type === 'ImportBinding';
+        if (!moduleReceiver && !isServerFixed(callee.object, ctx, true, depth + 1)) {
+          return false;
+        }
+      } else if (callee.type === AST_NODE_TYPES.Identifier) {
+        // A global or imported function; a function of this file (or a
+        // parameter, or a binding holding a function) is not analysed, so refused.
+        const variable = variableOf(callee, ctx);
+        if (variable !== null && variable.defs[0]?.type !== 'ImportBinding') {
+          return false;
+        }
+      } else {
         return false;
       }
       return node.arguments.every((argument) => isServerFixed(argument, ctx, allowCalls, depth + 1));

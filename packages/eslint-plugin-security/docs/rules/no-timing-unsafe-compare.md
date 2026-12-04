@@ -104,10 +104,12 @@ The double-HMAC pattern stays silent even with `bothSecret` on: both sides are d
 `createHmac` calls in the same function, under the same key, and the code proves that key is a
 value the server fixed and the caller cannot influence. The proof is strict. The key may be
 built only from literals, globals that are not named like the request (`process.env.KEY`) and
-`const` bindings declared once to a plain name and never written, whose initializers pass the
-same test. An initializer runs once, so a call there is fine as long as its arguments pass too
-(`const key = randomBytes(32)`, `const config = loadConfig()`). A lone identifier key is matched
-by its declaration, so a shadowing name is a different key. The attacker cannot choose the bytes
+`const` bindings declared once to a plain name, never written and never changed through (see
+below), whose initializers pass the same test. An initializer runs once, so a call there is fine
+when the function is a global or an import and its receiver and arguments pass too
+(`const key = randomBytes(32)`, `const key = crypto.randomBytes(32)`,
+`const config = loadConfig()` with `loadConfig` imported). A lone identifier key is matched by its
+declaration, so a shadowing name is a different key. The attacker cannot choose the bytes
 being compared, which is the point of the pattern.
 
 Everything else is reported:
@@ -123,11 +125,31 @@ Everything else is reported:
 - a key that reads the request anywhere: a name like `req`, `request`, `body`, `query`, `params`
   or `headers` (also passed whole to a call, `deriveKey(req)`), a `.request` or `.req` member on
   any object (`context.request.query.k`), or Koa's `ctx.query`;
-- a key built from an import read as a value, a `this.` field, a `let`, or a destructured
-  binding: the rule cannot prove what they hold.
+- a parameter or other unproven value behind a method call (`clientKey.trim()`,
+  `input.getKey()`, `dto.key.toString()`, `Buffer.from(clientKey.slice(0))`): the receiver is
+  part of the value;
+- a `const` whose contents may change anywhere in the file: a mutating method on it or a member
+  of it (`keys.push(...)`, `.set`, `.splice`, `.unshift`, `.assign`), an assignment, update or
+  `delete` on a member (`box[0] = ...`, `cfg.macKey = ...`), passing it to any call other than a
+  reading one (`createHmac`, `Buffer.from`, `String`), so `Object.assign(cfg, req.body)` and
+  `Object.defineProperty(cfg, ...)` count, or letting it escape into another binding, property,
+  array, return value or spread;
+- a function of the same file used to build the key (`const key = getKey()` with a local
+  `getKey`): its body is not analysed, so it is refused;
+- a key built from an import read as a value, a `this.` field, a `let`, a destructured binding,
+  or an object or array literal (`const cfg = { macKey: Buffer.alloc(32) } as const` is not
+  accepted as a key source): the rule cannot prove what they hold.
 
 A key that mixes a parameter with a module secret (`` `${t}:${SECRET}` ``) is reported too: the
 rule cannot prove the secret part makes the whole key unguessable, so it does not guess.
+
+### Blind spots of the key proof
+
+The proof reads one file. An imported function or module object is trusted as a callee or a
+call receiver (`loadConfig()`, `crypto.randomBytes(32)`), so a module that returns caller input
+from such a function, or another module that mutates an exported object this file reads, is
+not seen. Mutation through an alias the rule did not follow (a value stored and changed through
+a reference it was handed in another file) is not seen either.
 
 ```ts good options={"bothSecret":true,"secretSources":["this.blindIndex.index()","existing.ssnHash"]}
 import { createHmac, randomBytes } from 'node:crypto';
