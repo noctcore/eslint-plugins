@@ -25,6 +25,8 @@ ruleTester.run('no-insecure-random-in-security-context', noInsecureRandomInSecur
     // Not Math.random.
     { code: `const token = random();`, filename: TS },
     { code: `const token = rng.random();`, filename: TS },
+    { code: `let r = Math.random; r = secure; const token = r();`, filename: TS },
+    { code: `const { random } = rng; const token = random();`, filename: TS },
   ],
   invalid: [
     {
@@ -53,6 +55,10 @@ ruleTester.run('no-insecure-random-in-security-context', noInsecureRandomInSecur
       filename: 'src/auth/token.service.ts',
       errors: [{ messageId: 'insecureRandom', data: { where: 'the file `token.service.ts`' } }],
     },
+    // Aliases of Math.random.
+    { code: `const r = Math.random; const resetToken = r();`, filename: TS, errors: [{ messageId: 'insecureRandom' }] },
+    { code: `const { random } = Math; const resetToken = random();`, filename: TS, errors: [{ messageId: 'insecureRandom' }] },
+    { code: `const resetToken = globalThis.Math.random();`, filename: TS, errors: [{ messageId: 'insecureRandom' }] },
     // Multi-word configured names match consecutive segments.
     {
       code: `const inviteCode = Math.random();`,

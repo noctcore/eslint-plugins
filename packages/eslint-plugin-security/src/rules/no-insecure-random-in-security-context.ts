@@ -1,8 +1,9 @@
 import { fileMatchesAnyGlob, resolveAllowIn } from '@noctcore/eslint-utils';
-import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
+import { unwrapExpression } from '../utils';
 
 const RULE_NAME = 'no-insecure-random-in-security-context';
 
@@ -24,7 +25,8 @@ type MessageIds = 'insecureRandom';
 export const DEFAULT_SECURITY_NAMES: readonly string[] = ['token', 'secret', 'key', 'nonce', 'password', 'salt', 'otp'];
 
 /*
- * `Math.random()` is a fast PRNG with a small internal state. V8's xorshift128+
+ * `Math.random()` (also through a `const` alias, destructured from `Math`, or
+ * read off `globalThis`) is a fast PRNG with a small internal state. V8's xorshift128+
  * can be recovered from a handful of outputs, after which every past and future
  * value is known, so a reset token, an OTP, a nonce or a salt minted from it can
  * be predicted by anyone who sees a few others.
@@ -86,19 +88,70 @@ function matchesWords(words: readonly string[], pattern: readonly string[]): boo
   return false;
 }
 
-function isMathRandom(node: TSESTree.CallExpression): boolean {
-  const { callee } = node;
-  if (
-    callee.type !== AST_NODE_TYPES.MemberExpression ||
-    callee.object.type !== AST_NODE_TYPES.Identifier ||
-    callee.object.name !== 'Math'
-  ) {
+const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(['globalThis', 'window', 'self', 'global']);
+
+/** `Math`, or `Math` read off the global object (`globalThis.Math`). */
+function isMath(raw: TSESTree.Node): boolean {
+  const node = unwrapExpression(raw as TSESTree.Expression);
+  if (node.type === AST_NODE_TYPES.Identifier) {
+    return node.name === 'Math';
+  }
+  return (
+    node.type === AST_NODE_TYPES.MemberExpression &&
+    !node.computed &&
+    node.property.type === AST_NODE_TYPES.Identifier &&
+    node.property.name === 'Math' &&
+    node.object.type === AST_NODE_TYPES.Identifier &&
+    GLOBAL_OBJECTS.has(node.object.name)
+  );
+}
+
+/** `Math.random`, `Math['random']` or `globalThis.Math.random`, as a value. */
+function isMathRandomMember(raw: TSESTree.Node): boolean {
+  const node = unwrapExpression(raw as TSESTree.Expression);
+  if (node.type !== AST_NODE_TYPES.MemberExpression || !isMath(node.object)) {
     return false;
   }
-  const { property } = callee;
-  return callee.computed
+  const { property } = node;
+  return node.computed
     ? property.type === AST_NODE_TYPES.Literal && property.value === 'random'
     : property.type === AST_NODE_TYPES.Identifier && property.name === 'random';
+}
+
+/**
+ * A call of `Math.random`: directly, through a `const` alias
+ * (`const r = Math.random; r()`), or destructured
+ * (`const { random } = Math; random()`).
+ */
+function isMathRandom(node: TSESTree.CallExpression, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+  const callee = unwrapExpression(node.callee as TSESTree.Expression);
+  if (isMathRandomMember(callee)) {
+    return true;
+  }
+  if (callee.type !== AST_NODE_TYPES.Identifier) {
+    return false;
+  }
+  const variable = ASTUtils.findVariable(sourceCode.getScope(callee), callee);
+  const def = variable?.defs[0];
+  if (variable == null || variable.defs.length !== 1 || def?.type !== 'Variable' || def.parent.kind !== 'const' || def.node.init === null) {
+    return false;
+  }
+  const { id, init } = def.node;
+  if (id.type === AST_NODE_TYPES.Identifier) {
+    return isMathRandomMember(init);
+  }
+  if (id.type !== AST_NODE_TYPES.ObjectPattern || !isMath(init)) {
+    return false;
+  }
+  return id.properties.some(
+    (property) =>
+      property.type === AST_NODE_TYPES.Property &&
+      !property.computed &&
+      property.key.type === AST_NODE_TYPES.Identifier &&
+      property.key.name === 'random' &&
+      property.value.type === AST_NODE_TYPES.Identifier &&
+      property.value.name === callee.name,
+  );
 }
 
 function isFunction(
@@ -221,7 +274,7 @@ export const noInsecureRandomInSecurityContextRule = createRule<RuleOptions, Mes
 
     return {
       CallExpression(node: TSESTree.CallExpression): void {
-        if (!isMathRandom(node)) {
+        if (!isMathRandom(node, context.sourceCode)) {
           return;
         }
         const where = securityContext(node);

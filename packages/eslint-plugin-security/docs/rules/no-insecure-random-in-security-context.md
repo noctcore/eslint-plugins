@@ -29,7 +29,9 @@ export function createResetToken(): string {
 
 ## What it flags
 
-A `Math.random()` call whose context is named like a secret. The rule reads names word by word,
+A `Math.random()` call whose context is named like a secret. Calls through a `const` alias
+(`const r = Math.random; r()`), destructured from `Math` (`const { random } = Math`) or read off
+the global object (`globalThis.Math.random()`) count too. The rule reads names word by word,
 so `resetToken`, `API_KEY` and `token.service.ts` match `token` and `key`, and a plural matches
 too (`sessionTokens`). It looks, in this order, at:
 
