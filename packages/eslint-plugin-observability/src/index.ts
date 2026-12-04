@@ -20,6 +20,7 @@ plugin.configs.recommended = {
   rules: recommended,
 };
 
+export { makeNameMatcher, nameSegments, type NameMatcherOptions } from './utils';
 export { rules };
 export const configs = plugin.configs;
 export default plugin;
