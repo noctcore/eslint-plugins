@@ -64,6 +64,17 @@ function run(useCounter) { return useCounter(); }`,
     },
     // useStore from a library that is not zustand.
     { code: `import { useStore } from 'react-redux';\nconst s = useStore(store);`, filename: FILE },
+    // A package import other than zustand goes by what the package is, not by the name.
+    {
+      code: `import { useComboboxStore } from '@ariakit/react';\nconst combobox = useComboboxStore();`,
+      filename: FILE,
+    },
+    { code: `import { useFooStore } from 'some-pkg/store';\nconst foo = useFooStore();`, filename: FILE },
+    // The equality-fn vanilla hook with a selector.
+    {
+      code: `import { useStoreWithEqualityFn } from 'zustand/traditional';\nconst n = useStoreWithEqualityFn(api, (s) => s.n, shallow);`,
+      filename: FILE,
+    },
     // The allowlist.
     {
       code: 'const state = useTinyStore();',
@@ -78,6 +89,27 @@ function run(useCounter) { return useCounter(); }`,
     },
   ],
   invalid: [
+    {
+      code: `import { useStoreWithEqualityFn } from 'zustand/traditional';\nconst all = useStoreWithEqualityFn(api);`,
+      filename: FILE,
+      errors: [{ messageId: 'missingVanillaSelector', data: { name: 'useStoreWithEqualityFn' } }],
+    },
+    {
+      code: `import * as t from 'zustand/traditional';\nconst all = t.useStoreWithEqualityFn(api);`,
+      filename: FILE,
+      errors: [{ messageId: 'missingVanillaSelector', data: { name: 't.useStoreWithEqualityFn' } }],
+    },
+    // A relative import and an alias import still go by name; allowHooks is the way out.
+    {
+      code: `import { useAppStore } from '../app/hooks';\nconst s = useAppStore();`,
+      filename: FILE,
+      errors: [{ messageId: 'missingSelector', data: { name: 'useAppStore' } }],
+    },
+    {
+      code: `import { useUIStore } from '@/stores/ui';\nconst s = useUIStore();`,
+      filename: FILE,
+      errors: [{ messageId: 'missingSelector' }],
+    },
     // The vanilla form with no selector.
     {
       code: `import { useStore } from 'zustand';\nconst all = useStore(store);`,

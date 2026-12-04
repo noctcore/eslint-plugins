@@ -26,10 +26,11 @@ type MessageIds = 'missingSelector' | 'missingVanillaSelector' | 'invalidPattern
  * `zustand/traditional`) in the same file, resolved through scope so a shadowing
  * parameter is not the store; and a name matching `storeHookPattern`, for stores
  * imported from another file. The pattern is a name heuristic, so a name the file binds to
- * anything else (a local function, `useStore.withTypes()`) or imports from a known
- * non-zustand state library is skipped. The default pattern needs a word between `use` and
+ * anything else (a local function, `useStore.withTypes()`) or imports from a package
+ * specifier other than zustand (`@ariakit/react`, `react-redux`, `mobx-react`) is skipped;
+ * relative and alias imports (`./stores`, `@/stores`) still match by name. The default pattern needs a word between `use` and
  * `Store`, so a bare `useStore()` is not matched. The vanilla form `useStore(store)` from
- * zustand is reported too. `useStore.getState()` and `.subscribe` are member calls.
+ * zustand is reported too, as is `useStoreWithEqualityFn(api)` from `zustand/traditional`. `useStore.getState()` and `.subscribe` are member calls.
  */
 const DEFAULT_PATTERN = '^use[A-Z]\\w*Store$';
 
@@ -39,18 +40,15 @@ const FACTORIES: Readonly<Record<string, readonly string[]>> = {
   'zustand/traditional': ['createWithEqualityFn'],
 };
 
-const VANILLA_HOOK_MODULES: ReadonlySet<string> = new Set(['zustand', 'zustand/react']);
+/** The hook that takes a vanilla store as its first argument, per module. */
+const VANILLA_HOOKS: Readonly<Record<string, string>> = {
+  zustand: 'useStore',
+  'zustand/react': 'useStore',
+  'zustand/traditional': 'useStoreWithEqualityFn',
+};
 
-/** State libraries whose `use*Store` hooks take no selector by design. */
-const OTHER_STATE_LIBRARIES: readonly RegExp[] = [
-  /^react-redux$/,
-  /^@reduxjs\//,
-  /^mobx/,
-  /^pinia$/,
-  /^vuex$/,
-  /^jotai/,
-  /^valtio/,
-];
+/** A package specifier (`pkg`, `@scope/pkg`, `pkg/sub`), as opposed to a relative path or an alias such as `@/x`. */
+const BARE_SPECIFIER = /^(?:@[a-z0-9][\w.-]*\/[\w.-]+|[a-z0-9][\w.-]*)(?:\/.*)?$/i;
 
 const optionSchema: JSONSchema4 = {
   type: 'object',
@@ -104,7 +102,7 @@ function collectImports(program: TSESTree.Program): ZustandImports {
       } else if (specifier.imported.type === AST_NODE_TYPES.Identifier) {
         if (names.includes(specifier.imported.name)) {
           found.factories.add(specifier.local.name);
-        } else if (specifier.imported.name === 'useStore' && VANILLA_HOOK_MODULES.has(source)) {
+        } else if (specifier.imported.name === VANILLA_HOOKS[source]) {
           found.vanillaHooks.add(specifier.local.name);
         }
       }
@@ -206,7 +204,7 @@ export const zustandRequireSelectorRule = createRule<RuleOptions, MessageIds>({
         if (imports.vanillaHooks.has(callee.name)) {
           return 'vanilla';
         }
-        if (OTHER_STATE_LIBRARIES.some((library) => library.test(module))) {
+        if (BARE_SPECIFIER.test(module)) {
           return 'other';
         }
         return pattern.test(callee.name) ? 'store' : 'other';
@@ -215,16 +213,18 @@ export const zustandRequireSelectorRule = createRule<RuleOptions, MessageIds>({
       return init !== null && isFactoryCall(init, imports) ? 'store' : 'other';
     }
 
+    /** `z.useStore` through a namespace import of a zustand module: the text to show, or null. */
     function vanillaMember(callee: TSESTree.Node): string | null {
       if (
         callee.type === AST_NODE_TYPES.MemberExpression &&
         !callee.computed &&
         callee.object.type === AST_NODE_TYPES.Identifier &&
-        callee.property.type === AST_NODE_TYPES.Identifier &&
-        callee.property.name === 'useStore'
+        callee.property.type === AST_NODE_TYPES.Identifier
       ) {
         const module = imports.namespaces.get(callee.object.name);
-        return module !== undefined && VANILLA_HOOK_MODULES.has(module) ? callee.object.name : null;
+        return module !== undefined && VANILLA_HOOKS[module] === callee.property.name
+          ? `${callee.object.name}.${callee.property.name}`
+          : null;
       }
       return null;
     }
@@ -235,10 +235,10 @@ export const zustandRequireSelectorRule = createRule<RuleOptions, MessageIds>({
       },
       CallExpression(node): void {
         const { callee } = node;
-        const namespace = vanillaMember(callee);
-        if (namespace !== null) {
+        const member = vanillaMember(callee);
+        if (member !== null) {
           if (lacksArgument(node.arguments[1])) {
-            context.report({ node, messageId: 'missingVanillaSelector', data: { name: `${namespace}.useStore` } });
+            context.report({ node, messageId: 'missingVanillaSelector', data: { name: member } });
           }
           return;
         }

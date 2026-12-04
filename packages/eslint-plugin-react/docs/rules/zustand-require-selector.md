@@ -39,8 +39,9 @@ hook when either:
 - it matches `storeHookPattern`, for stores imported from another file. The default is
   `^use[A-Z]\w*Store$`: `useUIStore` and `useUpdateStore` match; a bare `useStore` does not.
 
-The vanilla hook is reported too: `useStore(store)` imported from `zustand` (or `z.useStore` through
-a namespace import) with no selector as its second argument.
+The vanilla hooks are reported too: `useStore(store)` from `zustand` or `zustand/react`, and
+`useStoreWithEqualityFn(api)` from `zustand/traditional` (also through a namespace import), with no
+selector as the second argument.
 
 ```ts bad reports=3
 import { create, useStore } from 'zustand';
@@ -75,9 +76,12 @@ export function Cart() {
 - `useCart.getState()`, `useCart.setState(...)` and `useCart.subscribe(...)`: member calls, not hook
   calls, and the supported way to read a store outside React.
 - A name that matches the pattern but that the file binds to something that is not a zustand
-  factory: a local function, `useStore.withTypes<AppStore>()` (Redux Toolkit's typed hook), a
-  parameter that shadows the store. A name imported from `react-redux`, `@reduxjs/*`, `mobx*`,
-  `pinia`, `vuex`, `jotai*` or `valtio*` is skipped for the same reason.
+  factory: a local function, `useStore.withTypes<AppStore>()` (Redux Toolkit's typed hook, in the
+  file that defines it), a parameter that shadows the store.
+- A name imported from a package specifier other than zustand (`@ariakit/react`, `react-redux`,
+  `mobx-react`): the package decides what the hook is. Relative and alias imports (`./stores`,
+  `@/stores/ui`) still match by name, and so does a base-URL import written like a package
+  (`stores/ui`); a typed hook re-exported from your own `../app/hooks` goes in `allowHooks`.
 - A `create` imported from another module.
 - Hooks listed in `allowHooks`.
 - Matching a store imported from another file is a name heuristic: the rule cannot see what
