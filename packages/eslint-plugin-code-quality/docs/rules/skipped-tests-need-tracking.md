@@ -123,3 +123,10 @@ it('reports an untracked skip', async () => {
 ## When not to use it
 
 If your project already enforces skip-tracking another way, or never skips tests.
+
+## Related
+
+- [`no-todo-comment`](./no-todo-comment.md): in `ban` mode it reports the `TODO(@owner)` marker this
+  rule accepts and its suggestion inserts. A project that enables both uses an issue URL as the
+  marker; in `owner-and-expiry` mode the compact `TODO(@owner,YYYY-MM-DD)` satisfies both. The
+  pairing is described there.
