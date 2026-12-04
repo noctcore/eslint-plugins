@@ -518,10 +518,12 @@ describe('github-actions-expression-syntax', () => {
     expect(violations[0]?.message ?? '').toContain('uses `=`');
   });
 
-  test('spaces 100 comments after flow commas in one pass', () => {
-    const buildWorkflow = (targetBytes: number) => {
+  test('spaces comments after flow commas in one pass', () => {
+    // Comments and filler both grow with the input, so a reparse per comment (quadratic) separates
+    // from a single pass (linear) by a wide margin that machine speed does not move.
+    const buildWorkflow = (comments: number, targetBytes: number) => {
       const lines = ['jobs:', '  b:', '    env:'];
-      for (let index = 0; index < 100; index += 1) lines.push(`      K${String(index)}: [x,#c`, '        y]');
+      for (let index = 0; index < comments; index += 1) lines.push(`      K${String(index)}: [x,#c`, '        y]');
       for (let index = 0, size = lines.join('\n').length; size < targetBytes; index += 1) {
         const line = `      P${String(index)}: ${'v'.repeat(60)}`;
         lines.push(line);
@@ -530,24 +532,31 @@ describe('github-actions-expression-syntax', () => {
       lines.push('    if: ${{ a = b }}', '');
       return lines.join('\n');
     };
-    const small = buildWorkflow(250_000);
-    const large = buildWorkflow(1_000_000);
-    // Warm up JIT before timing both inputs.
-    checkWorkflowExpressionSyntax('w.yml', small);
+    const small = buildWorkflow(13, 125_000);
+    const large = buildWorkflow(100, 1_000_000);
+    const time = (text: string) => {
+      const started = performance.now();
+      checkWorkflowExpressionSyntax('w.yml', text);
+      return performance.now() - started;
+    };
+    // One warmup, then interleaved pairs so load hits both sizes alike; the minimum of each drops noise.
+    time(small);
+    let smallMin = Number.POSITIVE_INFINITY;
+    let largeMin = Number.POSITIVE_INFINITY;
+    for (let pair = 0; pair < 5; pair += 1) {
+      smallMin = Math.min(smallMin, time(small));
+      largeMin = Math.min(largeMin, time(large));
+    }
 
-    const smallStart = performance.now();
-    checkWorkflowExpressionSyntax('w.yml', small);
-    const smallMs = performance.now() - smallStart;
-
-    const largeStart = performance.now();
-    const violations = checkWorkflowExpressionSyntax('w.yml', large);
-    const largeMs = performance.now() - largeStart;
-
-    expect(violations).toHaveLength(1);
-    expect(violations[0]?.message ?? '').toContain('uses `=`');
-    // 4x input should scale near-linearly (~4x), not quadratically (~16x).
-    expect(largeMs).toBeLessThan(Math.max(smallMs * 10, 500));
-  });
+    for (const text of [small, large]) {
+      const violations = checkWorkflowExpressionSyntax('w.yml', text);
+      expect(violations).toHaveLength(1);
+      expect(violations[0]?.message ?? '').toContain('uses `=`');
+    }
+    // 8x the input and 8x the comments: linear is about 8x, quadratic about 64x. The explicit timeout
+    // keeps a loaded machine from tripping bun's 5 s default, which is not what this test measures.
+    expect(largeMin).toBeLessThan(smallMin * 24);
+  }, 30_000);
 
   test('still checks expressions in a workflow whose flow or quoted indentation only yaml rejects', () => {
     const quoted = checkWorkflowExpressionSyntax('w.yml', 'jobs:\n  b:\n    run: "echo\n  ${{ a = b }}"\n');
