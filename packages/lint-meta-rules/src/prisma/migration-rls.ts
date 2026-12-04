@@ -1,4 +1,4 @@
-import { lexSql, lineAt, splitStatements, type LexedSql } from './migration-sql';
+import { lexSql, lineAt, overlapsDoBody, splitStatements, type LexedSql } from './migration-sql';
 
 /*
  * The row-level security statements of migration SQL, and what they leave on
@@ -9,9 +9,11 @@ import { lexSql, lineAt, splitStatements, type LexedSql } from './migration-sql'
  * blanked, so a comment that says "ENABLE ROW LEVEL SECURITY" is not a
  * statement, and names are then read back from the same offsets of the text
  * that keeps them. A statement inside a `DO` body (dollar-quoted or a plain
- * string) is seen, as the body runs with the migration, but its table is not
- * read, so it is reported as unreadable; one inside a function body, or built
- * as a string and run with EXECUTE, is not seen at all.
+ * string) is seen, as the body runs with the migration, but whether it runs
+ * depends on the block's control flow, so it is never applied: every such
+ * statement that touches row-level security, and every DROP TABLE or table
+ * rename, is reported as unreadable. One inside a function body, or built as a
+ * string and run with EXECUTE, is not seen at all.
  *
  * A policy binds rows to the tenant when each expression it has (`USING`,
  * `WITH CHECK`) matches the tenant predicate in code, not inside a string
@@ -46,6 +48,8 @@ export interface RlsStatement {
   /** The name an `ALTER POLICY ... RENAME TO` gives it. */
   readonly renamedTo?: string;
   readonly command?: PolicyCommand;
+  /** Whether a `CREATE POLICY` is `AS RESTRICTIVE` (ANDed with the others, so it can only narrow access). */
+  readonly restrictive?: boolean;
   /** Whether the `USING` expression binds to the tenant; `null` when the statement has none. */
   readonly usingBound?: boolean | null;
   /** Whether the `WITH CHECK` expression binds to the tenant; `null` when the statement has none. */
@@ -75,8 +79,12 @@ const DROP_POLICY = new RegExp(
 );
 const ALTER_POLICY = new RegExp(`^\\s*ALTER${SEP}POLICY${SEP}(${IDENT})${SEP}ON${SEP}(${NAME})`, 'diu');
 const RENAME_TO = new RegExp(`${START}RENAME${SEP}TO${SEP}(${IDENT})`, 'diu');
+const RESTRICTIVE = new RegExp(`${START}AS${SEP}RESTRICTIVE${END}`, 'iu');
 const POLICY_COMMAND = new RegExp(`${START}FOR\\s+(ALL|SELECT|INSERT|UPDATE|DELETE)${END}`, 'iu');
 const DROP_TABLE = new RegExp(`^\\s*DROP${SEP}TABLE${SEP}(?:IF\\s+EXISTS${SEP})?`, 'iu');
+/** The same, anywhere in a statement: inside a DO body one may follow `BEGIN` or `THEN`. */
+const DROP_TABLE_ANYWHERE = new RegExp(`${START}DROP\\s+TABLE${END}`, 'iu');
+const ALTER_TABLE_ANYWHERE = new RegExp(`${START}ALTER\\s+TABLE${END}`, 'iu');
 /** Any statement that touches row-level security at all, for the ones the patterns above cannot read. */
 const ANY_RLS = new RegExp(`${START}(?:ROW\\s+LEVEL\\s+SECURITY|(?:CREATE|DROP|ALTER)\\s+POLICY)${END}`, 'iu');
 
@@ -224,7 +232,11 @@ export function findRlsStatements(lexed: LexedSql, tenantPredicate: RegExp): Rls
       span === undefined ? null : bareName(display.slice(span[0], span[1]));
     const before = found.length;
 
-    const alterTable = ALTER_TABLE.exec(code);
+    // Inside a DO body the statement may or may not run: never applied, always
+    // reported (by the fallback below, with no table).
+    const inDo = overlapsDoBody(lexed, start, start + code.length);
+
+    const alterTable = inDo ? null : ALTER_TABLE.exec(code);
     if (alterTable !== null) {
       const table = nameAt(alterTable.indices?.[1]);
       for (const part of topLevelParts(code.slice(alterTable[0].length))) {
@@ -243,7 +255,7 @@ export function findRlsStatements(lexed: LexedSql, tenantPredicate: RegExp): Rls
       )
         .map(([change, pattern]) => ({ change, match: pattern.exec(code) }))
         .find((candidate) => candidate.match !== null) ?? null;
-    if (policy?.match != null) {
+    if (!inDo && policy?.match != null) {
       const renamed = policy.change === 'ALTER POLICY' ? RENAME_TO.exec(code) : null;
       const renamedTo = nameAt(renamed?.indices?.[1]);
       const command = POLICY_COMMAND.exec(code)?.[1]?.toUpperCase() as PolicyCommand | undefined;
@@ -257,6 +269,7 @@ export function findRlsStatements(lexed: LexedSql, tenantPredicate: RegExp): Rls
         policy: nameAt(policy.match.indices?.[1]) ?? '',
         ...(renamedTo === null ? {} : { renamedTo }),
         command: command ?? 'ALL',
+        restrictive: policy.change === 'CREATE POLICY' && RESTRICTIVE.test(code),
         usingBound,
         checkBound,
         readsTenant: bindsTenant(usingBound, checkBound),
@@ -278,6 +291,8 @@ export function findRlsStatements(lexed: LexedSql, tenantPredicate: RegExp): Rls
 /** One policy as the migrations leave it. */
 export interface FoldedPolicy {
   readonly command: PolicyCommand;
+  /** `AS RESTRICTIVE`: it can only narrow what the permissive policies allow. */
+  readonly restrictive: boolean;
   /** Whether every expression the policy has binds rows to the tenant (see the file comment). */
   readonly readsTenant: boolean;
   /** Whether its `USING` expression binds to the tenant; `null` when it has none. */
@@ -332,6 +347,7 @@ function applyRls(state: MutableTable, statement: RlsStatement): void {
       const checkBound = statement.checkBound ?? null;
       state.policies.set(policy, {
         command: statement.command ?? 'ALL',
+        restrictive: statement.restrictive === true,
         readsTenant: bindsTenant(usingBound, checkBound),
         usingBound,
         checkBound,
@@ -355,6 +371,7 @@ function applyRls(state: MutableTable, statement: RlsStatement): void {
       const checkBound = statement.checkBound ?? existing.checkBound;
       state.policies.set(policy, {
         command: existing.command,
+        restrictive: existing.restrictive,
         readsTenant: bindsTenant(usingBound, checkBound),
         usingBound,
         checkBound,
@@ -400,7 +417,16 @@ export function foldRls(migrations: readonly RlsMigration[], tenantPredicate: Re
       }
     }
     // In file order: what a statement does to the table itself, then to its policies.
-    for (const [index, { code, display }] of splitStatements(lexed).entries()) {
+    for (const [index, { code, display, start }] of splitStatements(lexed).entries()) {
+      if (overlapsDoBody(lexed, start, start + code.length)) {
+        if (DROP_TABLE_ANYWHERE.test(code) || (ALTER_TABLE_ANYWHERE.test(code) && RENAME_TO.test(code))) {
+          unreadable.push({
+            migration: name,
+            why: `line ${String(lineAt(lexed.code, start + code.length - code.trimStart().length))} drops or renames a table inside a DO body, where whether it runs depends on the block`,
+          });
+        }
+        continue;
+      }
       if (DROP_TABLE.test(code)) {
         const names = display.replace(DROP_TABLE, (matched) => ' '.repeat(matched.length));
         for (const part of topLevelParts(names)) {

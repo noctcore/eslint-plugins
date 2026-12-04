@@ -129,7 +129,7 @@ describe('foldRls', () => {
     expect(stateOf({ '1_policies': POLICY('Invoice') }, 'Invoice')).toEqual({
       enabled: true,
       forced: true,
-      policies: { Invoice_tenant_isolation: { command: 'ALL', readsTenant: true, usingBound: true, checkBound: true } },
+      policies: { Invoice_tenant_isolation: { command: 'ALL', restrictive: false, readsTenant: true, usingBound: true, checkBound: true } },
       unreadable: [],
     });
   });
@@ -164,7 +164,7 @@ describe('foldRls', () => {
       },
       'Invoice',
     );
-    expect(renamed.policies).toEqual({ Invoice_scope: { command: 'ALL', readsTenant: true, usingBound: true, checkBound: true } });
+    expect(renamed.policies).toEqual({ Invoice_scope: { command: 'ALL', restrictive: false, readsTenant: true, usingBound: true, checkBound: true } });
 
     const rewritten = stateOf(
       {
@@ -175,7 +175,7 @@ describe('foldRls', () => {
     );
     // The USING is rewritten open; the WITH CHECK it does not name stays bound.
     expect(rewritten.policies).toEqual({
-      Invoice_tenant_isolation: { command: 'ALL', readsTenant: false, usingBound: false, checkBound: true },
+      Invoice_tenant_isolation: { command: 'ALL', restrictive: false, readsTenant: false, usingBound: false, checkBound: true },
     });
   });
 
@@ -276,3 +276,59 @@ describe('which expression binds the tenant', () => {
     expect(policy('FOR SELECT')).toEqual({ usingBound: null, checkBound: null, readsTenant: false });
   });
 });
+
+describe('statements inside a DO body are never applied', () => {
+  const COVERED = `ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Invoice" FORCE ROW LEVEL SECURITY;
+CREATE POLICY t ON "Invoice" USING ("tenantId" = current_setting('app.t'));`;
+  const PREDICATE = /current_setting\s*\(/u;
+  const fold = (...sql: string[]) => foldRls(sql.map((text, index) => ({ name: String(index), sql: text })), PREDICATE);
+
+  test.each([
+    ['\\n', String.raw`\n`],
+    ['\\012', String.raw`\012`],
+    ['\\x0a', String.raw`\x0a`],
+    ['\\r', String.raw`\r`],
+  ])('an escaped line break (%s) ends a comment inside an E string body', (_, lineBreak) => {
+    const later = `DO E'BEGIN${lineBreak}  -- turn it off for the backfill${lineBreak}  ALTER TABLE "Invoice" DISABLE ROW LEVEL SECURITY;${lineBreak}END';`;
+    const folded = fold(COVERED, later);
+    expect(folded.unreadable.map((entry) => entry.why)).toEqual([expect.stringMatching(/^line 1 .*DISABLE ROW LEVEL SECURITY/u)]);
+  });
+
+  const CONDITIONAL = (open: string, close: string, quote: (text: string) => string) =>
+    `DO ${open}BEGIN IF current_setting(${quote('app.env')}, true) = ${quote('never')} THEN RAISE NOTICE ${quote('x')}; ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY; ALTER TABLE "Invoice" FORCE ROW LEVEL SECURITY; CREATE POLICY t ON "Invoice" USING ("tenantId" = current_setting(${quote('app.t')})); END IF; END ${close};`;
+
+  test.each([
+    ['$$', CONDITIONAL('$$ ', '$$', (text) => `'${text}'`)],
+    ["'...'", CONDITIONAL("'", "'", (text) => `''${text}''`)],
+    ["E'...'", CONDITIONAL("E'", "'", (text) => `\\'${text}\\'`)],
+  ])('a conditional %s body leaves the table bare and reports every RLS statement in it', (_, sql) => {
+    const folded = fold(sql);
+    expect(folded.tables.get('Invoice')).toBeUndefined();
+    expect(folded.unreadable.map((entry) => entry.why)).toEqual([
+      expect.stringMatching(/ENABLE ROW LEVEL SECURITY/u),
+      expect.stringMatching(/FORCE ROW LEVEL SECURITY/u),
+      expect.stringMatching(/CREATE POLICY/u),
+    ]);
+  });
+
+  test('a DROP TABLE or rename inside a DO body is reported, and leaves the state alone', () => {
+    const folded = fold(COVERED, `DO $$ BEGIN DROP TABLE "Invoice"; ALTER TABLE "Invoice" RENAME TO "Bill"; END $$;`);
+    expect(folded.tables.get('Invoice')?.enabled).toBe(true);
+    expect(folded.unreadable.map((entry) => entry.why)).toEqual([
+      expect.stringMatching(/drops or renames a table inside a DO body/u),
+      expect.stringMatching(/drops or renames a table inside a DO body/u),
+    ]);
+  });
+});
+
+describe('restrictive policies', () => {
+  test('a CREATE POLICY ... AS RESTRICTIVE is folded as restrictive', () => {
+    const folded = foldRls(
+      [{ name: '1', sql: `CREATE POLICY live ON "Invoice" AS RESTRICTIVE USING (deleted_at IS NULL);` }],
+      READS_TENANT,
+    );
+    expect(folded.tables.get('Invoice')?.policies.get('live')).toMatchObject({ restrictive: true, readsTenant: false });
+  });
+});
+

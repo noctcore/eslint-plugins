@@ -265,4 +265,19 @@ CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" FOR ALL
       expect.stringMatching(/Policy `Invoice_tenant_isolation` on `Invoice` does not match the tenant predicate/u),
     ]);
   });
+
+  test('a restrictive policy is never open, and never the covering read policy', () => {
+    const narrowing = `${POLICY('Invoice')}
+CREATE POLICY "Invoice_live" ON "Invoice" AS RESTRICTIVE USING (deleted_at IS NULL);`;
+    expect(run([model('Invoice')], { '1': narrowing })).toEqual([]);
+
+    const restrictiveOnly = `ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Invoice" FORCE ROW LEVEL SECURITY;
+CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" AS RESTRICTIVE FOR ALL
+    USING ("tenantId" = "app_current_tenant_id"());`;
+    expect(run([model('Invoice')], { '1': restrictiveOnly })).toEqual([
+      expect.stringMatching(/`Invoice` is not covered.*a policy for reads that matches the tenant predicate/u),
+    ]);
+  });
 });
+

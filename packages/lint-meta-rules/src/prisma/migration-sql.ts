@@ -11,8 +11,11 @@
  * The body of a `DO` block runs as the migration runs, so it is read as code,
  * whichever way it is quoted: `DO $$...$$`, `DO $tag$...$tag$`, `DO '...'` or
  * `DO E'...'` (each also after `LANGUAGE <name>`). A quoted body is unescaped
- * first (`''`, and the backslash escapes of an `E` string), and the literals and
- * comments inside it are then handled as anywhere else. Every other string and
+ * first (`''`, and the backslash escapes of an `E` string, where an escaped line
+ * feed or carriage return is lexed as the line break Postgres runs it as), and
+ * the literals and comments inside it are then handled as anywhere else. The
+ * body's span is recorded (`do-body`), so a reader can tell a statement that
+ * runs only if the block's control flow reaches it. Every other string and
  * dollar-quoted string (a `COMMENT ... IS $$...$$`, a function body) is a
  * literal and is blanked, so an apostrophe or a `--` inside it cannot throw the
  * rest of the file off. Two blind spots follow: SQL inside a function body, and
@@ -74,9 +77,14 @@ const BEFORE_DO_BODY =
 
 /** What a backslash escape of an `E'...'` string stands for, from the character after the backslash. */
 const ESCAPE = /\\(?:[0-7]{1,3}|x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[\s\S])/uy;
-const SIMPLE_ESCAPES: Readonly<Record<string, string>> = { b: ' ', f: ' ', n: ' ', r: ' ', t: ' ' };
+const SIMPLE_ESCAPES: Readonly<Record<string, string>> = { b: ' ', f: ' ', n: '\n', r: '\r', t: ' ' };
 
-/** The character one backslash escape stands for, kept to one UTF-16 unit; a control character reads as a space. */
+/**
+ * The character one backslash escape stands for, kept to one UTF-16 unit. A
+ * line feed or carriage return stays one (Postgres runs it as a line break, so
+ * a `--` comment before it ends there); any other control character reads as a
+ * space.
+ */
 function unescapeOne(escape: string): string {
   const body = escape.slice(1);
   let point: number | null = null;
@@ -84,6 +92,7 @@ function unescapeOne(escape: string): string {
   else if (/^x[0-9A-Fa-f]+$/u.test(body)) point = Number.parseInt(body.slice(1), 16);
   else if (/^[uU][0-9A-Fa-f]+$/u.test(body)) point = Number.parseInt(body.slice(1), 16);
   if (point === null) return SIMPLE_ESCAPES[body] ?? body;
+  if (point === 0x0a || point === 0x0d) return String.fromCharCode(point);
   return point < 0x20 || point > 0xffff ? ' ' : String.fromCharCode(point);
 }
 
@@ -175,8 +184,12 @@ export function lexSql(text: string): LexedSql {
     blank(display, from, to);
     for (let offset = 0; offset < body.length; offset += 1) {
       const at = positions[offset] ?? from;
-      code[at] = lexed.code[offset] ?? ' ';
-      display[at] = lexed.display[offset] ?? ' ';
+      // A line break that an escape (`\n`, `\012`) stands for is lexed as one,
+      // but written back as a space: the text has no line break there, and the
+      // line numbers of everything after it must hold.
+      const escapedBreak = (body[offset] === '\n' || body[offset] === '\r') && text[at] !== body[offset];
+      code[at] = escapedBreak ? ' ' : (lexed.code[offset] ?? ' ');
+      display[at] = escapedBreak ? ' ' : (lexed.display[offset] ?? ' ');
     }
     const lineOffset = lineAt(text, from) - 1;
     for (const comment of lexed.lineComments) {
@@ -304,6 +317,14 @@ export function lexSql(text: string): LexedSql {
   }
 
   return { code: code.join(''), display: display.join(''), lineComments, literals, unterminated: null };
+}
+
+/**
+ * Whether `[start, end)` of the text overlaps the body of a `DO` block. A
+ * statement there runs only if the block's control flow reaches it.
+ */
+export function overlapsDoBody(lexed: LexedSql, start: number, end: number): boolean {
+  return lexed.literals.some((literal) => literal.kind === 'do-body' && start < literal.bodyEnd && literal.bodyStart < end);
 }
 
 /** One statement of lexed SQL. */

@@ -25,8 +25,9 @@ So the rule replays the migrations in order and holds every model it is told abo
 states:
 
 - **covered**: its table ends with `ENABLE ROW LEVEL SECURITY`, `FORCE ROW LEVEL SECURITY` and a
-  policy for reads (`FOR ALL` or `FOR SELECT`) whose `USING` expression, and `WITH CHECK` if it has
-  one, binds to the tenant predicate (see below);
+  permissive policy for reads (`FOR ALL` or `FOR SELECT`) whose `USING` expression, and `WITH
+  CHECK` if it has one, binds to the tenant predicate (see below). An `AS RESTRICTIVE` policy never
+  covers: with no permissive policy beside it, Postgres denies every row;
 - **exempt**: listed in `exempt` with the reason it needs none;
 - **pending**: listed in `pending` with the issue that will give it one.
 
@@ -54,7 +55,8 @@ CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" FOR ALL
 2. **A policy that skips the tenant predicate** on any table, unless `openPolicies` lists it.
    Postgres ORs the permissive policies of a command, so one open policy widens every tenant policy
    on the table. A policy is open when any expression it has fails to bind: `USING (true) WITH
-   CHECK (tenant check)` is open, and so is `USING (tenant check OR true)`.
+   CHECK (tenant check)` is open, and so is `USING (tenant check OR true)`. An `AS RESTRICTIVE`
+   policy is never open: Postgres ANDs it with the permissive ones, so it can only narrow access.
 3. **An `openPolicies` entry for a command other than INSERT**, or one naming a policy no migration
    leaves.
 4. **A map entry that describes the wrong world**: a model in `exempt` or `pending` whose table the
@@ -64,9 +66,15 @@ CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" FOR ALL
 
 It **fails closed**: an unreadable schema, a migration file the glob finds but that cannot be read, a
 migration with a string, quoted identifier, comment or dollar quote that never closes, a statement
-that touches row-level security in a form the rule cannot read (one inside a `DO` body, whether the
-body is written `$$...$$`, `'...'` or `E'...'`), or a `tenantPredicate` that does not compile is a
-violation, never a pass.
+that touches row-level security in a form the rule cannot read, or a `tenantPredicate` that does
+not compile is a violation, never a pass.
+
+Statements inside a `DO` body (written `$$...$$`, `'...'` or `E'...'`) are read, but never applied:
+whether one runs depends on the block's `IF`s and loops. Every statement there that touches
+row-level security, and every `DROP TABLE` or table rename there, is reported as unreadable. Write
+row-level security as plain statements, or exempt the table with the reason. An `E'...'` body is
+unescaped as Postgres does it, so an escaped line break (`\n`, `\012`, `\x0a`, `\r`) ends a `--`
+comment there.
 
 ### What "binds to the tenant" proves
 

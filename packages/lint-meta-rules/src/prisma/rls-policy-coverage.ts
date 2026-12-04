@@ -115,7 +115,10 @@ function compile(source: string): RegExp | null {
  * every policy that skips the tenant predicate must be a listed INSERT policy.
  *
  * A policy binds when each expression it has (USING, WITH CHECK) calls the
- * predicate in code, outside string literals, on every top-level OR branch.
+ * predicate in code, outside string literals, on every top-level OR branch. An
+ * AS RESTRICTIVE policy is never open and never the covering read policy.
+ * Statements inside a DO body are never applied: each one touching row-level
+ * security is reported as unreadable.
  * What it cannot see: whether that expression is RIGHT (what the predicate is
  * compared with, a nested OR). Fails closed on an unreadable schema, a migration
  * file it cannot read, and SQL it cannot lex or fold (a DO body, dollar-quoted
@@ -210,6 +213,7 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
         const wanted = options.tenantPolicyName?.replaceAll('{table}', model.table);
         const readPolicy = [...(state?.policies ?? new Map())].some(
           ([name, policy]) =>
+            !policy.restrictive &&
             policy.readsTenant &&
             policy.usingBound === true &&
             (policy.command === 'ALL' || policy.command === 'SELECT') &&
@@ -251,8 +255,9 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
       }
 
       for (const [table, state] of folded.tables) {
-        for (const [policy, { command, readsTenant }] of state.policies) {
-          if (readsTenant) continue;
+        for (const [policy, { command, readsTenant, restrictive }] of state.policies) {
+          // A restrictive policy is ANDed with the permissive ones: it can only narrow access.
+          if (readsTenant || restrictive) continue;
           if (!Object.hasOwn(openPolicies, policy)) {
             report(
               migrationsGlob,
