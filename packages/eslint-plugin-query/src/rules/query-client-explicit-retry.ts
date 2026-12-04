@@ -1,5 +1,5 @@
 import { unwrapTypeWrappers } from '@noctcore/eslint-utils';
-import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { createRule } from '../createRule';
 
@@ -19,7 +19,8 @@ type MessageIds = 'missingRetry';
  * rule does not ask for it. A config the rule cannot read (an identifier, a call, a
  * spread, a computed key) is not claimed, and `undefined` (as the config or as one of the
  * keys) counts as absent. Only a `QueryClient` imported from a TanStack Query package is
- * checked, renamed imports and namespace imports included; a local class of that name is not.
+ * checked, through renamed imports, namespace imports and `require()`, resolved by scope so a
+ * shadowing parameter or local class of that name is not.
  */
 
 function isUndefined(node: TSESTree.Node): boolean {
@@ -27,8 +28,8 @@ function isUndefined(node: TSESTree.Node): boolean {
   return inner.type === AST_NODE_TYPES.Identifier && inner.name === 'undefined';
 }
 
-/** Modules that export TanStack's `QueryClient`, under any of its framework adapters. */
-const QUERY_MODULE = /^(?:@tanstack\/(?:[a-z]+-query|query-core)|react-query)$/;
+/** Modules that export TanStack's `QueryClient`: any `@tanstack/*query*` package, and `react-query`. */
+const QUERY_MODULE = /^(?:@tanstack\/[\w.-]*query[\w.-]*|react-query)$/;
 
 /** The value of a statically named property, `undefined` when absent, `null` when unreadable. */
 function propertyValue(
@@ -104,21 +105,52 @@ export const queryClientExplicitRetryRule = createRule<[], MessageIds>({
   },
   defaultOptions: [],
   create(context) {
+    /** Binding positions of `QueryClient` and of namespaces, as `start:end` of the declaring identifier. */
     const clients = new Set<string>();
     const namespaces = new Set<string>();
 
+    const position = (node: TSESTree.Node): string => `${node.range[0]}:${node.range[1]}`;
+
+    /** True when `identifier` resolves, through scope, to a binding recorded in `bindings`. */
+    function resolvesTo(identifier: TSESTree.Identifier, bindings: ReadonlySet<string>): boolean {
+      for (
+        let scope: TSESLint.Scope.Scope | null = context.sourceCode.getScope(identifier);
+        scope !== null;
+        scope = scope.upper
+      ) {
+        const variable = scope.set.get(identifier.name);
+        if (variable !== undefined) {
+          return variable.identifiers.some((id) => bindings.has(position(id)));
+        }
+      }
+      return false;
+    }
+
     function isQueryClient(callee: TSESTree.Node): boolean {
       if (callee.type === AST_NODE_TYPES.Identifier) {
-        return clients.has(callee.name);
+        return resolvesTo(callee, clients);
       }
       return (
         callee.type === AST_NODE_TYPES.MemberExpression &&
         !callee.computed &&
         callee.object.type === AST_NODE_TYPES.Identifier &&
-        namespaces.has(callee.object.name) &&
         callee.property.type === AST_NODE_TYPES.Identifier &&
-        callee.property.name === 'QueryClient'
+        callee.property.name === 'QueryClient' &&
+        resolvesTo(callee.object, namespaces)
       );
+    }
+
+    /** The module a `require('...')` call names, or null. */
+    function requiredModule(init: TSESTree.Node | null): string | null {
+      const call = init === null ? null : unwrapTypeWrappers(init);
+      const [argument] = call?.type === AST_NODE_TYPES.CallExpression ? call.arguments : [];
+      return call?.type === AST_NODE_TYPES.CallExpression &&
+        call.callee.type === AST_NODE_TYPES.Identifier &&
+        call.callee.name === 'require' &&
+        argument?.type === AST_NODE_TYPES.Literal &&
+        typeof argument.value === 'string'
+        ? argument.value
+        : null;
     }
 
     return {
@@ -128,13 +160,34 @@ export const queryClientExplicitRetryRule = createRule<[], MessageIds>({
         }
         for (const specifier of node.specifiers) {
           if (specifier.type === AST_NODE_TYPES.ImportNamespaceSpecifier) {
-            namespaces.add(specifier.local.name);
+            namespaces.add(position(specifier.local));
           } else if (
             specifier.type === AST_NODE_TYPES.ImportSpecifier &&
             specifier.imported.type === AST_NODE_TYPES.Identifier &&
             specifier.imported.name === 'QueryClient'
           ) {
-            clients.add(specifier.local.name);
+            clients.add(position(specifier.local));
+          }
+        }
+      },
+      VariableDeclarator(node): void {
+        const module = requiredModule(node.init);
+        if (module === null || !QUERY_MODULE.test(module)) {
+          return;
+        }
+        if (node.id.type === AST_NODE_TYPES.Identifier) {
+          namespaces.add(position(node.id));
+        } else if (node.id.type === AST_NODE_TYPES.ObjectPattern) {
+          for (const property of node.id.properties) {
+            if (
+              property.type === AST_NODE_TYPES.Property &&
+              !property.computed &&
+              property.key.type === AST_NODE_TYPES.Identifier &&
+              property.key.name === 'QueryClient' &&
+              property.value.type === AST_NODE_TYPES.Identifier
+            ) {
+              clients.add(position(property.value));
+            }
           }
         }
       },

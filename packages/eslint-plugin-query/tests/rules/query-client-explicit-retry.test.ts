@@ -63,8 +63,48 @@ ruleTester.run('query-client-explicit-retry', queryClientExplicitRetryRule, {
     { code: 'class QueryClient {}\nconst c = new QueryClient();', filename: FILE },
     { code: "import { QueryClient } from './my-client';\nconst c = new QueryClient();", filename: FILE },
     { code: 'const c = new QueryClient();', filename: FILE },
+    // A shadowing parameter or local is not the imported class.
+    {
+      code: IMPORT + 'function f(QueryClient) { return new QueryClient(); }',
+      filename: FILE,
+    },
+    {
+      code: IMPORT + 'function f() { class QueryClient {} return new QueryClient(); }',
+      filename: FILE,
+    },
+    // require() of another module.
+    {
+      code: "const { QueryClient } = require('./my-client');\nconst c = new QueryClient();",
+      filename: FILE,
+    },
+    // require() with a retry set.
+    {
+      code: "const { QueryClient } = require('@tanstack/react-query');\nconst c = new QueryClient({ defaultOptions: { queries: { retry: 0 } } });",
+      filename: FILE,
+    },
   ],
   invalid: [
+    {
+      code: "import { QueryClient } from '@tanstack/angular-query-experimental';\nconst c = new QueryClient();",
+      filename: FILE,
+      errors: [{ messageId: 'missingRetry' }],
+    },
+    {
+      code: "const { QueryClient } = require('@tanstack/react-query');\nconst c = new QueryClient();",
+      filename: FILE,
+      errors: [{ messageId: 'missingRetry' }],
+    },
+    {
+      code: "const rq = require('@tanstack/query-core');\nconst c = new rq.QueryClient();",
+      filename: FILE,
+      errors: [{ messageId: 'missingRetry' }],
+    },
+    // The import still counts inside a function that does not shadow it.
+    {
+      code: IMPORT + 'function make() { return new QueryClient(); }',
+      filename: FILE,
+      errors: [{ messageId: 'missingRetry' }],
+    },
     // Renamed import, core package, vue flavour.
     {
       code: "import { QueryClient as QC } from '@tanstack/query-core';\nconst c = new QC();",

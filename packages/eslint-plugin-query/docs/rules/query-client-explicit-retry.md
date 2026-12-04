@@ -35,12 +35,14 @@ Left out of `recommended`. The default of 3 is a reasonable choice for many apps
 
 ## What it flags
 
-`new QueryClient(...)` (or `ns.QueryClient`) imported from `@tanstack/query-core`, a
-`@tanstack/*-query` package or `react-query` (renamed imports such as `QueryClient as QC` and
-namespace imports are followed), whose config is readable and lacks `defaultOptions.queries.retry`:
-no argument at all, `undefined`, an object literal with no `defaultOptions`, one with no `queries`,
-or a `queries` object without a `retry` key. A key whose value is `undefined` counts as absent. The
-report sits on the `new` expression.
+`new QueryClient(...)` (or `ns.QueryClient`) imported from any `@tanstack/*query*` package
+(`@tanstack/react-query`, `@tanstack/query-core`, `@tanstack/angular-query-experimental`) or from
+`react-query`, whose config is readable and lacks `defaultOptions.queries.retry`. Renamed imports
+(`QueryClient as QC`), namespace imports, and `const { QueryClient } = require('...')` are followed,
+and the name is resolved by scope. The config counts as missing when there is no argument or it is
+`undefined`, an object literal has no `defaultOptions`, one has no `queries`, or a `queries` object
+has no `retry` key. A key whose value is `undefined` counts as absent. The report sits on the `new`
+expression.
 
 ```ts bad reports=3
 import { QueryClient } from '@tanstack/react-query';
@@ -66,7 +68,7 @@ const c = new QueryClient({ defaultOptions: { queries: { retry: 2 }, mutations: 
   key. It does not claim what it cannot see.
 - `mutations.retry`. It defaults to 0, so leaving it out is already the safe choice and the rule
   does not ask for it. Setting only `mutations.retry` does not satisfy the rule.
-- A `QueryClient` that is a local class or comes from another module: only the TanStack packages
+- A `QueryClient` that is a local class, a shadowing parameter or comes from another module: only the TanStack packages
   count.
 - Other constructors such as `new QueryCache()`.
 - A per-query `retry` on `useQuery`: the rule is about the client's default.
