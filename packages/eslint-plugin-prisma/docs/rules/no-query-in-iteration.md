@@ -32,7 +32,25 @@ around it is a per-element loop:
 - a callback of an array iterator: `map`, `flatMap`, `forEach`, `filter`, `reduce`, `reduceRight`,
   `some`, `every`, `find`, `findIndex`, `findLast`, `findLastIndex`, and `Array.from(xs, callback)`;
 - the body of a `for...of` (including `for await...of`) or a `for...in`;
-- the body of an index loop whose test reads a `.length` (`for (let i = 0; i < xs.length; i++)`).
+- the body of an index loop: `for (let i = 0; i < xs.length; i++)`, a test of `<` or `<=` against a
+  `.length`, on a variable the loop's init declares.
+
+A `$transaction` callback and a promise continuation (`.then`, `.catch`, `.finally`) are looked
+through, so a transaction opened once per element with the read inside its callback is reported the
+same way, and so is a read inside `.then` in a `map` callback.
+
+```ts bad
+for (const id of ids) {
+  await prisma.$transaction(async (tx) => {
+    const user = await tx.user.findUnique({ where: { id } });
+    await tx.user.update({ where: { id }, data: { visits: user.visits + 1 } });
+  });
+}
+```
+
+```ts good
+await prisma.user.updateMany({ where: { id: { in: ids } }, data: { visits: { increment: 1 } } });
+```
 
 ```ts bad reports=2
 for (const order of orders) {
@@ -56,14 +74,15 @@ when either side does.
 ## What it does not flag
 
 **Keyset sweeps and capped batch loops.** When the innermost loop around the read is a `while`, a
-`do...while` or any `for (;;)` that does not count up to a `.length`, it reads one bounded page per
+`do...while` or a `for` loop that is not an index loop (`for (;;)`, or
+`for (let batch = [1]; batch.length > 0; )`, which tests its own batch), it reads one bounded page per
 turn, which is the remedy for an unbounded read, not a defect. The innermost loop decides, so a
-sweep nested inside a `for...of` over a few retention passes stays silent, and a `map` inside a
+sweep nested inside a `for...of` over a few cleanup passes stays silent, and a `map` inside a
 sweep is reported.
 
 ```ts good
 for (;;) {
-  const batch = await prisma.auditLog.findMany({ where, take: 500, cursor });
+  const batch = await prisma.eventLog.findMany({ where, take: 500, cursor });
   if (batch.length === 0) break;
   cursor = { id: batch[batch.length - 1].id };
 }
@@ -76,8 +95,12 @@ Also not reported:
 - **A read evaluated once before the loop**, in the iterable of a `for...of` or before `.map`:
   `for (const u of await prisma.user.findMany({ take: 10 }))`.
 - **A function declared in a loop but not passed to an iterator.** The search stops at any function
-  boundary that is not an iterator callback, since such a function may run once or never.
-- **Repository methods.** `this.contractRepository.findById(id)` in a loop may hide a query, but it
+  boundary that is not an iterator callback, a `$transaction` callback or a promise continuation,
+  since such a function may run once or never.
+- **An index loop written another way**: `xs.length > i`, a counter declared before the loop, or a
+  `while` that walks an index. Only the `i < xs.length` shape with `i` declared in the init is read
+  as per-element.
+- **Repository methods.** `this.orderRepository.findById(id)` in a loop may hide a query, but it
   is not visible as a Prisma call, so it is out of scope. Following calls into repositories would
   need type information and a call graph.
 - **A delegate bound to a local first** (`const delegate = tx.invoice; delegate.findMany()`), which

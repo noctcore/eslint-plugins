@@ -10,6 +10,7 @@ import {
   receiverPatternSchema,
   resolveReceiverOptions,
 } from '../utils/prisma-receiver';
+import { isTransactionCallback } from '../utils/prisma-transaction';
 import { staticPropertyName } from '../utils/prisma-where';
 
 const RULE_NAME = 'no-query-in-iteration';
@@ -34,8 +35,12 @@ type MessageIds = 'queryInIteration';
  *     `filter`, `reduce`, and the rest of `ITERATOR_METHODS`), which covers
  *     `Promise.all(xs.map(async ...))`, and `Array.from(xs, cb)`;
  *   - the body of a `for...of` (including `for await`) or `for...in`;
- *   - the body of an index loop whose test reads a `.length`
- *     (`for (let i = 0; i < xs.length; i++)`).
+ *   - the body of an index loop (`for (let i = 0; i < xs.length; i++)`: the
+ *     test is `<` or `<=` against a `.length`, on a variable the init declares).
+ *
+ * A `$transaction` callback and a promise continuation (`.then`, `.catch`,
+ * `.finally`) are looked through, so a transaction opened per element, with
+ * the read inside its callback, is reported like the read itself.
  *
  * Batch loops are left alone: when the innermost loop around the read is a
  * `while`, a `do...while` or any other `for (;;)`, it is a keyset sweep or a
@@ -106,13 +111,56 @@ function iteratorCallbackLabel(fn: FunctionNode): string | null {
   return null;
 }
 
-/** True when a `for (;;)` test compares against a `.length`, the shape of an index loop. */
-function testReadsLength(test: TSESTree.Expression | null): boolean {
-  if (test?.type !== AST_NODE_TYPES.BinaryExpression) {
+/** The names a `for` loop's init declares (`let i = 0` gives `i`). */
+function initNames(init: TSESTree.ForStatement['init']): Set<string> {
+  const names = new Set<string>();
+  if (init?.type === AST_NODE_TYPES.VariableDeclaration) {
+    for (const declarator of init.declarations) {
+      if (declarator.id.type === AST_NODE_TYPES.Identifier) {
+        names.add(declarator.id.name);
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * True for the shape of an index loop: `i < xs.length` or `i <= xs.length`,
+ * where `i` is declared in the loop's init. A sweep that tests its own batch
+ * (`for (let batch = [1]; batch.length > 0; )`) is not one.
+ */
+function isIndexLoop(loop: TSESTree.ForStatement): boolean {
+  const test = loop.test;
+  if (test?.type !== AST_NODE_TYPES.BinaryExpression || (test.operator !== '<' && test.operator !== '<=')) {
     return false;
   }
-  return [test.left, test.right].some(
-    (side) => side.type === AST_NODE_TYPES.MemberExpression && staticPropertyName(side) === 'length',
+  return (
+    test.left.type === AST_NODE_TYPES.Identifier &&
+    initNames(loop.init).has(test.left.name) &&
+    test.right.type === AST_NODE_TYPES.MemberExpression &&
+    staticPropertyName(test.right) === 'length'
+  );
+}
+
+/** Promise continuations, whose callback runs once per call like the code around it. */
+const CONTINUATION_METHODS: ReadonlySet<string> = new Set(['then', 'catch', 'finally']);
+
+/**
+ * True when the function runs once for each time the code around it runs, so
+ * the search for a loop continues past it: a `$transaction` callback (a
+ * transaction per element is still a read per element) and a promise
+ * continuation (`load(x).then((r) => ...)`).
+ */
+function runsWithEnclosingCode(fn: FunctionNode): boolean {
+  if (isTransactionCallback(fn)) {
+    return true;
+  }
+  const call = fn.parent;
+  return (
+    call.type === AST_NODE_TYPES.CallExpression &&
+    call.callee.type === AST_NODE_TYPES.MemberExpression &&
+    call.arguments.includes(fn) &&
+    CONTINUATION_METHODS.has(staticPropertyName(call.callee) ?? '')
   );
 }
 
@@ -136,7 +184,7 @@ function perElementLoop(node: TSESTree.Node): string | null {
         break;
       case AST_NODE_TYPES.ForStatement:
         if (child === current.body) {
-          return testReadsLength(current.test) ? 'for over .length' : null;
+          return isIndexLoop(current) ? 'for over .length' : null;
         }
         break;
       case AST_NODE_TYPES.WhileStatement:
@@ -147,6 +195,9 @@ function perElementLoop(node: TSESTree.Node): string | null {
         break;
       case AST_NODE_TYPES.ArrowFunctionExpression:
       case AST_NODE_TYPES.FunctionExpression:
+        if (runsWithEnclosingCode(current)) {
+          break;
+        }
         return iteratorCallbackLabel(current);
       case AST_NODE_TYPES.FunctionDeclaration:
         return null;
