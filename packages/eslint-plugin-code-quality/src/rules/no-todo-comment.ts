@@ -47,7 +47,7 @@ const optionSchema: JSONSchema4 = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    mode: { enum: ['ban', 'owner-and-expiry'] },
+    mode: { type: 'string', enum:['ban', 'owner-and-expiry'] },
     now: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}' },
   },
 };
