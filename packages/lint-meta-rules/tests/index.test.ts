@@ -19,6 +19,7 @@ describe('package export surface', () => {
         'node-version-parity',
         'banned-dependencies',
         'canonical-helpers-single-home',
+        'compose-service-hardening',
         'dockerfile-base-image-digest-pin',
         'file-size-ratchet',
         'github-actions-concurrency-explicit',
@@ -64,6 +65,7 @@ describe('package export surface', () => {
 
   test('OPT_IN_RULE_IDS lists exactly the opt-in catalog rules', () => {
     expect([...OPT_IN_RULE_IDS]).toEqual([
+      'compose-service-hardening',
       'github-actions-package-cache',
       'rust-command-placement',
       'rust-layer-rank',
@@ -83,6 +85,7 @@ describe('package export surface', () => {
     expect(ids).not.toContain('github-actions-package-cache');
     expect(ids).not.toContain('shared-tool-version-parity');
     expect(ids).not.toContain('rust-module-shape');
+    expect(ids).not.toContain('compose-service-hardening');
   });
 
   test('createAllRules({ optIn }) adds a named opt-in rule', () => {
@@ -116,6 +119,7 @@ describe('package export surface', () => {
       'createNodeVersionParityRule',
       'createBannedDependenciesRule',
       'createCanonicalHelpersSingleHomeRule',
+      'createComposeServiceHardeningRule',
       'createDockerfileBaseImageDigestPinRule',
       'createFileSizeRatchetRule',
       'createGithubActionsConcurrencyExplicitRule',

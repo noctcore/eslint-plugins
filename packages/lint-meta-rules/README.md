@@ -14,7 +14,8 @@ Not a good fit if you are not running the harness.
 
 - **config**: workspace package names and build fields, the workspace dependency graph against
   imports and tsconfig references, ESLint severities, and, opt-in, one version of each shared dev
-  tool across workspace packages.
+  tool across workspace packages and every compose service run with `no-new-privileges` and every
+  capability dropped.
 - **source-text**: layering between packages, a file-size ratchet, agent-doc presence, colocated
   tests, one home per helper, no cloned component folders, UI primitive shape, and, opt-in, Rust
   module size, `mod.rs` manifests, layering between Rust modules or crates, and command placement.
@@ -77,7 +78,7 @@ out `OPT_IN_RULE_IDS` there to get the same set as a bare `createAllRules()`.
 
 ## Rules
 
-The main entry exports 39 factories. `createFileSizeRatchetRule` covers any number of capped areas:
+The main entry exports 40 factories. `createFileSizeRatchetRule` covers any number of capped areas:
 create one instance per area, each with its own `id`.
 
 <!-- begin generated rules -->
@@ -88,6 +89,7 @@ create one instance per area, each with its own `id`.
 | [`agents-doc-presence`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/agents-doc-presence/) | AGENTS.md must exist at the repo root, every surface, and every non-opted-out package. | `createAgentsDocPresenceRule` | `@noctcore/lint-meta-rules` | `source-text` | yes |
 | [`banned-dependencies`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/banned-dependencies/) | Workspace manifests must not declare a banned dependency. | `createBannedDependenciesRule` | `@noctcore/lint-meta-rules` | `supply-chain` | yes |
 | [`canonical-helpers-single-home`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/canonical-helpers-single-home/) | Pure helpers must live in one canonical home (flag the same exported symbol appearing in multiple homes). | `createCanonicalHelpersSingleHomeRule` | `@noctcore/lint-meta-rules` | `source-text` | yes |
+| [`compose-service-hardening`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/compose-service-hardening/) | Every service in the configured compose files sets security_opt no-new-privileges and cap_drop [ALL] (an explicit cap_add list is allowed); a read-only root, no privileged mode and no shared host namespace are optional checks. | `createComposeServiceHardeningRule` | `@noctcore/lint-meta-rules` | `config` | yes |
 | [`dockerfile-base-image-digest-pin`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/dockerfile-base-image-digest-pin/) | Dockerfile FROM base images must be pinned by `@sha256:` digest (scratch and earlier build stages exempt). | `createDockerfileBaseImageDigestPinRule` | `@noctcore/lint-meta-rules` | `ci` | yes |
 | [`eslint-override-paths-exist`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/eslint-override-paths-exist/) | Paths written in an ESLint flat config `files` or `ignores` entry (and the directory a `files` glob starts in) must exist, so a moved folder cannot leave an override that applies to nothing. | `createEslintOverridePathsExistRule` | `@noctcore/lint-meta-rules` | `config` | yes |
 | [`file-size-ratchet`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/file-size-ratchet/) | Source files stay at or under 400 raw lines. Today's offenders are grandfathered by .noctcore/lint-meta/baselines/file-size-ratchet.json; a new/grown offender fails, and a stale/shrunk baseline entry demands tightening. | `createFileSizeRatchetRule` | `@noctcore/lint-meta-rules` | `source-text` | yes |
