@@ -69,8 +69,10 @@ The report is on that part. The bodies it reads:
   content type is set and the body starts with author text that is not `<` on every branch of a
   `?:`, `||` or `??`: Koa sends that as text;
 - `new Response(x, init)` and `new NextResponse(x, init)` (from `next/server`) whose `init` sets an
-  HTML content type, as in a Next route handler: a literal, or a `const` headers object or
-  `Headers` instance (with its `.set` / `.append` calls);
+  HTML content type, as in a Next route handler: a literal, a `const` headers object or
+  `Headers` instance (with its `.set` / `.append` calls), or an `init` / `headers` name shadowed by
+  a `with` statement. Calls with no `init` (which default to `text/plain`) or an unknown `init`
+  parameter are left alone so non-HTML helpers do not false-positive;
 - the return value of a Nest route handler (`@Get`, `@Post`, ... from `@nestjs/common`, also
   `@common.Get()` on a namespace import): the Express platform sends a returned string as `text/html`. A `@Header('Content-Type', ...)` with a
   type that is not HTML, `@Render`, `@Redirect`, `@Sse` or a `@Res()` / `@Next()` parameter

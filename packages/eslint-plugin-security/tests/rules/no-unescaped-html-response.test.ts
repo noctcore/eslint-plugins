@@ -1807,6 +1807,11 @@ ruleTester.run("no-unescaped-html-response: a value read inside a with body", no
   valid: [
     // A const declared inside the body is read as written.
     { code: "function h(req, res) { with (req.query) { const FOOTER = '<footer>v1</footer>'; res.send(`<main>ok</main>${FOOTER}`); } }", ...WITH_SCRIPT },
+    // No init or an unknown init parameter counts as not HTML.
+    { code: "function h(req) { return new Response(`<p>${req.query.q}</p>`); }", ...WITH_SCRIPT },
+    { code: "function h(req, init) { return new Response(`<p>${req.query.q}</p>`, init); }", ...WITH_SCRIPT },
+    // An init declared inside the `with` body is not shadowed.
+    { code: "function h(req) { with (req.query) { const INIT = { headers: { 'content-type': 'text/plain' } }; return new Response(`<p>${req.query.q}</p>`, INIT); } }", ...WITH_SCRIPT },
   ],
   invalid: [
     // A const.
@@ -1819,5 +1824,8 @@ ruleTester.run("no-unescaped-html-response: a value read inside a with body", no
     { code: "function h(req, res) { with (req.query) { res.send(`<a href=\"/x?q=${encodeURIComponent(req.query.q)}\">x</a>`); } }", ...WITH_SCRIPT, errors: html },
     // A decoder is still found.
     { code: "const escapeHtml = require('escape-html'); function h(req, res) { with (req.query) { res.send(`<p>${decodeURIComponent(escapeHtml(req.query.q))}</p>`); } }", ...WITH_SCRIPT, errors: html },
+    // A Response init or headers object read inside `with` may be shadowed to HTML (#431).
+    { code: "function h(req) { const INIT = { headers: { 'content-type': 'text/plain' } }; with (req.query) { return new Response(`<p>${req.query.q}</p>`, INIT); } }", ...WITH_SCRIPT, errors: html },
+    { code: "function h(req) { const H = { 'content-type': 'text/plain' }; with (req.query) { return new Response(`<p>${req.query.q}</p>`, { headers: H }); } }", ...WITH_SCRIPT, errors: html },
   ],
 });
