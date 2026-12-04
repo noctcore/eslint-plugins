@@ -484,12 +484,10 @@ Checks the rule does not read, so the redirect after them is still reported:
 - inside a callback, a check on a `let` that is assigned after its declaration
   (`let u; try { u = new URL(x) } catch { ... }`): bind the checked value to a `const` first.
 - a binding followed into a redirect builder (`const r = response.redirect(); r.toPath(url)`) only
-  when every write is a plain `=` in the same function and the last of those before the read is the
-  builder. A write in a nested function, or a compound write (`+=`), means the binding is not read
-  as a builder, so that `toPath` is not a sink. The last `=` is taken in source order, so a branch
-  or a loop is not handled: `let r; if (c) { r = response.redirect(); } else { r = urls; } r.toPath(url)`
-  and `let r = urls; for (const p of ps) { r.toPath(p); r = response.redirect(); }` stay quiet. The
-  safer reading is to report when any write can be the builder.
+  when every write is a plain `=` in the same function and at least one write that can reach the
+  read (including in a branch or a loop) is the builder. A write in a nested function, or a
+  compound write (`+=`), means the binding is not read as a builder, so that `toPath` is not a
+  sink.
 - an awaited literal (`res.redirect(await '/home')`) is the literal, unless the file can add `then`
   to a prototype: it names `prototype`, `__proto__`, `defineProperty`, `defineProperties`,
   `setPrototypeOf` or `getPrototypeOf`, or reads a member by a name it does not spell. The await is
