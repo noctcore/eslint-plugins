@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { stripYamlComment } from '../../src/rules/shared';
+import { expectLinearScaling } from '../helpers/linearScaling';
 
 describe('stripYamlComment', () => {
   test('strips a comment that starts the line or follows whitespace', () => {
@@ -21,10 +22,8 @@ describe('stripYamlComment', () => {
   });
 
   test('stays linear on a long run of " #"', () => {
-    const line = `x${' #'.repeat(50_000)}`;
-    const start = performance.now();
-
-    expect(stripYamlComment(line)).toBe('x');
-    expect(performance.now() - start).toBeLessThan(200);
+    expectLinearScaling(`x${' #'.repeat(50_000)}`, `x${' #'.repeat(200_000)}`, (line) => {
+      expect(stripYamlComment(line)).toBe('x');
+    });
   });
 });
