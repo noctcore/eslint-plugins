@@ -49,7 +49,9 @@ The content type can be set with:
 A response is a receiver named in `responseObjects` (`res`, `response`, `reply`), or a handler
 parameter in the response position whatever its name, recognised the same way
 `no-unescaped-html-response` does. Calls that return the response are followed:
-`res.status(200).type(mime)` is on `res`.
+`res.status(200).type(mime)` is on `res`, and a `const` alias (`const r = res`) is the same
+response. For Koa, add `ctx` to `responseObjects` and `ctx.set(...)` is checked; `ctx.type = value`
+assignments are not read.
 
 ```ts bad
 import express from 'express';

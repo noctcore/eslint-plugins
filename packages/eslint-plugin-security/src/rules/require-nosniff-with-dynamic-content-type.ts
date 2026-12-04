@@ -48,7 +48,10 @@ type FunctionLike = TSESTree.ArrowFunctionExpression | TSESTree.FunctionExpressi
  * A response is a receiver named in `responseObjects` (`res`, `response`,
  * `reply`), or a handler parameter in the response position, as
  * `no-unescaped-html-response` recognises it. Response-returning calls on the
- * way are peeled: `res.status(200).type(mime)` is on `res`.
+ * way are peeled: `res.status(200).type(mime)` is on `res`, and a `const`
+ * alias (`const r = res`) is the same response. Koa's `ctx.set(...)` counts
+ * once `ctx` is listed in `responseObjects`; `ctx.type = value` assignments are
+ * not read.
  *
  * Left alone: string literals, a `const` that holds one, templates and `+`
  * built only from those, and a conditional between two of them; headers other than `Content-Type`; and
@@ -238,7 +241,16 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
 
     /** The response a receiver is on, by its root's text, or `undefined` when it is not a response. */
     const responseRoot = (receiver: TSESTree.Node): string | undefined => {
-      const root = rootReceiver(receiver);
+      let root = rootReceiver(receiver);
+      // `const r = res`: an alias is the same response.
+      for (let hops = 0; root.type === AST_NODE_TYPES.Identifier && hops < MAX_DEPTH; hops += 1) {
+        const init = constInitOf(root, sourceCode);
+        const target = init === undefined ? undefined : rootReceiver(init);
+        if (target === undefined || (target.type !== AST_NODE_TYPES.Identifier && target.type !== AST_NODE_TYPES.MemberExpression)) {
+          break;
+        }
+        root = target;
+      }
       if (root.type === AST_NODE_TYPES.Identifier) {
         return responseObjects.has(root.name) || handlerRole(root, sourceCode) === 'response' ? root.name : undefined;
       }

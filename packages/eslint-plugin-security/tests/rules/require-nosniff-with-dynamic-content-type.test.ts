@@ -28,6 +28,17 @@ const XCTO = 'X-Content-Type-Options';
 function f(res) { res.setHeader(CT, mime); res.setHeader(XCTO, 'nosniff'); }`,
       filename: TS,
     },
+    // A const alias is the same response.
+    {
+      code: `function f(res, req) { const r = res; r.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Content-Type', req.query.t); }`,
+      filename: TS,
+    },
+    // Koa, once ctx is listed.
+    {
+      code: `function f(ctx) { ctx.set('Content-Type', file.mime); ctx.set('X-Content-Type-Options', 'nosniff'); }`,
+      filename: TS,
+      options: [{ responseObjects: ['res', 'ctx'] }],
+    },
     // Literal types are not dynamic.
     { code: `function f(res) { res.setHeader('Content-Type', 'application/pdf'); }`, filename: TS },
     { code: `function f(res) { res.type('json'); res.contentType(\`text/csv\`); }`, filename: TS },
@@ -100,6 +111,18 @@ function g(res) { res.setHeader('X-Content-Type-Options', 'nosniff'); }`,
     {
       code: `const CT = 'Content-Type';
 function f(res) { res.setHeader(CT, mime); }`,
+      filename: TS,
+      errors: [{ messageId: 'missingNosniff' }],
+    },
+    {
+      code: `function f(ctx) { ctx.set('Content-Type', file.mime); }`,
+      filename: TS,
+      options: [{ responseObjects: ['res', 'ctx'] }],
+      errors: [{ messageId: 'missingNosniff' }],
+    },
+    // An alias of another object is not the response.
+    {
+      code: `function f(res, m: Map<string, string>) { const r = m; r.set('X-Content-Type-Options', 'nosniff'); res.type(mime); }`,
       filename: TS,
       errors: [{ messageId: 'missingNosniff' }],
     },
