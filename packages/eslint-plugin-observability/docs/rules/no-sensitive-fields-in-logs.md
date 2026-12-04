@@ -85,9 +85,10 @@ logger.info('password reset email sent');
   `required` segment (`hasPassword`, `tokenCount`, `passwordLength`, `tokenExpiresAt`,
   `cookieConsent`).
 - A single-letter prefix is not split (`XToken`, `AToken` stay one segment and do not match `token`),
-  and a lone trailing `s` stays with its acronym (`SSNs` is one segment, `ssns`). An acronym that
-  is a metadata word reads as one (`DIDToken` splits to `did`, `token`, and `did` is a flag prefix,
-  so it is exempt, while `IDToken` is reported); rename or list it in `denyNames` if that matters.
+  and a lone trailing `s` stays with its acronym (`SSNs` is one segment, `ssns`).
+- The flag, count and timestamp exemptions read the name split on camelCase and underscores only,
+  never inside an acronym run, so an acronym can not make a name exempt: `DIDAccessToken` and
+  `ISApiKey` are reported even though `did` and `is` are flag words.
 - A plural of a denyName while `matchPlurals` is off (`passwords`, `authTokens`).
 - With `matchPlurals` on, a longer word that is not a plural of the denyName (`secretary`,
   `secretaries`, `passwordless`).
