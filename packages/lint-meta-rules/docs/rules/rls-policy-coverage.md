@@ -138,3 +138,5 @@ rule to replay.
 
 - [`tenant-model-registry-parity`](./tenant-model-registry-parity.md) holds the application-side
   scope registry to the same schema; this rule holds the database side.
+- [`tenant-relation-composite-fk`](./tenant-relation-composite-fk.md) keeps nested reads from
+  crossing tenants through a foreign key.

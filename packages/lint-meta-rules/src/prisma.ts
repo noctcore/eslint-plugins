@@ -27,3 +27,8 @@ export {
   type RlsPendingEntry,
   type RlsPolicyCoverageOptions,
 } from './prisma/rls-policy-coverage';
+export {
+  createTenantRelationCompositeFkRule,
+  type CompositeFkWaiver,
+  type TenantRelationCompositeFkOptions,
+} from './prisma/tenant-relation-composite-fk';

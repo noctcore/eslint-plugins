@@ -21,7 +21,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { listRuleDocs, loadInventory } from './inventory';
 
-const EXPECTED_RULE_COUNT = 198;
+const EXPECTED_RULE_COUNT = 199;
 
 // Source, not dist: a rule added and not yet built must still fail here.
 const inventory = await loadInventory('src');
@@ -46,7 +46,7 @@ describe('rule/doc parity', () => {
     });
   });
 
-  test('the 14 lint-meta rules behind sub-entry points are in the inventory', () => {
+  test('the 15 lint-meta rules behind sub-entry points are in the inventory', () => {
     const lintMeta = inventory.find((pkg) => pkg.kind === 'lint-meta');
     const subEntry = lintMeta?.rules.filter((rule) => rule.entry !== lintMeta.npmName) ?? [];
     expect(subEntry.map((rule) => rule.name).sort()).toEqual([
@@ -62,6 +62,7 @@ describe('rule/doc parity', () => {
       'session-landing-declared',
       'session-mint-callers',
       'tenant-model-registry-parity',
+      'tenant-relation-composite-fk',
       'test-file-matches-runner-include',
       'translation-dead-keys',
     ]);
