@@ -1,0 +1,242 @@
+import { describe, expect, test } from 'bun:test';
+
+import { createRlsPolicyCoverageRule, type RlsPolicyCoverageOptions } from '../../src/prisma';
+import { createFakeCtx } from '../test-utils/createFakeCtx';
+
+const SCHEMA = 'prisma/schema.prisma';
+const MIGRATIONS = 'prisma/migrations';
+const PREDICATE = '"app_current_tenant_id"\\s*\\(';
+
+const POLICY = (table: string, column = 'tenantId'): string => `
+ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "${table}" FORCE ROW LEVEL SECURITY;
+CREATE POLICY "${table}_tenant_isolation" ON "${table}" AS PERMISSIVE FOR ALL
+    USING ("${column}" = "app_current_tenant_id"())
+    WITH CHECK ("${column}" = "app_current_tenant_id"());
+`;
+
+const REASON = 'Global rows that belong to no tenant: the table has no tenant column at all.';
+
+/** A model block: tenant-bearing unless `fields` says otherwise. */
+const model = (name: string, fields: readonly string[] = ['tenantId'], extra = ''): string =>
+  `model ${name} {\n  id String @id\n${fields.map((field) => `  ${field} String\n`).join('')}${extra}}\n`;
+
+function run(
+  models: readonly string[],
+  migrations: Readonly<Record<string, string>>,
+  options: RlsPolicyCoverageOptions = {},
+): string[] {
+  const files: Record<string, string> = { [SCHEMA]: models.join('\n') };
+  for (const [name, sql] of Object.entries(migrations)) files[`${MIGRATIONS}/${name}/migration.sql`] = sql;
+  const rule = createRlsPolicyCoverageRule({ tenantPredicate: PREDICATE, ...options });
+  return (rule.run?.(createFakeCtx({ files })) ?? []).map((violation) => {
+    expect(violation.rule).toBe(options.id ?? 'rls-policy-coverage');
+    return violation.message;
+  });
+}
+
+describe('rls-policy-coverage', () => {
+  test('passes a covered tenant model, an exempt one and a pending one', () => {
+    expect(
+      run(
+        [model('Invoice'), model('Permission'), model('AuditEntry')],
+        { '1_policies': POLICY('Invoice') },
+        {
+          exempt: { Permission: REASON },
+          pending: { AuditEntry: { issue: '#673', reason: REASON } },
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  test('holds only the tenant-bearing models by default; a model with no tenant column is not asked', () => {
+    expect(run([model('Invoice'), model('Country', ['code'])], { '1_policies': POLICY('Invoice') })).toEqual([]);
+  });
+
+  test('reports a tenant model with no policy, no exemption and no pending entry, naming what is missing', () => {
+    const [message, ...rest] = run([model('Invoice'), model('Employee')], { '1_policies': POLICY('Employee') });
+    expect(rest).toEqual([]);
+    expect(message ?? '').toMatch(/^prisma\/schema\.prisma:1 `Invoice` is not covered/u);
+    expect(message ?? '').toMatch(/lacks ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY, a policy for reads/u);
+    expect(message ?? '').toMatch(/`exempt`.*`pending`/u);
+  });
+
+  test('the consumer shape: a new migration adds a scoped table without a policy', () => {
+    const migrations = {
+      '20260101000000_init': POLICY('Employee'),
+      '20260102000000_invoice': 'CREATE TABLE "Invoice" ("id" TEXT NOT NULL, "tenantId" TEXT NOT NULL);',
+    };
+    const red = run([model('Employee'), model('Invoice')], migrations);
+    expect(red.length).toBe(1);
+    expect(red[0] ?? '').toMatch(/`Invoice` is not covered by row-level security/u);
+
+    const green = run([model('Employee'), model('Invoice')], {
+      ...migrations,
+      '20260102000000_invoice': `CREATE TABLE "Invoice" ("id" TEXT NOT NULL, "tenantId" TEXT NOT NULL);${POLICY('Invoice')}`,
+    });
+    expect(green).toEqual([]);
+  });
+
+  test('reports each half of a half-bound table: enabled without FORCE, or without a read policy', () => {
+    const noForce = run([model('Invoice')], {
+      '1_policies': POLICY('Invoice'),
+      '2_undo': `ALTER TABLE "Invoice" NO FORCE ROW LEVEL SECURITY;`,
+    });
+    expect(noForce.length).toBe(1);
+    expect(noForce[0] ?? '').toMatch(/lacks FORCE ROW LEVEL SECURITY\. /u);
+
+    const insertOnly = run([model('Invoice')], {
+      '1_policies': `
+ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Invoice" FORCE ROW LEVEL SECURITY;
+CREATE POLICY "Invoice_insert" ON "Invoice" FOR INSERT WITH CHECK ("tenantId" = "app_current_tenant_id"());`,
+    });
+    expect(insertOnly.length).toBe(1);
+    expect(insertOnly[0] ?? '').toMatch(/lacks a policy for reads that matches the tenant predicate/u);
+  });
+
+  test('reports a policy that was dropped, or switched off, by a later migration', () => {
+    const dropped = run([model('Invoice')], {
+      '1_policies': POLICY('Invoice'),
+      '2_drop': `DROP POLICY "Invoice_tenant_isolation" ON "Invoice";`,
+    });
+    expect(dropped[0] ?? '').toMatch(/lacks a policy for reads/u);
+    const disabled = run([model('Invoice')], {
+      '1_policies': POLICY('Invoice'),
+      '2_off': `ALTER TABLE "Invoice" DISABLE ROW LEVEL SECURITY;`,
+    });
+    expect(disabled[0] ?? '').toMatch(/lacks ENABLE ROW LEVEL SECURITY\. /u);
+  });
+
+  test('reads the table name a model maps to, and an unquoted name as Postgres folds it', () => {
+    const mapped = model('Invoice', ['tenantId'], '  @@map("invoices")\n');
+    expect(run([mapped], { '1': POLICY('invoices') })).toEqual([]);
+    expect(run([mapped], { '1': POLICY('Invoice') }).length).toBe(1);
+    // `ALTER TABLE Invoice` names the table "invoice", not the "Invoice" Prisma creates.
+    const unquoted = `ALTER TABLE Invoice ENABLE ROW LEVEL SECURITY;\nALTER TABLE Invoice FORCE ROW LEVEL SECURITY;\nCREATE POLICY p ON Invoice USING ("tenantId" = "app_current_tenant_id"());`;
+    expect(run([model('Invoice')], { '1': unquoted })[0] ?? '').toMatch(/`Invoice` is not covered/u);
+  });
+
+  test('reports a policy that does not read the tenant, because permissive policies are ORed', () => {
+    const open = `CREATE POLICY "Invoice_everyone" ON "Invoice" FOR SELECT USING (true);`;
+    const found = run([model('Invoice')], { '1_policies': POLICY('Invoice'), '2_open': open });
+    expect(found.length).toBe(1);
+    expect(found[0] ?? '').toMatch(/Policy `Invoice_everyone` on `Invoice` does not match the tenant predicate/u);
+  });
+
+  test('lets a named INSERT policy be open, and refuses the same name for any other command', () => {
+    const insert = `CREATE POLICY "Account_signup_insert" ON "Account" FOR INSERT WITH CHECK (true);`;
+    const select = `CREATE POLICY "Account_signup_insert" ON "Account" FOR SELECT USING (true);`;
+    const openPolicies = { Account_signup_insert: REASON };
+    const bound = { '1_policies': POLICY('Account', 'id') };
+
+    expect(run([model('Account')], { ...bound, '2_open': insert }, { openPolicies })).toEqual([]);
+    const refused = run([model('Account')], { ...bound, '2_open': select }, { openPolicies });
+    expect(refused.length).toBe(1);
+    expect(refused[0] ?? '').toMatch(/is in `openPolicies` but applies to SELECT/u);
+  });
+
+  test('holds the maps to the migrations: a bound table may not stay exempt or pending', () => {
+    const migrations = { '1_policies': POLICY('Invoice') + POLICY('AuditEntry') };
+    const exempt = run([model('Invoice')], migrations, { exempt: { Invoice: REASON } });
+    expect(exempt[0] ?? '').toMatch(/`Invoice` is in `exempt`, but the migrations give/u);
+    const pending = run([model('AuditEntry')], migrations, {
+      pending: { AuditEntry: { issue: '#673', reason: REASON } },
+    });
+    expect(pending[0] ?? '').toMatch(/`AuditEntry` is in `pending`, but the migrations give/u);
+  });
+
+  test('reports a stale, doubled, unreasoned or issueless map entry', () => {
+    const found = run(
+      [model('Permission')],
+      {},
+      {
+        exempt: { Permission: 'global', Gone: REASON },
+        pending: { Permission: { issue: ' ', reason: REASON } },
+        openPolicies: { Nowhere_insert: REASON },
+      },
+    );
+    expect(found.map((message) => message.replace(/\. .*$/u, '').replace(/, but.*$/u, ''))).toEqual([
+      '`Permission` is in both `exempt` and `pending`',
+      '`openPolicies` lists `Nowhere_insert`',
+      '`exempt` gives `Permission` no real reason (6 characters)',
+      '`exempt` lists `Gone`',
+      '`pending` names no issue for `Permission`',
+    ]);
+  });
+
+  test('checks the issue against `issuePattern` when one is set, with no tracker assumed otherwise', () => {
+    const pending = { AuditEntry: { issue: 'PROJ-12', reason: REASON } };
+    expect(run([model('AuditEntry')], {}, { pending })).toEqual([]);
+    const found = run([model('AuditEntry')], {}, { pending, issuePattern: '^#\\d+$' });
+    expect(found.length).toBe(1);
+    expect(found[0] ?? '').toMatch(/`pending` names `PROJ-12` for `AuditEntry`, which does not match/u);
+  });
+
+  test('`models: "all"` holds every model, and an explicit list holds exactly those', () => {
+    const schema = [model('Invoice'), model('Country', ['code'])];
+    const all = run(schema, { '1': POLICY('Invoice') }, { models: 'all' });
+    expect(all.length).toBe(1);
+    expect(all[0] ?? '').toMatch(/`Country` is not covered/u);
+    expect(run(schema, {}, { models: ['Country'] }).map((message) => /`(\w+)` is not/u.exec(message)?.[1])).toEqual([
+      'Country',
+    ]);
+    const missing = run(schema, {}, { models: ['Ghost'] });
+    expect(missing[0] ?? '').toMatch(/`models` lists `Ghost`, but no model of that name/u);
+  });
+
+  test('takes tenant fields as patterns', () => {
+    const schema = [model('Invite', ['ownerTenantId'])];
+    expect(run(schema, {})).toEqual([]);
+    expect(run(schema, {}, { tenantFields: ['*TenantId'] })[0] ?? '').toMatch(/`Invite` is not covered/u);
+  });
+
+  test('requires the covering policy to carry `tenantPolicyName` when it is set', () => {
+    const named = { tenantPolicyName: '{table}_tenant_isolation' };
+    expect(run([model('Invoice')], { '1': POLICY('Invoice') }, named)).toEqual([]);
+    const renamed = run(
+      [model('Invoice')],
+      { '1': POLICY('Invoice'), '2': `ALTER POLICY "Invoice_tenant_isolation" ON "Invoice" RENAME TO "scope";` },
+      named,
+    );
+    expect(renamed[0] ?? '').toMatch(/lacks a policy for reads named `Invoice_tenant_isolation`/u);
+  });
+
+  test('defaults the predicate to a `current_setting(` call', () => {
+    const sql = POLICY('Invoice').replaceAll('"app_current_tenant_id"()', "current_setting('app.tenant_id')");
+    const rule = createRlsPolicyCoverageRule();
+    const ctx = createFakeCtx({
+      files: { [SCHEMA]: model('Invoice'), [`${MIGRATIONS}/1/migration.sql`]: sql },
+    });
+    expect(rule.run?.(ctx)).toEqual([]);
+  });
+
+  test('reports map problems on `registryFile` and honours `id` and `migrationsGlob`', () => {
+    const files = {
+      [SCHEMA]: model('Invoice'),
+      'db/sql/001.sql': POLICY('Invoice'),
+    };
+    const rule = createRlsPolicyCoverageRule({
+      id: 'rls',
+      tenantPredicate: PREDICATE,
+      migrationsGlob: 'db/sql/*.sql',
+      registryFile: 'src/rls.ts',
+      exempt: { Gone: REASON },
+    });
+    const violations = rule.run?.(createFakeCtx({ files })) ?? [];
+    expect(violations.map((violation) => [violation.rule, violation.file])).toEqual([['rls', 'src/rls.ts']]);
+  });
+
+  test('fails closed on migration SQL it cannot read, and on a schema with no model', () => {
+    const unreadable = run([model('Permission')], { '1_open': `/* never closed` }, { exempt: { Permission: REASON } });
+    expect(unreadable.length).toBe(1);
+    expect(unreadable[0] ?? '').toMatch(/Cannot fold the row-level security statements of prisma\/migrations\/1_open/u);
+    expect(run([], {})[0] ?? '').toMatch(/Could not read a Prisma schema with any model/u);
+  });
+
+  test('fails closed on a `tenantPredicate` that is not a regular expression', () => {
+    expect(run([model('Invoice')], { '1': POLICY('Invoice') }, { tenantPredicate: '(' })[0] ?? '').toMatch(
+      /`tenantPredicate` is not a valid regular expression/u,
+    );
+  });
+});

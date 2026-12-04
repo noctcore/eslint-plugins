@@ -22,3 +22,8 @@ export {
   type TenantRegistryEslintOptions,
 } from './prisma/tenant-model-registry-parity';
 export type { TenantRegistry } from '@noctcore/eslint-plugin-prisma';
+export {
+  createRlsPolicyCoverageRule,
+  type RlsPendingEntry,
+  type RlsPolicyCoverageOptions,
+} from './prisma/rls-policy-coverage';

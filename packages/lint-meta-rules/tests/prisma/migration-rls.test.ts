@@ -1,0 +1,207 @@
+import { describe, expect, test } from 'bun:test';
+
+import { findRlsStatements, foldRls } from '../../src/prisma/migration-rls';
+import { lexSql } from '../../src/prisma/migration-sql';
+
+const READS_TENANT = /"app_current_tenant_id"\s*\(/u;
+
+const POLICY = (table: string): string => `
+ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "${table}" FORCE ROW LEVEL SECURITY;
+CREATE POLICY "${table}_tenant_isolation" ON "${table}" AS PERMISSIVE FOR ALL
+    USING ("tenantId" = "app_current_tenant_id"())
+    WITH CHECK ("tenantId" = "app_current_tenant_id"());
+`;
+
+const find = (sql: string) => findRlsStatements(lexSql(sql), READS_TENANT);
+
+const stateOf = (migrations: Readonly<Record<string, string>>, table: string) => {
+  const folded = foldRls(
+    Object.entries(migrations).map(([name, sql]) => ({ name, sql })),
+    READS_TENANT,
+  );
+  const state = folded.tables.get(table);
+  return {
+    enabled: state?.enabled ?? false,
+    forced: state?.forced ?? false,
+    policies: Object.fromEntries(state?.policies ?? []),
+    unreadable: folded.unreadable,
+  };
+};
+
+describe('findRlsStatements', () => {
+  test('reads each statement with its table, policy, command and line', () => {
+    expect(
+      find(POLICY('Invoice')).map(({ line, change, table, policy, command, readsTenant }) => ({
+        line,
+        change,
+        table,
+        policy,
+        command,
+        readsTenant,
+      })),
+    ).toEqual([
+      {
+        line: 2,
+        change: 'ENABLE ROW LEVEL SECURITY',
+        table: 'Invoice',
+        policy: undefined,
+        command: undefined,
+        readsTenant: undefined,
+      },
+      {
+        line: 3,
+        change: 'FORCE ROW LEVEL SECURITY',
+        table: 'Invoice',
+        policy: undefined,
+        command: undefined,
+        readsTenant: undefined,
+      },
+      {
+        line: 4,
+        change: 'CREATE POLICY',
+        table: 'Invoice',
+        policy: 'Invoice_tenant_isolation',
+        command: 'ALL',
+        readsTenant: true,
+      },
+    ]);
+  });
+
+  test('ignores comments, string literals and a function body that only say the words', () => {
+    const sql = `
+-- ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY;
+/* CREATE POLICY "x" ON "Invoice" USING (true); */
+COMMENT ON TABLE "Invoice" IS 'DISABLE ROW LEVEL SECURITY was considered';
+CREATE FUNCTION "f"() RETURNS void LANGUAGE sql AS $$ SELECT 'DROP POLICY "x" ON "Invoice"' $$;
+`;
+    expect(find(sql)).toEqual([]);
+  });
+
+  test('reads NO FORCE as itself, several actions of one ALTER TABLE, and a schema-qualified name', () => {
+    expect(
+      find(`ALTER TABLE ONLY public."Invoice" NO FORCE ROW LEVEL SECURITY, DISABLE ROW LEVEL SECURITY;`).map(
+        ({ change, table }) => [change, table],
+      ),
+    ).toEqual([
+      ['NO FORCE ROW LEVEL SECURITY', 'Invoice'],
+      ['DISABLE ROW LEVEL SECURITY', 'Invoice'],
+    ]);
+  });
+
+  test('folds an unquoted name to lower case, as Postgres does', () => {
+    expect(find('ALTER TABLE Invoice ENABLE ROW LEVEL SECURITY;')[0]?.table).toBe('invoice');
+  });
+
+  test('reads the command of a policy and whether it reads the tenant', () => {
+    const [open, bound] = find(`
+CREATE POLICY "Account_signup_insert" ON "Account" AS PERMISSIVE FOR INSERT WITH CHECK (true);
+CREATE POLICY "Account_read" ON "Account" FOR SELECT USING ("id" = "app_current_tenant_id"());`);
+    expect([open?.command, open?.readsTenant]).toEqual(['INSERT', false]);
+    expect([bound?.command, bound?.readsTenant]).toEqual(['SELECT', true]);
+  });
+
+  test('does not read the tenant from a predicate that only names it in a comment', () => {
+    const [policy] = find(
+      `CREATE POLICY "p" ON "Invoice" USING (true /* "app_current_tenant_id"() */);`,
+    );
+    expect(policy?.readsTenant).toBe(false);
+  });
+
+  test('reports a statement inside a DO body, which runs with the migration, by its words and with no table', () => {
+    expect(
+      find(`DO $$ BEGIN ALTER TABLE "Invoice" DISABLE ROW LEVEL SECURITY; END $$;`).map(({ change, table }) => [
+        change,
+        table,
+      ]),
+    ).toEqual([['DISABLE ROW LEVEL SECURITY', null]]);
+  });
+
+  test('reports a statement it cannot read with no table, never as nothing', () => {
+    const found = find(`ALTER TABLE ROW LEVEL SECURITY;`);
+    expect(found.length).toBe(1);
+    expect(found[0]?.table).toBeNull();
+  });
+});
+
+describe('foldRls', () => {
+  test('leaves a table enabled, forced and with its policy', () => {
+    expect(stateOf({ '1_policies': POLICY('Invoice') }, 'Invoice')).toEqual({
+      enabled: true,
+      forced: true,
+      policies: { Invoice_tenant_isolation: { command: 'ALL', readsTenant: true } },
+      unreadable: [],
+    });
+  });
+
+  test('a table no statement names has no state', () => {
+    expect(stateOf({ '1_policies': POLICY('Invoice') }, 'Employee')).toEqual({
+      enabled: false,
+      forced: false,
+      policies: {},
+      unreadable: [],
+    });
+  });
+
+  test('replays in folder order: a later DISABLE, NO FORCE or DROP POLICY wins', () => {
+    const later = stateOf(
+      {
+        '2_undo': `ALTER TABLE "Invoice" DISABLE ROW LEVEL SECURITY;
+                   ALTER TABLE "Invoice" NO FORCE ROW LEVEL SECURITY;
+                   DROP POLICY IF EXISTS "Invoice_tenant_isolation" ON "Invoice";`,
+        '1_policies': POLICY('Invoice'),
+      },
+      'Invoice',
+    );
+    expect(later).toEqual({ enabled: false, forced: false, policies: {}, unreadable: [] });
+  });
+
+  test('a renamed policy keeps what it says, a rewritten one is judged by its new text', () => {
+    const renamed = stateOf(
+      {
+        '1_policies': POLICY('Invoice'),
+        '2_rename': `ALTER POLICY "Invoice_tenant_isolation" ON "Invoice" RENAME TO "Invoice_scope";`,
+      },
+      'Invoice',
+    );
+    expect(renamed.policies).toEqual({ Invoice_scope: { command: 'ALL', readsTenant: true } });
+
+    const rewritten = stateOf(
+      {
+        '1_policies': POLICY('Invoice'),
+        '2_open': `ALTER POLICY "Invoice_tenant_isolation" ON "Invoice" USING (true);`,
+      },
+      'Invoice',
+    );
+    expect(rewritten.policies).toEqual({ Invoice_tenant_isolation: { command: 'ALL', readsTenant: false } });
+  });
+
+  test('a dropped table loses its state and a renamed table carries it', () => {
+    expect(
+      stateOf({ '1_policies': POLICY('Invoice'), '2_drop': `DROP TABLE IF EXISTS "Invoice" CASCADE;` }, 'Invoice')
+        .enabled,
+    ).toBe(false);
+    const moved = {
+      '1_policies': POLICY('Invoice'),
+      '2_rename': `-- renamed\nALTER TABLE "Invoice" RENAME TO "Bill";`,
+    };
+    expect(stateOf(moved, 'Invoice').enabled).toBe(false);
+    expect(stateOf(moved, 'Bill').enabled).toBe(true);
+    // A column rename is not a table rename.
+    const column = {
+      '1_policies': POLICY('Invoice'),
+      '2_rename': `ALTER TABLE "Invoice" RENAME COLUMN "name" TO "label";`,
+    };
+    expect(stateOf(column, 'Invoice').enabled).toBe(true);
+  });
+
+  test('reports a file it cannot lex and a statement it cannot read, instead of skipping them', () => {
+    const open = stateOf({ '1_open': `ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY; /* never closed` }, 'Invoice');
+    expect(open.unreadable.length).toBe(1);
+    expect(open.unreadable[0]?.why ?? '').toMatch(/block comment opened on line 1 never closes/u);
+
+    const odd = stateOf({ '1_odd': `ALTER TABLE ROW LEVEL SECURITY;` }, 'Invoice');
+    expect(odd.unreadable.length).toBe(1);
+    expect(odd.unreadable[0]?.why ?? '').toMatch(/cannot be read/u);
+  });
+});

@@ -161,11 +161,13 @@ describe('sub-path entry points', () => {
     expect(typeof resolvedConfig.createEslintRulesNotWeakenedRule).toBe('function');
     expect(typeof prisma.createTenantModelRegistryParityRule).toBe('function');
     expect(typeof prisma.createPrismaMethodSurfaceRule).toBe('function');
+    expect(typeof prisma.createRlsPolicyCoverageRule).toBe('function');
     for (const name of [
       'createEslintConfigNoWarnRule',
       'createEslintRulesNotWeakenedRule',
       'createTenantModelRegistryParityRule',
       'createPrismaMethodSurfaceRule',
+      'createRlsPolicyCoverageRule',
     ]) {
       expect((pkg as Record<string, unknown>)[name]).toBeUndefined();
     }
