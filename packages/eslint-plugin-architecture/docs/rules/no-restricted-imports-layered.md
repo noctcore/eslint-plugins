@@ -75,10 +75,13 @@ A relative specifier is normalized (`./../../x` is `../../x`) and resolved again
 file, so a relative-prefix glob (`../..`) and a repo-path glob (`packages/b/**`) both catch it
 however it is spelled. A glob that contains a `/` is tried against the resolved path; a bare name
 such as `crypto` or `axios` only ever matches a package specifier, never `./crypto`. An import that
-stays inside the importing file's own matched folder is not reported by a path glob: with
-`**/packages/**`, `./local` inside `packages/a` is fine and `../../b/src/index.ts` is reported. An
-alias is a different string, so list it too: `@/features` for the alias and a glob starting with
-`**` (`**/features`) for the relative form.
+lands in the same folder the glob matched for the importing file is not reported by a path glob.
+That folder is the shortest path the glob matches, so with `X/**` each child of `X` is its own
+folder: with `**/packages/**`, `./local` inside `packages/a` is fine and `../../b/src/index.ts` is
+reported, and with `**/internal/**`, `./y` from `src/a/internal/x.ts` is still reported. To ban
+cross-feature imports use `**/features/*`, not `**/features`, because the latter treats all of
+`features` as one folder. An alias is a different string, so list it too: `@/features` for the alias
+and a glob starting with `**` (`**/features`) for the relative form.
 
 ### Two layers that match the same file
 
