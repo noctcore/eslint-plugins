@@ -31,8 +31,9 @@ export const client = created;
 
 ## What it flags
 
-An assertion whose operand is itself an assertion to `unknown` or `any`, in either spelling, and
-whose own target is a real type. It is reported once, on the outer assertion, with that target in
+An assertion whose operand is itself an assertion to `unknown`, `any` or `never`, in either
+spelling, and whose own target is a real type. A `!` or a `satisfies` between the two hops does not
+hide it (`(v as unknown)! as T`). It is reported once, on the outer assertion, with that target in
 the message.
 
 ```ts bad filename=src/convert.ts reports=3
@@ -54,10 +55,14 @@ const a = parseInvoice(value);
 - A single assertion, `as unknown` on its own, or a hop through a concrete type
   (`value as Base as Derived`): the compiler checks each step.
 - A chain whose outer target is itself `unknown` or `any`: it hides nothing.
-- Files matching `allowIn`. By default that is test files (`*.test.*`, `*.spec.*`, `__tests__`),
-  where a double-cast test double is the business of
-  [`typed-mock-over-double-cast`](./typed-mock-over-double-cast.md) and listing it under both rules
-  would report the same node twice.
+- Files matching `allowIn`. By default that is test code: `*.test.*` and `*.spec.*` files,
+  `__tests__`, `__mocks__`, `test`, `tests` and `testing` folders, `*.stories.*`, `*.setup.*` and
+  `vitest.setup.*` / `jest.setup.*`.
+- An object literal that holds a mock-function call (`jest.fn()` / `vi.fn()` by default, or a name
+  listed in `mockFactories`, directly or through a variable bound to one) cast through `unknown`.
+  That shape belongs to [`typed-mock-over-double-cast`](./typed-mock-over-double-cast.md), which
+  finds it with the same detector, so a node is never reported by both rules, in any file and
+  whatever `allowIn` says. Set `mockFactories: []` to have this rule report those casts instead.
 
 ```ts prose reason="the default allowIn exempts test files, so this is silent only under the default options"
 const client = { query: () => [] } as unknown as DatabaseClient;
@@ -67,7 +72,8 @@ const client = { query: () => [] } as unknown as DatabaseClient;
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `allowIn` | `string[]` (globs) | test files: `**/*.{spec,test}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}` and `**/__tests__/**` | Files the rule skips, matched against the absolute path and the paths relative to the working directory and workspace root. Setting it replaces the defaults, so list the test globs again to keep them. |
+| `allowIn` | `string[]` (globs) | test code: `**/*.{spec,test}.*`, `**/__tests__/**`, `**/__mocks__/**`, `**/{test,tests,testing}/**`, `**/*.stories.*`, `**/*.setup.*`, `**/{vitest,jest}.setup.*` | Files the rule skips, matched against the absolute path and the paths relative to the working directory and workspace root. Setting it replaces the defaults, so list the test globs again to keep them. |
+| `mockFactories` | `string[]` | `["jest.fn", "vi.fn"]` | Callees that create a mock function. A double-cast object literal holding one is left to `typed-mock-over-double-cast`; an empty list reports those casts here. |
 
 ```js
 'noctcore-code-quality/no-double-assertion': ['error', {
@@ -96,8 +102,7 @@ whole codebase.
 
 ## Related
 
-- [`typed-mock-over-double-cast`](./typed-mock-over-double-cast.md): the test-file counterpart. It
-  reports an object of `jest.fn()` / `vi.fn()` mocks cast through `unknown`, and this rule leaves
-  test files alone by default so the two never report the same node. If you replace `allowIn` and
-  stop exempting tests while both rules are on, a double-cast mock object in a test file is
-  reported by both.
+- [`typed-mock-over-double-cast`](./typed-mock-over-double-cast.md): the counterpart for an object of
+  `jest.fn()` / `vi.fn()` mocks cast through `unknown`. This rule skips exactly that shape, with the
+  same detector and the same `mockFactories` default, so the two never report one node. If you
+  change `mockFactories` on one rule, change it on the other.
