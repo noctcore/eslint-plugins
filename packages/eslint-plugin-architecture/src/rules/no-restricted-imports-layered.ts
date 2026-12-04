@@ -1,7 +1,12 @@
 
 import path from 'node:path';
 
-import { fileMatchesAnyGlob, globToRegExp, toPosixPath } from '@noctcore/eslint-utils';
+import {
+  fileMatchesAnyGlob,
+  fileScopeCandidates,
+  globToRegExp,
+  toPosixPath,
+} from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
@@ -52,9 +57,13 @@ type MessageIds = 'banned' | 'bannedName';
  *
  * A module glob matches the specifier or any parent path of it, the way a
  * `no-restricted-imports` group does: `@/features` bans `@/features/billing`
- * too, and an SDK name bans its subpath exports. Relative and aliased
- * spellings are separate strings, so list both (`@/features` and a glob
- * starting with `**` for the relative form). Inert without options.
+ * too, and an SDK name bans its subpath exports. A relative specifier is also
+ * normalized (`./../../x` is `../../x`) and resolved against the importing
+ * file, and a glob containing a `/` is tried against the resolved repo path
+ * (`packages/b/**`); a bare name such as `crypto` never matches a relative
+ * import. An import that stays inside the importing file's own matched folder
+ * is not reported by a path glob. An alias is a separate string, so list it
+ * too (`@/features`). Inert without options.
  */
 const banSchema: JSONSchema4 = {
   type: 'object',
@@ -132,6 +141,8 @@ interface ActiveBan {
   readonly set: string;
   readonly ban: ImportBan;
   readonly patterns: readonly RegExp[];
+  /** The patterns that contain a `/`: only these are tried against a resolved repo path. */
+  readonly pathPatterns: readonly RegExp[];
 }
 
 /** An imported binding: its name and whether it is type-only. */
@@ -160,27 +171,71 @@ function isRelativeSpecifier(specifier: string): boolean {
   );
 }
 
-/** Candidate strings for ban matching: raw specifier, plus normalized & resolved paths for relative imports. */
-function candidatePaths(source: string, filename: string, cwd: string): string[] {
-  const candidates = new Set<string>(specifierAndParents(source));
-  const posixSource = toPosixPath(source);
-  if (!isRelativeSpecifier(posixSource)) {
-    return [...candidates];
+/** Keep a normalized relative specifier relative: `crypto` becomes `./crypto`, `../x` stays. */
+function normalizeRelative(specifier: string): string {
+  const normalized = path.posix.normalize(specifier);
+  return normalized === '.' ||
+    normalized === '..' ||
+    normalized.startsWith('./') ||
+    normalized.startsWith('../')
+    ? normalized
+    : `./${normalized}`;
+}
+
+/** A relative import resolved against one spelling of the importing file. */
+export interface ResolvedImport {
+  /** The importing file, spelled as the target below is (absolute, cwd-relative or workspace-relative). */
+  readonly file: string;
+  /** Where the specifier lands, in the same spelling. */
+  readonly target: string;
+}
+
+/**
+ * Resolve a relative specifier against every spelling of the importing file
+ * (`fileScopeCandidates`, the same ones the layer `files` match uses), so a
+ * run from a package folder or on a Windows drive path still finds the
+ * workspace-relative form. A target that climbs out of its spelling's root has
+ * no path to match and is dropped.
+ */
+export function resolveRelativeImport(
+  specifier: string,
+  filename: string,
+  cwd: string,
+): ResolvedImport[] {
+  const posixSpecifier = toPosixPath(specifier);
+  if (!isRelativeSpecifier(posixSpecifier)) {
+    return [];
   }
-  for (const entry of specifierAndParents(path.posix.normalize(posixSource))) {
-    candidates.add(entry);
+  const out: ResolvedImport[] = [];
+  for (const file of fileScopeCandidates(filename, cwd)) {
+    const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), posixSpecifier));
+    if (target !== '..' && !target.startsWith('../')) {
+      out.push({ file, target });
+    }
   }
-  const cwdPosix = toPosixPath(cwd);
-  const filePosix = toPosixPath(filename);
-  const relFile =
-    path.posix.isAbsolute(filePosix) && path.posix.isAbsolute(cwdPosix)
-      ? path.posix.relative(cwdPosix, filePosix)
-      : filePosix;
-  const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(relFile), posixSource));
-  for (const entry of specifierAndParents(resolved)) {
-    candidates.add(entry);
+  return out;
+}
+
+/** The shortest parent path (or the path itself) that `pattern` matches. */
+function shortestMatch(pattern: RegExp, value: string): string | null {
+  let found: string | null = null;
+  for (const parent of specifierAndParents(value)) {
+    if (pattern.test(parent)) {
+      found = parent;
+    }
   }
-  return [...candidates];
+  return found;
+}
+
+/**
+ * A path-shaped glob matches the file a relative import lands on. Staying
+ * inside the importing file's own matched folder is not a violation: with
+ * `**\/packages/**`, `./local` in `packages/a/src` lands in `packages/a`,
+ * the folder the importing file is in, while `../../b/x` lands in `packages/b`.
+ */
+function resolvedMatch(pattern: RegExp, { file, target }: ResolvedImport): boolean {
+  const landed = shortestMatch(pattern, target);
+  return landed !== null && landed !== shortestMatch(pattern, file);
 }
 
 /** The static string of an `import()` source, or null for a computed one. */
@@ -239,7 +294,14 @@ export const noRestrictedImportsLayeredRule = createRule<RuleOptions, MessageIds
           );
         }
         for (const ban of entries) {
-          active.push({ set: setName, ban, patterns: ban.modules.map((glob) => globToRegExp(glob)) });
+          active.push({
+            set: setName,
+            ban,
+            patterns: ban.modules.map((glob) => globToRegExp(glob)),
+            pathPatterns: ban.modules
+              .filter((glob) => glob.includes('/'))
+              .map((glob) => globToRegExp(glob)),
+          });
         }
       }
     }
@@ -248,9 +310,16 @@ export const noRestrictedImportsLayeredRule = createRule<RuleOptions, MessageIds
     }
 
     function bansFor(source: string): ActiveBan[] {
-      const candidates = candidatePaths(source, context.filename, context.cwd);
-      return active.filter(({ patterns }) =>
-        candidates.some((candidate) => patterns.some((pattern) => pattern.test(candidate))),
+      const posixSource = toPosixPath(source);
+      const candidates = specifierAndParents(source);
+      if (isRelativeSpecifier(posixSource)) {
+        candidates.push(...specifierAndParents(normalizeRelative(posixSource)));
+      }
+      const resolved = resolveRelativeImport(source, context.filename, context.cwd);
+      return active.filter(
+        ({ patterns, pathPatterns }) =>
+          candidates.some((candidate) => patterns.some((pattern) => pattern.test(candidate))) ||
+          resolved.some((entry) => pathPatterns.some((pattern) => resolvedMatch(pattern, entry))),
       );
     }
 

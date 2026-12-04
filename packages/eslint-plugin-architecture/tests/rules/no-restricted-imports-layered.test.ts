@@ -1,6 +1,11 @@
-import { ruleTester } from '@noctcore/eslint-test-utils';
+import { ruleTester, workspacePath } from '@noctcore/eslint-test-utils';
 
-import { noRestrictedImportsLayeredRule } from '../../src/rules/no-restricted-imports-layered';
+import { describe, expect, it } from 'vitest';
+
+import {
+  noRestrictedImportsLayeredRule,
+  resolveRelativeImport,
+} from '../../src/rules/no-restricted-imports-layered';
 
 // The nightcore shape: two SDKs banned from every surface, each confined to its
 // own provider folder inside the engine. Declared once, merged per file.
@@ -101,6 +106,44 @@ ruleTester.run('no-restricted-imports-layered', noRestrictedImportsLayeredRule, 
         {
           bans: { noB: [{ modules: ['packages/b/**', '**/packages/b/**'] }] },
           layers: [{ files: ['packages/a/**'], bans: ['noB'] }],
+        },
+      ],
+    },
+    // A relative import is never a package name, whatever the spelling after normalizing.
+    ...[
+      ['./crypto', 'crypto', 'src/x.ts'],
+      ['./events/bus', 'events', 'src/x.ts'],
+      ['./config/env', 'config', 'src/x.ts'],
+      ['./axios', 'axios', 'src/x.ts'],
+      ['../prisma/seed', 'prisma', 'src/x.ts'],
+    ].map(([specifier, ban, filename]) => ({
+      code: `import '${specifier}';`,
+      filename,
+      options: [
+        {
+          bans: { pkg: [{ modules: [ban] }] },
+          layers: [{ files: ['**/*.ts'], bans: ['pkg'] }],
+        },
+      ],
+    })),
+    // A broad path glob does not flag imports that stay inside the importing file's own package or folder.
+    {
+      code: `import { a } from './local';\nimport { b } from '../util/x';`,
+      filename: 'packages/a/src/file.ts',
+      options: [
+        {
+          bans: { broad: [{ modules: ['**/packages/**'] }] },
+          layers: [{ files: ['packages/a/**'], bans: ['broad'] }],
+        },
+      ],
+    },
+    {
+      code: `import { y } from './y';`,
+      filename: 'src/features/billing/x.ts',
+      options: [
+        {
+          bans: { features: [{ modules: ['**/features'] }] },
+          layers: [{ files: ['src/**'], bans: ['features'] }],
         },
       ],
     },
@@ -258,5 +301,53 @@ ruleTester.run('no-restricted-imports-layered', noRestrictedImportsLayeredRule, 
         { messageId: 'banned', line: 3 },
       ],
     },
+    // The real absolute path of a file, as ESLint reports it, resolves the same way.
+    {
+      code: `import { a } from './../../b/src/index.ts';`,
+      filename: workspacePath('packages', 'a', 'src', 'file.ts'),
+      options: [
+        {
+          bans: { noB: [{ modules: ['packages/b/**'] }] },
+          layers: [{ files: ['packages/a/**'], bans: ['noB'] }],
+        },
+      ],
+      errors: [{ messageId: 'banned' }],
+    },
+    // A broad path glob still catches a sibling package.
+    {
+      code: `import { a } from '../../b/src/index.ts';`,
+      filename: workspacePath('packages', 'a', 'src', 'file.ts'),
+      options: [
+        {
+          bans: { broad: [{ modules: ['**/packages/**'] }] },
+          layers: [{ files: ['**/packages/a/**'], bans: ['broad'] }],
+        },
+      ],
+      errors: [{ messageId: 'banned' }],
+    },
   ],
+});
+
+describe('resolveRelativeImport', () => {
+  it('finds the workspace-relative path from a Windows drive path', () => {
+    const resolved = resolveRelativeImport(
+      '../../b/x',
+      'C:\\repo\\packages\\a\\src\\file.ts',
+      'C:\\repo',
+    );
+    expect(resolved.map((entry) => entry.target)).toContain('packages/b/x');
+  });
+
+  it('finds the workspace-relative path when run from a package folder', () => {
+    const resolved = resolveRelativeImport(
+      '../../b/x',
+      workspacePath('packages', 'a', 'src', 'file.ts'),
+      workspacePath('packages', 'a'),
+    );
+    expect(resolved.map((entry) => entry.target)).toContain('packages/b/x');
+  });
+
+  it('ignores a package specifier', () => {
+    expect(resolveRelativeImport('crypto', 'src/x.ts', '/repo')).toEqual([]);
+  });
 });
