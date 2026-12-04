@@ -5,24 +5,41 @@ import { describe, expect, it } from 'vitest';
 import { noPrReferenceCommentsRule } from '../../src/rules/no-pr-reference-comments';
 
 describe('no-pr-reference-comments performance', () => {
-  it.each([
-    ['commit '.repeat(15000)],
-    ['we fix it '.repeat(10000)],
-    [`${'fixed in the release notes, '.repeat(4000)}`],
-  ])('commitHashes and issueWords scan a 100 KB comment in well under a second', (body) => {
-    const linter = new Linter({ configType: 'flat' });
-    const started = performance.now();
-    linter.verify(`/* ${body} */`, [
-      {
-        plugins: {
-          'noctcore-code-quality': { rules: { 'no-pr-reference-comments': noPrReferenceCommentsRule } },
-        },
-        rules: {
-          'noctcore-code-quality/no-pr-reference-comments': ['error', { issueWords: true, commitHashes: true }],
-        },
+  const linter = new Linter({ configType: 'flat' });
+  const config = [
+    {
+      plugins: {
+        'noctcore-code-quality': { rules: { 'no-pr-reference-comments': noPrReferenceCommentsRule } },
       },
-    ]);
-    expect(performance.now() - started).toBeLessThan(1000);
+      rules: {
+        'noctcore-code-quality/no-pr-reference-comments': ['error', { issueWords: true, commitHashes: true }],
+      },
+    },
+  ];
+
+  it.each([
+    ['commit ', 30_000, 120_000],
+    ['we fix it ', 20_000, 80_000],
+    ['fixed in the release notes, ', 8_000, 32_000],
+  ])('commitHashes and issueWords scale linearly (%s)', (chunk, smallCount, largeCount) => {
+    const small = `/* ${chunk.repeat(smallCount)} */`;
+    const large = `/* ${chunk.repeat(largeCount)} */`;
+    linter.verify(small, config);
+    linter.verify(large, config);
+
+    let smallMin = Infinity;
+    let largeMin = Infinity;
+    for (let round = 0; round < 5; round += 1) {
+      const s0 = performance.now();
+      linter.verify(small, config);
+      smallMin = Math.min(smallMin, performance.now() - s0);
+
+      const l0 = performance.now();
+      linter.verify(large, config);
+      largeMin = Math.min(largeMin, performance.now() - l0);
+    }
+
+    expect(largeMin).toBeLessThan(Math.max(smallMin * 10, 80));
   });
 });
 

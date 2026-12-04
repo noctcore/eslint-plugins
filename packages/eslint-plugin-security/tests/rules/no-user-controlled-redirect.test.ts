@@ -1288,12 +1288,31 @@ describe('no-user-controlled-redirect: runs of runtime pieces stay fast', () => 
   const config = [{ plugins: { s: { rules: { redirect: noUserControlledRedirectRule } } }, rules: { 's/redirect': 'error' } }];
   for (const item of pieceRuns) {
     it(item.body, () => {
-      const started = performance.now();
       const messages = linter.verify(`function h(req, res) { const x = req.query.x; ${item.body} }`, config as never);
-      expect(performance.now() - started).toBeLessThan(1000);
       expect(messages.filter((message) => message.ruleId !== null).length > 0).toBe(item.reports);
     });
   }
+
+  it('scales near-linearly as runtime pieces grow 4x', () => {
+    const small = `function h(req, res) { const x = req.query.x; res.redirect(\`${pieces(7)}\`); }`;
+    const large = `function h(req, res) { const x = req.query.x; res.redirect(\`${pieces(28)}\`); }`;
+    linter.verify(small, config as never);
+    linter.verify(large, config as never);
+
+    let smallMin = Infinity;
+    let largeMin = Infinity;
+    for (let round = 0; round < 3; round += 1) {
+      const s0 = performance.now();
+      linter.verify(small, config as never);
+      smallMin = Math.min(smallMin, performance.now() - s0);
+
+      const l0 = performance.now();
+      linter.verify(large, config as never);
+      largeMin = Math.min(largeMin, performance.now() - l0);
+    }
+
+    expect(largeMin).toBeLessThan(Math.max(smallMin * 10, 50));
+  });
 });
 
 /** Declarations shared by the cases below: a local-path regex, allowlists and small helpers. */

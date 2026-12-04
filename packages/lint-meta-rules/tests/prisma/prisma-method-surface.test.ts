@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
+import { expectLinearScaling } from '../helpers/linearScaling';
+
 import { PRISMA_READ_METHODS, PRISMA_WRITE_METHODS } from '@noctcore/eslint-plugin-prisma';
 
 import { createPrismaMethodSurfaceRule, parseDelegateSurfaces, type PrismaMethodSurfaceOptions } from '../../src/prisma';
@@ -62,10 +64,10 @@ describe('parseDelegateSurfaces', () => {
   });
 
   test('stays linear on many unclosed block comments or line-comment markers', () => {
-    const start = performance.now();
-    expect(parseDelegateSurfaces(`/*${'a/*'.repeat(200_000)}`)).toEqual([]);
-    expect(parseDelegateSurfaces(`//${'9//'.repeat(200_000)}`)).toEqual([]);
-    expect(performance.now() - start).toBeLessThan(1000);
+    expectLinearScaling(50_000, 200_000, (n) => {
+      expect(parseDelegateSurfaces(`/*${'a/*'.repeat(n)}`)).toEqual([]);
+      expect(parseDelegateSurfaces(`//${'9//'.repeat(n)}`)).toEqual([]);
+    });
   });
 
   test('keeps a `://` URL but drops a line comment after it', () => {
