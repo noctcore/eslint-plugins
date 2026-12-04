@@ -117,6 +117,12 @@ names that read as a flag, count or timestamp (`hasPassword`, `tokenCount`) and 
 `allowNames`; the matcher does not, so a runtime redactor built on it redacts a superset of what the
 rule reports.
 
+Reuse `makeNameMatcher`, not `nameSegments` alone. The matcher also compares a pattern with the
+plain segments of a name (split on camelCase and separators, never inside an acronym run) and
+classifies each pattern as single or multi word by those plain segments, so `csrftoken` still
+matches `CSRFToken` and `IDToken` does not widen to `validToken`. A redactor built on
+`nameSegments` alone would miss the first and disagree with the rule.
+
 ## Severity policy
 
 Every rule is `error` or `off`, never `warn`: a warning is a rule nobody obeys. See the
