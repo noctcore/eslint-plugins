@@ -178,6 +178,27 @@ ruleTester.run('empty-state-requires-error-gate', emptyStateRequiresErrorGateRul
     },
   ],
   invalid: [
+    // An outer test that reads a loading flag makes every branch under it relevant.
+    {
+      code: 'const isEmpty = isLoading ? false : hasFilter ? filtered.length === 0 : rows.length === 0;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    {
+      code: 'const isEmpty = isLoading ? false : (search ? results.length === 0 : rows.length === 0);',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    {
+      code: 'const isEmpty = isLoading ? false : isError ? rows.length === 0 : false;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    {
+      code: 'const isEmpty = !isLoading ? (hasFilter ? filtered.length === 0 : rows.length === 0) : false;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
     // The other branch reads a loading flag and is not gated.
     {
       code: "const isEmpty = mode === 'search' ? term === '' : !isLoading && rows.length === 0;",

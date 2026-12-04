@@ -378,20 +378,26 @@ function isNeverTrue(node: TSESTree.Node): boolean {
  * own expression or by the test that selects it (a consequent by a test that excludes failure, an
  * alternate by a test that catches it).
  */
-function initializerIsGated(expression: TSESTree.Node, names: Names, keys: VisitorKeys): boolean {
+function initializerIsGated(
+  expression: TSESTree.Node,
+  names: Names,
+  keys: VisitorKeys,
+  relevantPath = false,
+): boolean {
   const inner = peel(expression);
   if (isNeverTrue(inner)) {
     return true;
   }
   if (inner.type === AST_NODE_TYPES.ConditionalExpression) {
-    const testRelevant = isRelevant(inner.test, names, keys);
+    // A test on the way in that reads a loading flag or data makes every branch below it relevant.
+    const onPath = relevantPath || isRelevant(inner.test, names, keys);
     return (
       (excludesFailure(inner.test, names) ||
-        !(testRelevant || isRelevant(inner.consequent, names, keys)) ||
-        initializerIsGated(inner.consequent, names, keys)) &&
+        !(onPath || isRelevant(inner.consequent, names, keys)) ||
+        initializerIsGated(inner.consequent, names, keys, onPath)) &&
       (coversFailure(inner.test, names) ||
-        !(testRelevant || isRelevant(inner.alternate, names, keys)) ||
-        initializerIsGated(inner.alternate, names, keys))
+        !(onPath || isRelevant(inner.alternate, names, keys)) ||
+        initializerIsGated(inner.alternate, names, keys, onPath))
     );
   }
   return excludesFailure(inner, names);
