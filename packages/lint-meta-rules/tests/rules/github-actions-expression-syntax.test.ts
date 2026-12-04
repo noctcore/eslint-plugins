@@ -519,20 +519,34 @@ describe('github-actions-expression-syntax', () => {
   });
 
   test('spaces 100 comments after flow commas in one pass', () => {
-    const lines = ['jobs:', '  b:', '    env:'];
-    for (let index = 0; index < 100; index += 1) lines.push(`      K${String(index)}: [x,#c`, '        y]');
-    for (let index = 0, size = lines.join('\n').length; size < 1_000_000; index += 1) {
-      const line = `      P${String(index)}: ${'v'.repeat(60)}`;
-      lines.push(line);
-      size += line.length + 1;
-    }
-    lines.push('    if: ${{ a = b }}', '');
-    const started = performance.now();
-    const violations = checkWorkflowExpressionSyntax('w.yml', lines.join('\n'));
+    const buildWorkflow = (targetBytes: number) => {
+      const lines = ['jobs:', '  b:', '    env:'];
+      for (let index = 0; index < 100; index += 1) lines.push(`      K${String(index)}: [x,#c`, '        y]');
+      for (let index = 0, size = lines.join('\n').length; size < targetBytes; index += 1) {
+        const line = `      P${String(index)}: ${'v'.repeat(60)}`;
+        lines.push(line);
+        size += line.length + 1;
+      }
+      lines.push('    if: ${{ a = b }}', '');
+      return lines.join('\n');
+    };
+    const small = buildWorkflow(250_000);
+    const large = buildWorkflow(1_000_000);
+    // Warm up JIT before timing both inputs.
+    checkWorkflowExpressionSyntax('w.yml', small);
+
+    const smallStart = performance.now();
+    checkWorkflowExpressionSyntax('w.yml', small);
+    const smallMs = performance.now() - smallStart;
+
+    const largeStart = performance.now();
+    const violations = checkWorkflowExpressionSyntax('w.yml', large);
+    const largeMs = performance.now() - largeStart;
 
     expect(violations).toHaveLength(1);
     expect(violations[0]?.message ?? '').toContain('uses `=`');
-    expect(performance.now() - started).toBeLessThan(2000);
+    // 4x input should scale near-linearly (~4x), not quadratically (~16x).
+    expect(largeMs).toBeLessThan(Math.max(smallMs * 10, 500));
   });
 
   test('still checks expressions in a workflow whose flow or quoted indentation only yaml rejects', () => {
