@@ -19,6 +19,11 @@
  * - `typed-mock-over-double-cast`: some targets are too wide to `Pick` from
  *   (an ORM client, a framework request), and only the project can list them.
  *
+ * `no-dynamic-import-of-static-specifier`, `no-double-assertion` and `no-todo-comment` are omitted
+ * because each is a stricter house policy that a project adopts on purpose: a file can import a
+ * module both ways for a reason, a double assertion is sometimes the honest escape hatch, and a
+ * TODO ban or an expiry convention is a team agreement. `no-todo-comment` also has two modes.
+ *
  * `prefer-web-first-page-assertions` is omitted because it only means something
  * in Playwright specs: elsewhere `page.url()` can be a Puppeteer page or a CMS
  * record, where no retrying matcher exists. Enable it for the spec files.

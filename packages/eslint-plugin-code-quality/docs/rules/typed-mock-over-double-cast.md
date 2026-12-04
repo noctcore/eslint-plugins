@@ -116,3 +116,5 @@ would need a helper type library first.
 ## Related
 
 - [`no-vacuous-expect`](./no-vacuous-expect.md): assertions that pass for almost any implementation.
+- [`no-double-assertion`](./no-double-assertion.md): the same `as unknown as T` chain in production
+  code. It skips test files by default, so the two rules do not report the same node.
