@@ -2,7 +2,7 @@ import { ruleTester } from '@noctcore/eslint-test-utils';
 
 import { zustandRequireSelectorRule } from '../../src/rules/zustand-require-selector';
 
-const FILE = 'src/settings/ThemeSection.hooks.ts';
+const FILE = 'src/settings.hooks.ts';
 
 ruleTester.run('zustand-require-selector', zustandRequireSelectorRule, {
   valid: [
@@ -39,6 +39,31 @@ const useCounter = create(() => ({}));
 const all = useCounter();`,
       filename: FILE,
     },
+    // A typed hook from a state library that takes no selector by design.
+    {
+      code: `import { useStore } from 'react-redux';
+export const useAppStore = useStore.withTypes<AppStore>();
+const store = useAppStore();`,
+      filename: FILE,
+    },
+    { code: `import { useRootStore } from 'mobx-react';\nconst root = useRootStore();`, filename: FILE },
+    // A local binding that is not a zustand factory.
+    { code: 'const useRootStore = () => useContext(RootContext);\nconst root = useRootStore();', filename: FILE },
+    { code: 'function useRootStore() { return 1; }\nconst root = useRootStore();', filename: FILE },
+    // Shadowing: the inner binding is a parameter, not the store.
+    {
+      code: `import { create } from 'zustand';
+const useCounter = create(() => ({}));
+function run(useCounter) { return useCounter(); }`,
+      filename: FILE,
+    },
+    // A vanilla store with a selector.
+    {
+      code: `import { useStore } from 'zustand';\nconst n = useStore(store, (s) => s.n);`,
+      filename: FILE,
+    },
+    // useStore from a library that is not zustand.
+    { code: `import { useStore } from 'react-redux';\nconst s = useStore(store);`, filename: FILE },
     // The allowlist.
     {
       code: 'const state = useTinyStore();',
@@ -53,6 +78,59 @@ const all = useCounter();`,
     },
   ],
   invalid: [
+    // The vanilla form with no selector.
+    {
+      code: `import { useStore } from 'zustand';\nconst all = useStore(store);`,
+      filename: FILE,
+      errors: [{ messageId: 'missingVanillaSelector', line: 2 }],
+    },
+    {
+      code: `import * as z from 'zustand';\nconst all = z.useStore(store);`,
+      filename: FILE,
+      errors: [{ messageId: 'missingVanillaSelector' }],
+    },
+    // zustand/react and a namespace create.
+    {
+      code: `import { create } from 'zustand/react';
+const useA = create(() => ({}));
+const a = useA();`,
+      filename: FILE,
+      errors: [{ messageId: 'missingSelector', data: { name: 'useA' } }],
+    },
+    {
+      code: `import * as z from 'zustand';
+const useB = z.create<S>()(() => ({}));
+const b = useB();`,
+      filename: FILE,
+      errors: [{ messageId: 'missingSelector', data: { name: 'useB' } }],
+    },
+    // An explicit undefined selector is no selector.
+    {
+      code: 'const s = useUIStore(undefined);',
+      filename: FILE,
+      errors: [{ messageId: 'missingSelector' }],
+    },
+    // The store still reports inside a function that does not shadow it.
+    {
+      code: `import { create } from 'zustand';
+const useCounter = create(() => ({}));
+function Panel() { return useCounter(); }`,
+      filename: FILE,
+      errors: [{ messageId: 'missingSelector' }],
+    },
+    // An import from another module still goes by the name pattern.
+    {
+      code: `import { useUIStore } from './stores/ui';\nconst s = useUIStore();`,
+      filename: FILE,
+      errors: [{ messageId: 'missingSelector' }],
+    },
+    // A bad pattern is a config error, not a crash.
+    {
+      code: 'const s = useUIStore();',
+      filename: FILE,
+      options: [{ storeHookPattern: '(' }],
+      errors: [{ messageId: 'invalidPattern', data: { pattern: '(' } }],
+    },
     {
       code: 'const { theme, setTheme } = useUIStore();',
       filename: FILE,

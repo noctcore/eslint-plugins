@@ -29,29 +29,34 @@ everything reads is fine subscribing to all of it (list it in `allowHooks`).
 
 ## What it flags
 
-A call with no arguments to a store hook. A name is a store hook when either:
+A call with no selector (no argument, or an explicit `undefined`) to a store hook. A name is a store
+hook when either:
 
-- it is bound in the same file to `create(...)` or `create<T>()(...)` imported from `zustand`, or to
-  `createWithEqualityFn(...)` from `zustand/traditional` (renamed imports and middleware wrappers
-  included), or
+- it resolves, through scope, to a variable bound in the same file to `create(...)` or
+  `create<T>()(...)` from `zustand` or `zustand/react`, or `createWithEqualityFn(...)` from
+  `zustand/traditional` (renamed imports, namespace imports such as `z.create(...)` and middleware
+  wrappers included), or
 - it matches `storeHookPattern`, for stores imported from another file. The default is
-  `^use[A-Z]\w*Store$`: `useUIStore` and `useUpdateStore` match; `useStore` does not, because
-  react-redux's `useStore()` takes no argument by design.
+  `^use[A-Z]\w*Store$`: `useUIStore` and `useUpdateStore` match; a bare `useStore` does not.
 
-```ts bad reports=2
-import { create } from 'zustand';
+The vanilla hook is reported too: `useStore(store)` imported from `zustand` (or `z.useStore` through
+a namespace import) with no selector as its second argument.
+
+```ts bad reports=3
+import { create, useStore } from 'zustand';
 
 export const useCart = create<CartState>()((set) => ({ items: [] }));
 
 export function Cart() {
   const { items } = useCart();
   const updates = useUpdateStore();
+  const all = useStore(cartStore);
   return null;
 }
 ```
 
 ```ts good
-import { create } from 'zustand';
+import { create, useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 
 export const useCart = create<CartState>()((set) => ({ items: [], total: 0 }));
@@ -59,26 +64,33 @@ export const useCart = create<CartState>()((set) => ({ items: [], total: 0 }));
 export function Cart() {
   const { items, total } = useCart(useShallow((s) => ({ items: s.items, total: s.total })));
   const updates = useUpdateStore((s) => s.available);
+  const all = useStore(cartStore, (s) => s.items);
   return null;
 }
 ```
 
 ## What it does not flag
 
-- A call with any argument: a selector, `useShallow(...)`, an equality function.
+- A call with a selector: a function, `useShallow(...)`, an equality function.
 - `useCart.getState()`, `useCart.setState(...)` and `useCart.subscribe(...)`: member calls, not hook
   calls, and the supported way to read a store outside React.
-- A `create` imported from another module, and a hook whose name neither matches the pattern nor is
-  bound to a zustand `create` in the file.
+- A name that matches the pattern but that the file binds to something that is not a zustand
+  factory: a local function, `useStore.withTypes<AppStore>()` (Redux Toolkit's typed hook), a
+  parameter that shadows the store. A name imported from `react-redux`, `@reduxjs/*`, `mobx*`,
+  `pinia`, `vuex`, `jotai*` or `valtio*` is skipped for the same reason.
+- A `create` imported from another module.
 - Hooks listed in `allowHooks`.
-- A store created in one file and called in another under a name the pattern does not match: the
-  rule sees one file at a time. Widen `storeHookPattern` for those.
+- Matching a store imported from another file is a name heuristic: the rule cannot see what
+  `useRootStore` is bound to there. A hook that matches the pattern but is not a zustand store
+  (MobX-style `useRootStore()`) goes in `allowHooks`, or narrow `storeHookPattern`.
+- A store created in one file and called in another under a name the pattern does not match.
+  Widen `storeHookPattern` for those.
 
 ## Options
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `storeHookPattern` | `string` | `"^use[A-Z]\\w*Store$"` | Regular expression for store hooks created in other files. |
+| `storeHookPattern` | `string` | `"^use[A-Z]\\w*Store$"` | Regular expression for store hooks created in other files. An invalid expression is reported once on the file and the rule checks nothing. |
 | `allowHooks` | `string[]` | `[]` | Store hooks where subscribing to the whole store is intended. |
 
 ```js
