@@ -951,3 +951,14 @@ ruleTester.run('no-renderer-setting-to-fs (environment bases, guard branches, im
     { code: `export const cfgx = { root: '/srv/data' };\n${real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(cfgx.root + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
   ],
 });
+
+ruleTester.run('no-renderer-setting-to-fs (member writes, destructured literals, named loop arrays #404)', noRendererSettingToFsRule, {
+  valid: [
+    { code: real(`  const o = { c: BASE };\n  const real = fs.realpathSync(file);\n  const rel = path.relative(o.c, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`), filename: MAIN, options: STORE },
+  ],
+  invalid: [
+    { code: real(`  const o = { c: BASE };\n  o.c = '/';\n  const real = fs.realpathSync(file);\n  const rel = path.relative(o.c, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const [b] = ['/'];\n  const real = fs.realpathSync(file);\n  const rel = path.relative(b, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const ROOTS = [BASE, '/'];\n  const real = fs.realpathSync(file);\n  for (const r of ROOTS) {\n    const rel = path.relative(r, real);\n    if (rel.startsWith('..') || path.isAbsolute(rel)) continue;\n    fs.readFileSync(real);\n    break;\n  }`), filename: MAIN, options: STORE, errors: [ERROR] },
+  ],
+});

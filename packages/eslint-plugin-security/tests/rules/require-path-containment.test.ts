@@ -2283,3 +2283,15 @@ ruleTester.run("require-path-containment: a value read inside a with body", requ
     { code: "const path = require('path'); const fs = require('fs'); function h(req, o) { const ROOT = '/srv/app'; with (o) { const full = path.resolve(ROOT, req.query.f); if (!full.startsWith(ROOT + path.sep)) return; fs.readFileSync(full); } }", ...WITH_SCRIPT, errors: ERR },
   ],
 });
+
+ruleTester.run('require-path-containment: member writes, destructured literals, and named loop arrays (#404)', requirePathContainmentRule, {
+  valid: [
+    { code: "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); function h(req) { const [b] = [BASE]; const full = path.resolve(b, req.query.f); const rel = path.relative(b, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }", filename: TS },
+    { code: "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); const ROOTS = [BASE, '/srv/other']; function h(req) { const full = path.resolve(BASE, req.query.f); for (const r of ROOTS) { const rel = path.relative(r, full); if (rel.startsWith('..') || path.isAbsolute(rel)) continue; fs.readFileSync(full); } }", filename: TS },
+  ],
+  invalid: [
+    { code: "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); function h(req) { const full = path.resolve(BASE, req.query.f); const o = { c: BASE }; o.c = '/'; const rel = path.relative(o.c, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }", filename: TS, errors: ERR },
+    { code: "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); function h(req) { const [b] = ['/']; const full = path.resolve(BASE, req.query.f); const rel = path.relative(b, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }", filename: TS, errors: ERR },
+    { code: "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); const ROOTS = [BASE, '/']; function h(req) { const full = path.resolve(BASE, req.query.f); for (const r of ROOTS) { const rel = path.relative(r, full); if (rel.startsWith('..') || path.isAbsolute(rel)) continue; fs.readFileSync(full); } }", filename: TS, errors: ERR },
+  ],
+});

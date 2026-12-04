@@ -116,7 +116,7 @@ A destructuring whose initializer is missing, or whose pattern the walk cannot r
 A `let` or `var` in a function or module that calls `eval` directly, or that has a `with`, is not
 a base either, even when the file shows no assignment to it. A `const` is not affected by that.
 A parameter is treated as a fixed base; a caller that passes a request-derived directory is not followed.
-A `for...of` or `for...in` variable is the collection it walks (`for (const b of [a])`). A `for...of` of an array literal written in the loop head is a base only when every element is, so `for (const root of ['/srv/b', '/'])` is not. A broad literal inside a named array (`const ROOTS = [BASE, '/']; for (const r of ROOTS)`) is not looked for, the same limit as a destructured literal.
+A `for...of` or `for...in` variable is the collection it walks (`for (const b of [a])`). A `for...of` of an array literal (written in the loop head or held in a settled binding) is a base only when every element is, so `for (const root of ['/srv/b', '/'])` and `const ROOTS = [BASE, '/']; for (const r of ROOTS)` are not.
 
 The test counts only when its result decides whether the joined value is used: an `if` that
 returns, throws, breaks or continues when the path is outside (all that follows it is checked), an `if`, `?:`, `&&` or
@@ -479,8 +479,7 @@ return path.join(base, safe);
 
 A `join` or `resolve` imported from any other module (lodash, a DI container) is not a path builder.
 
-A member write is not read as a new value of a base (`o.c = '/'`), and a destructured literal is
-not read as a broad base (`const [b] = ['/']`). A parameter is treated as a fixed base; a caller
+A parameter is treated as a fixed base; a caller
 that passes a request-derived directory is not followed.
 
 A `readFile` that is not the fs module's (`storage.readFile`, a local function) is not a sink. Flow
