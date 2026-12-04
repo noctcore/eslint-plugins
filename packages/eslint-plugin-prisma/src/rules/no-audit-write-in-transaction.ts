@@ -3,6 +3,7 @@ import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
 import { nonEmptyNameListSchema } from '../utils/prisma-receiver';
+import { isInsideTransactionCallback } from '../utils/prisma-transaction';
 
 const RULE_NAME = 'no-audit-write-in-transaction';
 
@@ -60,43 +61,6 @@ function receiverLooksLikeAudit(object: TSESTree.Node, pattern: RegExp): boolean
   // A bare identifier that matches (e.g. `auditService`).
   if (object.type === AST_NODE_TYPES.Identifier) {
     return pattern.test(object.name);
-  }
-  return false;
-}
-
-function isTransactionCallback(fn: TSESTree.Node): boolean {
-  // The function is an argument of a `<receiver>.$transaction(...)` call.
-  const parent = fn.parent;
-  if (parent === undefined || parent === null || parent.type !== AST_NODE_TYPES.CallExpression) {
-    return false;
-  }
-  if (!parent.arguments.some((argument) => argument === fn)) {
-    return false;
-  }
-  const callee = parent.callee;
-  return (
-    callee.type === AST_NODE_TYPES.MemberExpression &&
-    !callee.computed &&
-    callee.property.type === AST_NODE_TYPES.Identifier &&
-    callee.property.name === '$transaction'
-  );
-}
-
-function isInsideTransactionCallback(node: TSESTree.Node): boolean {
-  // Walk lexical ancestry to the root: "inside the callback" is ancestor
-  // containment, so a nested inner callback (a `.forEach(...)`) still counts.
-  // `Program.parent` is null on every ESLint version, whatever its declared
-  // type says, so both null and undefined end the walk.
-  let current: TSESTree.Node | undefined | null = node.parent;
-  while (current !== undefined && current !== null) {
-    if (
-      (current.type === AST_NODE_TYPES.ArrowFunctionExpression ||
-        current.type === AST_NODE_TYPES.FunctionExpression) &&
-      isTransactionCallback(current)
-    ) {
-      return true;
-    }
-    current = current.parent;
   }
   return false;
 }

@@ -10,7 +10,7 @@ import {
   loggerCallMethod,
   loggerCallOptionProperties,
   makeNameMatcher,
-  nameSegments,
+  plainSegments,
 } from '../utils';
 
 const RULE_NAME = 'no-sensitive-fields-in-logs';
@@ -19,6 +19,7 @@ export interface NoSensitiveFieldsInLogsOptions extends LoggerCallOptions {
   readonly denyNames?: readonly string[];
   readonly redactors?: readonly string[];
   readonly allowNames?: readonly string[];
+  readonly matchPlurals?: boolean;
 }
 
 type RuleOptions = [NoSensitiveFieldsInLogsOptions];
@@ -44,6 +45,9 @@ type MessageIds = 'sensitiveField';
  * a timestamp about the secret rather than the secret itself are exempt
  * (`hasPassword`, `isTokenValid`, `tokenCount`, `passwordLength`,
  * `tokenExpiresAt`, `cookieConsent`).
+ *
+ * Names split on acronym runs too (`CSRFToken` is `csrf`, `token`), and with
+ * `matchPlurals` a plural segment matches its singular denyName (`passwords`).
  */
 const DEFAULT_DENY_NAMES: readonly string[] = [
   'password',
@@ -86,7 +90,8 @@ const METADATA_SUFFIXES: ReadonlySet<string> = new Set([
 
 /** True when a name reads as a flag, count or timestamp rather than the value. */
 function isMetadataName(name: string): boolean {
-  const segs = nameSegments(name);
+  // Plain segments: an acronym split must not create a flag prefix (`DIDAccessToken`).
+  const segs = plainSegments(name);
   if (segs.length < 2) {
     return false;
   }
@@ -112,6 +117,11 @@ const optionSchema: JSONSchema4 = {
       items: { type: 'string' },
       description: 'Exact names never reported, even when they match the denylist.',
     },
+    matchPlurals: {
+      type: 'boolean',
+      description:
+        'Also match a plural segment against a single-word denyName (`passwords`, `authTokens`, `addresses`, `policies`). Default false.',
+    },
     ...loggerCallOptionProperties,
   },
 };
@@ -135,12 +145,15 @@ export const noSensitiveFieldsInLogsRule = createRule<RuleOptions, MessageIds>({
       denyNames: DEFAULT_DENY_NAMES,
       redactors: DEFAULT_REDACTORS,
       allowNames: [],
+      matchPlurals: false,
       loggers: DEFAULT_LOGGERS,
       methods: DEFAULT_LOG_METHODS,
     },
   ],
   create(context, [options]) {
-    const denied = makeNameMatcher(options.denyNames ?? DEFAULT_DENY_NAMES);
+    const denied = makeNameMatcher(options.denyNames ?? DEFAULT_DENY_NAMES, {
+      matchPlurals: options.matchPlurals === true,
+    });
     const redactors = new Set(options.redactors ?? DEFAULT_REDACTORS);
     const allowNames = new Set(options.allowNames ?? []);
     const matcher = loggerCallMatcher(options);

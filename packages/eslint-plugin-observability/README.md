@@ -89,6 +89,40 @@ export default [
 | [`typed-event-names`](https://noctcore.github.io/eslint-plugins/rules/observability/typed-event-names/) | The event field of a logger call must be a name declared in the project event names module, so a typo or a stale name fails at lint time. | 🔘 | ⚙️ |  |  |  |
 <!-- end generated rules -->
 
+### Matching names at runtime
+
+`nameSegments` and `makeNameMatcher` are named exports, a stable API (covered by a test), so a
+project's runtime log redaction can match names exactly the way `no-sensitive-fields-in-logs` does
+instead of keeping a copy that drifts.
+
+```js
+import { makeNameMatcher, nameSegments } from '@noctcore/eslint-plugin-observability';
+
+nameSegments('CSRFToken'); // ['csrf', 'token']
+nameSegments('base64Key'); // ['base64', 'key']
+
+const isSensitive = makeNameMatcher(['password', 'token', 'apiKey'], { matchPlurals: true });
+isSensitive('JWTToken'); // true
+isSensitive('passwords'); // true
+isSensitive('tokenize'); // false
+```
+
+`nameSegments(name)` lowercases and splits on camelCase, snake_case, kebab-case and the end of an
+acronym run. `makeNameMatcher(patterns, { matchPlurals })` returns `(name) => boolean`: a
+single-word pattern matches a segment, a multi-word pattern matches the compacted name, and
+`matchPlurals` (default `false`, the rule's option of the same name) also accepts the simple plural
+of a single-word pattern (`s`, `es` after s, x, z, ch or sh, and `ies`). Pass the same `denyNames`
+and `matchPlurals` the lint rule gets and the matcher agrees with its name test. The rule also exempts
+names that read as a flag, count or timestamp (`hasPassword`, `tokenCount`) and anything in
+`allowNames`; the matcher does not, so a runtime redactor built on it redacts a superset of what the
+rule reports.
+
+Reuse `makeNameMatcher`, not `nameSegments` alone. The matcher also compares a pattern with the
+plain segments of a name (split on camelCase and separators, never inside an acronym run) and
+classifies each pattern as single or multi word by those plain segments, so `csrftoken` still
+matches `CSRFToken` and `IDToken` does not widen to `validToken`. A redactor built on
+`nameSegments` alone would miss the first and disagree with the rule.
+
 ## Severity policy
 
 Every rule is `error` or `off`, never `warn`: a warning is a rule nobody obeys. See the
