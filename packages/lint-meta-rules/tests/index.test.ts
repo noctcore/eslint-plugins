@@ -206,6 +206,20 @@ describe('sub-path entry points', () => {
     }
   });
 
+  test('env exports its factory, inert with no validator, and the main entry does not', async () => {
+    const env = await import('../src/env');
+    const ctx = {
+      root: '/fake',
+      read: () => 'SESSION_SECRET=committed\n',
+      exists: () => true,
+      glob: () => ['.env.example'],
+      exec: () => ({ code: 0, stdout: '', stderr: '' }),
+    };
+    const rule = env.createEnvExampleSecretsRefusedInProdRule({ sources: { dotenv: ['.env.example'] } });
+    expect(await rule.runAsync?.(ctx)).toEqual([]);
+    expect((pkg as Record<string, unknown>)['createEnvExampleSecretsRefusedInProdRule']).toBeUndefined();
+  });
+
   test('typescript exports its factories, and the main entry does not', async () => {
     const typescript = await import('../src/typescript');
     const manifest = (await import('../package.json')).default as {
@@ -228,7 +242,7 @@ describe('sub-path entry points', () => {
       exports: Record<string, unknown>;
       scripts: { build: string };
     };
-    for (const entry of ['i18n', 'prisma', 'resolved-config', 'session', 'trpc', 'typescript']) {
+    for (const entry of ['env', 'i18n', 'prisma', 'resolved-config', 'session', 'trpc', 'typescript']) {
       // One `types` per condition: a CommonJS consumer must get the `.d.cts`
       // declarations that describe the `.cjs` file, not the ESM ones.
       expect(manifest.exports[`./${entry}`]).toEqual({

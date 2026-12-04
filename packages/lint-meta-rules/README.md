@@ -15,7 +15,9 @@ Not a good fit if you are not running the harness.
 - **config**: workspace package names and build fields, the workspace dependency graph against
   imports and tsconfig references, ESLint severities, and, opt-in, one version of each shared dev
   tool across workspace packages and every compose service run with `no-new-privileges` and every
-  capability dropped.
+  capability dropped. On the sub-entries: Prisma tenant registries, row-level security policies and
+  composite tenant keys (`/prisma`), and every committed secret value refused by your env schema
+  under production (`/env`).
 - **source-text**: layering between packages, a file-size ratchet, agent-doc presence, colocated
   tests, one home per helper, no cloned component folders, UI primitive shape, and, opt-in, Rust
   module size, `mod.rs` manifests, layering between Rust modules or crates, and command placement.
@@ -126,6 +128,7 @@ create one instance per area, each with its own `id`.
 | [`tsconfig-include-paths-exist`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/tsconfig-include-paths-exist/) | Every literal path in a tsconfig `include` or `files` (and the directory a glob entry starts in) must exist, so a renamed folder cannot drop out of type checking in silence. | `createTsconfigIncludePathsExistRule` | `@noctcore/lint-meta-rules` | `config` | yes |
 | [`ui-primitive-shape`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/ui-primitive-shape/) | A folder primitive under the ui root must ship its proof siblings (test, stories); a flat primitive must not carry sibling proof files at the root. | `createUiPrimitiveShapeRule` | `@noctcore/lint-meta-rules` | `source-text` | yes |
 | [`workspace-graph-parity`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/workspace-graph-parity/) | Imported &lt;scope&gt;/* specifiers must be declared workspace:* deps, and tsconfig references must mirror those deps. | `createWorkspaceGraphParityRule` | `@noctcore/lint-meta-rules` | `config` | yes |
+| [`env-example-secrets-refused-in-prod`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/env-example-secrets-refused-in-prod/) | Every secret value the repository commits (env examples, workflow env, fixtures, scanner allowlists) is refused by the env schema under production, and the refusal does not echo it. | `createEnvExampleSecretsRefusedInProdRule` | `@noctcore/lint-meta-rules/env` | `config` | yes |
 | [`translation-dead-keys`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/translation-dead-keys/) | Every translation catalog key must be reachable from the source: named by a translation call, or spelled by some string in the code. | `createTranslationDeadKeysRule` | `@noctcore/lint-meta-rules/i18n` | `source-text` | yes |
 | [`prisma-method-surface`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/prisma-method-surface/) | The Prisma reads and writes the rules police partition the generated client's &lt;Model&gt;Delegate method surface exactly, so a Prisma upgrade cannot add an unguarded method. | `createPrismaMethodSurfaceRule` | `@noctcore/lint-meta-rules/prisma` | `config` | yes |
 | [`rls-policy-coverage`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/rls-policy-coverage/) | Every tenant-scoped Prisma model has ENABLE and FORCE row level security and a tenant policy in the migrations, or a reasoned exemption, or a pending entry naming an issue; no other policy skips the tenant unless listed. | `createRlsPolicyCoverageRule` | `@noctcore/lint-meta-rules/prisma` | `config` | yes |
@@ -148,6 +151,13 @@ per-factory defaults work out of the box; supply options to retarget a rule at y
 `OPT_IN_RULE_IDS` (`github-actions-package-cache`, `rust-command-placement`, `rust-layer-rank`,
 `rust-module-shape`, `shared-tool-version-parity`,
 `test-files-require-source-sibling`) run only when named in `optIn`.
+
+### `@noctcore/lint-meta-rules/env`
+
+Checks on the environment a production boot reads. The rule here is inert until you pass your own env
+schema as a validator callback and name the committed files to read, so it is not in
+`RULE_FACTORIES`. It loads nothing beyond the harness contract and implements `runAsync`, so an async
+validator works.
 
 ### `@noctcore/lint-meta-rules/i18n`
 
