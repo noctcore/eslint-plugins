@@ -168,8 +168,6 @@ check that comes after the call.
   value read in one function and passed to another is not followed. For an ordinary containment
   check, a parameter is treated as a fixed base; a caller that passes a setting-derived directory
   is not followed.
-- A member write (`o.c = '/'`) and a destructured literal (`const [b] = ['/']`) are not seen as a
-  broad base.
 - A store, loader or key that is not configured, and with `keys` set, a key the rule cannot read
   as a string (`store.get(key)`).
 

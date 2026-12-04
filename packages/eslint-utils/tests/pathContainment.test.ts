@@ -522,3 +522,32 @@ describe('writes that only look later', () => {
     expect(contained(body)).toBe(false);
   });
 });
+
+describe('member writes, destructured literals and named loop arrays (#404)', () => {
+  it('refuses a base whose member is written before the test', () => {
+    expect(
+      contained(`const o = { c: BASE };\no.c = '/';\nconst rel = path.relative(o.c, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`),
+    ).toBe(false);
+  });
+
+  it('accepts a base whose member is only written after the test', () => {
+    expect(
+      contained(`const o = { c: BASE };\nconst rel = path.relative(o.c, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);\no.c = '/';`),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['array destructured broad literal', `const [b] = ['/'];\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`],
+    ['object destructured broad literal', `const { b } = { b: '/' };\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`],
+    ['named loop array with broad literal', `const ROOTS = [BASE, '/'];\nfor (const r of ROOTS) {\n  const rel = path.relative(r, full);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) continue;\n  sink(full);\n}`],
+  ])('refuses %s', (_name, body) => {
+    expect(contained(body)).toBe(false);
+  });
+
+  it.each([
+    ['array destructured non-broad base', `const [b] = [BASE];\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`],
+    ['named loop array with non-broad bases', `const ROOTS = [BASE, '/srv/other'];\nfor (const r of ROOTS) {\n  const rel = path.relative(r, full);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) continue;\n  sink(full);\n}`],
+  ])('accepts %s', (_name, body) => {
+    expect(contained(body)).toBe(true);
+  });
+});

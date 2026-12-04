@@ -240,6 +240,23 @@ function hiddenAssignment(variable: Variable, sourceCode: SourceCode): boolean {
   );
 }
 
+/** True when `reference` writes, updates or deletes a member of what it holds, at any depth. */
+function isMemberWriteReference(reference: TSESLint.Scope.Reference): boolean {
+  let value: TSESTree.Node = reference.identifier;
+  for (let parent: TSESTree.Node | undefined = value.parent; parent != null; value = parent, parent = parent.parent) {
+    if (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === value) {
+      if (isWriteTarget(parent)) {
+        return true;
+      }
+      continue;
+    }
+    if (peelOnce(parent) !== value || parent.type === AST_NODE_TYPES.AwaitExpression) {
+      return false;
+    }
+  }
+  return false;
+}
+
 /** True when some write other than the declaration can reach `at` (every write, when `at` is null). */
 function hasWriteBefore(variable: Variable, at: TSESTree.Node | null, sourceCode: SourceCode): boolean {
   if (hiddenAssignment(variable, sourceCode)) {
@@ -247,8 +264,7 @@ function hasWriteBefore(variable: Variable, at: TSESTree.Node | null, sourceCode
   }
   return variable.references.some(
     (reference) =>
-      reference.isWrite() &&
-      reference.init !== true &&
+      ((reference.isWrite() && reference.init !== true) || isMemberWriteReference(reference)) &&
       (at === null || !writeRunsOnlyAfter(reference, variable, at, sourceCode)),
   );
 }
@@ -278,6 +294,111 @@ function initializerAt(
   return def.node.init;
 }
 
+/** Resolves the initializer expression for a destructured binding when its pattern and initializer match. */
+function destructuredValue(
+  def: Variable['defs'][number],
+  sourceCode: SourceCode,
+  at: TSESTree.Node | null,
+): TSESTree.Expression | null {
+  if (def.type !== 'Variable' || def.node.init == null || def.node.id.type === AST_NODE_TYPES.Identifier) {
+    return null;
+  }
+  type Step =
+    | { readonly kind: 'array'; readonly index: number }
+    | { readonly kind: 'object'; readonly key: string }
+    | { readonly kind: 'default'; readonly right: TSESTree.Expression };
+  const steps: Step[] = [];
+  let child: TSESTree.Node = def.name;
+  for (let parent: TSESTree.Node | undefined = child.parent; parent != null; child = parent, parent = parent.parent) {
+    if (parent.type === AST_NODE_TYPES.ArrayPattern) {
+      const index = parent.elements.indexOf(child as TSESTree.DestructuringPattern);
+      if (index === -1) {
+        return null;
+      }
+      steps.push({ kind: 'array', index });
+    } else if (parent.type === AST_NODE_TYPES.Property && parent.parent.type === AST_NODE_TYPES.ObjectPattern) {
+      if (parent.value !== child || parent.computed) {
+        return null;
+      }
+      const key =
+        parent.key.type === AST_NODE_TYPES.Identifier
+          ? parent.key.name
+          : parent.key.type === AST_NODE_TYPES.Literal
+            ? String(parent.key.value)
+            : null;
+      if (key === null) {
+        return null;
+      }
+      steps.push({ kind: 'object', key });
+      child = parent;
+      parent = parent.parent;
+    } else if (parent.type === AST_NODE_TYPES.AssignmentPattern && parent.left === child) {
+      steps.push({ kind: 'default', right: parent.right });
+    } else {
+      return null;
+    }
+    if (parent === def.node.id) {
+      break;
+    }
+  }
+  let current: TSESTree.Expression | null = def.node.init;
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const step = steps[i];
+    if (step === undefined) {
+      return null;
+    }
+    if (step.kind === 'default') {
+      const isUndefined =
+        current === null ||
+        (peel(current).type === AST_NODE_TYPES.Identifier && (peel(current) as TSESTree.Identifier).name === 'undefined');
+      if (isUndefined) {
+        current = step.right;
+      }
+      continue;
+    }
+    if (current === null) {
+      return null;
+    }
+    let resolved: TSESTree.Node = peel(current);
+    for (let hops = 0; resolved.type === AST_NODE_TYPES.Identifier && hops < MAX_DEPTH; hops += 1) {
+      const next = initializerAt(resolved, sourceCode, at);
+      if (next === null) {
+        break;
+      }
+      resolved = peel(next);
+    }
+    if (step.kind === 'array') {
+      if (
+        resolved.type !== AST_NODE_TYPES.ArrayExpression ||
+        resolved.elements.slice(0, step.index + 1).some((el) => el?.type === AST_NODE_TYPES.SpreadElement)
+      ) {
+        return null;
+      }
+      const elem = resolved.elements[step.index] ?? null;
+      if (elem?.type === AST_NODE_TYPES.SpreadElement) {
+        return null;
+      }
+      current = elem;
+    } else {
+      if (
+        resolved.type !== AST_NODE_TYPES.ObjectExpression ||
+        resolved.properties.some((prop) => plainPropertyKey(prop) === null)
+      ) {
+        return null;
+      }
+      const matching = resolved.properties.filter((prop) => plainPropertyKey(prop) === step.key);
+      const last = matching.at(-1);
+      if (last === undefined) {
+        current = null;
+      } else if (last.type === AST_NODE_TYPES.Property) {
+        current = last.value as TSESTree.Expression;
+      } else {
+        return null;
+      }
+    }
+  }
+  return current;
+}
 /** `process.cwd()`. */
 export function isProcessCwd(raw: TSESTree.Node, sourceCode: SourceCode): boolean {
   const node = peel(raw);
@@ -352,14 +473,27 @@ export function isBroadBase(
     const loop = variable != null && variable.defs.length === 1 && def !== undefined ? loopHead(def) : null;
     // A `for...of` binds each element. One broad element makes the name broad.
     if (loop?.type === AST_NODE_TYPES.ForOfStatement) {
-      const list = peel(loop.right);
+      let list = peel(loop.right);
+      if (list.type === AST_NODE_TYPES.Identifier) {
+        const listInit = initializerAt(list, context.sourceCode, at);
+        if (listInit !== null) {
+          list = peel(listInit);
+        }
+      }
       if (list.type === AST_NODE_TYPES.ArrayExpression) {
         return list.elements.some(
           (element) => element !== null && element.type !== AST_NODE_TYPES.SpreadElement && broad(element),
         );
       }
     }
-    const init = initializerAt(node, context.sourceCode, at);
+    const init =
+      initializerAt(node, context.sourceCode, at) ??
+      (variable != null &&
+      variable.defs.length === 1 &&
+      def !== undefined &&
+      !hasWriteBefore(variable, at, context.sourceCode)
+        ? destructuredValue(def, context.sourceCode, at)
+        : null);
     return init !== null && broad(init);
   }
   return false;
@@ -883,21 +1017,7 @@ function requiredModule(raw: TSESTree.Node, sourceCode: SourceCode): string | nu
 
 /** True when some member of what `variable` holds, at any depth, is written, updated or deleted through it. */
 function hasMemberWrite(variable: Variable): boolean {
-  return variable.references.some((reference) => {
-    let value: TSESTree.Node = reference.identifier;
-    for (let parent: TSESTree.Node | undefined = value.parent; parent != null; value = parent, parent = parent.parent) {
-      if (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === value) {
-        if (isWriteTarget(parent)) {
-          return true;
-        }
-        continue;
-      }
-      if (peelOnce(parent) !== value || parent.type === AST_NODE_TYPES.AwaitExpression) {
-        return false;
-      }
-    }
-    return false;
-  });
+  return variable.references.some(isMemberWriteReference);
 }
 
 /**
