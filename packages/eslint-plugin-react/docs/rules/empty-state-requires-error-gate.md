@@ -36,17 +36,26 @@ Two shapes, both read from a single expression, each reported only when it reads
 - A variable or an object property named `isEmpty`.
 - A ternary chain with a branch that is the string `'empty'` (`'empty' as const` too).
 
-The gate has to sit where it works, so position and polarity count:
+The gate has to sit where it works, so position and polarity count. `!!x`, `Boolean(x)` and a
+`useMemo` or `useCallback` callback (an expression body, or a single `return`) are unwrapped first.
 
 - In an `&&` chain, a conjunct that rules failure out: a negated error flag (`!isError`,
-  `!hasLoadError`, `!(isLoading || isError)`), `data !== undefined` or `data != null` (bare or
-  `query.data`), a bare `data`, or `status !== 'error'`. Inside an `||` both sides must do it.
+  `!hasLoadError`, `!(isLoading || isError)`), an error value compared with nothing (`error == null`,
+  `error === undefined`) or `isError === false`, a success flag (`isSuccess`, `status === 'success'`,
+  `status !== 'error'`), or a data check: `data !== undefined`, `data != null`,
+  `typeof data !== 'undefined'`, a bare `data`, `Boolean(data)`, `Array.isArray(data)`, or an
+  optional chain on data compared with a literal (`data?.length === 0`, false when data is missing).
+  Inside an `||` both sides must do it.
 - In a ternary chain, a test that catches failure (`isError`, `status === 'error'`,
-  `data === undefined`) on the way to the `'empty'` branch, so the error is tested before empty.
+  `data === undefined`, `error != null`) on the way to the `'empty'` branch, so the error is tested
+  before empty. An `if (isError) return ...` ahead of the declaration in the same function body does
+  the same job.
 - The built-in error flags are `isError`, `error`, `hasError`, `isLoadError`, `hasLoadError`,
-  `loadError` and `isFetchError`, plus the `errorFlags` option. A renamed destructure
-  (`const { isError: failed } = useQuery()`) counts under its local name, and so does a renamed
-  `data`.
+  `loadError` and `isFetchError`, plus the `errorFlags` option. `'error'` and `'success'` only count
+  against a status: `status`, `query.status`, a renamed destructure of it, or a name in
+  `errorFlags`. `x.data` counts for a query result, not for an object the file builds itself. A
+  renamed destructure (`const { isError: failed } = useQuery()`) counts under its local name, and so
+  does a renamed `data`.
 
 The report sits on the `isEmpty` name, or on the outermost ternary.
 

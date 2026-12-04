@@ -1,5 +1,6 @@
 import {
   forEachDescendant,
+  isFunctionNode,
   unwrapTypeWrappers,
   walkSome,
   type VisitorKeys,
@@ -27,13 +28,24 @@ type MessageIds = 'emptyWithoutErrorGate';
  *
  * The rule is syntactic and local. It looks at the initializer of a variable or
  * object property named `isEmpty`, and at a status ternary with an `'empty'` branch
- * (`'empty' as const` included). When that expression reads a loading flag
- * (`isLoading`, `isPending`) it must also be gated, and the gate has to sit where it
- * works: in an `&&` chain a conjunct that rules failure out (`!isError`,
- * `!(isLoading || isError)`, `data !== undefined`, a bare `data`, `status !== 'error'`),
- * in a ternary chain a test that catches failure (`isError`, `status === 'error'`,
- * `data === undefined`) before the `'empty'` branch is reached. An error flag inside
- * an `||`, or buried in a callback, does not gate. A renamed destructure
+ * (`'empty' as const` included). `!!x`, `Boolean(x)` and a `useMemo`/`useCallback`
+ * callback with an expression body or a single `return` are unwrapped first. When the
+ * expression reads a loading flag (`isLoading`, `isPending`) it must also be gated, and
+ * the gate has to sit where it works. Two directions:
+ *
+ * - Rules failure out, in an `&&` chain (or on both sides of an `||`): `!isError`,
+ *   `error == null`, `isError === false`, `!(isLoading || isError)`, `isSuccess`,
+ *   `status === 'success'`, `status !== 'error'`, `data !== undefined`,
+ *   `typeof data !== 'undefined'`, a bare `data`, `Boolean(data)`, `Array.isArray(data)`,
+ *   or an optional chain on data compared with a literal (`data?.length === 0`).
+ * - Catches failure, in a ternary chain before the `'empty'` branch, or in an
+ *   `if (...) return` ahead of the declaration in the same function: `isError`,
+ *   `status === 'error'`, `data === undefined`, `error != null`.
+ *
+ * An error flag inside an `||`, or buried in a callback, does not gate. `'error'` is
+ * only compared against a status (`status`, `query.status`, a renamed destructure of
+ * it, or a name in `errorFlags`), and `x.data` only counts for the query's own result
+ * (not an object the file builds itself). A renamed destructure
  * (`const { isError: failed } = ...`) counts under its local name. An `isEmpty` with no
  * loading flag is a plain emptiness check and is left alone. Class fields and plain
  * assignments are not checked, and a gate held in another variable is out of reach.
@@ -64,6 +76,15 @@ const optionSchema: JSONSchema4 = {
   },
 };
 
+/** The names the gate reads, with renamed destructures resolved. */
+interface Names {
+  readonly errors: ReadonlySet<string>;
+  readonly data: ReadonlySet<string>;
+  readonly statuses: ReadonlySet<string>;
+  /** Objects the file builds itself, whose `.data` is not a query result. */
+  readonly ownObjects: ReadonlySet<string>;
+}
+
 function isNullish(node: TSESTree.Node): boolean {
   return (
     (node.type === AST_NODE_TYPES.Identifier && node.name === 'undefined') ||
@@ -71,7 +92,11 @@ function isNullish(node: TSESTree.Node): boolean {
   );
 }
 
-/** The last name of `data`, `query.data` or `query.data!`: what a flag or data check reads. */
+function isLiteralLike(node: TSESTree.Node): boolean {
+  return node.type === AST_NODE_TYPES.Literal || isNullish(node);
+}
+
+/** The last name of `isError`, `query.isError` or `query.data!`. */
 function lastName(node: TSESTree.Node): string | null {
   const inner = unwrapTypeWrappers(node);
   if (inner.type === AST_NODE_TYPES.Identifier) {
@@ -87,66 +112,139 @@ function lastName(node: TSESTree.Node): string | null {
   return null;
 }
 
-function isErrorString(node: TSESTree.Node): boolean {
-  return node.type === AST_NODE_TYPES.Literal && node.value === 'error';
-}
-
-/** The names the gate reads: error flags and data, with renamed destructures resolved. */
-interface Names {
-  readonly errors: ReadonlySet<string>;
-  readonly data: ReadonlySet<string>;
-}
-
-type Comparison = { readonly value: TSESTree.Node; readonly other: TSESTree.Node };
-
-function comparison(node: TSESTree.BinaryExpression, operators: readonly string[]): Comparison | null {
-  if (!operators.includes(node.operator)) {
-    return null;
+/** `data` (or a renamed `data`), or `<result>.data` where the result is not an object the file builds. */
+function isDataRef(node: TSESTree.Node, names: Names): boolean {
+  const inner = unwrapTypeWrappers(node);
+  if (inner.type === AST_NODE_TYPES.Identifier) {
+    return names.data.has(inner.name);
   }
-  return isNullish(node.right) || isErrorString(node.right)
-    ? { value: node.left, other: node.right }
-    : { value: node.right, other: node.left };
+  if (
+    inner.type === AST_NODE_TYPES.MemberExpression &&
+    !inner.computed &&
+    inner.property.type === AST_NODE_TYPES.Identifier &&
+    inner.property.name === 'data'
+  ) {
+    const object = unwrapTypeWrappers(inner.object);
+    return object.type !== AST_NODE_TYPES.Identifier || !names.ownObjects.has(object.name);
+  }
+  return false;
 }
 
-/** `data !== undefined`, `status !== 'error'`: true only when the load did not fail. */
-function isPositiveCheck(node: TSESTree.BinaryExpression, names: Names, operators: readonly string[]): boolean {
-  const pair = comparison(node, operators);
-  if (pair === null) {
+function isErrorRef(node: TSESTree.Node, names: Names): boolean {
+  const name = lastName(node);
+  return name !== null && names.errors.has(name);
+}
+
+function isStatusRef(node: TSESTree.Node, names: Names): boolean {
+  const name = lastName(node);
+  return name !== null && (name === 'status' || names.statuses.has(name) || names.errors.has(name));
+}
+
+/** An optional chain whose root is the query's data: `data?.length`, `query.data?.items.length`. */
+function isChainOnData(node: TSESTree.Node, names: Names): boolean {
+  if (node.type !== AST_NODE_TYPES.ChainExpression) {
     return false;
   }
-  if (isErrorString(pair.other)) {
-    return true;
+  let current: TSESTree.Node = node.expression;
+  for (;;) {
+    if (isDataRef(current, names)) {
+      return true;
+    }
+    if (current.type === AST_NODE_TYPES.MemberExpression) {
+      current = current.object;
+    } else if (current.type === AST_NODE_TYPES.CallExpression) {
+      current = current.callee;
+    } else if (current.type === AST_NODE_TYPES.TSNonNullExpression) {
+      current = current.expression;
+    } else {
+      return false;
+    }
   }
-  const name = lastName(pair.value);
-  return isNullish(pair.other) && name !== null && names.data.has(name);
 }
 
-/**
- * True when the expression is true on a failed load: an error flag, `status === 'error'`,
- * data missing (`data === undefined`, `!data`), or an `||` with one such side.
- */
+function isStringLiteral(node: TSESTree.Node, value: string): boolean {
+  return node.type === AST_NODE_TYPES.Literal && node.value === value;
+}
+
+function isCallTo(node: TSESTree.Node, name: string): node is TSESTree.CallExpression {
+  return (
+    node.type === AST_NODE_TYPES.CallExpression &&
+    node.arguments.length === 1 &&
+    node.callee.type === AST_NODE_TYPES.Identifier &&
+    node.callee.name === name
+  );
+}
+
+/** What a comparison tells: true only on a good load (`success`), or true on a failed one (`failure`). */
+function classifyComparison(node: TSESTree.BinaryExpression, names: Names): 'success' | 'failure' | null {
+  const equal = node.operator === '===' || node.operator === '==';
+  if (!equal && node.operator !== '!==' && node.operator !== '!=') {
+    return null;
+  }
+  const swap = isLiteralLike(node.left) && !isLiteralLike(node.right);
+  const literal = swap ? node.left : node.right;
+  const value = swap ? node.right : node.left;
+  if (!isLiteralLike(literal) || isLiteralLike(value)) {
+    return null;
+  }
+  if (isStringLiteral(literal, 'error') && isStatusRef(value, names)) {
+    return equal ? 'failure' : 'success';
+  }
+  if (isStringLiteral(literal, 'success') && isStatusRef(value, names)) {
+    return equal ? 'success' : null;
+  }
+  if (isNullish(literal)) {
+    if (isDataRef(value, names)) {
+      return equal ? 'failure' : 'success';
+    }
+    if (isErrorRef(value, names)) {
+      return equal ? 'success' : 'failure';
+    }
+    return null;
+  }
+  const literalValue = literal.type === AST_NODE_TYPES.Literal ? literal.value : undefined;
+  if (typeof literalValue === 'boolean' && isErrorRef(value, names)) {
+    return equal === literalValue ? 'failure' : 'success';
+  }
+  const inner = unwrapTypeWrappers(value);
+  if (
+    isStringLiteral(literal, 'undefined') &&
+    inner.type === AST_NODE_TYPES.UnaryExpression &&
+    inner.operator === 'typeof' &&
+    isDataRef(inner.argument, names)
+  ) {
+    return equal ? 'failure' : 'success';
+  }
+  if (equal && isChainOnData(inner, names)) {
+    return 'success';
+  }
+  return null;
+}
+
+/** True when the expression is true on a failed load. */
 function coversFailure(node: TSESTree.Node, names: Names): boolean {
   const inner = unwrapTypeWrappers(node);
-  const name = lastName(inner);
-  if (name !== null) {
-    return names.errors.has(name);
+  if (inner.type === AST_NODE_TYPES.Identifier || inner.type === AST_NODE_TYPES.MemberExpression) {
+    return isErrorRef(inner, names);
   }
   if (inner.type === AST_NODE_TYPES.BinaryExpression) {
-    return isPositiveCheck(inner, names, ['===', '==']);
+    return classifyComparison(inner, names) === 'failure';
   }
   if (inner.type === AST_NODE_TYPES.UnaryExpression && inner.operator === '!') {
-    const argument = lastName(inner.argument);
-    return argument !== null && names.data.has(argument);
+    return excludesFailure(inner.argument, names);
   }
-  return inner.type === AST_NODE_TYPES.LogicalExpression && inner.operator === '||'
-    ? coversFailure(inner.left, names) || coversFailure(inner.right, names)
-    : false;
+  if (isCallTo(inner, 'Boolean')) {
+    return coversFailure(inner.arguments[0], names);
+  }
+  if (inner.type === AST_NODE_TYPES.LogicalExpression) {
+    return inner.operator === '||'
+      ? coversFailure(inner.left, names) || coversFailure(inner.right, names)
+      : coversFailure(inner.left, names) && coversFailure(inner.right, names);
+  }
+  return false;
 }
 
-/**
- * True when the expression can only be true if the load did not fail: `!isError`, `!(a || isError)`,
- * `data !== undefined`, a bare `data`, `status !== 'error'`, in an `&&` chain or both sides of an `||`.
- */
+/** True when the expression can only be true if the load did not fail. */
 function excludesFailure(node: TSESTree.Node, names: Names): boolean {
   const inner = unwrapTypeWrappers(node);
   if (inner.type === AST_NODE_TYPES.LogicalExpression) {
@@ -158,10 +256,24 @@ function excludesFailure(node: TSESTree.Node, names: Names): boolean {
     return coversFailure(inner.argument, names);
   }
   if (inner.type === AST_NODE_TYPES.BinaryExpression) {
-    return isPositiveCheck(inner, names, ['!==', '!=']);
+    return classifyComparison(inner, names) === 'success';
   }
-  const name = lastName(inner);
-  return name !== null && names.data.has(name);
+  if (isCallTo(inner, 'Boolean')) {
+    return excludesFailure(inner.arguments[0], names);
+  }
+  if (
+    inner.type === AST_NODE_TYPES.CallExpression &&
+    inner.arguments.length === 1 &&
+    inner.callee.type === AST_NODE_TYPES.MemberExpression &&
+    !inner.callee.computed &&
+    inner.callee.object.type === AST_NODE_TYPES.Identifier &&
+    inner.callee.object.name === 'Array' &&
+    inner.callee.property.type === AST_NODE_TYPES.Identifier &&
+    inner.callee.property.name === 'isArray'
+  ) {
+    return isDataRef(inner.arguments[0], names);
+  }
+  return isDataRef(inner, names) || lastName(inner) === 'isSuccess';
 }
 
 function readsLoadingFlag(root: TSESTree.Node, keys: VisitorKeys): boolean {
@@ -176,6 +288,78 @@ function readsLoadingFlag(root: TSESTree.Node, keys: VisitorKeys): boolean {
 function isEmptyString(node: TSESTree.Node): boolean {
   const inner = unwrapTypeWrappers(node);
   return inner.type === AST_NODE_TYPES.Literal && inner.value === 'empty';
+}
+
+/** The single expression a `useMemo` or `useCallback` callback returns, or null. */
+function callbackResult(call: TSESTree.CallExpression): TSESTree.Node | null {
+  const callee = call.callee;
+  const hook =
+    callee.type === AST_NODE_TYPES.Identifier
+      ? callee.name
+      : callee.type === AST_NODE_TYPES.MemberExpression && callee.property.type === AST_NODE_TYPES.Identifier
+        ? callee.property.name
+        : null;
+  const [callback] = call.arguments;
+  if (
+    (hook !== 'useMemo' && hook !== 'useCallback') ||
+    callback === undefined ||
+    callback.type !== AST_NODE_TYPES.ArrowFunctionExpression
+  ) {
+    return null;
+  }
+  if (callback.body.type !== AST_NODE_TYPES.BlockStatement) {
+    return callback.body;
+  }
+  const [only] = callback.body.body;
+  return callback.body.body.length === 1 &&
+    only?.type === AST_NODE_TYPES.ReturnStatement &&
+    only.argument !== null
+    ? only.argument
+    : null;
+}
+
+/** `x` for `!!x`, else null. */
+function doubleNegated(node: TSESTree.Node): TSESTree.Node | null {
+  if (node.type !== AST_NODE_TYPES.UnaryExpression || node.operator !== '!') {
+    return null;
+  }
+  const inner = unwrapTypeWrappers(node.argument);
+  return inner.type === AST_NODE_TYPES.UnaryExpression && inner.operator === '!' ? inner.argument : null;
+}
+
+/** Strips `!!x`, `Boolean(x)`, type wrappers and a `useMemo` callback around the value. */
+function peel(node: TSESTree.Node): TSESTree.Node {
+  let current = unwrapTypeWrappers(node);
+  for (;;) {
+    const negated = doubleNegated(current);
+    if (negated !== null) {
+      current = unwrapTypeWrappers(negated);
+    } else if (isCallTo(current, 'Boolean')) {
+      current = unwrapTypeWrappers(current.arguments[0]);
+    } else if (current.type === AST_NODE_TYPES.CallExpression) {
+      const result = callbackResult(current);
+      if (result === null) {
+        return current;
+      }
+      current = unwrapTypeWrappers(result);
+    } else {
+      return current;
+    }
+  }
+}
+
+/** An `isEmpty` initializer is gated when it excludes failure, or (as a ternary) tests for it. */
+function initializerIsGated(expression: TSESTree.Node, names: Names): boolean {
+  const inner = peel(expression);
+  if (inner.type === AST_NODE_TYPES.ConditionalExpression) {
+    return (
+      coversFailure(inner.test, names) ||
+      excludesFailure(inner.test, names) ||
+      initializerIsGated(inner.consequent, names) ||
+      initializerIsGated(inner.alternate, names)
+    );
+  }
+  return excludesFailure(inner, names);
 }
 
 /**
@@ -203,11 +387,63 @@ function branchIsGated(conditional: TSESTree.ConditionalExpression, names: Names
   return false;
 }
 
-/** Local names bound to error flags or data by a destructure (`const { isError: failed } = ...`). */
+function exits(statement: TSESTree.Statement): boolean {
+  if (
+    statement.type === AST_NODE_TYPES.ReturnStatement ||
+    statement.type === AST_NODE_TYPES.ThrowStatement
+  ) {
+    return true;
+  }
+  if (statement.type === AST_NODE_TYPES.BlockStatement) {
+    const last = statement.body[statement.body.length - 1];
+    return last !== undefined && exits(last);
+  }
+  return false;
+}
+
+/** True when an earlier `if (<failure>) return` in the same function body guards `node`. */
+function guardedByEarlyExit(node: TSESTree.Node, names: Names): boolean {
+  let child: TSESTree.Node = node;
+  for (let parent: TSESTree.Node | null | undefined = node.parent; parent; parent = parent.parent) {
+    if (parent.type === AST_NODE_TYPES.BlockStatement && isFunctionNode(parent.parent)) {
+      const index = parent.body.indexOf(child as TSESTree.Statement);
+      return parent.body
+        .slice(0, Math.max(index, 0))
+        .some(
+          (statement) =>
+            statement.type === AST_NODE_TYPES.IfStatement &&
+            statement.alternate === null &&
+            exits(statement.consequent) &&
+            coversFailure(statement.test, names),
+        );
+    }
+    child = parent;
+  }
+  return false;
+}
+
+/** Local names bound to error flags, data or status by a destructure, and the file's own objects. */
 function collectNames(program: TSESTree.Program, keys: VisitorKeys, errorFlags: readonly string[]): Names {
   const errors = new Set(errorFlags);
   const data = new Set(['data']);
+  const statuses = new Set<string>();
+  const ownObjects = new Set<string>();
   forEachDescendant(program, keys, (node) => {
+    if (node.type === AST_NODE_TYPES.VariableDeclarator) {
+      const init = node.init === null ? null : unwrapTypeWrappers(node.init);
+      if (
+        node.id.type === AST_NODE_TYPES.Identifier &&
+        init !== null &&
+        (init.type === AST_NODE_TYPES.ObjectExpression ||
+          init.type === AST_NODE_TYPES.ArrayExpression ||
+          init.type === AST_NODE_TYPES.Literal ||
+          (init.type === AST_NODE_TYPES.CallExpression &&
+            !/^use[A-Z]/.test(lastName(init.callee) ?? '')))
+      ) {
+        ownObjects.add(node.id.name);
+      }
+      return;
+    }
     if (node.type !== AST_NODE_TYPES.ObjectPattern) {
       return;
     }
@@ -225,10 +461,12 @@ function collectNames(program: TSESTree.Program, keys: VisitorKeys, errorFlags: 
         errors.add(value.name);
       } else if (key === 'data') {
         data.add(value.name);
+      } else if (key === 'status') {
+        statuses.add(value.name);
       }
     }
   });
-  return { errors, data };
+  return { errors, data, statuses, ownObjects };
 }
 
 function propertyKeyName(node: TSESTree.Property): string | null {
@@ -252,27 +490,13 @@ function outermostConditional(node: TSESTree.ConditionalExpression): TSESTree.Co
   return current;
 }
 
-/** An `isEmpty` initializer is gated when it excludes failure, or (as a ternary) tests for it. */
-function initializerIsGated(expression: TSESTree.Node, names: Names): boolean {
-  const inner = unwrapTypeWrappers(expression);
-  if (inner.type === AST_NODE_TYPES.ConditionalExpression) {
-    return (
-      coversFailure(inner.test, names) ||
-      excludesFailure(inner.test, names) ||
-      initializerIsGated(inner.consequent, names) ||
-      initializerIsGated(inner.alternate, names)
-    );
-  }
-  return excludesFailure(inner, names);
-}
-
 export const emptyStateRequiresErrorGateRule = createRule<RuleOptions, MessageIds>({
   name: RULE_NAME,
   meta: {
     type: 'problem',
     docs: {
       description:
-        'Require an `isEmpty` (or `\'empty\'` status) derived from `isLoading` or `isPending` to be gated on a negated error flag or `data !== undefined` (or to test for the error first in a status chain), so a failed first load cannot render as an empty list.',
+        'Require an `isEmpty` (or `\'empty\'` status) derived from `isLoading` or `isPending` to be gated on a negated error flag, a success flag or a data check (or to test for the error first in a status chain), so a failed first load cannot render as an empty list.',
     },
     schema: [optionSchema],
     messages: {
@@ -287,10 +511,15 @@ export const emptyStateRequiresErrorGateRule = createRule<RuleOptions, MessageId
     const names = collectNames(context.sourceCode.ast, keys, errorFlags);
     const reported = new WeakSet<TSESTree.Node>();
 
-    function report(at: TSESTree.Node, name: string): void {
-      if (!reported.has(at)) {
+    function check(expression: TSESTree.Node, at: TSESTree.Node, owner: TSESTree.Node): void {
+      if (
+        readsLoadingFlag(expression, keys) &&
+        !initializerIsGated(expression, names) &&
+        !guardedByEarlyExit(owner, names) &&
+        !reported.has(at)
+      ) {
         reported.add(at);
-        context.report({ node: at, messageId: 'emptyWithoutErrorGate', data: { name } });
+        context.report({ node: at, messageId: 'emptyWithoutErrorGate', data: { name: 'isEmpty' } });
       }
     }
 
@@ -299,21 +528,17 @@ export const emptyStateRequiresErrorGateRule = createRule<RuleOptions, MessageId
         if (
           node.id.type === AST_NODE_TYPES.Identifier &&
           node.id.name === 'isEmpty' &&
-          node.init !== null &&
-          readsLoadingFlag(node.init, keys) &&
-          !initializerIsGated(node.init, names)
+          node.init !== null
         ) {
-          report(node.id, 'isEmpty');
+          check(node.init, node.id, node);
         }
       },
       Property(node): void {
         if (
           node.parent.type === AST_NODE_TYPES.ObjectExpression &&
-          propertyKeyName(node) === 'isEmpty' &&
-          readsLoadingFlag(node.value, keys) &&
-          !initializerIsGated(node.value, names)
+          propertyKeyName(node) === 'isEmpty'
         ) {
-          report(node.key, 'isEmpty');
+          check(node.value, node.key, node);
         }
       },
       ConditionalExpression(node): void {
@@ -321,8 +546,14 @@ export const emptyStateRequiresErrorGateRule = createRule<RuleOptions, MessageId
           return;
         }
         const outer = outermostConditional(node);
-        if (readsLoadingFlag(outer, keys) && !branchIsGated(node, names)) {
-          report(outer, "'empty'");
+        if (
+          readsLoadingFlag(outer, keys) &&
+          !branchIsGated(node, names) &&
+          !guardedByEarlyExit(outer, names) &&
+          !reported.has(outer)
+        ) {
+          reported.add(outer);
+          context.report({ node: outer, messageId: 'emptyWithoutErrorGate', data: { name: "'empty'" } });
         }
       },
     };
