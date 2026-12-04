@@ -1467,6 +1467,9 @@ function moveBack(
       return entry === null ? null : { node: entry, sink };
     }
     case AST_NODE_TYPES.Identifier: {
+      if (mode === 'proof' && readInsideWith(node)) {
+        return null;
+      }
       const variable = variableOf(node, sourceCode);
       if (variable === null) {
         return null;

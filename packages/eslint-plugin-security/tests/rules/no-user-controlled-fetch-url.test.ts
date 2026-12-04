@@ -968,5 +968,11 @@ ruleTester.run('no-user-controlled-fetch-url: checks the rule cannot read keep t
       filename: TS,
       errors: [error],
     },
+    {
+      code: `function f(req) { const endpoint = 'https://api.example.com/ok'; with (req.query) { return fetch(endpoint); } }`,
+      filename: 'handler.js',
+      languageOptions: { parserOptions: { sourceType: 'script' } },
+      errors: [error],
+    },
   ],
 });

@@ -1892,6 +1892,18 @@ ruleTester.run('no-user-controlled-redirect: a status that is not a number liter
       errors: [{ ...error, data: { url: 's' } }],
     },
     {
+      code: `function h(req, res) { const s = 302; with (req.query) { res.redirect('/home', s); } }`,
+      filename: 'handler.js',
+      languageOptions: { parserOptions: { sourceType: 'script' } },
+      errors: [{ ...error, data: { url: 's' } }],
+    },
+    {
+      code: `function h(req, res) { const target = '/home'; with (req.query) { res.redirect(target); } }`,
+      filename: 'handler.js',
+      languageOptions: { parserOptions: { sourceType: 'script' } },
+      errors: [{ ...error, data: { url: 'target' } }],
+    },
+    {
       code: `var s = 302; function h(req, res) { res.redirect('/home', s); }`,
       filename: 'handler.js',
       languageOptions: { parserOptions: { sourceType: 'script' } },

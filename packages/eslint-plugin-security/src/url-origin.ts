@@ -1058,9 +1058,21 @@ const NUMBER_CALLS = new Set(['Number', 'parseInt', 'parseFloat']);
 const MATH_NUMBER_METHODS = new Set(['max', 'min', 'floor', 'trunc', 'round', 'abs', 'ceil']);
 const NUMBER_OPERATORS = new Set(['-', '*', '/', '%', '**', '|', '&', '^', '<<', '>>', '>>>']);
 
+/** True when `node` sits inside a `with (...)` body, where any name can be shadowed by the target object. */
+function isInsideWithBody(node: TSESTree.Node): boolean {
+  let current: TSESTree.Node | null | undefined = node;
+  while (current.parent != null) {
+    if (current.parent.type === AST_NODE_TYPES.WithStatement && current.parent.body === current) {
+      return true;
+    }
+    current = current.parent;
+  }
+  return false;
+}
+
 /** True for an unshadowed global name read here. */
 function isGlobal(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): node is TSESTree.Identifier {
-  if (node.type !== AST_NODE_TYPES.Identifier) {
+  if (node.type !== AST_NODE_TYPES.Identifier || isInsideWithBody(node)) {
     return false;
   }
   const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
@@ -1205,6 +1217,9 @@ function resolveConst(
   seen: Set<TSESTree.Node>,
   next: (child: TSESTree.Expression) => Part[],
 ): Part[] {
+  if (isInsideWithBody(node)) {
+    return [{ kind: 'unknown' }];
+  }
   let scope: TSESLint.Scope.Scope | null = sourceCode.getScope(node);
   while (scope !== null) {
     const variable = scope.set.get(node.name);
