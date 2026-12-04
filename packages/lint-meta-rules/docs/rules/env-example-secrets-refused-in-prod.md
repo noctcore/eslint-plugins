@@ -44,7 +44,7 @@ Where values come from:
 
 | Source | Reads |
 | --- | --- |
-| `sources.dotenv` | `KEY=value` lines, read as dotenv reads them: an optional `export `, spaces around `=`, a value in single, double or backtick quotes (anything after the closing quote dropped), and for an unquoted value a ` # comment` after whitespace dropped. |
+| `sources.dotenv` | `KEY=value` lines, read as the `dotenv` package (16.x) parses them: an optional `export `, spaces around `=`, a value in single, double or backtick quotes (anything after the closing quote dropped, `\n` and `\r` expanded inside double quotes), and an unquoted value cut at its first `#` (so `KEY=abc#def` is `abc`) and trimmed. |
 | `sources.assignments` | `KEY: value` lines, as a workflow `env:` block or a fixture's env object writes them. A value with `$` or `(` is an expression (`${{ secrets.X }}`, `${VAR}`, a call) and is skipped. |
 | `sources.keyRuns` | Every run of exactly 64 hex characters, or a 43 character base64 body and its `=`, anywhere in the file (comments included), each tried in every `keySlots` key. A regex `\b` around one, as a scanner allowlist writes it, does not hide it. |
 

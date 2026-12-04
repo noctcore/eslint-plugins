@@ -74,27 +74,30 @@ const ASSIGNMENT_LINE = /^\s*([A-Z][A-Z0-9_]*):\s*(?:'([^']*)'|"([^"]*)"|([^\s#'
 const KEY_RUN = /(?<![0-9A-Za-z+/])(?:[0-9a-fA-F]{64}|[A-Za-z0-9+/]{43}=)(?![0-9A-Za-z+/=])/gu;
 
 /**
- * A dotenv value as dotenv reads it: a value opened by `'`, `"` or a backtick
- * runs to the matching quote (a backslash escapes one inside double quotes) and
- * anything after it, a comment, is dropped; an unquoted value ends at a `#`
- * that follows whitespace.
+ * A dotenv value as the `dotenv` package (16.x) parses it: a value opened by
+ * `'`, `"` or a backtick runs to the matching quote (a backslash before one
+ * keeps it inside, and stays in the value), anything after it is dropped, and
+ * inside double quotes `\n` and `\r` become a line feed and a carriage return;
+ * an unquoted value ends at the first `#`, whitespace before it or not, and is
+ * trimmed.
  */
 function unquoteDotenv(raw: string): string {
   const value = raw.trim();
   const quote = value[0];
   if (quote === "'" || quote === '"' || quote === '`') {
     for (let index = 1; index < value.length; index += 1) {
-      if (quote === '"' && value[index] === '\\') {
+      if (value[index] === '\\') {
         index += 1;
         continue;
       }
       if (value[index] === quote) {
         const body = value.slice(1, index);
-        return quote === '"' ? body.replace(/\\(["\\])/gu, '$1') : body;
+        return quote === '"' ? body.replaceAll('\\n', '\n').replaceAll('\\r', '\r') : body;
       }
     }
   }
-  return value.replace(/(?:^|\s+)#.*$/u, '').trim();
+  const hash = value.indexOf('#');
+  return (hash === -1 ? value : value.slice(0, hash)).trim();
 }
 
 /** `KEY=value` lines of a dotenv file. */

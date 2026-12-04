@@ -199,8 +199,9 @@ describe('env-example-secrets-refused-in-prod', () => {
       "SIGNING_KEY='single-sample' # another",
       'WEBHOOK_SECRET=`tick-sample`',
       'DB_PASSWORD=bare-sample # trailing',
-      'CACHE_TOKEN=hash#kept-sample',
+      'CACHE_TOKEN=hash-sample#cut here',
       'ESCAPED_SECRET="quote \\" inside"',
+      'NEWLINE_SECRET="line\\nbreak"',
     ];
     const tried: string[] = [];
     const validate = (candidate: Readonly<Record<string, string>>): EnvValidation => {
@@ -210,12 +211,13 @@ describe('env-example-secrets-refused-in-prod', () => {
       return { ok: true };
     };
     const violations = await run({ '.env.example': `${lines.join('\n')}\n` }, { validate, sources: { dotenv: ['.env.example'] } });
-    expect(violations.length).toBe(7);
+    expect(violations.length).toBe(8);
     expect(tried.sort()).toEqual([
       'API_TOKEN=spaced-sample',
-      'CACHE_TOKEN=hash#kept-sample',
+      'CACHE_TOKEN=hash-sample',
       'DB_PASSWORD=bare-sample',
-      'ESCAPED_SECRET=quote " inside',
+      'ESCAPED_SECRET=quote \\" inside',
+      'NEWLINE_SECRET=line\nbreak',
       'SESSION_SECRET=double-sample',
       'SIGNING_KEY=single-sample',
       'WEBHOOK_SECRET=tick-sample',
