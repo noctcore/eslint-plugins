@@ -53,11 +53,16 @@ The key argument (the second) of `createHmac`, `createCipheriv` and `createDecip
 a member (`crypto.createHmac`), when it is a raw config read:
 
 - a call to a config getter: `configService.get(...)`, `configService.getOrThrow(...)`,
-  `config.get(...)` and `config.getOrThrow(...)` by default (a leading `this.` is ignored);
-- a `process.env` read, `process.env.KEY` or `process.env['KEY']`;
-- either of those through one `const` binding, and through wrappers that keep the text: `as` and
-  `!`, `??` and `||`, `String(x)`, `x.trim()`, `x.toString()`, and `Buffer.from(x)` with no encoding
-  or a text one (`'utf8'`, `'latin1'`, ...).
+  `this.config.get(...)` and `this.config.getOrThrow(...)` by default (a longer path ending in an
+  entry matches, so `this.configService.get(...)` counts);
+- a `process.env` read: `process.env.KEY`, `process.env['KEY']`, `process.env?.KEY`, or a read
+  through a `const` that holds `process.env` (`const vars = process.env; vars.KEY`);
+- either of those through one `const` binding, or destructured from `process.env` or a getter's
+  result (`const { KEY } = process.env`, `const { KEY: k } = process.env`,
+  `const { macKey } = this.configService.getOrThrow('crypto')`);
+- and through wrappers that keep the text: `as` and `!`, `??` and `||`, `String(x)`, `x.trim()`,
+  `x.toString()`, `new TextEncoder().encode(x)`, and `Buffer.from(x)` with no encoding or a text
+  one (`'utf8'`, `'latin1'`, ...).
 
 ```ts bad
 import { createCipheriv, createHmac } from 'node:crypto';
@@ -100,6 +105,12 @@ export function mac(body: string): string {
 }
 ```
 
+### A bare `config.get` is not a getter by default
+
+The defaults do not include a bare `config.get(...)`, because a parameter or `Map` called
+`config` is common and its values are not configuration. If your project reads config through a
+module-level `config` object (node-config, convict), add `config.get` to `configGetters`.
+
 ### Blind spot: reads from another file
 
 A key read from config in one module and passed to `createHmac` in another is not followed. The
@@ -109,7 +120,7 @@ rule sees the read only in the call's own expression or one `const` binding away
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `configGetters` | `string[]` | `["configService.get","configService.getOrThrow","config.get","config.getOrThrow"]` | Config getters whose result is a raw configured string, as callee paths without the call. A leading `this.` is ignored, and a longer path ending in an entry matches it. Replaces the defaults. `process.env` reads are always raw. |
+| `configGetters` | `string[]` | `["configService.get","configService.getOrThrow","this.config.get","this.config.getOrThrow"]` | Config getters whose result is a raw configured string, as callee paths without the call. A longer path ending in an entry matches it (`this.configService.get` matches `configService.get`). Replaces the defaults. `process.env` reads are always raw. |
 
 ```js
 'noctcore-security/crypto-key-from-config-must-be-decoded': ['error', {

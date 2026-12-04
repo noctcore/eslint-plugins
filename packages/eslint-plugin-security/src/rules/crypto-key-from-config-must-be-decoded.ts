@@ -1,4 +1,4 @@
-import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -9,9 +9,9 @@ const RULE_NAME = 'crypto-key-from-config-must-be-decoded';
 export interface CryptoKeyFromConfigMustBeDecodedOptions {
   /**
    * Config getters whose result is a raw configured string, as callee paths
-   * without the call: `configService.getOrThrow`. A leading `this.` on the call
-   * is ignored, and a longer path ending in an entry matches it. Replaces the
-   * defaults.
+   * without the call: `configService.getOrThrow`. A longer path ending in an
+   * entry matches it (`this.configService.get` matches `configService.get`).
+   * Replaces the defaults.
    */
   readonly configGetters?: readonly string[];
 }
@@ -22,8 +22,8 @@ type MessageIds = 'rawConfigKey';
 export const DEFAULT_CONFIG_GETTERS: readonly string[] = [
   'configService.get',
   'configService.getOrThrow',
-  'config.get',
-  'config.getOrThrow',
+  'this.config.get',
+  'this.config.getOrThrow',
 ];
 
 /*
@@ -40,9 +40,12 @@ export const DEFAULT_CONFIG_GETTERS: readonly string[] = [
  * Reported: the key argument (the second) of `createHmac`, `createCipheriv`
  * and `createDecipheriv` (bare or as a member, `crypto.createHmac`) when it is
  * a raw config read: a call to a configured getter (`configService.get(...)`,
- * `configService.getOrThrow(...)` by default) or a `process.env` read, directly
- * or through one `const` binding, and through wrappers that keep the text:
- * `as` / `!`, `??` / `||`, `String(x)`, `x.trim()`, `x.toString()` and
+ * `configService.getOrThrow(...)`, `this.config.get(...)` by default) or a
+ * `process.env` read (also `process.env?.X`, and through a `const` that holds
+ * `process.env`), directly, through one `const` binding, or destructured from
+ * `process.env` or a getter's result (`const { KEY } = process.env`), and
+ * through wrappers that keep the text: `as` / `!`, `??` / `||`, `String(x)`,
+ * `x.trim()`, `x.toString()`, `new TextEncoder().encode(x)` and
  * `Buffer.from(x)` with no encoding or a text one (`utf8`, `latin1`, ...).
  *
  * Left alone: `Buffer.from(x, 'base64' | 'base64url' | 'hex')`, and every other
@@ -77,7 +80,7 @@ const optionSchema: JSONSchema4 = {
       items: { type: 'string' },
       uniqueItems: true,
       description:
-        "Config getters whose result is a raw configured string, as callee paths without the call (`configService.getOrThrow`). A leading `this.` is ignored, and a longer path ending in an entry matches it. Replaces the defaults (`configService.get`, `configService.getOrThrow`, `config.get`, `config.getOrThrow`). `process.env` reads are always raw.",
+        "Config getters whose result is a raw configured string, as callee paths without the call (`configService.getOrThrow`). A longer path ending in an entry matches it (`this.configService.get` matches `configService.get`). Replaces the defaults (`configService.get`, `configService.getOrThrow`, `this.config.get`, `this.config.getOrThrow`). `process.env` reads are always raw.",
     },
   },
 };
@@ -101,8 +104,36 @@ function keyCallName(node: TSESTree.CallExpression): string | undefined {
   return name !== undefined && KEY_CALLS.has(name) ? name : undefined;
 }
 
-function isProcessEnv(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
-  return squash(sourceCode.getText(node)) === 'process.env';
+function isProcessEnvText(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+  return squash(sourceCode.getText(node)).replace(/\?\./gu, '.') === 'process.env';
+}
+
+/** The `const` binding an identifier resolves to: its declarator, when it is the only definition. */
+function constDeclarator(node: TSESTree.Identifier, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.VariableDeclarator | undefined {
+  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const def = variable?.defs[0];
+  if (variable == null || variable.defs.length !== 1 || def?.type !== 'Variable' || def.parent.kind !== 'const' || def.node.init === null) {
+    return undefined;
+  }
+  return def.node;
+}
+
+/** The key a destructuring pattern reads into `name`: `KEY` for `{ KEY }` and `{ KEY: name }`. */
+function destructuredKey(pattern: TSESTree.ObjectPattern, name: TSESTree.Identifier): string | undefined {
+  for (const property of pattern.properties) {
+    if (property.type !== AST_NODE_TYPES.Property) {
+      continue;
+    }
+    const value = property.value.type === AST_NODE_TYPES.AssignmentPattern ? property.value.left : property.value;
+    if (value.type !== AST_NODE_TYPES.Identifier || value.name !== name.name) {
+      continue;
+    }
+    if (property.computed) {
+      return property.key.type === AST_NODE_TYPES.Literal && typeof property.key.value === 'string' ? property.key.value : undefined;
+    }
+    return property.key.type === AST_NODE_TYPES.Identifier ? property.key.name : undefined;
+  }
+  return undefined;
 }
 
 export const cryptoKeyFromConfigMustBeDecodedRule = createRule<RuleOptions, MessageIds>({
@@ -132,17 +163,36 @@ export const cryptoKeyFromConfigMustBeDecodedRule = createRule<RuleOptions, Mess
       if (path === null) {
         return false;
       }
-      const text = squash(path).replace(/^this\./u, '');
+      const text = squash(path);
       return getters.some((getter) => text === getter || text.endsWith(`.${getter}`));
     };
 
-    /** The raw config read `raw` carries unchanged, if any. */
-    const rawRead = (raw: TSESTree.Node, depth: number, hopped: boolean): TSESTree.Node | undefined => {
+    /** True for `process.env`, `process?.env`, or a `const` in this file that holds it. */
+    const isEnvObject = (raw: TSESTree.Node): boolean => {
+      const node = unwrapExpression(raw as TSESTree.Expression);
+      if (isProcessEnvText(node, sourceCode)) {
+        return true;
+      }
+      if (node.type !== AST_NODE_TYPES.Identifier) {
+        return false;
+      }
+      const declarator = constDeclarator(node, sourceCode);
+      return (
+        declarator?.id.type === AST_NODE_TYPES.Identifier &&
+        declarator.init !== null &&
+        isProcessEnvText(unwrapExpression(declarator.init), sourceCode)
+      );
+    };
+
+    const textOf = (node: TSESTree.Node): string => sourceCode.getText(node).replace(/\s+/gu, ' ');
+
+    /** The raw config read `raw` carries unchanged, as source text, if any. */
+    const rawRead = (raw: TSESTree.Node, depth: number, hopped: boolean): string | undefined => {
       if (depth > MAX_DEPTH || raw.type === AST_NODE_TYPES.SpreadElement) {
         return undefined;
       }
       const node = unwrapExpression(raw as TSESTree.Expression);
-      const next = (child: TSESTree.Node | undefined, hop = hopped): TSESTree.Node | undefined =>
+      const next = (child: TSESTree.Node | undefined, hop = hopped): string | undefined =>
         child === undefined ? undefined : rawRead(child, depth + 1, hop);
 
       switch (node.type) {
@@ -150,10 +200,25 @@ export const cryptoKeyFromConfigMustBeDecodedRule = createRule<RuleOptions, Mess
           if (hopped) {
             return undefined;
           }
+          const declarator = constDeclarator(node, sourceCode);
+          if (declarator?.id.type === AST_NODE_TYPES.ObjectPattern && declarator.init !== null) {
+            // `const { KEY } = process.env`, `const { KEY: k } = configService.get('crypto')`
+            const key = destructuredKey(declarator.id, node);
+            const init = unwrapExpression(declarator.init);
+            if (key === undefined) {
+              return undefined;
+            }
+            if (isEnvObject(init)) {
+              return `process.env.${key}`;
+            }
+            return init.type === AST_NODE_TYPES.CallExpression && isConfigGetter(init) ? `${textOf(init)}.${key}` : undefined;
+          }
           return next(constInitOf(node, sourceCode), true);
         }
+        case AST_NODE_TYPES.ChainExpression:
+          return next(node.expression);
         case AST_NODE_TYPES.MemberExpression:
-          return isProcessEnv(node.object, sourceCode) ? node : undefined;
+          return isEnvObject(node.object) ? squash(sourceCode.getText(node)) : undefined;
         case AST_NODE_TYPES.LogicalExpression:
           return node.operator === '&&' ? undefined : (next(node.left) ?? next(node.right));
         case AST_NODE_TYPES.TemplateLiteral:
@@ -162,7 +227,7 @@ export const cryptoKeyFromConfigMustBeDecodedRule = createRule<RuleOptions, Mess
             : undefined;
         case AST_NODE_TYPES.CallExpression: {
           if (isConfigGetter(node)) {
-            return node;
+            return textOf(node);
           }
           const { callee } = node;
           if (callee.type === AST_NODE_TYPES.Identifier && callee.name === 'String') {
@@ -174,6 +239,15 @@ export const cryptoKeyFromConfigMustBeDecodedRule = createRule<RuleOptions, Mess
           }
           if (TEXT_METHODS.has(method)) {
             return next(callee.object);
+          }
+          // `new TextEncoder().encode(text)`: the same UTF-8 bytes of the text.
+          if (
+            method === 'encode' &&
+            callee.object.type === AST_NODE_TYPES.NewExpression &&
+            callee.object.callee.type === AST_NODE_TYPES.Identifier &&
+            callee.object.callee.name === 'TextEncoder'
+          ) {
+            return next(node.arguments[0]);
           }
           if (method === 'from' && callee.object.type === AST_NODE_TYPES.Identifier && callee.object.name === 'Buffer') {
             const encoding = node.arguments[1];
@@ -200,14 +274,10 @@ export const cryptoKeyFromConfigMustBeDecodedRule = createRule<RuleOptions, Mess
         if (call === undefined || key === undefined) {
           return;
         }
-        const read = rawRead(key, 0, false);
-        if (read === undefined) {
+        const source = rawRead(key, 0, false);
+        if (source === undefined) {
           return;
         }
-        const source =
-          read.type === AST_NODE_TYPES.MemberExpression
-            ? squash(sourceCode.getText(read))
-            : sourceCode.getText(read).replace(/\s+/gu, ' ');
         context.report({ node: key, messageId: 'rawConfigKey', data: { call, source } });
       },
     };

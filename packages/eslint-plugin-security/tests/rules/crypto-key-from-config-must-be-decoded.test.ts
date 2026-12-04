@@ -9,7 +9,12 @@ ruleTester.run('crypto-key-from-config-must-be-decoded', cryptoKeyFromConfigMust
     // Decoded from base64 / hex / base64url.
     { code: `createHmac('sha256', Buffer.from(this.configService.getOrThrow('ENCRYPTION_KEY'), 'base64'));`, filename: TS },
     { code: `const key = Buffer.from(process.env.MAC_KEY!, 'hex'); createHmac('sha256', key);`, filename: TS },
-    { code: `createCipheriv('aes-256-gcm', Buffer.from(config.get('KEY'), 'base64url'), iv);`, filename: TS },
+    { code: `createCipheriv('aes-256-gcm', Buffer.from(this.config.get('KEY'), 'base64url'), iv);`, filename: TS },
+    // A Map parameter named \`config\` is not a config getter by default.
+    { code: `function f(config: Map<string, string>) { return createHmac('sha256', config.get('k')!); }`, filename: TS },
+    // Destructured, then decoded.
+    { code: `const { KEY } = process.env; createHmac('sha256', Buffer.from(KEY!, 'base64'));`, filename: TS },
+    { code: `const { KEY } = settings; createHmac('sha256', KEY);`, filename: TS },
     // Derived: HKDF, scrypt, PBKDF2.
     {
       code: `const master = this.configService.getOrThrow<string>('ENCRYPTION_KEY');
@@ -54,7 +59,28 @@ const deliverySecret = createHmac('sha256', master).update(label, 'utf8').digest
     },
     { code: `createCipheriv('aes-256-gcm', process.env['DATA_KEY'] as string, iv);`, filename: TS, errors: [{ messageId: 'rawConfigKey' }] },
     { code: `createDecipheriv('aes-256-gcm', configService.get('DATA_KEY'), iv);`, filename: TS, errors: [{ messageId: 'rawConfigKey' }] },
-    { code: `createHmac('sha256', config.get('MAC_KEY') ?? '');`, filename: TS, errors: [{ messageId: 'rawConfigKey' }] },
+    { code: `createHmac('sha256', this.config.get('MAC_KEY') ?? '');`, filename: TS, errors: [{ messageId: 'rawConfigKey' }] },
+    // Destructured from process.env or a getter result.
+    {
+      code: `const { KEY } = process.env; createHmac('sha256', KEY!);`,
+      filename: TS,
+      errors: [{ messageId: 'rawConfigKey', data: { call: 'createHmac', source: 'process.env.KEY' } }],
+    },
+    {
+      code: `const { KEY: k } = process.env; createCipheriv('aes-256-gcm', k as string, iv);`,
+      filename: TS,
+      errors: [{ messageId: 'rawConfigKey', data: { call: 'createCipheriv', source: 'process.env.KEY' } }],
+    },
+    {
+      code: `const { macKey } = this.configService.getOrThrow('crypto'); createHmac('sha256', macKey);`,
+      filename: TS,
+      errors: [{ messageId: 'rawConfigKey', data: { call: 'createHmac', source: "this.configService.getOrThrow('crypto').macKey" } }],
+    },
+    // Optional chaining and an alias of process.env.
+    { code: `createHmac('sha256', process.env?.KEY ?? '');`, filename: TS, errors: [{ messageId: 'rawConfigKey' }] },
+    { code: `const vars = process.env; createHmac('sha256', vars.KEY!);`, filename: TS, errors: [{ messageId: 'rawConfigKey' }] },
+    // TextEncoder gives the same UTF-8 bytes of the text.
+    { code: `createHmac('sha256', new TextEncoder().encode(process.env.KEY));`, filename: TS, errors: [{ messageId: 'rawConfigKey' }] },
     // Buffer.from without a decoding encoding keeps the raw string bytes.
     { code: `createHmac('sha256', Buffer.from(process.env.MAC_KEY!));`, filename: TS, errors: [{ messageId: 'rawConfigKey' }] },
     { code: `createHmac('sha256', Buffer.from(process.env.MAC_KEY!, 'utf8'));`, filename: TS, errors: [{ messageId: 'rawConfigKey' }] },
