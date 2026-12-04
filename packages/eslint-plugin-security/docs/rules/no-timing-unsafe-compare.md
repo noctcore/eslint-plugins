@@ -100,56 +100,61 @@ export class EmployeeService {
 }
 ```
 
-The double-HMAC pattern stays silent even with `bothSecret` on: both sides are digests of
-`createHmac` calls in the same function, under the same key, and the code proves that key is a
-value the server fixed and the caller cannot influence. The proof is strict. The key may be
-built only from literals, globals that are not named like the request (`process.env.KEY`) and
-`const` bindings declared once to a plain name, never written and never changed through (see
-below), whose initializers pass the same test. An initializer runs once, so a call there is fine
-when the function is a global or an import and its receiver and arguments pass too
-(`const key = randomBytes(32)`, `const key = crypto.randomBytes(32)`,
-`const config = loadConfig()` with `loadConfig` imported). A lone identifier key is matched by its
-declaration, so a shadowing name is a different key. The attacker cannot choose the bytes
-being compared, which is the point of the pattern.
+The double-HMAC pattern stays silent even with `bothSecret` on. The rule treats a comparison
+as that pattern only when every check below passes; if any one fails, it reports.
 
-Everything else is reported:
+**Both sides:** each is a digest of a `createHmac` call, and the two calls sit in the same function.
 
-- an HMAC against a stored digest, or two minted in different functions;
-- two HMACs under different keys, including a shadowing `const key` in an inner block and a
-  `let key` reassigned between the two calls;
-- a key minted inline on each side (`createHmac('sha256', randomBytes(32))` twice: two keys);
-- a key that uses a **parameter** anywhere, even a bare `key: Buffer` parameter. Any parameter
-  can carry what the caller sent (a Nest `@Body() dto`, a route handler's `req`, an options
-  object), so the rule does not try to tell them apart. Hoist the key into a `const` the
-  function draws or loads itself;
-- a key that reads the request anywhere: a name like `req`, `request`, `body`, `query`, `params`
-  or `headers` (also passed whole to a call, `deriveKey(req)`), a `.request` or `.req` member on
-  any object (`context.request.query.k`), or Koa's `ctx.query`;
-- a parameter or other unproven value behind a method call (`clientKey.trim()`,
-  `input.getKey()`, `dto.key.toString()`, `Buffer.from(clientKey.slice(0))`): the receiver is
-  part of the value;
-- a `const` whose contents may change anywhere in the file: a mutating method on it or a member
-  of it (`keys.push(...)`, `.set`, `.splice`, `.unshift`, `.assign`), an assignment, update or
-  `delete` on a member (`box[0] = ...`, `cfg.macKey = ...`), passing it to any call other than a
-  reading one (`createHmac`, `Buffer.from`, `String`), so `Object.assign(cfg, req.body)` and
-  `Object.defineProperty(cfg, ...)` count, or letting it escape into another binding, property,
-  array, return value or spread;
-- a function of the same file used to build the key (`const key = getKey()` with a local
-  `getKey`): its body is not analysed, so it is refused;
-- a key built from an import read as a value, a `this.` field, a `let`, a destructured binding,
-  or an object or array literal (`const cfg = { macKey: Buffer.alloc(32) } as const` is not
-  accepted as a key source): the rule cannot prove what they hold.
+**The key:** both calls use the same key. A lone identifier is matched by its declaration (a
+shadowing name is a different key); any other expression by its text and the declarations its
+names resolve to. The key expression itself contains no call or `new`, so it cannot mint a fresh
+key per call.
 
-A key that mixes a parameter with a module secret (`` `${t}:${SECRET}` ``) is reported too: the
-rule cannot prove the secret part makes the whole key unguessable, so it does not guess.
+**Every value the key is built from** is one of:
+
+- a literal, or a template, `+`, `||`, `??`, conditional or array of these values;
+- a global that is not named like the request (`process.env.MAC`), and that this file never
+  writes: no assignment, update or `delete` on a path rooted at it, and the global object itself
+  (`process.env`) never handed to a call other than a reading one. Any write to `process.env`
+  counts for every `process.env` key;
+- a `const` declared once to a plain name (not destructured), never reassigned, whose
+  initializer passes these same checks, and whose contents this file never changes (below).
+
+**Inside a `const` initializer** a call is allowed, because it runs once: the callee must be a
+global or an import (not a function of this file, a parameter or a local binding), its receiver
+must pass these checks unless it is an import (`crypto.randomBytes(32)`), and so must every
+argument. So `const key = randomBytes(32)` and `const config = loadConfig()` (with `loadConfig`
+imported) pass.
+
+**Contents never change:** for each such `const`, every use of it, or of a member chain on it
+(`cfg.mac.key`), anywhere in the file is a read: an operand, a template part, a test, the
+receiver of a method that is not a mutating one (`push`, `pop`, `shift`, `unshift`, `splice`,
+`fill`, `sort`, `reverse`, `copyWithin`, `set`, `add`, `delete`, `clear`, `assign`, `append`,
+`write`, ...), or an argument of a reading call: `createHmac`, `Buffer.from`, `String`,
+`Object.freeze`, `Object.isFrozen` or `console.*`. Anything else counts as a change: an
+assignment, update or `delete` on it or a member, passing it or a member to any other call
+(`Object.assign(cfg.mac, body)`, `buf.copy(cfg.mac.key)`), or letting it or a member escape into
+another binding, property, array, return value or spread.
+
+**Never accepted** in a key, so a key that uses one is reported: a parameter (even a bare
+`key: Buffer`; any parameter can carry what the caller sent, such as a Nest `@Body() dto`), an
+import read as a value, a `let`, a destructured binding, a `this.` field, an object literal
+(`const cfg = { macKey: Buffer.alloc(32) } as const` is not accepted as a key source), a name like
+`req`, `request`, `body`, `query`, `params` or `headers` (also passed whole to a call,
+`deriveKey(req)`), a `.request` or `.req` member on any object, and Koa's `ctx.query`. A key that
+mixes a parameter with a module secret (`` `${t}:${SECRET}` ``) is reported too.
 
 ### Blind spots of the key proof
 
-The proof reads one file. An imported function or module object is trusted as a callee or a
-call receiver (`loadConfig()`, `crypto.randomBytes(32)`), so a module that returns caller input
-from such a function, or another module that mutates an exported object this file reads, is
-not seen. Mutation through an alias the rule did not follow (a value stored and changed through
-a reference it was handed in another file) is not seen either.
+The checks above are the whole proof; anything they do not name is not checked. In particular:
+
+- **Other modules.** The proof reads one file. An imported function or module object is trusted
+  as a callee or call receiver, so a module that returns caller input from such a function,
+  mutates an exported object this file reads, or writes `process.env`, is not seen.
+- **Aliases created elsewhere.** A value this file hands nowhere but that another module holds a
+  reference to, and changes, is not seen.
+- **Runtime behaviour of trusted calls.** A global or imported function is assumed to return the
+  same server-side value for the same arguments; the rule does not look inside it.
 
 ```ts good options={"bothSecret":true,"secretSources":["this.blindIndex.index()","existing.ssnHash"]}
 import { createHmac, randomBytes } from 'node:crypto';
@@ -199,7 +204,7 @@ code.
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `secretSources` | `string[]` | `[]` | Expressions (source text) that hold a secret the rule cannot derive on its own: `process.env.API_KEY`, `config.webhookSecret`. An entry ending in `()` matches any call to that callee, whatever its arguments: `getApiKey()`. |
-| `bothSecret` | `boolean` | `false` | Also report a secret compared with another secret (a computed digest against a stored one, two configured sources). The double-HMAC pattern stays silent: both sides minted by `createHmac` in the same function under the same key, proven server-fixed (literals, globals and `const` bindings only; no parameter, import or request read). |
+| `bothSecret` | `boolean` | `false` | Also report a secret compared with another secret (a computed digest against a stored one, two configured sources). The double-HMAC pattern stays silent when every check listed under "Both sides secret" passes: both sides minted by `createHmac` in the same function under the same key, built from literals, unwritten globals and unchanged `const` bindings only. |
 
 ```js
 'noctcore-security/no-timing-unsafe-compare': ['error', {

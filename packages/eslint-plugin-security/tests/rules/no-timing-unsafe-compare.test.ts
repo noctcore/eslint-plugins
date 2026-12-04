@@ -201,6 +201,43 @@ function f(stored: string, token: string) {
       filename: SERVICE,
       options: [{ bothSecret: true }],
     },
+    // Reading calls do not change a key source; a string read from process.env does not write it.
+    {
+      code: `import { randomBytes } from 'node:crypto';
+const K = randomBytes(32);
+console.log(K.length);
+console.debug(K);
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', K).update(stored).digest('hex');
+  const y = createHmac('sha256', K).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+    },
+    {
+      code: `import { loadConfig } from './config';
+const cfg = loadConfig();
+Object.freeze(cfg);
+if (!Object.isFrozen(cfg.mac)) throw new Error('not frozen');
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', cfg.mac.key).update(stored).digest('hex');
+  const y = createHmac('sha256', cfg.mac.key).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+    },
+    {
+      code: `connect(process.env.DATABASE_URL);
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', process.env.MAC!).update(stored).digest('hex');
+  const y = createHmac('sha256', process.env.MAC!).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+    },
     // The fix for the hit shapes.
     {
       code: `const ssnHash = this.blindIndex.index(input.ssn, firmId);
@@ -541,6 +578,82 @@ function f(stored: string, token: string) {
   const key = getKey();
   const x = createHmac('sha256', key).update(stored).digest('hex');
   const y = createHmac('sha256', key).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    // A member chain that escapes or is handed to a changing call; a global this file writes.
+    {
+      code: `import { loadConfig } from './config';
+const cfg = loadConfig();
+export function onReq(req: Request) { Object.assign(cfg.mac, req.body); }
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', cfg.mac.key).update(stored).digest('hex');
+  const y = createHmac('sha256', cfg.mac.key).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    {
+      code: `import { loadConfig } from './config';
+const cfg = loadConfig();
+export function onReq(req: Request) { req.body.buf.copy(cfg.mac.key); }
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', cfg.mac.key).update(stored).digest('hex');
+  const y = createHmac('sha256', cfg.mac.key).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    {
+      code: `import { loadConfig } from './config';
+const cfg = loadConfig();
+export function onReq(req: Request) { const inner = cfg.mac; inner.key = req.body.key; }
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', cfg.mac.key).update(stored).digest('hex');
+  const y = createHmac('sha256', cfg.mac.key).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    {
+      code: `import { loadConfig } from './config';
+const cfg = loadConfig();
+function mac() { return cfg.mac; }
+export function onReq(req: Request) { mac().key = req.body.key; }
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', cfg.mac.key).update(stored).digest('hex');
+  const y = createHmac('sha256', cfg.mac.key).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    {
+      code: `export function onReq(req: Request) { process.env.MAC = req.body.key; }
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', process.env.MAC!).update(stored).digest('hex');
+  const y = createHmac('sha256', process.env.MAC!).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    {
+      code: `export function onReq(req: Request) { Object.assign(process.env, req.body); }
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', process.env.MAC!).update(stored).digest('hex');
+  const y = createHmac('sha256', process.env.MAC!).update(token).digest('hex');
   return x === y;
 }`,
       filename: SERVICE,

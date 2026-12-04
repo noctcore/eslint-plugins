@@ -325,7 +325,14 @@ const MUTATING_METHODS: ReadonlySet<string> = new Set([
   'swap64',
 ]);
 /** Calls a binding may be passed to without being changed by them. */
-const READING_CALLEES: ReadonlySet<string> = new Set(['createHmac', 'Buffer.from', 'String', 'crypto.createHmac']);
+const READING_CALLEES: ReadonlySet<string> = new Set([
+  'createHmac',
+  'crypto.createHmac',
+  'Buffer.from',
+  'String',
+  'Object.freeze',
+  'Object.isFrozen',
+]);
 
 /**
  * True when the contents behind a `const` may change after it is declared, so
@@ -336,72 +343,160 @@ const READING_CALLEES: ReadonlySet<string> = new Set(['createHmac', 'Buffer.from
  * one (`Object.assign(cfg, ...)`, `Object.defineProperty(cfg, ...)`, a helper),
  * or letting it escape into another binding, property, array, return or spread.
  */
-function contentsMayChange(variable: Variable): boolean {
-  return variable.references.some((reference) => {
-    if (reference.init === true) {
-      return false;
-    }
-    let node: TSESTree.Node = reference.identifier;
-    while (
-      node.parent !== undefined &&
-      (node.parent.type === AST_NODE_TYPES.TSAsExpression ||
-        node.parent.type === AST_NODE_TYPES.TSNonNullExpression ||
-        node.parent.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-        node.parent.type === AST_NODE_TYPES.TSTypeAssertion ||
-        node.parent.type === AST_NODE_TYPES.ChainExpression)
-    ) {
-      node = node.parent;
-    }
-    const parent = node.parent;
-    if (parent === undefined) {
-      return true;
-    }
-    if (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === node) {
-      // Climb the member chain: `cfg.a.b`.
-      let top: TSESTree.Node = parent;
-      while (top.parent?.type === AST_NODE_TYPES.MemberExpression && top.parent.object === top) {
-        top = top.parent;
-      }
-      const above = top.parent;
-      if (above === undefined) {
-        return true;
-      }
-      if (
-        (above.type === AST_NODE_TYPES.AssignmentExpression && above.left === top) ||
-        above.type === AST_NODE_TYPES.UpdateExpression ||
-        (above.type === AST_NODE_TYPES.UnaryExpression && above.operator === 'delete') ||
-        (above.type === AST_NODE_TYPES.ForInStatement && above.left === top) ||
-        (above.type === AST_NODE_TYPES.ForOfStatement && above.left === top)
-      ) {
-        return true;
-      }
-      if (above.type === AST_NODE_TYPES.CallExpression && above.callee === top) {
-        return top.type === AST_NODE_TYPES.MemberExpression && MUTATING_METHODS.has(memberName(top) ?? '');
-      }
-      return false;
-    }
-    if (parent.type === AST_NODE_TYPES.CallExpression || parent.type === AST_NODE_TYPES.NewExpression) {
-      if (parent.callee === node) {
-        return false;
-      }
-      const callee = calleeText(parent.callee);
-      return callee === null || !READING_CALLEES.has(callee);
-    }
-    return !(
-      parent.type === AST_NODE_TYPES.BinaryExpression ||
-      parent.type === AST_NODE_TYPES.TemplateLiteral ||
-      parent.type === AST_NODE_TYPES.LogicalExpression ||
-      parent.type === AST_NODE_TYPES.ConditionalExpression ||
-      parent.type === AST_NODE_TYPES.IfStatement ||
-      parent.type === AST_NODE_TYPES.UnaryExpression
-    );
-  });
+function isReadingCallee(callee: TSESTree.Node): boolean {
+  const text = calleeText(callee);
+  return text !== null && (READING_CALLEES.has(text) || text.startsWith('console.'));
+}
+
+/** Climbs wrappers that do not change what a value is: `as`, `!`, `satisfies`, `?.`. */
+function climbWrappers(start: TSESTree.Node): TSESTree.Node {
+  let node = start;
+  while (
+    node.parent !== undefined &&
+    (node.parent.type === AST_NODE_TYPES.TSAsExpression ||
+      node.parent.type === AST_NODE_TYPES.TSNonNullExpression ||
+      node.parent.type === AST_NODE_TYPES.TSSatisfiesExpression ||
+      node.parent.type === AST_NODE_TYPES.TSTypeAssertion ||
+      node.parent.type === AST_NODE_TYPES.ChainExpression)
+  ) {
+    node = node.parent;
+  }
+  return node;
 }
 
 /**
- * True when the AST proves `raw` is one value fixed by the server, the same at
- * every read, that the caller did not choose. Every identifier read as a value
- * must be a global that is not named like the request (`process.env.KEY`), or
+ * True when the place `start` (a binding read, or a member chain on it) sits
+ * in lets its contents change: a write to it, a mutating method called on it,
+ * passing it to any call but a reading one, or an escape into another binding,
+ * property, array, return value or spread, where something else could change it.
+ */
+function placeMayChange(start: TSESTree.Node): boolean {
+  let node = climbWrappers(start);
+  // Climb the member chain: `cfg.a.b`.
+  let climbed = false;
+  while (node.parent?.type === AST_NODE_TYPES.MemberExpression && node.parent.object === node) {
+    node = climbWrappers(node.parent);
+    climbed = true;
+  }
+  const parent = node.parent;
+  if (parent === undefined) {
+    return true;
+  }
+  if (
+    (parent.type === AST_NODE_TYPES.AssignmentExpression && parent.left === node) ||
+    parent.type === AST_NODE_TYPES.UpdateExpression ||
+    (parent.type === AST_NODE_TYPES.UnaryExpression && parent.operator === 'delete') ||
+    ((parent.type === AST_NODE_TYPES.ForInStatement || parent.type === AST_NODE_TYPES.ForOfStatement) && parent.left === node)
+  ) {
+    return true;
+  }
+  if (parent.type === AST_NODE_TYPES.CallExpression || parent.type === AST_NODE_TYPES.NewExpression) {
+    if (parent.callee === node) {
+      // A method on the chain: only a mutating one changes it (`keys.push`).
+      return climbed && node.type === AST_NODE_TYPES.MemberExpression && MUTATING_METHODS.has(memberName(node) ?? '');
+    }
+    return !isReadingCallee(parent.callee);
+  }
+  return !(
+    parent.type === AST_NODE_TYPES.BinaryExpression ||
+    parent.type === AST_NODE_TYPES.TemplateLiteral ||
+    parent.type === AST_NODE_TYPES.LogicalExpression ||
+    parent.type === AST_NODE_TYPES.ConditionalExpression ||
+    parent.type === AST_NODE_TYPES.IfStatement ||
+    parent.type === AST_NODE_TYPES.UnaryExpression
+  );
+}
+
+function contentsMayChange(variable: Variable): boolean {
+  return variable.references.some((reference) => reference.init !== true && placeMayChange(reference.identifier));
+}
+
+/** The global a member path or name is rooted at, as the write check keys it: `process.env` or the name. */
+function globalRootKey(node: TSESTree.Node, ctx: SecretContext): string | undefined {
+  let current = unwrapExpression(node as TSESTree.Expression);
+  let second: string | undefined;
+  while (current.type === AST_NODE_TYPES.MemberExpression) {
+    second = memberName(current);
+    current = unwrapExpression(current.object);
+  }
+  if (current.type !== AST_NODE_TYPES.Identifier || variableOf(current, ctx) !== null) {
+    return undefined;
+  }
+  return current.name === 'process' && second === 'env' ? 'process.env' : current.name;
+}
+
+function isProcessEnvObject(node: TSESTree.Node): boolean {
+  return (
+    node.type === AST_NODE_TYPES.MemberExpression &&
+    memberName(node) === 'env' &&
+    node.object.type === AST_NODE_TYPES.Identifier &&
+    node.object.name === 'process'
+  );
+}
+
+const writtenGlobalsCache = new WeakMap<TSESTree.Program, ReadonlySet<string>>();
+
+/**
+ * Globals this file writes or hands to a changing call, anywhere: an
+ * assignment, update or `delete` on a path rooted at one (`process.env.MAC =
+ * ...` marks all of `process.env`), or handing the global object itself to
+ * any call but a reading one (`Object.assign(process.env, ...)`).
+ */
+function writtenGlobals(ctx: SecretContext): ReadonlySet<string> {
+  const program = ctx.sourceCode.ast;
+  const cached = writtenGlobalsCache.get(program);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const written = new Set<string>();
+  const mark = (target: TSESTree.Node): void => {
+    const key = globalRootKey(target, ctx);
+    if (key !== undefined) {
+      written.add(key);
+      if (key === 'process.env') {
+        written.add('process');
+      }
+    }
+  };
+  const visit = (node: TSESTree.Node): void => {
+    if (node.type === AST_NODE_TYPES.AssignmentExpression) {
+      mark(node.left);
+    } else if (node.type === AST_NODE_TYPES.UpdateExpression) {
+      mark(node.argument);
+    } else if (node.type === AST_NODE_TYPES.UnaryExpression && node.operator === 'delete') {
+      mark(node.argument);
+    } else if ((node.type === AST_NODE_TYPES.CallExpression || node.type === AST_NODE_TYPES.NewExpression) && !isReadingCallee(node.callee)) {
+      // Only the global object itself handed over (`Object.assign(process.env, x)`);
+      // a string read from it (`connect(process.env.URL)`) cannot change it.
+      for (const argument of node.arguments) {
+        if (argument.type === AST_NODE_TYPES.SpreadElement) {
+          continue;
+        }
+        const value = unwrapExpression(argument);
+        if (value.type === AST_NODE_TYPES.Identifier || isProcessEnvObject(value)) {
+          mark(value);
+        }
+      }
+    }
+    for (const key of ctx.sourceCode.visitorKeys[node.type] ?? []) {
+      const child = (node as unknown as Record<string, unknown>)[key];
+      for (const item of Array.isArray(child) ? child : [child]) {
+        if (item !== null && typeof item === 'object' && 'type' in item) {
+          visit(item as TSESTree.Node);
+        }
+      }
+    }
+  };
+  visit(program);
+  writtenGlobalsCache.set(program, written);
+  return written;
+}
+
+/**
+ * True when `raw` passes the key checks the rule doc lists under "Both sides
+ * secret" (and nothing more is claimed). Every identifier read as a value
+ * must be a global that is not named like the request and that this file never
+ * writes (`writtenGlobals`), or
  * a `const` declared once to a plain name, never written, whose initializer
  * passes the same test. Refused: parameters (any parameter can carry caller
  * input, decorated or not), imports read as values, `let` / `var`, destructured
@@ -428,7 +523,7 @@ function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boole
       }
       const variable = variableOf(node, ctx);
       if (variable === null) {
-        return node.name !== 'arguments';
+        return node.name !== 'arguments' && !writtenGlobals(ctx).has(node.name);
       }
       const def = variable.defs[0];
       if (
@@ -447,6 +542,10 @@ function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boole
     case AST_NODE_TYPES.MemberExpression: {
       const { root, readsRequestMember } = memberRoot(node);
       if (readsRequestMember) {
+        return false;
+      }
+      const globalKey = globalRootKey(node, ctx);
+      if (globalKey !== undefined && writtenGlobals(ctx).has(globalKey)) {
         return false;
       }
       if (node.computed && !isServerFixed(node.property, ctx, allowCalls, depth + 1)) {
@@ -551,9 +650,9 @@ function keyIdentity(raw: TSESTree.Node, ctx: SecretContext): string | undefined
 
 /**
  * The double-HMAC pattern: both sides are `createHmac` digests minted in the
- * same function under a key the AST proves is the same value at both calls
- * (see `keyIdentity`), and not one the caller chose. Only then are the bytes
- * compared MACs the attacker cannot steer.
+ * same function under the same key, and that key passes every check in
+ * `isServerFixed` (see `keyIdentity`). The checks are listed in the rule doc,
+ * with the blind spots they leave.
  */
 function isDoubleHmac(left: TSESTree.Expression, right: TSESTree.Expression, ctx: SecretContext): boolean {
   const a = hmacOrigin(left, ctx, 0);
