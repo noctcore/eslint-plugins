@@ -9,6 +9,7 @@ const RULE_NAME = 'zustand-require-selector';
 export interface ZustandRequireSelectorOptions {
   readonly storeHookPattern?: string;
   readonly allowHooks?: readonly string[];
+  readonly storeModules?: readonly string[];
 }
 
 type RuleOptions = [ZustandRequireSelectorOptions];
@@ -28,7 +29,8 @@ type MessageIds = 'missingSelector' | 'missingVanillaSelector' | 'invalidPattern
  * imported from another file. The pattern is a name heuristic, so a name the file binds to
  * anything else (a local function, `useStore.withTypes()`) or imports from a package
  * specifier other than zustand (`@ariakit/react`, `react-redux`, `mobx-react`) is skipped;
- * relative and alias imports (`./stores`, `@/stores`) still match by name. The default pattern needs a word between `use` and
+ * `./`, `../`, `@/`, `~/` and `#` imports still match by name, and `storeModules` lists the
+ * package-looking specifiers (base-URL paths, scoped aliases, workspace packages) to match too. The default pattern needs a word between `use` and
  * `Store`, so a bare `useStore()` is not matched. The vanilla form `useStore(store)` from
  * zustand is reported too, as is `useStoreWithEqualityFn(api)` from `zustand/traditional`. `useStore.getState()` and `.subscribe` are member calls.
  */
@@ -58,6 +60,13 @@ const optionSchema: JSONSchema4 = {
       type: 'string',
       description:
         'Regular expression for the names of store hooks created in other files. Default `^use[A-Z]\\w*Store$`.',
+    },
+    storeModules: {
+      type: 'array',
+      items: { type: 'string' },
+      uniqueItems: true,
+      description:
+        'Module specifiers whose hooks are matched by `storeHookPattern` although they look like packages (a base-URL path such as `stores/ui`, a scoped alias such as `@app/stores`, a workspace package such as `@acme/store`). Relative, `@/`, `~/` and `#` imports always match.',
     },
     allowHooks: {
       type: 'array',
@@ -189,6 +198,7 @@ export const zustandRequireSelectorRule = createRule<RuleOptions, MessageIds>({
       };
     }
     const allowed = new Set(options.allowHooks ?? []);
+    const storeModules = new Set(options.storeModules ?? []);
     let imports: ZustandImports = { factories: new Set(), vanillaHooks: new Set(), namespaces: new Map() };
 
     /** What a hook name resolves to at the call: a zustand store, the vanilla hook, or something else. */
@@ -204,7 +214,7 @@ export const zustandRequireSelectorRule = createRule<RuleOptions, MessageIds>({
         if (imports.vanillaHooks.has(callee.name)) {
           return 'vanilla';
         }
-        if (BARE_SPECIFIER.test(module)) {
+        if (BARE_SPECIFIER.test(module) && !storeModules.has(module)) {
           return 'other';
         }
         return pattern.test(callee.name) ? 'store' : 'other';

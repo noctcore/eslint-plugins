@@ -44,8 +44,9 @@ type MessageIds = 'emptyWithoutErrorGate';
  *
  * An error flag inside an `||`, or buried in a callback, does not gate. `'error'` is
  * only compared against a status (`status`, `query.status`, a renamed destructure of
- * it, or a name in `errorFlags`), and `x.data` only counts for the query's own result
- * (not an object the file builds itself). A renamed destructure
+ * it, or a name in `errorFlags`), and `x.data` only counts when `x` is bound from a hook call
+ * (`const q = useQuery(...)`); a bare `data` always counts. An early-return guard reads
+ * `x.error` only for such a query result, a bare flag always. A renamed destructure
  * (`const { isError: failed } = ...`) counts under its local name. An `isEmpty` with no
  * loading flag is a plain emptiness check and is left alone. Class fields and plain
  * assignments are not checked, and a gate held in another variable is out of reach.
@@ -81,8 +82,10 @@ interface Names {
   readonly errors: ReadonlySet<string>;
   readonly data: ReadonlySet<string>;
   readonly statuses: ReadonlySet<string>;
-  /** Objects the file builds itself, whose `.data` is not a query result. */
-  readonly ownObjects: ReadonlySet<string>;
+  /** Names bound from a hook call (`const query = useQuery(...)`): query results. */
+  readonly queryResults: ReadonlySet<string>;
+  /** Member flags (`x.error`) count only when `x` is a query result: used for early-return guards. */
+  readonly strictMembers?: boolean;
 }
 
 function isNullish(node: TSESTree.Node): boolean {
@@ -112,7 +115,7 @@ function lastName(node: TSESTree.Node): string | null {
   return null;
 }
 
-/** `data` (or a renamed `data`), or `<result>.data` where the result is not an object the file builds. */
+/** `data` (or a renamed `data`), or `<result>.data` where the result is bound from a hook call. */
 function isDataRef(node: TSESTree.Node, names: Names): boolean {
   const inner = unwrapTypeWrappers(node);
   if (inner.type === AST_NODE_TYPES.Identifier) {
@@ -125,14 +128,22 @@ function isDataRef(node: TSESTree.Node, names: Names): boolean {
     inner.property.name === 'data'
   ) {
     const object = unwrapTypeWrappers(inner.object);
-    return object.type !== AST_NODE_TYPES.Identifier || !names.ownObjects.has(object.name);
+    return object.type !== AST_NODE_TYPES.Identifier || names.queryResults.has(object.name);
   }
   return false;
 }
 
 function isErrorRef(node: TSESTree.Node, names: Names): boolean {
-  const name = lastName(node);
-  return name !== null && names.errors.has(name);
+  const inner = unwrapTypeWrappers(node);
+  const name = lastName(inner);
+  if (name === null || !names.errors.has(name)) {
+    return false;
+  }
+  if (names.strictMembers === true && inner.type === AST_NODE_TYPES.MemberExpression) {
+    const object = unwrapTypeWrappers(inner.object);
+    return object.type !== AST_NODE_TYPES.Identifier || names.queryResults.has(object.name);
+  }
+  return true;
 }
 
 function isStatusRef(node: TSESTree.Node, names: Names): boolean {
@@ -353,15 +364,29 @@ function peel(node: TSESTree.Node): TSESTree.Node {
   }
 }
 
-/** An `isEmpty` initializer is gated when it excludes failure, or (as a ternary) tests for it. */
+/** `false`, `null` and `undefined` can never read as empty. */
+function isNeverTrue(node: TSESTree.Node): boolean {
+  return (
+    (node.type === AST_NODE_TYPES.Literal && (node.value === false || node.value === null)) ||
+    (node.type === AST_NODE_TYPES.Identifier && node.name === 'undefined')
+  );
+}
+
+/**
+ * An `isEmpty` initializer is gated when it excludes failure. A ternary is judged branch by branch,
+ * like a status chain: the branch that can be true on a failed load must be gated, either by its
+ * own expression or by the test that selects it (a consequent by a test that excludes failure, an
+ * alternate by a test that catches it).
+ */
 function initializerIsGated(expression: TSESTree.Node, names: Names): boolean {
   const inner = peel(expression);
+  if (isNeverTrue(inner)) {
+    return true;
+  }
   if (inner.type === AST_NODE_TYPES.ConditionalExpression) {
     return (
-      coversFailure(inner.test, names) ||
-      excludesFailure(inner.test, names) ||
-      initializerIsGated(inner.consequent, names) ||
-      initializerIsGated(inner.alternate, names)
+      (excludesFailure(inner.test, names) || initializerIsGated(inner.consequent, names)) &&
+      (coversFailure(inner.test, names) || initializerIsGated(inner.alternate, names))
     );
   }
   return excludesFailure(inner, names);
@@ -427,25 +452,21 @@ function guardedByEarlyExit(node: TSESTree.Node, names: Names): boolean {
   return false;
 }
 
-/** Local names bound to error flags, data or status by a destructure, and the file's own objects. */
+/** Local names bound to error flags, data or status by a destructure, and the hook results. */
 function collectNames(program: TSESTree.Program, keys: VisitorKeys, errorFlags: readonly string[]): Names {
   const errors = new Set(errorFlags);
   const data = new Set(['data']);
   const statuses = new Set<string>();
-  const ownObjects = new Set<string>();
+  const queryResults = new Set<string>();
   forEachDescendant(program, keys, (node) => {
     if (node.type === AST_NODE_TYPES.VariableDeclarator) {
       const init = node.init === null ? null : unwrapTypeWrappers(node.init);
       if (
         node.id.type === AST_NODE_TYPES.Identifier &&
-        init !== null &&
-        (init.type === AST_NODE_TYPES.ObjectExpression ||
-          init.type === AST_NODE_TYPES.ArrayExpression ||
-          init.type === AST_NODE_TYPES.Literal ||
-          (init.type === AST_NODE_TYPES.CallExpression &&
-            !/^use[A-Z]/.test(lastName(init.callee) ?? '')))
+        init?.type === AST_NODE_TYPES.CallExpression &&
+        /^use[A-Z]/.test(lastName(init.callee) ?? '')
       ) {
-        ownObjects.add(node.id.name);
+        queryResults.add(node.id.name);
       }
       return;
     }
@@ -471,7 +492,7 @@ function collectNames(program: TSESTree.Program, keys: VisitorKeys, errorFlags: 
       }
     }
   });
-  return { errors, data, statuses, ownObjects };
+  return { errors, data, statuses, queryResults };
 }
 
 function propertyKeyName(node: TSESTree.Property): string | null {
@@ -520,7 +541,7 @@ export const emptyStateRequiresErrorGateRule = createRule<RuleOptions, MessageId
       if (
         readsLoadingFlag(expression, keys) &&
         !initializerIsGated(expression, names) &&
-        !guardedByEarlyExit(owner, names) &&
+        !guardedByEarlyExit(owner, { ...names, strictMembers: true }) &&
         !reported.has(at)
       ) {
         reported.add(at);
@@ -554,7 +575,7 @@ export const emptyStateRequiresErrorGateRule = createRule<RuleOptions, MessageId
         if (
           readsLoadingFlag(outer, keys) &&
           !branchIsGated(node, names) &&
-          !guardedByEarlyExit(outer, names) &&
+          !guardedByEarlyExit(outer, { ...names, strictMembers: true }) &&
           !reported.has(outer)
         ) {
           reported.add(outer);

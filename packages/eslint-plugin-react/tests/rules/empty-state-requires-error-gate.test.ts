@@ -22,7 +22,7 @@ ruleTester.run('empty-state-requires-error-gate', emptyStateRequiresErrorGateRul
       filename: FILE,
     },
     {
-      code: 'const isEmpty = !isLoading && query.data != null && query.data.length === 0;',
+      code: 'const query = useQuery(); const isEmpty = !isLoading && query.data != null && query.data.length === 0;',
       filename: FILE,
     },
     // Not a query: no loading flag at all.
@@ -108,7 +108,7 @@ ruleTester.run('empty-state-requires-error-gate', emptyStateRequiresErrorGateRul
     { code: 'const isEmpty = !isLoading && isError === false && rows.length === 0;', filename: FILE },
     // Optional chain on data compared with a literal: undefined === 0 is false.
     { code: 'const isEmpty = !isLoading && data?.length === 0;', filename: FILE },
-    { code: 'const isEmpty = !isLoading && query.data?.items.length === 0;', filename: FILE },
+    { code: 'const query = useQuery(); const isEmpty = !isLoading && query.data?.items.length === 0;', filename: FILE },
     // Data presence checks.
     { code: "const isEmpty = !isLoading && typeof data !== 'undefined' && data.length === 0;", filename: FILE },
     { code: 'const isEmpty = !isLoading && Boolean(data) && data.length === 0;', filename: FILE },
@@ -130,6 +130,23 @@ ruleTester.run('empty-state-requires-error-gate', emptyStateRequiresErrorGateRul
 }`,
       filename: FILE,
     },
+    // A ternary initializer where the branch that can be true is gated.
+    { code: 'const isEmpty = isError ? false : !isLoading && rows.length === 0;', filename: FILE },
+    {
+      code: 'const isEmpty = isLoading ? false : isError ? false : rows.length === 0;',
+      filename: FILE,
+    },
+    { code: 'const isEmpty = !isError ? !isLoading && rows.length === 0 : false;', filename: FILE },
+    // A guard on a hook result's own error member.
+    {
+      code: `function useList() {
+  const query = useQuery();
+  if (query.error) return null;
+  const isEmpty = !isLoading && rows.length === 0;
+  return { isEmpty };
+}`,
+      filename: FILE,
+    },
     // A custom error flag through the option.
     {
       code: 'const isEmpty = !isLoading && !fetchFailed && rows.length === 0;',
@@ -138,6 +155,43 @@ ruleTester.run('empty-state-requires-error-gate', emptyStateRequiresErrorGateRul
     },
   ],
   invalid: [
+    // A ternary initializer: the error test sits on the wrong branch.
+    {
+      code: 'const isEmpty = isError ? !isLoading && rows.length === 0 : false;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    {
+      code: 'const isEmpty = isSuccess ? false : !isLoading && rows.length === 0;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    {
+      code: 'const isEmpty = !isLoading ? rows.length === 0 : !isError;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    // .data of something that is not a query result.
+    {
+      code: 'const isEmpty = !isLoading && form.data !== undefined && rows.length === 0;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    {
+      code: 'function onEvent(event) { const isEmpty = !isLoading && event.data != null && rows.length === 0; return isEmpty; }',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    // A guard on the error member of something that is not a query result.
+    {
+      code: `function useList(other) {
+  if (other.error) return null;
+  const isEmpty = !isLoading && rows.length === 0;
+  return { isEmpty };
+}`,
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
     // 'error' compared against something that is not a status.
     {
       code: "const isEmpty = !isLoading && type !== 'error' && rows.length === 0;",

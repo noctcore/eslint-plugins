@@ -75,6 +75,13 @@ function run(useCounter) { return useCounter(); }`,
       code: `import { useStoreWithEqualityFn } from 'zustand/traditional';\nconst n = useStoreWithEqualityFn(api, (s) => s.n, shallow);`,
       filename: FILE,
     },
+    // Base-URL paths, scoped aliases and workspace packages are skipped, not matched by name.
+    { code: `import { useUIStore } from 'stores/ui';\nconst s = useUIStore();`, filename: FILE },
+    { code: `import { useUIStore } from 'src/stores/ui';\nconst s = useUIStore();`, filename: FILE },
+    { code: `import { useUIStore } from '@app/stores';\nconst s = useUIStore();`, filename: FILE },
+    { code: `import { useUIStore } from '@acme/store';\nconst s = useUIStore();`, filename: FILE },
+    // storeModules turns the name match back on for those specifiers.
+    // (see the invalid cases)
     // The allowlist.
     {
       code: 'const state = useTinyStore();',
@@ -89,6 +96,29 @@ function run(useCounter) { return useCounter(); }`,
     },
   ],
   invalid: [
+    {
+      code: `import { useUIStore } from 'stores/ui';\nconst s = useUIStore();`,
+      filename: FILE,
+      options: [{ storeModules: ['stores/ui'] }],
+      errors: [{ messageId: 'missingSelector' }],
+    },
+    {
+      code: `import { useUIStore } from '@acme/store';\nconst s = useUIStore();`,
+      filename: FILE,
+      options: [{ storeModules: ['@acme/store'] }],
+      errors: [{ messageId: 'missingSelector' }],
+    },
+    // ./, ../, @/, ~/ and # imports match by name without any option.
+    {
+      code: `import { useUIStore } from '~/stores/ui';\nconst s = useUIStore();`,
+      filename: FILE,
+      errors: [{ messageId: 'missingSelector' }],
+    },
+    {
+      code: `import { useUIStore } from '#stores/ui';\nconst s = useUIStore();`,
+      filename: FILE,
+      errors: [{ messageId: 'missingSelector' }],
+    },
     {
       code: `import { useStoreWithEqualityFn } from 'zustand/traditional';\nconst all = useStoreWithEqualityFn(api);`,
       filename: FILE,

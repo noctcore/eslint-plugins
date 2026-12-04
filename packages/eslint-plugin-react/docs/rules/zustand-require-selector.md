@@ -79,9 +79,11 @@ export function Cart() {
   factory: a local function, `useStore.withTypes<AppStore>()` (Redux Toolkit's typed hook, in the
   file that defines it), a parameter that shadows the store.
 - A name imported from a package specifier other than zustand (`@ariakit/react`, `react-redux`,
-  `mobx-react`): the package decides what the hook is. Relative and alias imports (`./stores`,
-  `@/stores/ui`) still match by name, and so does a base-URL import written like a package
-  (`stores/ui`); a typed hook re-exported from your own `../app/hooks` goes in `allowHooks`.
+  `mobx-react`): the package decides what the hook is. Only `./`, `../`, `@/`, `~/` and `#` imports
+  are matched by name. Anything else that looks like a package is skipped: a base-URL path
+  (`stores/ui`, `src/stores/ui`), a scoped alias (`@app/stores`) and a workspace package
+  (`@acme/store`). List those specifiers in `storeModules` to check them too. A typed hook
+  re-exported from your own `../app/hooks` goes in `allowHooks`.
 - A `create` imported from another module.
 - Hooks listed in `allowHooks`.
 - Matching a store imported from another file is a name heuristic: the rule cannot see what
@@ -95,11 +97,13 @@ export function Cart() {
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `storeHookPattern` | `string` | `"^use[A-Z]\\w*Store$"` | Regular expression for store hooks created in other files. An invalid expression is reported once on the file and the rule checks nothing. |
+| `storeModules` | `string[]` | `[]` | Package-looking module specifiers (base-URL paths, scoped aliases, workspace packages) whose hooks are matched by name. |
 | `allowHooks` | `string[]` | `[]` | Store hooks where subscribing to the whole store is intended. |
 
 ```js
 'noctcore-react/zustand-require-selector': ['error', {
   storeHookPattern: '^use\\w+(Store|State)$',
+  storeModules: ['@acme/store', 'stores/ui'],
   allowHooks: ['useTinyStore'],
 }]
 ```

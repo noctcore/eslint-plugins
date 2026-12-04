@@ -49,11 +49,14 @@ The gate has to sit where it works, so position and polarity count. `!!x`, `Bool
 - In a ternary chain, a test that catches failure (`isError`, `status === 'error'`,
   `data === undefined`, `error != null`) on the way to the `'empty'` branch, so the error is tested
   before empty. An `if (isError) return ...` ahead of the declaration in the same function body does
-  the same job.
+  the same job when it tests a bare flag or `query.error` of a hook result (`other.error` does not).
+  A ternary `isEmpty` is judged branch by branch the same way: the branch that can be true on a
+  failed load must be gated (`isError ? false : !isLoading && rows.length === 0`).
 - The built-in error flags are `isError`, `error`, `hasError`, `isLoadError`, `hasLoadError`,
   `loadError` and `isFetchError`, plus the `errorFlags` option. `'error'` and `'success'` only count
   against a status: `status`, `query.status`, a renamed destructure of it, or a name in
-  `errorFlags`. `x.data` counts for a query result, not for an object the file builds itself. A
+  `errorFlags`. `x.data` counts when `x` is bound from a hook call (`const query = useQuery()`);
+  `form.data` or `event.data` does not, and a bare `data` always counts. A
   renamed destructure (`const { isError: failed } = useQuery()`) counts under its local name, and so
   does a renamed `data`.
 
@@ -67,6 +70,7 @@ const orMissing = { isEmpty: !isLoading && (data === undefined || data.length ==
 ```
 
 ```ts good
+const query = useQuery();
 const view = { isEmpty: !query.isPending && query.data !== undefined && rows.length === 0 };
 const status = isLoading ? 'loading' : isError ? 'error' : rows.length === 0 ? 'empty' : 'ready';
 const orError = { isEmpty: !isLoading && !isError && rows.length === 0 };
