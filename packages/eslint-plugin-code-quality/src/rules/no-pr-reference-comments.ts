@@ -37,34 +37,79 @@ const PR_PATTERNS: readonly PrPattern[] = [
 ];
 
 /*
- * Opt-in: the word `issue` and a number, or `issues` and a list of numbers
- * ("272 and 214"). A bare "issues 10" is a verb and a count, so it stays quiet.
- * A number after an `owner/repo` token is another project's tracker, which a
- * comment cannot restate, so it passes.
+ * Opt-in `issueWords`: the noun `issue` and a number (`issue 282`, `issue #282`),
+ * or `issues` and a list of two or more numbers (`issues 272 and 214`,
+ * `issues 272, 214`). `or` is not a list separator, and a pronoun or
+ * determiner before `issues` ("this issues 10") makes it a verb, so a count
+ * such as "this issues 10 or 20 requests" stays quiet. A number right after an
+ * `owner/repo` slug is another project's tracker, which a comment cannot
+ * restate, so it passes; a slash pair of common words (`client/server`,
+ * `and/or`) is not a slug.
  */
-const ISSUE_WORD = /\b(?:[Ii]ssue \d+|[Ii]ssues \d+(?:\s*(?:,|and|or|\/)\s*\d+)+)\b/gu;
-const EXTERNAL_TRACKER_BEFORE = /[\w.-]+\/[\w.-]+\s+$/u;
-/*
- * Opt-in: a 7 to 12 character hex token within 30 characters after `commit`,
- * `fix` or `fixed`, optionally in backticks. It needs a digit and a letter, so
- * a date such as 13052026 or a word that happens to be hex does not match.
- */
-const COMMIT_HASH = /\b(?:commit|fix(?:ed)?)\b[^.\n]{0,30}?`?\b([0-9a-f]{7,12})\b`?/giu;
+const ISSUE_WORD =
+  /\b(?:[Ii]ssue #?\d+|[Ii]ssues #?\d+(?:\s*(?:,|and|&)\s*#?\d+)+)\b/gu;
+const SLUG_BEFORE = /(?:^|[^\w./-])([A-Za-z0-9][\w.-]*)\/([\w.-]+)\s+$/u;
+const SLUG_STOP_WORDS: ReadonlySet<string> = new Set([
+  'and', 'or', 'client', 'server', 'input', 'output', 'read', 'write', 'true', 'false', 'yes',
+  'no', 'on', 'off', 'either', 'he', 'she', 'his', 'her', 'pass', 'fail', 'get', 'set', 'in',
+  'out', 'front', 'back', 'frontend', 'backend', 'start', 'stop', 'open', 'close', 'load',
+  'save', 'add', 'remove', 'up', 'down', 'min', 'max', 'before', 'after', 'old', 'new', 'this',
+  'that', 'it', 'is', 'to', 'for', 'with', 'without', 'w',
+]);
+const VERB_SUBJECTS: ReadonlySet<string> = new Set([
+  'it', 'this', 'that', 'which', 'who', 'he', 'she', 'they', 'we', 'one', 'also', 'then', 'and',
+]);
+
+function isRepoSlug(owner: string, repo: string): boolean {
+  return !SLUG_STOP_WORDS.has(owner.toLowerCase()) && !SLUG_STOP_WORDS.has(repo.toLowerCase());
+}
 
 function findIssueWord(text: string): string | null {
   for (const found of text.matchAll(ISSUE_WORD)) {
     const before = text.slice(Math.max(0, found.index - 60), found.index);
-    if (!EXTERNAL_TRACKER_BEFORE.test(before)) {
-      return found[0];
+    const slug = SLUG_BEFORE.exec(before);
+    if (slug?.[1] !== undefined && slug[2] !== undefined && isRepoSlug(slug[1], slug[2])) {
+      continue;
     }
+    if (/^[Ii]ssues/u.test(found[0])) {
+      const previous = /([A-Za-z]+)\s+$/u.exec(before)?.[1]?.toLowerCase();
+      if (previous !== undefined && VERB_SUBJECTS.has(previous)) {
+        continue;
+      }
+    }
+    return found[0];
   }
   return null;
 }
 
+/*
+ * Opt-in `commitHashes`: a 7 to 12 character hex token, with a digit and a
+ * letter, within 30 characters after `commit` or `fixed`, optionally in
+ * backticks. After a bare `fix` the token must be in backticks (`fix abc1234`
+ * is prose about a cache key as often as a hash), and `fix:` (a conventional
+ * commit prefix) is never a keyword. Every candidate in the window is checked,
+ * not only the first. A token after `#` (a CSS colour) or joined to another
+ * hex group by `-` (a UUID fragment) is not a hash.
+ */
+const COMMIT_KEYWORD = /\b(commit|fixed|fix)\b(?!\s*:)/giu;
+const HEX_TOKEN = /(`?)(?<![\w#-])([0-9a-f]{7,12})(?![\w-])(`?)/giu;
+const COMMIT_WINDOW = 30;
+
 function findCommitHash(text: string): string | null {
-  for (const found of text.matchAll(COMMIT_HASH)) {
-    const hash = found[1] ?? '';
-    if (/\d/u.test(hash) && /[a-f]/iu.test(hash)) {
+  for (const keyword of text.matchAll(COMMIT_KEYWORD)) {
+    const bare = keyword[1]?.toLowerCase() === 'fix';
+    const rest = text.slice(keyword.index + keyword[0].length).split(/[.\n]/u)[0] ?? '';
+    for (const candidate of rest.matchAll(HEX_TOKEN)) {
+      const hash = candidate[2] ?? '';
+      if (candidate.index > COMMIT_WINDOW) {
+        break;
+      }
+      if (!/\d/u.test(hash) || !/[a-f]/iu.test(hash)) {
+        continue;
+      }
+      if (bare && !(candidate[1] === '`' && candidate[3] === '`')) {
+        continue;
+      }
       return hash;
     }
   }

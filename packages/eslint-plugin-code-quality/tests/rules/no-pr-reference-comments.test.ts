@@ -29,6 +29,16 @@ ruleTester.run('no-pr-reference-comments', noPrReferenceCommentsRule, {
     { code: '// an issue with the parser', options: [{ issueWords: true }] },
     { code: '// issue numbers are assigned by the tracker', options: [{ issueWords: true }] },
     { code: '// issue 12x', options: [{ issueWords: true }] },
+    // issueWords: a verb and a count, a pair of words that is not a repo slug.
+    { code: '// this issues 10 or 20 requests', options: [{ issueWords: true }] },
+    { code: '// it issues 10 and 20 requests', options: [{ issueWords: true }] },
+    // commitHashes: colours, UUID fragments, conventional prefix, bare fix, no digit.
+    { code: '// fixed overlay #1a2b3c4d colour', options: [{ commitHashes: true }] },
+    { code: '// fixed id 550e8400-e29b-41d4', options: [{ commitHashes: true }] },
+    { code: '// fixed 550e8400-e29b-41d4-a716', options: [{ commitHashes: true }] },
+    { code: '// fix: use cafe123 cache', options: [{ commitHashes: true }] },
+    { code: '// fix cafe123 cache', options: [{ commitHashes: true }] },
+    { code: '// fixed deadbeef then 12345678', options: [{ commitHashes: true }] },
     // commitHashes: dates, plain numbers, words, no keyword, too short or long.
     { code: '// fixed on 13052026', options: [{ commitHashes: true }] },
     { code: '// commit 1234567', options: [{ commitHashes: true }] },
@@ -95,8 +105,36 @@ ruleTester.run('no-pr-reference-comments', noPrReferenceCommentsRule, {
       errors: [{ messageId: 'prReferenceComment' }],
     },
     {
-      code: '// Fix landed in 3fa9c21 last week',
+      code: '// Fixed in 3fa9c21 last week',
       options: [{ commitHashes: true }],
+      errors: [{ messageId: 'prReferenceComment' }],
+    },
+    // A bare fix needs the backticks.
+    {
+      code: '// fix `3fa9c21` stays',
+      options: [{ commitHashes: true }],
+      errors: [{ messageId: 'prReferenceComment' }],
+    },
+    // Every candidate in the window is scanned, not only the first.
+    {
+      code: '// fixed deadbeef then abc1234',
+      options: [{ commitHashes: true }],
+      errors: [{ messageId: 'prReferenceComment', data: { label: 'commit hash', snippet: 'abc1234' } }],
+    },
+    // A slash pair of common words is not a repo slug.
+    {
+      code: '// client/server issue 12',
+      options: [{ issueWords: true }],
+      errors: [{ messageId: 'prReferenceComment' }],
+    },
+    {
+      code: '// and/or issue 12',
+      options: [{ issueWords: true }],
+      errors: [{ messageId: 'prReferenceComment' }],
+    },
+    {
+      code: '// see issue #12',
+      options: [{ issueWords: true }],
       errors: [{ messageId: 'prReferenceComment' }],
     },
     {
