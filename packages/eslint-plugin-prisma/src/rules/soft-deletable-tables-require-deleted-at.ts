@@ -1,10 +1,18 @@
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
 import { isAllowlisted } from '../utils/allowlist';
+import {
+  exemptFunctionsFor,
+  type FunctionExemption,
+  functionExemptionsSchema,
+  isInExemptFunction,
+} from '../utils/function-exemptions';
 import { PRISMA_FILTERED_WRITE_METHODS, PRISMA_SCOPED_READ_METHODS } from '../utils/prisma-methods';
-import { nameListSchema, nonEmptyNameListSchema } from '../utils/prisma-receiver';
+import { staticKeyName } from '../utils/prisma-nested-write';
+import { nameListSchema } from '../utils/prisma-receiver';
+import { resolveObjectLiteral, staticPropertyName } from '../utils/prisma-where';
 
 const RULE_NAME = 'soft-deletable-tables-require-deleted-at';
 
@@ -47,12 +55,7 @@ export interface SoftDeletableTablesRequireDeletedAtOptions {
 }
 
 /** One `allowInFunctions` entry: these functions, in these files. */
-export interface SoftDeleteFunctionExemption {
-  /** Globs of the files the entry applies to, matched like `allowIn`. */
-  readonly files: readonly string[];
-  /** Names of the functions whose own calls are not policed. */
-  readonly functions: readonly string[];
-}
+export type SoftDeleteFunctionExemption = FunctionExemption;
 
 type RuleOptions = [SoftDeletableTablesRequireDeletedAtOptions];
 type MessageIds = 'missingDeletedAtWhere';
@@ -121,74 +124,9 @@ const optionSchema: JSONSchema4 = {
     deletedAtField: { type: 'string', minLength: 1 },
     softDeleteSpreads: nameListSchema,
     allowIn: nameListSchema,
-    allowInFunctions: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['files', 'functions'],
-        properties: {
-          files: nonEmptyNameListSchema,
-          functions: nonEmptyNameListSchema,
-        },
-      },
-    },
+    allowInFunctions: functionExemptionsSchema,
   },
 };
-
-/** The static property name of a non-computed member expression, if it has one. */
-function staticPropertyName(node: TSESTree.MemberExpression): string | null {
-  if (node.computed) {
-    return null;
-  }
-  return node.property.type === AST_NODE_TYPES.Identifier ? node.property.name : null;
-}
-
-/** The static key name of a non-computed property (`deletedAt` or `'deletedAt'`). */
-function staticKeyName(property: TSESTree.Property): string | null {
-  if (property.computed) {
-    return null;
-  }
-  if (property.key.type === AST_NODE_TYPES.Identifier) {
-    return property.key.name;
-  }
-  if (property.key.type === AST_NODE_TYPES.Literal && typeof property.key.value === 'string') {
-    return property.key.value;
-  }
-  return null;
-}
-
-/**
- * Resolve a node to the object literal it stands for: itself when it already is
- * one, or the initializer of the binding a bare identifier was declared with
- * (`const where = { ... }`). Returns null for anything else, which the callers
- * read as "opaque".
- */
-function resolveObjectLiteral(
-  node: TSESTree.Node,
-  scope: TSESLint.Scope.Scope,
-): TSESTree.ObjectExpression | null {
-  if (node.type === AST_NODE_TYPES.ObjectExpression) {
-    return node;
-  }
-  if (node.type !== AST_NODE_TYPES.Identifier) {
-    return null;
-  }
-  const variable = ASTUtils.findVariable(scope, node);
-  if (variable === null) {
-    return null;
-  }
-  for (const def of variable.defs) {
-    if (
-      def.node.type === AST_NODE_TYPES.VariableDeclarator &&
-      def.node.init !== null &&
-      def.node.init.type === AST_NODE_TYPES.ObjectExpression
-    ) {
-      return def.node.init;
-    }
-  }
-  return null;
-}
 
 /** True when a spread's argument is one of the recognised soft-delete helpers. */
 function isSoftDeleteSpread(argument: TSESTree.Node, spreadNames: ReadonlySet<string>): boolean {
@@ -200,66 +138,6 @@ function isSoftDeleteSpread(argument: TSESTree.Node, spreadNames: ReadonlySet<st
     return name !== null && spreadNames.has(name);
   }
   return false;
-}
-
-/** The name a function node is known by at its definition site, if any. */
-function functionName(fn: TSESTree.FunctionLike): string | null {
-  if (
-    (fn.type === AST_NODE_TYPES.FunctionDeclaration ||
-      fn.type === AST_NODE_TYPES.FunctionExpression) &&
-    fn.id !== null
-  ) {
-    return fn.id.name;
-  }
-  const parent = fn.parent;
-  if (
-    (parent.type === AST_NODE_TYPES.MethodDefinition ||
-      parent.type === AST_NODE_TYPES.PropertyDefinition ||
-      parent.type === AST_NODE_TYPES.Property) &&
-    !parent.computed &&
-    parent.value === fn
-  ) {
-    if (parent.key.type === AST_NODE_TYPES.Identifier) {
-      return parent.key.name;
-    }
-    if (parent.key.type === AST_NODE_TYPES.Literal && typeof parent.key.value === 'string') {
-      return parent.key.value;
-    }
-    return null;
-  }
-  if (
-    parent.type === AST_NODE_TYPES.VariableDeclarator &&
-    parent.init === fn &&
-    parent.id.type === AST_NODE_TYPES.Identifier
-  ) {
-    return parent.id.name;
-  }
-  return null;
-}
-
-const FUNCTION_TYPES: ReadonlySet<AST_NODE_TYPES> = new Set([
-  AST_NODE_TYPES.FunctionDeclaration,
-  AST_NODE_TYPES.FunctionExpression,
-  AST_NODE_TYPES.ArrowFunctionExpression,
-]);
-
-/**
- * The nearest named function around a node, looking through anonymous ones
- * (callbacks), or null at module level.
- */
-function enclosingFunctionName(node: TSESTree.Node): string | null {
-  // A truthiness test, not `!== undefined`: ESLint 10 sets `Program.parent` to
-  // null while the typings declare it absent, so a strict check walks off the
-  // root.
-  for (let current: TSESTree.Node | undefined = node.parent; current; current = current.parent) {
-    if (FUNCTION_TYPES.has(current.type)) {
-      const name = functionName(current as TSESTree.FunctionLike);
-      if (name !== null) {
-        return name;
-      }
-    }
-  }
-  return null;
 }
 
 interface ICoverageContext {
@@ -383,10 +261,10 @@ export const softDeletableTablesRequireDeletedAtRule = createRule<RuleOptions, M
 
     // The functions exempt in THIS file: the union over every entry whose
     // globs match it. Empty for most files, which then pay nothing per call.
-    const exemptFunctions = new Set(
-      (options.allowInFunctions ?? DEFAULT_ALLOW_IN_FUNCTIONS)
-        .filter((entry) => isAllowlisted(context.filename, entry.files, context.cwd))
-        .flatMap((entry) => entry.functions),
+    const exemptFunctions = exemptFunctionsFor(
+      context.filename,
+      options.allowInFunctions ?? DEFAULT_ALLOW_IN_FUNCTIONS,
+      context.cwd,
     );
 
     const softDeleteModels = new Set(options.softDeleteModels ?? DEFAULT_SOFT_DELETE_MODELS);
@@ -423,8 +301,7 @@ export const softDeletableTablesRequireDeletedAtRule = createRule<RuleOptions, M
         if (callCoversSoftDelete(node.arguments[0], ctx)) {
           return;
         }
-        const owner = exemptFunctions.size === 0 ? null : enclosingFunctionName(node);
-        if (owner === null || !exemptFunctions.has(owner)) {
+        if (!isInExemptFunction(node, exemptFunctions)) {
           context.report({
             node,
             messageId: 'missingDeletedAtWhere',

@@ -3,7 +3,7 @@ import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
-import { compactName, makeNameMatcher, nameSegments, staticKeyName } from '../utils';
+import { compactName, makeNameMatcher, plainSegments, staticKeyName } from '../utils';
 
 const RULE_NAME = 'audit-pii-declared';
 
@@ -221,7 +221,8 @@ export const auditPiiDeclaredRule = createRule<RuleOptions, MessageIds>({
       if (exactPii.has(compactName(name))) {
         return true;
       }
-      const segments = nameSegments(name);
+      // Plain segments: an acronym split must not create a prefix or suffix exemption.
+      const segments = plainSegments(name);
       const first = segments[0];
       const last = segments[segments.length - 1];
       const isAbout =
