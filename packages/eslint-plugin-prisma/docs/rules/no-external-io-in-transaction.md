@@ -32,8 +32,9 @@ A call matching one of `receivers` anywhere inside a function passed to `<anythi
 including callbacks nested inside it (`rows.map(...)`). Which calls leave the process is a
 per-project fact, so they are named in the option:
 
-- **`name`** matches a call of the bare function `name(...)` (`fetch(url)`), and a method call whose
-  receiver chain has a member or root named `name` (`this.mailService.send()`, `mailService.send()`,
+- **`name`** matches a call of the bare function `name(...)` (`fetch(url)`), the same function called
+  through a global host (`globalThis.fetch(url)`, `window.fetch(url)`, `self.fetch(url)`), and a
+  method call whose receiver chain has a member or root named `name` (`this.mailService.send()`, `mailService.send()`,
   `this.storageService.client.put()`).
 - **`receiver.method`** matches only that method, called on a receiver whose last name matches
   `receiver`: `*Queue.add` matches `this.emailQueue.add(...)`, not
@@ -60,7 +61,7 @@ await this.emailQueue.add('notify', { fileId: file.id });
 ## What it does not flag
 
 - **Anything not named in `receivers`.** The default is `['fetch']` alone. An SDK client, an HTTP
-  wrapper or a signing provider is reported only once it is listed.
+  wrapper or a payment gateway is reported only once it is listed.
 - **A name that only resembles a configured one.** Names match whole (`mailService` does not match
   `this.mailServiceConfig`), unless the entry uses `*`.
 - **The array form** `$transaction([...])`: it holds no callback.
@@ -84,7 +85,7 @@ shares the database, leave that queue out of `receivers`.
 
 ```js
 'noctcore-prisma/no-external-io-in-transaction': ['error', {
-  receivers: ['fetch', 'httpService', 'storageService', 'mailService', '*Queue.add', 'signingProvider.sign'],
+  receivers: ['fetch', 'httpService', 'storageService', 'mailService', '*Queue.add', 'paymentGateway.charge'],
 }],
 ```
 

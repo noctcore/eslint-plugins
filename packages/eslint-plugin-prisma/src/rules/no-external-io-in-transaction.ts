@@ -36,7 +36,8 @@ type MessageIds = 'externalIoInTransaction';
  * the process is a per-project fact, so they are named in `receivers`:
  *
  *   - `name` matches a call of the bare function `name(...)` (`fetch(url)`),
- *     and a method call whose receiver chain has a member or root named `name`
+ *     the same function called through a global host (`globalThis.fetch(url)`,
+ *     `window.fetch(url)`, `self.fetch(url)`), and a method call whose receiver chain has a member or root named `name`
  *     (`this.mailService.send()`, `mailService.send()`,
  *     `this.storageService.client.put()`);
  *   - `receiver.method` matches only that method, called on a receiver whose
@@ -48,6 +49,9 @@ type MessageIds = 'externalIoInTransaction';
  * want it; an empty list reports nothing.
  */
 const DEFAULT_RECEIVERS: readonly string[] = ['fetch'];
+
+/** The objects a global function is also reachable through. */
+const GLOBAL_HOSTS: ReadonlySet<string> = new Set(['globalThis', 'window', 'self']);
 
 const optionSchema: JSONSchema4 = {
   type: 'object',
@@ -100,6 +104,15 @@ function callMatches(callee: TSESTree.Node, matcher: IReceiverMatcher): boolean 
     return false;
   }
   const names = chainNames(callee.object);
+  // `globalThis.fetch(url)`, `window.fetch(url)`: the global function, called through its host.
+  if (
+    matcher.method === null &&
+    callee.object.type === AST_NODE_TYPES.Identifier &&
+    GLOBAL_HOSTS.has(callee.object.name) &&
+    matcher.receiver.test(staticPropertyName(callee) ?? '')
+  ) {
+    return true;
+  }
   if (matcher.method === null) {
     return names.some((name) => matcher.receiver.test(name));
   }

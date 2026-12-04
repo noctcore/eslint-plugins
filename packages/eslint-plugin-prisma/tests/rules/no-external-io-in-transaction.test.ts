@@ -3,7 +3,7 @@ import { ruleTester } from '@noctcore/eslint-test-utils';
 import { noExternalIoInTransactionRule } from '../../src/rules/no-external-io-in-transaction';
 
 const IO = {
-  receivers: ['fetch', 'storageService', 'mailService', '*Queue.add', 'httpService', 'signingRail.sign'],
+  receivers: ['fetch', 'storageService', 'mailService', '*Queue.add', 'httpService', 'paymentGateway.charge'],
 };
 
 ruleTester.run('no-external-io-in-transaction', noExternalIoInTransactionRule, {
@@ -25,9 +25,9 @@ ruleTester.run('no-external-io-in-transaction', noExternalIoInTransactionRule, {
       code: 'await prisma.$transaction(async (tx) => { await this.mailServiceConfig.get("from"); });',
       options: [IO],
     },
-    // `signingRail.sign` names one method; another method on the rail is not listed.
+    // `paymentGateway.charge` names one method; another method on the gateway is not listed.
     {
-      code: 'await prisma.$transaction(async (tx) => { this.signingRail.status(id); });',
+      code: 'await prisma.$transaction(async (tx) => { this.paymentGateway.status(id); });',
       options: [IO],
     },
     // The array form holds no callback.
@@ -48,6 +48,14 @@ ruleTester.run('no-external-io-in-transaction', noExternalIoInTransactionRule, {
       code: 'await prisma.$transaction(async (tx) => { await tx.invoice.create({ data }); await fetch(url); });',
       errors: [{ messageId: 'externalIoInTransaction', data: { callee: 'fetch' } }],
     },
+    // The global fetch reached through its host.
+    {
+      code: 'await prisma.$transaction(async (tx) => { await globalThis.fetch(url); await window.fetch(url); });',
+      errors: [
+        { messageId: 'externalIoInTransaction', data: { callee: 'globalThis.fetch' } },
+        { messageId: 'externalIoInTransaction', data: { callee: 'window.fetch' } },
+      ],
+    },
     {
       code: `
         await this.prisma.$transaction(async (tx) => {
@@ -66,11 +74,11 @@ ruleTester.run('no-external-io-in-transaction', noExternalIoInTransactionRule, {
         { messageId: 'externalIoInTransaction', data: { callee: 'this.httpService.axiosRef.post' } },
       ],
     },
-    // A signing rail driven inside the transaction.
+    // A payment gateway driven inside the transaction.
     {
-      code: 'await prisma.$transaction(async (tx) => { await tx.request.update({ where: { id }, data }); await this.signingRail.sign(envelope); });',
+      code: 'await prisma.$transaction(async (tx) => { await tx.request.update({ where: { id }, data }); await this.paymentGateway.charge(payment); });',
       options: [IO],
-      errors: [{ messageId: 'externalIoInTransaction', data: { callee: 'this.signingRail.sign' } }],
+      errors: [{ messageId: 'externalIoInTransaction', data: { callee: 'this.paymentGateway.charge' } }],
     },
     // Nested callbacks inside the transaction still run inside it.
     {
