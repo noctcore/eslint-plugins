@@ -70,6 +70,53 @@ if (expected.length !== given.length || !timingSafeEqual(expected, given)) {
 }
 ```
 
+### Both sides secret, with `bothSecret`
+
+By default a secret compared with another secret is left alone (see below). Turn on `bothSecret`
+and those comparisons are reported too: a blind index computed now against the one stored on a
+row, or a hash of a browser-bind cookie against the stored hash. Either side can be learned byte
+by byte from how long the comparison takes, and neither is a MAC minted for this one comparison.
+Name the computer and the stored field in `secretSources` so the rule can see both.
+
+```ts bad options={"bothSecret":true,"secretSources":["this.blindIndex.index()","existing.ssnHash"]}
+export class EmployeeService {
+  update(input: { ssn: string }, existing: { ssnHash: string; firmId: string }) {
+    const ssnHash = this.blindIndex.index(input.ssn, existing.firmId);
+    if (ssnHash !== existing.ssnHash) {
+      // the identifier changed: check it is not taken
+    }
+  }
+}
+```
+
+```ts good options={"bothSecret":true,"secretSources":["this.blindIndex.index()","existing.ssnHash"]}
+export class EmployeeService {
+  update(input: { ssn: string }, existing: { ssnHash: string; firmId: string }) {
+    const ssnHash = this.blindIndex.index(input.ssn, existing.firmId);
+    if (!this.blindIndex.matches(ssnHash, existing.ssnHash)) {
+      // matches() checks the shape, then calls timingSafeEqual
+    }
+  }
+}
+```
+
+The double-HMAC pattern stays silent even with `bothSecret` on: both sides are digests of
+`createHmac` calls with the same key (by source text) in the same function, usually under a key
+drawn for this comparison. The attacker cannot choose the bytes being compared, which is the
+point of the pattern. An HMAC against a stored digest, two HMACs under different keys, or two
+minted in different functions do not get that pass.
+
+```ts good options={"bothSecret":true,"secretSources":["this.blindIndex.index()","existing.ssnHash"]}
+import { createHmac, randomBytes } from 'node:crypto';
+
+export function sameToken(expected: string, given: string): boolean {
+  const key = randomBytes(32);
+  const a = createHmac('sha256', key).update(expected).digest('hex');
+  const b = createHmac('sha256', key).update(given).digest('hex');
+  return a === b;
+}
+```
+
 ## What it does not flag
 
 - **`createHash(...)` digests.** An unkeyed hash is not a secret. ETags, cache keys, content
@@ -78,8 +125,9 @@ if (expected.length !== given.length || !timingSafeEqual(expected, given)) {
   can be forged, so only those count.
 - **A secret against a static value**: `digest === undefined`, `digest !== ''`, `sig == null`.
   There is no caller-supplied input on the other side to measure.
-- **A secret against another secret.** Comparing `hmac(k, a)` with `hmac(k, b)` is the double-HMAC
-  pattern, a documented defence: the attacker cannot choose the bytes being compared.
+- **A secret against another secret**, unless `bothSecret` is on. Comparing `hmac(k, a)` with
+  `hmac(k, b)` is the double-HMAC pattern, a documented defence: the attacker cannot choose the
+  bytes being compared. With `bothSecret` on, only that pattern stays silent (see above).
 - **Lengths.** `expected.length !== given.length` is the guard `timingSafeEqual` needs.
 - **Names.** `token === providedToken` is not reported unless the rule can see where `token` came
   from. If it holds a secret the rule cannot derive, name it in `secretSources`.
@@ -106,10 +154,13 @@ code.
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `secretSources` | `string[]` | `[]` | Expressions (source text) that hold a secret the rule cannot derive on its own: `process.env.API_KEY`, `config.webhookSecret`. An entry ending in `()` matches any call to that callee, whatever its arguments: `getApiKey()`. |
+| `bothSecret` | `boolean` | `false` | Also report a secret compared with another secret (a computed digest against a stored one, two configured sources). The double-HMAC pattern, both sides minted by `createHmac` under the same key in the same function, stays silent. |
 
 ```js
 'noctcore-security/no-timing-unsafe-compare': ['error', {
   secretSources: ['process.env.ADMIN_API_KEY', 'config.webhookSecret', 'getApiKey()'],
+  // also compare stored digests: name the computer and the stored field above
+  bothSecret: true,
 }]
 ```
 

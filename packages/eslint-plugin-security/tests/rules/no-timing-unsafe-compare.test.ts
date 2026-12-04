@@ -129,3 +129,102 @@ if (Buffer.from(sig).toString('hex') === provided) {}`,
     },
   ],
 });
+
+const SERVICE = 'service.ts';const BLIND = { bothSecret: true, secretSources: ['this.blindIndex.index()', 'existing.ssnHash'] };
+const BIND = { bothSecret: true, secretSources: ['sha256Hex()', 'flow.browserBindHash'] };
+
+// `bothSecret`: a secret compared with another secret, except the double-HMAC pattern.
+ruleTester.run('no-timing-unsafe-compare (bothSecret)', noTimingUnsafeCompareRule, {
+  valid: [
+    // Off by default: the same shapes stay silent without the option.
+    {
+      code: `const ssnHash = this.blindIndex.index(input.ssn, firmId);
+if (ssnHash !== existing.ssnHash) {}`,
+      filename: SERVICE,
+      options: [{ secretSources: ['this.blindIndex.index()', 'existing.ssnHash'] }],
+    },
+    {
+      code: `if (sha256Hex(cookie) !== flow.browserBindHash) {}`,
+      filename: SERVICE,
+      options: [{ bothSecret: false, secretSources: ['sha256Hex()', 'flow.browserBindHash'] }],
+    },
+    // Double HMAC: both sides minted here, under the same key, in the same function.
+    {
+      code: `function verify(expected: string, given: string) {
+  const k = randomBytes(32);
+  const a = createHmac('sha256', k).update(expected).digest('hex');
+  const b = createHmac('sha256', k).update(given).digest('hex');
+  return a === b;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+    },
+    {
+      code: `const k = randomBytes(32);
+if (crypto.createHmac('sha256', k).update(x).digest().equals(crypto.createHmac('sha256', k).update(y).digest())) {}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+    },
+    // The fix for the hit shapes.
+    {
+      code: `const ssnHash = this.blindIndex.index(input.ssn, firmId);
+if (!this.blindIndex.matches(ssnHash, existing.ssnHash)) {}`,
+      filename: SERVICE,
+      options: [BLIND],
+    },
+    // Still silent on static values and lengths.
+    { code: `if (sha256Hex(cookie) !== undefined) {}`, filename: SERVICE, options: [BIND] },
+    { code: `if (sha256Hex(cookie).length !== flow.browserBindHash.length) {}`, filename: SERVICE, options: [BIND] },
+  ],
+  invalid: [
+    // A blind index computed now against the stored one.
+    {
+      code: `const ssnHash = this.blindIndex.index(input.ssn, firmId);
+if (ssnHash !== existing.ssnHash) {}`,
+      filename: SERVICE,
+      options: [BLIND],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret', data: { operator: '!==' } }],
+    },
+    // A browser-bind hash against the stored hash.
+    {
+      code: `if (cookie === undefined || sha256Hex(cookie) !== flow.browserBindHash) {}`,
+      filename: SERVICE,
+      options: [BIND],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret', data: { operator: '!==' } }],
+    },
+    // An HMAC digest against a stored secret is not a double HMAC.
+    {
+      code: `const index = createHmac('sha256', key).update(ssn).digest('hex');
+if (index === existing.ssnHash) {}`,
+      filename: SERVICE,
+      options: [BLIND],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret', data: { operator: '===' } }],
+    },
+    // Two HMACs under different keys: neither side is a fresh per-comparison MAC.
+    {
+      code: `const a = createHmac('sha256', keyA).update(x).digest('hex');
+const b = createHmac('sha256', keyB).update(y).digest('hex');
+if (a === b) {}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    // Same key text, but minted in different functions.
+    {
+      code: `const a = createHmac('sha256', key).update(x).digest('hex');
+function check(y: string) {
+  return a === createHmac('sha256', key).update(y).digest('hex');
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    // Two configured sources through Buffer#equals.
+    {
+      code: `if (Buffer.from(sha256Hex(cookie)).equals(Buffer.from(flow.browserBindHash))) {}`,
+      filename: SERVICE,
+      options: [BIND],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret', data: { operator: '.equals()' } }],
+    },
+  ],
+});
