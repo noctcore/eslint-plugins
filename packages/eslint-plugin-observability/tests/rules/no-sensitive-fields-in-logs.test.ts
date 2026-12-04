@@ -54,8 +54,24 @@ ruleTester.run('no-sensitive-fields-in-logs', noSensitiveFieldsInLogsRule, {
       filename: TS,
       options: [{ matchPlurals: true }],
     },
+    // Pre-existing reports are kept: a plural acronym is one segment, never `ss`, `ns`.
   ],
   invalid: [
+    ...[
+      ['clientNIPs', { denyNames: ['nips'] }],
+      ['userSSNs', { denyNames: ['ssns'] }],
+      ['TOKENs', { denyNames: ['tokens'] }],
+      ['EMAILs', { denyNames: ['emails'] }],
+      ['userSSNs', { matchPlurals: true }],
+      ['APIKey', { denyNames: ['apikey'] }],
+      ['CSRFToken', { denyNames: ['csrftoken'] }],
+      ['JWTSecret', { denyNames: ['jwtsecret'] }],
+    ].map(([key, option]) => ({
+      code: `logger.info('x', { ${key as string}: v });`,
+      filename: TS,
+      options: [option as Record<string, unknown>],
+      errors: [{ messageId: 'sensitiveField' as const }],
+    })),
     // An upper-case acronym run is split before its last capital.
     {
       code: `logger.info('x', { CSRFToken: v });`,
