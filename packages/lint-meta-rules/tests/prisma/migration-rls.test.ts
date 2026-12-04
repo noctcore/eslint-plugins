@@ -108,13 +108,18 @@ CREATE POLICY "Account_read" ON "Account" FOR SELECT USING ("id" = "app_current_
     expect(policy?.readsTenant).toBe(false);
   });
 
-  test('reports a statement inside a DO body, which runs with the migration, by its words and with no table', () => {
+  test('reads a statement inside a DO body from where its command starts, and marks it', () => {
     expect(
-      find(`DO $$ BEGIN ALTER TABLE "Invoice" DISABLE ROW LEVEL SECURITY; END $$;`).map(({ change, table }) => [
+      find(`DO $$ BEGIN ALTER TABLE "Invoice" DISABLE ROW LEVEL SECURITY; END $$;`).map(({ change, table, inDoBody }) => [
         change,
         table,
+        inDoBody,
       ]),
-    ).toEqual([['DISABLE ROW LEVEL SECURITY', null]]);
+    ).toEqual([['DISABLE ROW LEVEL SECURITY', 'Invoice', true]]);
+    // No command it knows: by its words, with no table.
+    expect(find(`DO $$ BEGIN EXECUTE 'x'; PERFORM 1 /* */; ROW LEVEL SECURITY; END $$;`).map(({ table }) => table)).toEqual([
+      null,
+    ]);
   });
 
   test('reports a statement it cannot read with no table, never as nothing', () => {
@@ -312,15 +317,19 @@ CREATE POLICY t ON "Invoice" USING ("tenantId" = current_setting('app.t'));`;
     ]);
   });
 
-  test('a DROP TABLE or rename inside a DO body is reported, and leaves the state alone', () => {
+  test('a DROP TABLE or rename inside a DO body is reported, and assumed to run', () => {
     const folded = fold(COVERED, `DO $$ BEGIN DROP TABLE "Invoice"; ALTER TABLE "Invoice" RENAME TO "Bill"; END $$;`);
-    expect(folded.tables.get('Invoice')?.enabled).toBe(true);
+    expect(folded.tables.get('Invoice')).toBeUndefined();
+    expect(folded.tables.get('Bill')).toBeUndefined();
     expect(folded.unreadable.map(({ kind, tables, why }) => [kind, tables, why])).toEqual([
       ['do-table', ['Invoice'], expect.stringMatching(/drops `Invoice` inside a DO body/u)],
       ['do-table', ['Invoice', 'Bill'], expect.stringMatching(/renames `Invoice`, `Bill` inside a DO body/u)],
     ]);
     const several = fold(`DO $$ BEGIN IF true THEN DROP TABLE IF EXISTS legacy, "Old" CASCADE; END IF; END $$;`);
     expect(several.unreadable.map((entry) => entry.tables)).toEqual([['legacy', 'Old']]);
+    // No name after IF EXISTS: unreadable, never read as a table called `if`.
+    const malformed = fold(`DO $$ BEGIN DROP TABLE IF EXISTS; END $$;`);
+    expect(malformed.unreadable.map(({ kind, tables }) => [kind, tables])).toEqual([['do-table', undefined]]);
   });
 });
 
@@ -331,6 +340,28 @@ describe('restrictive policies', () => {
       READS_TENANT,
     );
     expect(folded.tables.get('Invoice')?.policies.get('live')).toMatchObject({ restrictive: true, readsTenant: false });
+  });
+});
+
+describe('CREATE TABLE', () => {
+  const COVERED = POLICY('Invoice');
+  const stateAfter = (later: string) =>
+    foldRls(
+      [
+        { name: '1', sql: COVERED },
+        { name: '2', sql: later },
+      ],
+      READS_TENANT,
+    ).tables.get('Invoice');
+
+  test('a plain CREATE TABLE of the same name starts it with no row-level security', () => {
+    expect(stateAfter(`CREATE TABLE "Invoice" ("id" TEXT NOT NULL);`)).toBeUndefined();
+    expect(stateAfter(`CREATE UNLOGGED TABLE public."Invoice" ("id" TEXT);`)).toBeUndefined();
+  });
+
+  test('CREATE TABLE IF NOT EXISTS, or another table, keeps the state', () => {
+    expect(stateAfter(`CREATE TABLE IF NOT EXISTS "Invoice" ("id" TEXT);`)?.enabled).toBe(true);
+    expect(stateAfter(`CREATE TABLE "Invoice2" ("id" TEXT);`)?.enabled).toBe(true);
   });
 });
 

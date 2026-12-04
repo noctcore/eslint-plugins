@@ -69,23 +69,52 @@ migration with a string, quoted identifier, comment or dollar quote that never c
 that touches row-level security in a form the rule cannot read, or a `tenantPredicate` that does
 not compile is a violation, never a pass.
 
-Statements inside a `DO` body (written `$$...$$`, `'...'` or `E'...'`) are read, but never applied:
-whether one runs depends on the block's `IF`s and loops. Every statement there that touches
-row-level security is reported as unreadable, and so is a `DROP TABLE` or table rename there that
-names a tracked table (a held or tenant-bearing model's table) or a table the rule cannot name; one
-that only drops a table no model maps to (`DROP TABLE legacy`) passes. An `E'...'` body is
-unescaped as Postgres does it, so an escaped line break (`\n`, `\012`, `\x0a`, `\r`) ends a `--`
-comment there.
+Statements inside a `DO` body (written `$$...$$`, `'...'` or `E'...'`) are read from where their
+command starts, but whether one runs depends on the block's `IF`s and loops, so they are folded
+pessimistically:
+
+- one that could only **add** coverage (`ENABLE`, `FORCE`, a `CREATE POLICY` that binds the tenant
+  or is `AS RESTRICTIVE`) is assumed not to run;
+- one that could **remove or widen** it (`DISABLE`, `NO FORCE`, `DROP POLICY`, an `ALTER POLICY`
+  that leaves the policy unbound, an open `CREATE POLICY`, a `DROP TABLE` or rename) is assumed to
+  run, so the table's state shows its effect.
+
+Every such statement is reported as unreadable, and so is one whose table cannot be read. A `DROP
+TABLE` or rename is reported only when it names a tracked table (a held or tenant-bearing model's
+table) or a table the rule cannot name; `DROP TABLE legacy` passes. A plain `CREATE TABLE` (not `IF
+NOT EXISTS`) starts a table with no row-level security, so a dropped and recreated table must be
+covered again. An `E'...'` body is unescaped as Postgres does it, so an escaped line break (`\n`,
+`\012`, `\x0a`, `\r`) ends a `--` comment there.
 
 The finding is per migration file, and `exempt` does not silence it. To clear it:
 
 - **The migration is not applied yet:** write the statements as plain SQL instead of a `DO` block.
-- **The migration is applied** (its checksum is recorded, so it cannot be edited): list its path in
-  `acknowledgedMigrations` with the reason, such as an idempotent
-  `IF NOT EXISTS (SELECT ... FROM pg_policies ...) THEN CREATE POLICY ...` block. The statements in
-  it are still not applied, so the tables it touches still need coverage from plain statements in
-  another migration, or an `exempt` or `pending` entry. A file that does not lex at all is never
-  silenced, and an entry whose file has nothing unreadable left is reported as stale.
+- **The migration is applied** (its checksum is recorded, so it cannot be edited) and its `DO` body
+  only adds coverage, such as an idempotent
+  `IF NOT EXISTS (SELECT ... FROM pg_policies ...) THEN CREATE POLICY ...`: list it in
+  `acknowledgedMigrations` with the reason and the SHA-256 of its content. Those statements are still
+  not applied, so the tables they touch still need coverage from plain statements in another
+  migration, or an `exempt` or `pending` entry.
+- **The `DO` body could remove or widen coverage, or its table cannot be read:** no acknowledgment
+  silences it. Undo its effect with plain statements in a later migration, and list the table in
+  `exempt` or `pending` if it is meant to stay bare.
+
+An acknowledgment is pinned to the content that was reviewed. The hash is SHA-256 (hex) of the file
+with line endings normalised to `\n`: for a file committed with LF endings,
+`git cat-file blob HEAD:<path> | shasum -a 256` (or `sha256sum`) prints it, and
+`migrationContentHash(sql)` from `@noctcore/lint-meta-rules/prisma` computes it. When the file
+changes, the entry no longer matches: the finding prints the new hash and nothing is silenced. A
+file that does not lex is never silenced (its entry is ignored, and only the lex failure is
+reported), and an entry whose file has nothing it can silence is reported as stale.
+
+```ts
+acknowledgedMigrations: {
+  'prisma/migrations/20240101000000_policies/migration.sql': {
+    reason: 'Applied everywhere; an idempotent IF NOT EXISTS around CREATE POLICY, checksum recorded.',
+    sha256: '739a45ef5ef12804af3e3a181070fe0d28bde440a1383abcb29b070276cbf0cb',
+  },
+},
+```
 
 ### What "binds to the tenant" proves
 
@@ -129,7 +158,7 @@ createRlsPolicyCoverageRule(options?: RlsPolicyCoverageOptions): IMetaRule
 | `pending` | `Record<string, { issue: string; reason: string }>` | `{}` | Model to the issue that will add its policy, and why it has none yet. |
 | `issuePattern` | `string` | none (any non-empty text) | Regular expression every `pending` issue must match, such as `^#\d+$`. |
 | `openPolicies` | `Record<string, string>` | `{}` | INSERT policy to the reason it may skip the tenant predicate. |
-| `acknowledgedMigrations` | `Record<string, string>` | `{}` | Migration path (as the glob returns it) to the reason its unreadable `DO` body statements are accepted. Silences that file's unreadable findings only; nothing in the body is applied. |
+| `acknowledgedMigrations` | `Record<string, { reason: string; sha256: string }>` | `{}` | Migration path (as the glob returns it) to why its `DO` body statements are accepted and the hash of the reviewed content. Silences only statements that could only add coverage, while the hash matches; nothing in the body is applied. |
 | `minReasonLength` | `number` | `20` | Shortest reason accepted in `exempt`, `pending`, `openPolicies` and `acknowledgedMigrations`. |
 | `registryFile` | `string` | `schemaPath` | Path reported for map problems: where a maintainer edits the maps. |
 | `ciCritical` | `boolean` | `true` | Whether a violation fails CI. |

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { IMetaRule, IViolation } from '@noctcore/harness';
 
 import { foldRls, type FoldedRls, type TableRls } from './migration-rls';
@@ -8,6 +10,23 @@ export interface RlsPendingEntry {
   /** The open issue that will give it a policy, in whatever form your tracker uses (`#673`, `PROJ-12`, a URL). */
   readonly issue: string;
   readonly reason: string;
+}
+
+/** An applied migration whose DO body statements are accepted, pinned to its content. */
+export interface RlsAcknowledgedMigration {
+  readonly reason: string;
+  /**
+   * The SHA-256 (hex) of the file's content with line endings normalised to
+   * `\n`, as `git cat-file blob HEAD:<path> | shasum -a 256` prints it for a
+   * file committed with LF endings. A changed file no longer matches, so a
+   * statement added later is not silenced; the finding prints the new hash.
+   */
+  readonly sha256: string;
+}
+
+/** The hash an acknowledgment pins: SHA-256 hex of the content, line endings normalised to `\n`. */
+export function migrationContentHash(sql: string): string {
+  return createHash('sha256').update(sql.replace(/\r\n/gu, '\n'), 'utf8').digest('hex');
 }
 
 /**
@@ -72,16 +91,22 @@ export interface RlsPolicyCoverageOptions {
    */
   readonly openPolicies?: Readonly<Record<string, string>>;
   /**
-   * Migration path (as the glob returns it) -> why its unreadable statements are
-   * accepted: a DO body already applied that cannot be edited (its checksum is
-   * recorded), such as an idempotent `IF NOT EXISTS ... CREATE POLICY`. It
-   * silences the unreadable findings of that file only; the statements in it are
-   * still not applied, so the tables it touches must be covered by plain
-   * statements in another migration, or listed in `exempt` or `pending`. A file
-   * that does not lex at all is never silenced, and an entry for a file with
-   * nothing unreadable left is reported as stale.
+   * Migration path (as the glob returns it) -> why its DO body statements are
+   * accepted, and the hash of the content that was reviewed: a DO body already
+   * applied that cannot be edited (its checksum is recorded), such as an
+   * idempotent `IF NOT EXISTS ... CREATE POLICY`.
+   *
+   * It silences only the DO body statements that could only ADD coverage
+   * (ENABLE, FORCE, a binding or restrictive CREATE POLICY); those are still not
+   * applied, so the tables they touch must be covered by plain statements in
+   * another migration, or listed in `exempt` or `pending`. A statement that could
+   * remove or widen coverage (DISABLE, NO FORCE, DROP POLICY, ALTER POLICY, an
+   * open CREATE POLICY, a drop or rename of a tracked table) or whose table is
+   * not read stays reported. A file that does not lex is never silenced; an
+   * entry whose hash no longer matches, or whose file has nothing to silence, is
+   * reported.
    */
-  readonly acknowledgedMigrations?: Readonly<Record<string, string>>;
+  readonly acknowledgedMigrations?: Readonly<Record<string, RlsAcknowledgedMigration>>;
   /** Shorter than this and a reason is a label, not a reason. Default `20`. */
   readonly minReasonLength?: number;
   /** Path reported for map problems. Default: `schemaPath`. */
@@ -128,9 +153,10 @@ function compile(source: string): RegExp | null {
  * A policy binds when each expression it has (USING, WITH CHECK) calls the
  * predicate in code, outside string literals, on every top-level OR branch. An
  * AS RESTRICTIVE policy is never open and never the covering read policy.
- * Statements inside a DO body are never applied: each one touching row-level
- * security, or dropping or renaming a tracked table, is reported as unreadable,
- * unless its migration is in `acknowledgedMigrations`.
+ * Statements inside a DO body are folded pessimistically (one that adds
+ * coverage is assumed not to run, one that removes or widens it is assumed to
+ * run) and reported as unreadable; `acknowledgedMigrations` silences only the
+ * ones that could only add coverage, in a file whose hash still matches.
  * What it cannot see: whether that expression is RIGHT (what the predicate is
  * compared with, a nested OR). Fails closed on an unreadable schema, a migration
  * file it cannot read, and SQL it cannot lex or fold (a DO body, dollar-quoted
@@ -182,6 +208,7 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
       }
 
       const migrations: { name: string; sql: string }[] = [];
+      const hashes = new Map<string, string>();
       for (const file of ctx.glob(migrationsGlob).sort()) {
         const sql = ctx.read(file);
         if (sql === null) {
@@ -192,6 +219,7 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
           continue;
         }
         migrations.push({ name: file, sql });
+        if (Object.hasOwn(acknowledged, file)) hashes.set(file, migrationContentHash(sql));
       }
       const folded: FoldedRls = foldRls(migrations, predicate);
 
@@ -216,23 +244,50 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
       // A DROP TABLE or rename inside a DO body matters only for a table the
       // rule tracks (held, or tenant-bearing); one it cannot name always does.
       const tracked = new Set([...held, ...tenantBearingModels(models, tenantFields)].map((model) => model.table));
-      const stillUnreadable = new Set<string>();
+      // An acknowledgment holds only while the file hashes to what was reviewed.
+      const pinned = new Set<string>();
+      for (const [migration, entry] of Object.entries(acknowledged)) {
+        const actual = hashes.get(migration);
+        const expected = (entry.sha256 ?? '').trim().toLowerCase();
+        if (actual === undefined) continue;
+        if (actual === expected) {
+          pinned.add(migration);
+        } else {
+          report(
+            registryFile,
+            `\`acknowledgedMigrations\` pins \`${migration}\` to sha256 ${expected === '' ? '(none)' : expected}, but its content now hashes to ${actual}. The acknowledgment is ignored: review the file's DO blocks again, then update the hash.`,
+          );
+        }
+      }
+      const unterminated = new Set(folded.unreadable.filter((entry) => entry.kind === 'unterminated').map((entry) => entry.migration));
+      const silenceable = new Set<string>();
       for (const entry of folded.unreadable) {
         if (entry.kind === 'do-table' && entry.tables !== undefined && !entry.tables.some((table) => tracked.has(table))) {
           continue;
         }
-        if (entry.kind !== 'unterminated') stillUnreadable.add(entry.migration);
-        if (entry.kind !== 'unterminated' && Object.hasOwn(acknowledged, entry.migration)) continue;
+        if (entry.acknowledgeable) {
+          silenceable.add(entry.migration);
+          if (pinned.has(entry.migration)) continue;
+        }
+        const ignored =
+          entry.kind === 'unterminated' && Object.hasOwn(acknowledged, entry.migration)
+            ? ' Its `acknowledgedMigrations` entry is ignored: a file that does not lex is never silenced.'
+            : '';
+        const remedy = entry.acknowledgeable
+          ? ' If the migration is applied and cannot change, list it in `acknowledgedMigrations` with the reason and its sha256, and cover its tables with plain statements in another migration (or `exempt` / `pending`).'
+          : entry.kind === 'unterminated'
+            ? ''
+            : ' This statement could remove or widen coverage, or its table cannot be read, so no acknowledgment silences it: undo it with plain statements in a later migration, and list the table in `exempt` or `pending` if it is meant to stay bare.';
         report(
           entry.migration,
-          `Cannot fold the row-level security statements of ${entry.migration}: ${entry.why}. The coverage check fails closed on SQL it cannot read. If the migration is applied and cannot change, list it in \`acknowledgedMigrations\` with the reason, and cover its tables with plain statements in another migration (or \`exempt\` / \`pending\`).`,
+          `Cannot fold the row-level security statements of ${entry.migration}: ${entry.why}. The coverage check fails closed on SQL it cannot read.${remedy}${ignored}`,
         );
       }
       for (const migration of Object.keys(acknowledged)) {
-        if (!stillUnreadable.has(migration)) {
+        if (!silenceable.has(migration) && !unterminated.has(migration)) {
           report(
             registryFile,
-            `\`acknowledgedMigrations\` lists \`${migration}\`, but no migration of that path has an unreadable statement left. Remove the entry.`,
+            `\`acknowledgedMigrations\` lists \`${migration}\`, but no migration of that path has a DO body statement an acknowledgment can silence. Remove the entry.`,
           );
         }
       }
@@ -322,7 +377,7 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
         ...Object.entries(exempt).map(([model, reason]) => ['exempt', model, reason] as const),
         ...Object.entries(pending).map(([model, entry]) => ['pending', model, entry.reason] as const),
         ...Object.entries(openPolicies).map(([policy, reason]) => ['openPolicies', policy, reason] as const),
-        ...Object.entries(acknowledged).map(([migration, reason]) => ['acknowledgedMigrations', migration, reason] as const),
+        ...Object.entries(acknowledged).map(([migration, entry]) => ['acknowledgedMigrations', migration, entry.reason] as const),
       ];
       for (const [map, key, reason] of entries) {
         if (map !== 'openPolicies' && map !== 'acknowledgedMigrations' && !byName.has(key)) {

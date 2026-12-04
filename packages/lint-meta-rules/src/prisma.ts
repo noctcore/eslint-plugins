@@ -25,6 +25,8 @@ export {
 export type { TenantRegistry } from '@noctcore/eslint-plugin-prisma';
 export {
   createRlsPolicyCoverageRule,
+  migrationContentHash,
+  type RlsAcknowledgedMigration,
   type RlsPendingEntry,
   type RlsPolicyCoverageOptions,
 } from './prisma/rls-policy-coverage';

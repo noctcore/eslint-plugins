@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createRlsPolicyCoverageRule, type RlsPolicyCoverageOptions } from '../../src/prisma';
+import { createRlsPolicyCoverageRule, migrationContentHash, type RlsPolicyCoverageOptions } from '../../src/prisma';
 import { createFakeCtx } from '../test-utils/createFakeCtx';
 
 const SCHEMA = 'prisma/schema.prisma';
@@ -288,31 +288,81 @@ CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" AS RESTRICTIVE FOR ALL
 END $$;`;
     const ACK = 'Applied in production, its checksum is recorded, so the DO block cannot be rewritten.';
     const path = (name: string): string => `${MIGRATIONS}/${name}/migration.sql`;
+    const ack = (name: string, sql: string, reason = ACK) => ({
+      acknowledgedMigrations: { [path(name)]: { reason, sha256: migrationContentHash(sql) } },
+    });
 
     test('an applied DO body is a permanent error until its migration is acknowledged', () => {
       expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': IDEMPOTENT })).toEqual([
         expect.stringMatching(/^Cannot fold the row-level security statements of prisma\/migrations\/2\/migration\.sql: .*acknowledgedMigrations/u),
       ]);
-      expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': IDEMPOTENT }, { acknowledgedMigrations: { [path('2')]: ACK } })).toEqual([]);
+      expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': IDEMPOTENT }, ack('2', IDEMPOTENT))).toEqual([]);
     });
 
     test('an acknowledged DO body is still not applied: coverage comes from plain statements or the maps', () => {
-      const ack = { acknowledgedMigrations: { [path('1')]: ACK } };
-      expect(run([model('Invoice')], { '1': IDEMPOTENT }, ack)).toEqual([expect.stringMatching(/`Invoice` is not covered/u)]);
-      expect(run([model('Invoice')], { '1': IDEMPOTENT }, { ...ack, exempt: { Invoice: REASON } })).toEqual([]);
+      expect(run([model('Invoice')], { '1': IDEMPOTENT }, ack('1', IDEMPOTENT))).toEqual([
+        expect.stringMatching(/`Invoice` is not covered/u),
+      ]);
+      expect(run([model('Invoice')], { '1': IDEMPOTENT }, { ...ack('1', IDEMPOTENT), exempt: { Invoice: REASON } })).toEqual([]);
     });
 
-    test('a stale or reasonless acknowledgement is reported, and a file that does not lex is never silenced', () => {
-      expect(run([model('Invoice')], { '1': POLICY('Invoice') }, { acknowledgedMigrations: { [path('1')]: ACK } })).toEqual([
+    test.each([
+      ['DISABLE', 'ALTER TABLE "Invoice" DISABLE ROW LEVEL SECURITY', /lacks ENABLE ROW LEVEL SECURITY/u, 3],
+      ['NO FORCE', 'ALTER TABLE "Invoice" NO FORCE ROW LEVEL SECURITY', /lacks FORCE ROW LEVEL SECURITY/u, 3],
+      ['DROP POLICY', 'DROP POLICY "Invoice_tenant_isolation" ON "Invoice"', /lacks a policy for reads/u, 3],
+      ['ALTER POLICY', 'ALTER POLICY "Invoice_tenant_isolation" ON "Invoice" USING (true)', /lacks a policy for reads/u, 4],
+      ['open CREATE POLICY', 'CREATE POLICY wide ON "Invoice" FOR SELECT USING (true)', /Policy `wide` on `Invoice` does not match/u, 3],
+    ])('an acknowledgment never silences a DO body %s, which is assumed to run', (_, statement, consequence, count) => {
+      const weakening = `DO $$ BEGIN IF true THEN ${statement}; END IF; END $$;`;
+      const messages = run([model('Invoice')], { '1': POLICY('Invoice'), '2': weakening }, ack('2', weakening));
+      expect(messages).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/migrations\/2\/migration\.sql: .*could remove or widen coverage.*no acknowledgment silences it/u),
+          expect.stringMatching(consequence),
+          expect.stringMatching(/`acknowledgedMigrations` lists .*2\/migration\.sql.*Remove the entry/u),
+        ]),
+      );
+      // The ALTER POLICY also leaves the rewritten policy open, a fourth finding.
+      expect(messages.length).toBe(count);
+    });
+
+    test('a DO body DROP TABLE of a tracked table is assumed to run, and a later plain CREATE TABLE starts it bare', () => {
+      const drop = `DO $$ BEGIN DROP TABLE IF EXISTS public."Invoice"; END $$;`;
+      const messages = run(
+        [model('Invoice')],
+        { '1': POLICY('Invoice'), '2': drop, '3': `CREATE TABLE "Invoice" ("id" TEXT NOT NULL, "tenantId" TEXT NOT NULL);` },
+        ack('2', drop),
+      );
+      expect(messages).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/drops `Invoice` inside a DO body.*no acknowledgment silences it/u),
+          expect.stringMatching(/`Invoice` is not covered/u),
+        ]),
+      );
+    });
+
+    test('an acknowledgment is pinned to the content it reviewed', () => {
+      const later = `${IDEMPOTENT}\nDO $$ BEGIN ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY; END $$;`;
+      const messages = run([model('Invoice')], { '1': POLICY('Invoice'), '2': later }, ack('2', IDEMPOTENT));
+      expect(messages).toEqual([
+        expect.stringMatching(new RegExp(`pins \`prisma/migrations/2/migration\\.sql\` to sha256 ${migrationContentHash(IDEMPOTENT)}, but its content now hashes to ${migrationContentHash(later)}`, 'u')),
+        expect.stringMatching(/line 1 .*CREATE POLICY/u),
+        expect.stringMatching(/line 6 .*ENABLE ROW LEVEL SECURITY/u),
+      ]);
+      // Line endings do not change the hash.
+      expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': IDEMPOTENT.replaceAll('\n', '\r\n') }, ack('2', IDEMPOTENT))).toEqual([]);
+    });
+
+    test('a stale or reasonless acknowledgement is reported, and a file that does not lex is only reported as that', () => {
+      expect(run([model('Invoice')], { '1': POLICY('Invoice') }, ack('1', POLICY('Invoice')))).toEqual([
         expect.stringMatching(/`acknowledgedMigrations` lists `prisma\/migrations\/1\/migration\.sql`, but .* Remove the entry/u),
       ]);
-      expect(
-        run([model('Invoice')], { '1': POLICY('Invoice'), '2': IDEMPOTENT }, { acknowledgedMigrations: { [path('2')]: 'ok' } }),
-      ).toEqual([expect.stringMatching(/`acknowledgedMigrations` gives `prisma\/migrations\/2\/migration\.sql` no real reason/u)]);
-      const open = run([model('Invoice')], { '1': POLICY('Invoice'), '2': `SELECT 'never closed;` }, { acknowledgedMigrations: { [path('2')]: ACK } });
-      expect(open).toEqual([
-        expect.stringMatching(/string literal opened on line 1 never closes/u),
-        expect.stringMatching(/`acknowledgedMigrations` lists .*2\/migration\.sql/u),
+      expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': IDEMPOTENT }, ack('2', IDEMPOTENT, 'ok'))).toEqual([
+        expect.stringMatching(/`acknowledgedMigrations` gives `prisma\/migrations\/2\/migration\.sql` no real reason/u),
+      ]);
+      const unlexed = `SELECT 'never closed;`;
+      expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': unlexed }, ack('2', unlexed))).toEqual([
+        expect.stringMatching(/string literal opened on line 1 never closes.*entry is ignored: a file that does not lex is never silenced/u),
       ]);
     });
   });
@@ -321,12 +371,18 @@ END $$;`;
     const legacy = `DO $$ BEGIN IF to_regclass('legacy') IS NOT NULL THEN DROP TABLE legacy; END IF; END $$;`;
     expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': legacy }, { exempt: {} })).toEqual([]);
     const tracked = `DO $$ BEGIN IF true THEN DROP TABLE "Invoice"; END IF; END $$;`;
+    // Assumed to run, so the table is left bare as well.
     expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': tracked })).toEqual([
       expect.stringMatching(/drops `Invoice` inside a DO body/u),
+      expect.stringMatching(/`Invoice` is not covered/u),
     ]);
     const renamedIn = `DO $$ BEGIN ALTER TABLE legacy RENAME TO "Invoice"; END $$;`;
     expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': renamedIn })).toEqual([
       expect.stringMatching(/renames `legacy`, `Invoice` inside a DO body/u),
+    ]);
+    const noName = `DO $$ BEGIN DROP TABLE IF EXISTS; END $$;`;
+    expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': noName })).toEqual([
+      expect.stringMatching(/drops a table inside a DO body/u),
     ]);
     const exemptToo = `DO $$ BEGIN DROP TABLE "Country"; END $$;`;
     expect(
