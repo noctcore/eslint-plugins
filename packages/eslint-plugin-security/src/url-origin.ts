@@ -15,6 +15,7 @@ import {
 import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
+import { readShadowedByWith, rootShadowedByWith, withMayShadow } from './utils';
 import { conventionalCallee, flowStep, isReachableElsewhere, mayAddThen, stringPieces } from './value-flow';
 
 /**
@@ -523,6 +524,11 @@ function trustedRole(
   trust: UrlTrust,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): Part | undefined {
+  // Text alone cannot tell a configured name from the same name a `with`
+  // object holds (see `rootShadowedByWith`).
+  if (rootShadowedByWith(node, sourceCode)) {
+    return undefined;
+  }
   const text = squash(sourceCode.getText(node));
   if (trust.originTexts.has(text) || readsTrustedSource(node, trust, sourceCode)) {
     return { kind: 'origin' };
@@ -614,6 +620,9 @@ function isSettledSource(
     return false;
   }
   const variable = ASTUtils.findVariable(sourceCode.getScope(root), root);
+  if (withMayShadow(root, variable)) {
+    return false;
+  }
   let references: readonly TSESLint.Scope.Reference[];
   const starts: TSESTree.Node[] = [];
   if (variable === null || variable.defs.length === 0) {
@@ -1058,25 +1067,13 @@ const NUMBER_CALLS = new Set(['Number', 'parseInt', 'parseFloat']);
 const MATH_NUMBER_METHODS = new Set(['max', 'min', 'floor', 'trunc', 'round', 'abs', 'ceil']);
 const NUMBER_OPERATORS = new Set(['-', '*', '/', '%', '**', '|', '&', '^', '<<', '>>', '>>>']);
 
-/** True when `node` sits inside a `with (...)` body, where any name can be shadowed by the target object. */
-function isInsideWithBody(node: TSESTree.Node): boolean {
-  let current: TSESTree.Node | null | undefined = node;
-  while (current.parent != null) {
-    if (current.parent.type === AST_NODE_TYPES.WithStatement && current.parent.body === current) {
-      return true;
-    }
-    current = current.parent;
-  }
-  return false;
-}
-
-/** True for an unshadowed global name read here. */
+/** True for a global name read here that no binding and no `with` object can hide. */
 function isGlobal(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): node is TSESTree.Identifier {
-  if (node.type !== AST_NODE_TYPES.Identifier || isInsideWithBody(node)) {
+  if (node.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
   const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
-  return variable === null || variable.defs.length === 0;
+  return (variable === null || variable.defs.length === 0) && !withMayShadow(node, variable);
 }
 
 /**
@@ -1174,7 +1171,7 @@ function flattenNode(
       return resolveConst(node, sourceCode, seen, next);
 
     case AST_NODE_TYPES.NewExpression:
-      return flattenNewUrl(node, next);
+      return flattenNewUrl(node, sourceCode, next);
 
     case AST_NODE_TYPES.CallExpression:
       // `url.toString()` is the URL itself.
@@ -1210,22 +1207,23 @@ function flattenNode(
   }
 }
 
-/** Sees through `const NAME = <expr>` declared in this file; anything else is runtime. */
+/**
+ * Sees through `const NAME = <expr>` declared in this file; anything else is
+ * runtime, and so is a read a `with` object may hide (see `withMayShadow`).
+ */
 function resolveConst(
   node: TSESTree.Identifier,
   sourceCode: Readonly<TSESLint.SourceCode>,
   seen: Set<TSESTree.Node>,
   next: (child: TSESTree.Expression) => Part[],
 ): Part[] {
-  if (isInsideWithBody(node)) {
-    return [{ kind: 'unknown' }];
-  }
   let scope: TSESLint.Scope.Scope | null = sourceCode.getScope(node);
   while (scope !== null) {
     const variable = scope.set.get(node.name);
     if (variable !== undefined) {
       const def = variable.defs.at(0);
       if (
+        withMayShadow(node, variable) ||
         variable.defs.length !== 1 ||
         def === undefined ||
         def.type !== 'Variable' ||
@@ -1252,9 +1250,14 @@ function resolveConst(
  */
 function flattenNewUrl(
   node: TSESTree.NewExpression,
+  sourceCode: Readonly<TSESLint.SourceCode>,
   next: (child: TSESTree.Expression) => Part[],
 ): Part[] {
-  if (node.callee.type !== AST_NODE_TYPES.Identifier || node.callee.name !== 'URL') {
+  if (
+    node.callee.type !== AST_NODE_TYPES.Identifier ||
+    node.callee.name !== 'URL' ||
+    readShadowedByWith(node.callee, sourceCode)
+  ) {
     return [{ kind: 'unknown' }];
   }
   const [input, base] = node.arguments;

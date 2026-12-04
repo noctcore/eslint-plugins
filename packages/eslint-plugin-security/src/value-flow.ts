@@ -1,6 +1,6 @@
 import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
-import { closesRuntimeKey } from './utils';
+import { closesRuntimeKey, withMayShadow } from './utils';
 
 /*
  * Exact value flow through local bindings, shared by the injection and URL
@@ -118,13 +118,18 @@ function variableOf(node: TSESTree.Identifier, sourceCode: SourceCode): Variable
   return ASTUtils.findVariable(sourceCode.getScope(node), node);
 }
 
-/** True when `node` names the global `name`, not a local binding that shadows it. */
-function isGlobal(node: TSESTree.Node, name: string, sourceCode: SourceCode): boolean {
+/**
+ * True when `node` names the global `name`, not a local binding that shadows
+ * it. With `proof`, for a global a proof relies on (`Promise.resolve`), also
+ * no `with` object may hide it; finding a module (`require('x')`) leaves
+ * `proof` off, so a `with` does not hide what the file loads.
+ */
+function isGlobal(node: TSESTree.Node, name: string, sourceCode: SourceCode, proof = true): boolean {
   if (node.type !== AST_NODE_TYPES.Identifier || node.name !== name) {
     return false;
   }
   const variable = variableOf(node, sourceCode);
-  return variable === null || variable.defs.length === 0;
+  return (variable === null || variable.defs.length === 0) && !(proof && withMayShadow(node, variable));
 }
 
 /** The name of a member's property: `a.b`, `a['b']`, `a[0]`; null when computed at run time. */
@@ -190,22 +195,6 @@ function namesEval(scope: Scope): boolean {
 /** True when an `eval` that can see the binding may write it or what it holds (see `namesEval`). */
 export function evalReaches(variable: Variable): boolean {
   return namesEval(variable.scope);
-}
-
-/**
- * True when `node` is read inside a `with` body. The object of the `with`
- * can hide the binding, so the read is not the value the writes show.
- * The object expression itself is outside the body and does not count.
- */
-export function readInsideWith(node: TSESTree.Node): boolean {
-  let child: TSESTree.Node = node;
-  // A program node's parent is null, so this stops the same way `isPatternTarget` does.
-  for (let parent = node.parent; parent != null; child = parent, parent = parent.parent) {
-    if (parent.type === AST_NODE_TYPES.WithStatement && parent.body === child) {
-      return true;
-    }
-  }
-  return false;
 }
 
 /**
@@ -814,7 +803,8 @@ function containerLiteral(
     return null;
   }
   if (mode === 'proof') {
-    return trustedLiteral(variable, sourceCode, render);
+    // A `with` object may hold another value under the same name.
+    return withMayShadow(inner, variable) ? null : trustedLiteral(variable, sourceCode, render);
   }
   const declarator = constDeclarator(variable);
   if (declarator?.id.type !== AST_NODE_TYPES.Identifier) {
@@ -1451,7 +1441,12 @@ function moveBack(
       // A classic script's global function can be replaced by another script.
       const callee = peelTypeWrappers(node.callee);
       const named = callee.type === AST_NODE_TYPES.Identifier ? variableOf(callee, sourceCode) : null;
-      if (mode === 'proof' && named !== null && isScriptGlobal(named) && !isConstBinding(named)) {
+      // So can a `with` object holding a function under the same name.
+      if (
+        mode === 'proof' &&
+        named !== null &&
+        ((isScriptGlobal(named) && !isConstBinding(named)) || withMayShadow(callee, named))
+      ) {
         return null;
       }
       const fn = localFunction(node.callee, sourceCode);
@@ -1467,11 +1462,9 @@ function moveBack(
       return entry === null ? null : { node: entry, sink };
     }
     case AST_NODE_TYPES.Identifier: {
-      if (mode === 'proof' && readInsideWith(node)) {
-        return null;
-      }
       const variable = variableOf(node, sourceCode);
-      if (variable === null) {
+      // A `with` object may stand in for the binding (see `withMayShadow`).
+      if (variable === null || (mode === 'proof' && withMayShadow(node, variable))) {
         return null;
       }
       const declarator = constDeclarator(variable);
@@ -1629,7 +1622,7 @@ function requiredModule(node: TSESTree.Node, sourceCode: SourceCode): string | n
   const call = peelTypeWrappers(node);
   const [first] = call.type === AST_NODE_TYPES.CallExpression ? call.arguments : [];
   return call.type === AST_NODE_TYPES.CallExpression &&
-    isGlobal(call.callee, 'require', sourceCode) &&
+    isGlobal(call.callee, 'require', sourceCode, false) &&
     call.arguments.length === 1 &&
     first?.type === AST_NODE_TYPES.Literal &&
     typeof first.value === 'string'

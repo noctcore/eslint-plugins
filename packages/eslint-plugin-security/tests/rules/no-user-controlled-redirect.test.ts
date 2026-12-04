@@ -1923,3 +1923,31 @@ ruleTester.run('no-user-controlled-redirect: a status that is not a number liter
     },
   ],
 });
+
+// A `with` object may stand in for any name its body reads that is declared
+// outside the body, so a proof cannot rely on what that binding holds (#403).
+const WITH_SCRIPT = { filename: 'handler.js', languageOptions: { parserOptions: { sourceType: 'script' } } } as const;
+ruleTester.run("no-user-controlled-redirect: a value read inside a with body", noUserControlledRedirectRule, {
+  valid: [
+    // The object expression is outside the body.
+    { code: "function h(req, res) { const target = '/home'; with (res.redirect(target)) {} }", ...WITH_SCRIPT },
+    // A const declared inside the body is read as written.
+    { code: "function h(req, res) { with (req.query) { const t = '/home'; res.redirect(t); } }", ...WITH_SCRIPT },
+    // So is a status declared inside the body.
+    { code: "function h(req, res) { with (req.query) { const s = 302; res.redirect('/home', s); } }", ...WITH_SCRIPT },
+  ],
+  invalid: [
+    // A single statement body.
+    { code: "function h(req, res) { const target = '/home'; with (req.query) res.redirect(target); }", ...WITH_SCRIPT, errors: [error] },
+    // A function declared inside the body.
+    { code: "function h(req, res) { const target = '/home'; with (req.query) { function g() { res.redirect(target); } g(); } }", ...WITH_SCRIPT, errors: [error] },
+    // A property of a const object.
+    { code: "function h(req, res) { const paths = { home: '/home' }; with (req.query) { res.redirect(paths.home); } }", ...WITH_SCRIPT, errors: [error] },
+    // A const allowlist.
+    { code: "function h(req, res) { const ALLOWED = ['/home', '/x']; with (req.query) { if (ALLOWED.includes(next)) res.redirect(next); } }", ...WITH_SCRIPT, errors: [error] },
+    // A const compared with ===.
+    { code: "function h(req, res) { const SAFE = '/home'; with (req.query) { if (next === SAFE) res.redirect(next); } }", ...WITH_SCRIPT, errors: [error] },
+    // A const Set allowlist.
+    { code: "function h(req, res) { const ALLOWED = new Set(['/home']); with (req.query) { if (ALLOWED.has(next)) res.redirect(next); } }", ...WITH_SCRIPT, errors: [error] },
+  ],
+});
