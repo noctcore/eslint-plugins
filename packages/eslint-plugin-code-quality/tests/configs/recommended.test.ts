@@ -18,6 +18,9 @@ const OMITTED_FROM_PRESETS: readonly string[] = [
   'no-sleep-in-unit-tests',
   'no-real-clock-in-unit-tests',
   'typed-mock-over-double-cast',
+  'no-dynamic-import-of-static-specifier',
+  'no-double-assertion',
+  'no-todo-comment',
   'prefer-web-first-page-assertions',
 ];
 

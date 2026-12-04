@@ -46,7 +46,7 @@ export default [
 
 ## Opt-in rules
 
-Six rules are exported but left out of `recommended`. Enable them, with your own options where a rule needs them:
+Nine rules are exported but left out of `recommended`. Enable them, with your own options where a rule needs them:
 
 ```js
 // eslint.config.js
@@ -60,8 +60,14 @@ export default [
       'noctcore-security/auth-cookie-flags': ['error', { trustedConfigNames: ['AUTH_COOKIE_OPTIONS'] }],
       // Opt-in only because a rule entering `recommended` is a major in 1.x; raise minRounds to your policy.
       'noctcore-security/bcrypt-rounds-min': ['error', { minRounds: 12 }],
+      // Opt-in only because a rule entering `recommended` is a major in 1.x; name your config getters if they differ.
+      'noctcore-security/crypto-key-from-config-must-be-decoded': ['error', { configGetters: ['configService.get', 'configService.getOrThrow'] }],
+      // Judges by names (token, key, secret...); skip seed scripts and fixtures.
+      'noctcore-security/no-insecure-random-in-security-context': ['error', { allowIn: ['**/fixtures/**', 'scripts/seed.ts'] }],
       // Opt-in only because a rule entering `recommended` is a major in 1.x; name your own escaper if the defaults miss it.
       'noctcore-security/no-unescaped-html-response': ['error', { sanitizers: ['escapeHtml', 'utils.escapeHtml'] }],
+      // Opt-in only because a rule entering `recommended` is a major in 1.x; leave it off if middleware (helmet) sets nosniff app-wide.
+      'noctcore-security/require-nosniff-with-dynamic-content-type': ['error', { helpers: ['applySecurityHeaders'] }],
       // High false-positive rate; enable where request objects reach the filesystem.
       'noctcore-security/require-path-containment': ['error', { requestObjects: ['req', 'ctx'] }],
       // Name the HTML producers you trust.
@@ -84,12 +90,15 @@ export default [
 | --- | --- | :-: | :-: | :-: | :-: | :-: |
 | [`auth-cookie-flags`](https://noctcore.github.io/eslint-plugins/rules/security/auth-cookie-flags/) | An auth cookie (`session`, `sid`, `auth_token`, `authToken` by default) must be written with `httpOnly: true`, `secure` and a valid `sameSite`. | 🔘 |  |  |  |  |
 | [`bcrypt-rounds-min`](https://noctcore.github.io/eslint-plugins/rules/security/bcrypt-rounds-min/) | A bcrypt `hash` / `hashSync` / `genSalt` / `genSaltSync` call must not pass a literal cost below `minRounds` (default 10). | 🔘 |  |  |  |  |
+| [`crypto-key-from-config-must-be-decoded`](https://noctcore.github.io/eslint-plugins/rules/security/crypto-key-from-config-must-be-decoded/) | A `createHmac` / `createCipheriv` / `createDecipheriv` key must be decoded or derived, not the raw string read from config or `process.env`. | 🔘 |  |  |  |  |
+| [`no-insecure-random-in-security-context`](https://noctcore.github.io/eslint-plugins/rules/security/no-insecure-random-in-security-context/) | `Math.random()` must not mint a token, key, secret, nonce, password, salt or OTP; use `crypto.randomBytes`, `randomInt`, `randomUUID` or `getRandomValues`. | 🔘 |  |  |  |  |
 | [`no-shell-interpolation`](https://noctcore.github.io/eslint-plugins/rules/security/no-shell-interpolation/) | A dynamically-interpolated command string must not flow into a shell runner (`exec`/`execSync`, or `spawn`/`execFile` with a `shell` option that is not `false`), including through `promisify(exec)`. Pass the program and arguments separately. | ✅ |  |  |  |  |
 | [`no-timing-unsafe-compare`](https://noctcore.github.io/eslint-plugins/rules/security/no-timing-unsafe-compare/) | An HMAC digest or signature must not be compared with `===` / `!==` / `==` / `!=` or `Buffer#equals`; use `crypto.timingSafeEqual`. | ✅ |  |  |  |  |
 | [`no-unescaped-html-response`](https://noctcore.github.io/eslint-plugins/rules/security/no-unescaped-html-response/) | HTML built from a runtime value and sent as a response (`res.send`, `ctx.body`, `new Response`, ...), or bound to a raw template variable (`\| safe`, `<%-`), must escape or sanitize the value for where it lands: unescaped, it is server-side XSS. | 🔘 |  |  |  |  |
 | [`no-user-controlled-fetch-url`](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-fetch-url/) | Disallow HTTP requests whose origin is not fixed at authoring time: a runtime-controlled host enables SSRF. | ✅ |  |  |  |  |
 | [`no-user-controlled-redirect`](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-redirect/) | Disallow redirects whose target origin is not fixed at authoring time: a user-controlled target is an open redirect. | ✅ |  |  |  |  |
 | [`presigned-post-requires-policy`](https://noctcore.github.io/eslint-plugins/rules/security/presigned-post-requires-policy/) | A `createPresignedPost` call must pin the upload size and Content-Type in literal `Conditions`. | ✅ |  |  |  |  |
+| [`require-nosniff-with-dynamic-content-type`](https://noctcore.github.io/eslint-plugins/rules/security/require-nosniff-with-dynamic-content-type/) | A response whose `Content-Type` comes from runtime data must also send `X-Content-Type-Options: nosniff`, or a browser may sniff the body as HTML. | 🔘 |  |  |  |  |
 | [`require-path-containment`](https://noctcore.github.io/eslint-plugins/rules/security/require-path-containment/) | Request-shaped input (`req.*`) reaching `path.join` / `path.resolve` or the path of an `fs` call (or `res.sendFile`) without a containment test is a path-traversal sink. | 🔘 |  |  |  |  |
 | [`require-sanitized-html`](https://noctcore.github.io/eslint-plugins/rules/security/require-sanitized-html/) | HTML reaching `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML` or `insertAdjacentHTML` must be static markup or pass through a configured sanitizer. | 🔘 |  |  |  |  |
 | [`server-action-through-client`](https://noctcore.github.io/eslint-plugins/rules/security/server-action-through-client/) | In a `'use server'` module every exported action must be built from a configured action client; a raw exported function bypasses input validation, error shaping and middleware. | 🔘 | ⚙️ |  |  |  |

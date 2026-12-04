@@ -10,6 +10,7 @@ import {
   receiverPatternSchema,
   resolveReceiverOptions,
 } from '../utils/prisma-receiver';
+import { isTransactionCall } from '../utils/prisma-transaction';
 
 const RULE_NAME = 'prisma-write-in-transaction';
 
@@ -51,16 +52,6 @@ const optionSchema: JSONSchema4 = {
     txRootNames: nameListSchema,
   },
 };
-
-function isTransactionCall(node: TSESTree.CallExpression): boolean {
-  const callee = node.callee;
-  return (
-    callee.type === AST_NODE_TYPES.MemberExpression &&
-    !callee.computed &&
-    callee.property.type === AST_NODE_TYPES.Identifier &&
-    callee.property.name === '$transaction'
-  );
-}
 
 export const prismaWriteInTransactionRule = createRule<RuleOptions, MessageIds>({
   name: RULE_NAME,

@@ -70,10 +70,13 @@ export default [
 
 ## Opt-in rules
 
-Three rules are left out of `recommended`: `enforce-context-consumption` does nothing until its
+Five rules are left out of `recommended`: `enforce-context-consumption` does nothing until its
 `contexts` registry is set, `no-native-date-input` enforces a house convention (use the design
-system's date picker) rather than a defect every codebase has, and `no-hardcoded-design-values` is
-for design system and UI library packages that theme through tokens.
+system's date picker) rather than a defect every codebase has, `no-hardcoded-design-values` is
+for design system and UI library packages that theme through tokens,
+`empty-state-requires-error-gate` reads the names `isEmpty`, `isLoading` and the error flags, so it
+fits a codebase that follows them, and `zustand-require-selector` flags a re-render cost that a tiny
+store can accept (list those stores in `allowHooks`).
 
 ```js
 // eslint.config.js
@@ -89,6 +92,12 @@ export default [
           files: ['src/components/board/**'],
           providedProps: ['onRun', 'onCancel', 'onDelete'],
         }],
+      }],
+      'noctcore-react/empty-state-requires-error-gate': ['error', {
+        errorFlags: ['fetchFailed'],
+      }],
+      'noctcore-react/zustand-require-selector': ['error', {
+        allowHooks: ['useTinyStore'],
       }],
       'noctcore-react/no-native-date-input': ['error', {
         replacement: '`DateField` from `@/shared/components/DateField`',
@@ -119,6 +128,7 @@ export default [
 | --- | --- | :-: | :-: | :-: | :-: | :-: |
 | [`component-props-naming`](https://noctcore.github.io/eslint-plugins/rules/react/component-props-naming/) | A function component's first-param props type must be named `<Component>Props`. Autofixes by renaming the in-file type declaration and its references when that is safe. | ☑️ |  | 🔧 |  |  |
 | [`context-value-must-be-memoized`](https://noctcore.github.io/eslint-plugins/rules/react/context-value-must-be-memoized/) | A context Provider `value` must not be an inline object, array or function: a fresh reference each render re-renders every consumer. Memoize it with `useMemo` / `useCallback` and pass the stable reference. | ✅ |  |  |  |  |
+| [`empty-state-requires-error-gate`](https://noctcore.github.io/eslint-plugins/rules/react/empty-state-requires-error-gate/) | Require an `isEmpty` (or `'empty'` status) derived from `isLoading` or `isPending` to be gated on a negated error flag, a success flag or a data check (or to test for the error first in a status chain), so a failed first load cannot render as an empty list. | 🔘 |  |  |  |  |
 | [`enforce-context-consumption`](https://noctcore.github.io/eslint-plugins/rules/react/enforce-context-consumption/) | A prop whose value a registered scoped context already supplies must be read from the context, not declared or destructured as a prop again. | 🔘 | ⚙️ |  |  |  |
 | [`max-hook-return-surface`](https://noctcore.github.io/eslint-plugins/rules/react/max-hook-return-surface/) | An exported `use*` hook in a hook file may return object literals (top-level or nested one level) of at most `max` (default 20) members. Wider returns are god-controllers in the making. | ☑️ |  |  |  |  |
 | [`max-hooks-per-file`](https://noctcore.github.io/eslint-plugins/rules/react/max-hooks-per-file/) | A hook/query/mutation file (default `*.hooks.ts` / `*.queries.ts` / `*.mutations.ts`) may export at most `max` (default 4) `use*` hooks. Split larger files. | ☑️ |  |  |  |  |
@@ -136,6 +146,7 @@ export default [
 | [`prefer-lazy-state-init`](https://noctcore.github.io/eslint-plugins/rules/react/prefer-lazy-state-init/) | A `useState` initializer that is an expensive call (default `JSON.parse` / `localStorage.getItem` / `sessionStorage.getItem`, or a configured builder) must be wrapped in a function so it runs once on mount, not every render. | ✅ |  | 🔧 |  |  |
 | [`props-must-be-visual`](https://noctcore.github.io/eslint-plugins/rules/react/props-must-be-visual/) | Component props must be visual. Auth/business-identity and credential prop names (`userId`, `currentUser`, `*token*`, `*jwt*`, `*secret*`, `apiKey`, ...) are disallowed. A live `password` input is a legitimate visual concern and is intentionally allowed. | ✅ |  |  |  |  |
 | [`require-effect-cancellation`](https://noctcore.github.io/eslint-plugins/rules/react/require-effect-cancellation/) | A `setState`/`dispatch` that runs after an `await` or `.then()` inside a `useEffect` must be guarded against a unmounted/re-run effect (AbortController, a cancelled flag, or a cleanup return). | ✅ |  |  |  |  |
+| [`zustand-require-selector`](https://noctcore.github.io/eslint-plugins/rules/react/zustand-require-selector/) | Require a zustand store hook to be called with a selector: with none it returns the whole store and re-renders on every change to any field. | 🔘 |  |  |  |  |
 <!-- end generated rules -->
 
 ## Severity policy

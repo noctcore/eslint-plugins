@@ -84,7 +84,10 @@ await this.auditService.log({ action, metadata: { role, outcome, emailSent } });
 
 `piiFields` entries match like `no-sensitive-fields-in-logs`: a single-word entry (`email`) matches a
 camelCase or snake_case segment (`newEmail`, `previous_email`) but not a word that merely contains it;
-a multi-word entry (`firstName`) matches the compacted name (`contactFirstName`).
+a multi-word entry (`firstName`) matches the compacted name (`contactFirstName`). An upper-case
+acronym run splits before its last capital, so `IPAddress` reads as `ip`, `address` and matches an
+`address` entry; a lone trailing `s` stays with its acronym (`userSSNs` is `user`, `ssns`). A
+single-letter prefix does not split (`XAddress` is one segment).
 
 ## What it does not flag
 
