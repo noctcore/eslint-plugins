@@ -2,7 +2,13 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@noctcore/eslint-u
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
-import { matchesVocabulary, type SourceVocabulary, toVocabulary, unwrapExpression } from '../utils';
+import {
+  matchesVocabulary,
+  rootShadowedByWith,
+  type SourceVocabulary,
+  toVocabulary,
+  unwrapExpression,
+} from '../utils';
 import { callArguments, mayAddThen, objectLiteralOf } from '../value-flow';
 
 const RULE_NAME = 'auth-cookie-flags';
@@ -195,13 +201,25 @@ function spreadProperties(
     if (
       property.type !== AST_NODE_TYPES.SpreadElement ||
       depth >= MAX_SPREAD_DEPTH ||
-      matchesVocabulary(unwrapExpression(property.argument), trusted, sourceCode)
+      isTrustedOptions(unwrapExpression(property.argument), trusted, sourceCode)
     ) {
       return [property];
     }
     const literal = objectLiteralOf(property.argument, sourceCode);
     return literal === null ? [property] : spreadProperties(literal, trusted, sourceCode, depth + 1);
   });
+}
+
+/**
+ * True when a configured trusted name sets the options. A read a `with`
+ * object may hide is not that name (see `rootShadowedByWith`).
+ */
+function isTrustedOptions(
+  node: TSESTree.Expression,
+  trusted: SourceVocabulary,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): boolean {
+  return matchesVocabulary(node, trusted, sourceCode) && !rootShadowedByWith(node, sourceCode);
 }
 
 /** Drops `as`, `satisfies`, `!` and `<T>x`. `await` stays, so the caller can refuse it. */
@@ -232,7 +250,7 @@ function flagsFromObject(
   let trustedSpread = false;
   for (const property of spreadProperties(object, trusted, sourceCode, 0)) {
     if (property.type === AST_NODE_TYPES.SpreadElement) {
-      if (matchesVocabulary(unwrapExpression(property.argument), trusted, sourceCode)) trustedSpread = true;
+      if (isTrustedOptions(unwrapExpression(property.argument), trusted, sourceCode)) trustedSpread = true;
       continue;
     }
     const key = staticKeyName(property);
@@ -272,7 +290,7 @@ function readFlags(
     if (literal !== null) return flagsFromObject(literal, trusted, sourceCode);
     const object = unwrapExpression(options);
     const fill =
-      object.type !== AST_NODE_TYPES.ObjectExpression && matchesVocabulary(object, trusted, sourceCode)
+      object.type !== AST_NODE_TYPES.ObjectExpression && isTrustedOptions(object, trusted, sourceCode)
         ? TRUSTED
         : ABSENT;
     fillFlags(states, fill);
@@ -280,7 +298,7 @@ function readFlags(
   }
   const object = unwrapExpression(options);
   if (object.type !== AST_NODE_TYPES.ObjectExpression) {
-    fillFlags(states, matchesVocabulary(object, trusted, sourceCode) ? TRUSTED : ABSENT);
+    fillFlags(states, isTrustedOptions(object, trusted, sourceCode) ? TRUSTED : ABSENT);
     return states;
   }
   return flagsFromObject(object, trusted, sourceCode);

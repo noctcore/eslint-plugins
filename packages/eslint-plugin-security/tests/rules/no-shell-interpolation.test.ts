@@ -2299,3 +2299,23 @@ ruleTester.run('no-shell-interpolation: a check on a value that holds the checke
     },
   ],
 });
+
+// A `with` object may stand in for any name its body reads that is declared
+// outside the body, so a proof cannot rely on what that binding holds (#403).
+const WITH_SCRIPT = { filename: 'handler.js', languageOptions: { parserOptions: { sourceType: 'script' } } } as const;
+ruleTester.run("no-shell-interpolation: a value read inside a with body", noShellInterpolationRule, {
+  valid: [
+    // A const declared inside the body is read as written.
+    { code: "const { exec } = require('child_process'); function h(req) { with (req.query) { const BIN = '/usr/bin/git'; exec(`${BIN} status`); } }", ...WITH_SCRIPT },
+  ],
+  invalid: [
+    // A const.
+    { code: "const { exec } = require('child_process'); function h(req) { const BIN = '/usr/bin/git'; with (req.query) { exec(`${BIN} status`); } }", ...WITH_SCRIPT, errors: [{ messageId: 'shellInterpolation' }] },
+    // A property of a const object.
+    { code: "const { exec } = require('child_process'); function h(req) { const C = { bin: 'ls' }; with (req.query) { exec(`${C.bin} -l`); } }", ...WITH_SCRIPT, errors: [{ messageId: 'shellInterpolation' }] },
+    // A const regex check.
+    { code: "const { exec } = require('child_process'); const RE = /^[a-z]+$/; function h(req, o) { const x = req.query.x; with (o) { if (!RE.test(x)) return; exec(`ls ${x}`); } }", ...WITH_SCRIPT, errors: [{ messageId: 'shellInterpolation' }] },
+    // The sink is still found through require.
+    { code: "function h(req) { with (req.query) { require('child_process').exec(`ls ${req.query.x}`); } }", ...WITH_SCRIPT, errors: [{ messageId: 'shellInterpolation' }] },
+  ],
+});

@@ -130,3 +130,21 @@ function f(res) { res.setHeader(CT, mime); }`,
     { code: `function f(res) { res.type(mime); applySecurityHeaders(res); }`, filename: TS, errors: [{ messageId: 'missingNosniff' }] },
   ],
 });
+
+// A `with` object may stand in for any name its body reads that is declared
+// outside the body, so a proof cannot rely on what that binding holds (#403).
+const WITH_SCRIPT = { filename: 'handler.js', languageOptions: { parserOptions: { sourceType: 'script' } } } as const;
+ruleTester.run("require-nosniff-with-dynamic-content-type: a value read inside a with body", requireNosniffWithDynamicContentTypeRule, {
+  valid: [
+    // A const declared inside the body is read as written.
+    { code: "function f(req, res) { with (req.query) { const PDF = 'application/pdf'; res.type(PDF); } }", ...WITH_SCRIPT },
+  ],
+  invalid: [
+    // A const type.
+    { code: "function f(req, res) { const PDF = 'application/pdf'; with (req.query) { res.type(PDF); } }", ...WITH_SCRIPT, errors: [{ messageId: 'missingNosniff' }] },
+    // A const nosniff header name does not prove the header is set.
+    { code: "function f(req, res, t) { const X = 'X-Content-Type-Options'; with (req.query) { res.set(X, 'nosniff'); } res.type(t); }", ...WITH_SCRIPT, errors: [{ messageId: 'missingNosniff' }] },
+    // A const Content-Type header name still finds the sink.
+    { code: "function f(req, res, t) { const CT = 'Content-Type'; with (req.query) { res.set(CT, t); } }", ...WITH_SCRIPT, errors: [{ messageId: 'missingNosniff' }] },
+  ],
+});

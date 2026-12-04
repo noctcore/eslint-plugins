@@ -839,3 +839,21 @@ function f(stored: string, token: string) {
     },
   ],
 });
+
+// A `with` object may stand in for any name its body reads that is declared
+// outside the body, so a proof cannot rely on what that binding holds (#403).
+const WITH_SCRIPT = { filename: 'handler.js', languageOptions: { parserOptions: { sourceType: 'script' } } } as const;
+ruleTester.run("no-timing-unsafe-compare: a value read inside a with body", noTimingUnsafeCompareRule, {
+  valid: [
+    // A key const declared inside the body is read as written.
+    { code: "const { createHmac } = require('crypto'); function f(req, stored) { with (req.query) { const KEY = 'k'; const a = createHmac('sha256', KEY).update('x').digest('hex'); const b = createHmac('sha256', KEY).update(stored).digest('hex'); return a === b; } }", ...WITH_SCRIPT, options: [{ bothSecret: true }] },
+  ],
+  invalid: [
+    // A const key.
+    { code: "const { createHmac } = require('crypto'); function f(req, stored) { const KEY = 'k'; with (req.query) { const a = createHmac('sha256', KEY).update('x').digest('hex'); const b = createHmac('sha256', KEY).update(stored).digest('hex'); return a === b; } }", ...WITH_SCRIPT, options: [{ bothSecret: true }], errors: [{ messageId: 'timingUnsafeCompareBothSecret' }] },
+    // A global key.
+    { code: "const { createHmac } = require('crypto'); function f(req, stored) { with (req.query) { const a = createHmac('sha256', KEY).update('x').digest('hex'); const b = createHmac('sha256', KEY).update(stored).digest('hex'); return a === b; } }", ...WITH_SCRIPT, options: [{ bothSecret: true }], errors: [{ messageId: 'timingUnsafeCompareBothSecret' }] },
+    // A secret read inside the body is still reported.
+    { code: "const { createHmac } = require('crypto'); function f(req, k, b) { const expected = createHmac('sha256', k).update(b).digest('hex'); with (req.query) { return expected === sig; } }", ...WITH_SCRIPT, errors: [{ messageId: 'timingUnsafeCompare' }] },
+  ],
+});

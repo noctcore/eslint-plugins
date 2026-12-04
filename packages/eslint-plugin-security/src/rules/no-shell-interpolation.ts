@@ -12,7 +12,7 @@ import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 import { createRule } from '../createRule';
 import { type GuardContext, isProvenSafeValue, peelStringWrappers } from '../guards';
 import { classifyShellParts, commandName, type ShellPart } from '../shell-words';
-import { closesRuntimeKey } from '../utils';
+import { closesRuntimeKey, withMayShadow } from '../utils';
 import { fieldLiteralTexts } from '../validated-dto';
 import {
   callArguments,
@@ -127,7 +127,7 @@ function isChildProcessRequire(node: TSESTree.Node, sourceCode: Readonly<TSESLin
   const [module] = call.type === AST_NODE_TYPES.CallExpression ? call.arguments : [];
   return (
     call.type === AST_NODE_TYPES.CallExpression &&
-    isGlobalName(call.callee, 'require', sourceCode) &&
+    isGlobalName(call.callee, 'require', sourceCode, false) &&
     call.arguments.length === 1 &&
     module?.type === AST_NODE_TYPES.Literal &&
     typeof module.value === 'string' &&
@@ -374,7 +374,9 @@ function constStringInit(
     def?.type !== 'Variable' ||
     def.parent.kind !== 'const' ||
     def.node.id.type !== AST_NODE_TYPES.Identifier ||
-    def.node.init === null
+    def.node.init === null ||
+    // A `with` object may hold another value under the name.
+    withMayShadow(inner, variable)
   ) {
     return null;
   }
@@ -651,13 +653,23 @@ const ARRAY_READ_METHODS: ReadonlySet<string> = new Set(['includes', 'indexOf', 
 /** Array methods that add values to an array in place. */
 const ARRAY_ADD_METHODS: ReadonlySet<string> = new Set(['push', 'unshift', 'splice']);
 
-/** True for an unshadowed global name read here (`console`, `JSON`, `String`). */
-function isGlobalName(node: TSESTree.Node, name: string, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+/**
+ * True for an unshadowed global name read here (`console`, `JSON`, `String`).
+ * With `proof`, for a global a proof relies on, also no `with` object may
+ * hide it; finding a sink (`require('child_process')`) leaves `proof` off, so
+ * a `with` does not hide the call.
+ */
+function isGlobalName(
+  node: TSESTree.Node,
+  name: string,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+  proof = true,
+): boolean {
   if (node.type !== AST_NODE_TYPES.Identifier || node.name !== name) {
     return false;
   }
   const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
-  return variable === null || variable.defs.length === 0;
+  return (variable === null || variable.defs.length === 0) && !(proof && withMayShadow(node, variable));
 }
 
 const consoleChecked = new WeakMap<object, boolean>();

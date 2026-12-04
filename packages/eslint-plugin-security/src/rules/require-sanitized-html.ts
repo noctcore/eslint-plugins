@@ -3,8 +3,9 @@ import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
 import {
-  constInitOf,
   matchesVocabulary,
+  provenConstInitOf,
+  rootShadowedByWith,
   type SourceVocabulary,
   squash,
   toVocabulary,
@@ -111,7 +112,7 @@ function isSafeHtml(raw: TSESTree.Expression, trust: HtmlTrust, depth: number): 
       if (node.name === 'undefined') {
         return true;
       }
-      const init = constInitOf(node, trust.sourceCode);
+      const init = provenConstInitOf(node, trust.sourceCode);
       if (init !== undefined) {
         return safe(init);
       }
@@ -135,6 +136,10 @@ function isSafeHtml(raw: TSESTree.Expression, trust: HtmlTrust, depth: number): 
 }
 
 function isTrusted(node: TSESTree.Expression, trust: HtmlTrust): boolean {
+  // A `with` object may hold the trusted name or sanitizer instead.
+  if (rootShadowedByWith(node, trust.sourceCode)) {
+    return false;
+  }
   if (matchesVocabulary(node, trust.trusted, trust.sourceCode)) {
     return true;
   }

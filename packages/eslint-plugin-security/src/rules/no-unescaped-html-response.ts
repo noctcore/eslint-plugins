@@ -645,7 +645,7 @@ class HtmlBuilder {
       return false;
     }
     if (inner.type === AST_NODE_TYPES.Identifier) {
-      const init = this.judge.constInit(inner);
+      const init = this.judge.constInit(inner, false);
       return init !== null && this.carriesMarkup(init, depth + 1);
     }
     if (inner.type === AST_NODE_TYPES.CallExpression) {
@@ -681,7 +681,7 @@ class HtmlBuilder {
       return false;
     }
     if (inner.type === AST_NODE_TYPES.Identifier) {
-      const init = this.judge.constInit(inner);
+      const init = this.judge.constInit(inner, false);
       return init !== null && this.undoesMarkup(init, depth + 1);
     }
     // `decode(page) + ''` and a template around the result are that text with more text.
@@ -1476,7 +1476,7 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
       }
       if (
         inner.type === AST_NODE_TYPES.CallExpression &&
-        judge.isGlobal(unwrap(inner.callee), 'require') &&
+        judge.isGlobal(unwrap(inner.callee), 'require', false) &&
         inner.arguments[0] !== undefined
       ) {
         const module = staticString(inner.arguments[0]);
@@ -1704,7 +1704,7 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
       }
       let inner = unwrap(value);
       if (inner.type === AST_NODE_TYPES.Identifier) {
-        const init = judge.constInit(inner);
+        const init = judge.constInit(inner, false);
         inner = init === null ? inner : unwrap(init);
       }
       return inner.type === AST_NODE_TYPES.ObjectExpression ? lookup(inner, rest) : value;
@@ -1775,7 +1775,7 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
       if (options !== undefined) {
         let inner = options.type === AST_NODE_TYPES.SpreadElement ? null : unwrap(options);
         if (inner?.type === AST_NODE_TYPES.Identifier) {
-          inner = unwrap(judge.constInit(inner) ?? inner);
+          inner = unwrap(judge.constInit(inner, false) ?? inner);
         }
         if (inner?.type !== AST_NODE_TYPES.ObjectExpression) {
           return null;
@@ -1844,12 +1844,12 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
       }
       let templateNode = unwrap(template);
       if (templateNode.type === AST_NODE_TYPES.Identifier) {
-        templateNode = unwrap(judge.constInit(templateNode) ?? templateNode);
+        templateNode = unwrap(judge.constInit(templateNode, false) ?? templateNode);
       }
       const text = staticString(templateNode);
       let object = unwrap(data);
       if (object.type === AST_NODE_TYPES.Identifier) {
-        object = unwrap(judge.constInit(object) ?? object);
+        object = unwrap(judge.constInit(object, false) ?? object);
       }
       if (text === null || object.type !== AST_NODE_TYPES.ObjectExpression) {
         return;
@@ -1890,7 +1890,7 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
       }
       let object = unwrap(init);
       if (object.type === AST_NODE_TYPES.Identifier) {
-        object = unwrap(judge.constInit(object) ?? object);
+        object = unwrap(judge.constInit(object, false) ?? object);
       }
       if (object.type !== AST_NODE_TYPES.ObjectExpression) {
         return null;
@@ -1902,9 +1902,9 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
         let headers = unwrap(property.value);
         const holder = headers.type === AST_NODE_TYPES.Identifier ? headers : null;
         if (holder !== null) {
-          headers = unwrap(judge.constInit(holder) ?? holder);
+          headers = unwrap(judge.constInit(holder, false) ?? holder);
         }
-        if (headers.type === AST_NODE_TYPES.NewExpression && judge.isGlobal(unwrap(headers.callee), 'Headers')) {
+        if (headers.type === AST_NODE_TYPES.NewExpression && judge.isGlobal(unwrap(headers.callee), 'Headers', false)) {
           const set = holder === null ? undefined : headersSetType(holder);
           if (set !== undefined) {
             return set;
@@ -1949,7 +1949,7 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
 
     const isResponseConstructor = (callee: TSESTree.Node): boolean => {
       const inner = unwrap(callee);
-      if (judge.isGlobal(inner, 'Response')) {
+      if (judge.isGlobal(inner, 'Response', false)) {
         return true;
       }
       if (inner.type !== AST_NODE_TYPES.Identifier) {

@@ -4,6 +4,7 @@ import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescr
 
 import { type GuardContext, isProvenSafeValue } from './guards';
 import { type HtmlContext, isUrlAttribute } from './html-context';
+import { withMayShadow } from './utils';
 import { flowStep, isReachableElsewhere, markupObjectAt, stringPieces, withArguments } from './value-flow';
 
 /*
@@ -607,17 +608,24 @@ export class HtmlSafety {
     return ASTUtils.findVariable(this.sourceCode.getScope(node), node);
   }
 
-  /** True when `node` names the global `name`, not a local binding that shadows it. */
-  isGlobal(node: TSESTree.Node, name: string): boolean {
+  /*
+   * `proof` below: a read a `with` object may hide (see `withMayShadow`) is
+   * not the binding it names, so a proof refuses it. Finding a sink, a
+   * template or a decoder passes `proof: false`, where refusing the read
+   * would hide a finding instead of a proof.
+   */
+
+  /** True when `node` names the global `name`, not a local binding (or, with `proof`, a `with` object) that hides it. */
+  isGlobal(node: TSESTree.Node, name: string, proof = true): boolean {
     if (node.type !== AST_NODE_TYPES.Identifier || node.name !== name) {
       return false;
     }
     const variable = this.variableOf(node);
-    return variable === null || variable.defs.length === 0;
+    return (variable === null || variable.defs.length === 0) && !(proof && withMayShadow(node, variable));
   }
 
   /** The initializer of the single `const` declaration of `node`, else null. */
-  constInit(node: TSESTree.Identifier): TSESTree.Expression | null {
+  constInit(node: TSESTree.Identifier, proof = true): TSESTree.Expression | null {
     const variable = this.variableOf(node);
     const def = variable?.defs[0];
     if (
@@ -625,7 +633,8 @@ export class HtmlSafety {
       def?.type !== 'Variable' ||
       def.parent.kind !== 'const' ||
       def.node.id.type !== AST_NODE_TYPES.Identifier ||
-      def.node.init === null
+      def.node.init === null ||
+      (proof && withMayShadow(node, variable))
     ) {
       return null;
     }
@@ -654,7 +663,8 @@ export class HtmlSafety {
       variable?.defs.length === 1 &&
       def?.type === 'FunctionName' &&
       def.node.type === AST_NODE_TYPES.FunctionDeclaration &&
-      variable.references.every((reference) => !reference.isWrite())
+      variable.references.every((reference) => !reference.isWrite()) &&
+      !withMayShadow(inner, variable)
     ) {
       return def.node;
     }
@@ -663,13 +673,17 @@ export class HtmlSafety {
 
   /* ---- encoders ------------------------------------------------------ */
 
-  private moduleOf(identifier: TSESTree.Node): ModuleBinding | null {
+  private moduleOf(identifier: TSESTree.Node, proof = true): ModuleBinding | null {
     const inner = unwrap(identifier);
     if (inner.type !== AST_NODE_TYPES.Identifier) {
       return null;
     }
     const variable = this.variableOf(inner);
-    if (variable === null || variable.references.some((reference) => reference.isWrite() && !reference.init)) {
+    if (
+      variable === null ||
+      variable.references.some((reference) => reference.isWrite() && !reference.init) ||
+      (proof && withMayShadow(inner, variable))
+    ) {
       return null;
     }
     return this.bindings.get(variable) ?? null;
@@ -1652,17 +1666,17 @@ export class HtmlSafety {
   decodes(callee: TSESTree.Node, depth = 0): boolean {
     const inner = unwrap(callee);
     if (inner.type === AST_NODE_TYPES.Identifier) {
-      if (GLOBAL_DECODERS.has(inner.name) && this.isGlobal(inner, inner.name)) {
+      if (GLOBAL_DECODERS.has(inner.name) && this.isGlobal(inner, inner.name, false)) {
         return true;
       }
-      const binding = this.moduleOf(inner);
+      const binding = this.moduleOf(inner, false);
       if (binding !== null) {
         const spec = DECODERS[binding.module];
         return binding.imported === '*' || binding.imported === 'default'
           ? spec?.callable === true
           : spec?.named.has(binding.imported) === true;
       }
-      const init = this.constInit(inner);
+      const init = this.constInit(inner, false);
       return init !== null && depth < MAX_DEPTH && this.decodes(init, depth + 1);
     }
     if (inner.type === AST_NODE_TYPES.CallExpression) {
@@ -1678,10 +1692,10 @@ export class HtmlSafety {
     if (method === null) {
       return false;
     }
-    if (GLOBAL_DECODERS.has(method) && GLOBAL_OBJECTS.some((name) => this.isGlobal(object, name))) {
+    if (GLOBAL_DECODERS.has(method) && GLOBAL_OBJECTS.some((name) => this.isGlobal(object, name, false))) {
       return true;
     }
-    const binding = this.moduleOf(object);
+    const binding = this.moduleOf(object, false);
     const module =
       binding !== null && (binding.imported === '*' || binding.imported === 'default') ? binding.module : this.requiredModule(object);
     return module !== null && DECODERS[module]?.named.has(method) === true;
@@ -1693,7 +1707,7 @@ export class HtmlSafety {
     return node.type === AST_NODE_TYPES.CallExpression &&
       node.arguments.length === 1 &&
       source !== undefined &&
-      this.isGlobal(unwrap(node.callee), 'require')
+      this.isGlobal(unwrap(node.callee), 'require', false)
       ? staticString(source)
       : null;
   }
