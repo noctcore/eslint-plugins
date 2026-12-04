@@ -1,6 +1,6 @@
 {
   "name": "@noctcore/eslint-plugin-observability",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Structured-logging ESLint rules: context objects over interpolated messages, no sensitive fields in logs, no lost error detail, declared PII in audit payloads and declared event identifiers.",
   "license": "MIT",
   "type": "module",

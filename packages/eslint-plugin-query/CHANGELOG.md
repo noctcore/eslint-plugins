@@ -1,5 +1,17 @@
 # @noctcore/eslint-plugin-query
 
+## 0.4.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-04](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-04).
+
+### Minor Changes
+
+- Add `query-client-explicit-retry`, an opt-in rule that asks `new QueryClient()` to set `defaultOptions.queries.retry`. ([#424](https://github.com/noctcore/eslint-plugins/pull/424), [docs](https://noctcore.github.io/eslint-plugins/rules/query/query-client-explicit-retry/))
+
+  **Behaviour change:** none for a project that spreads `recommended` as it is, because the rule is left out of the preset.
+
+  **Action needed:** enable `noctcore-query/query-client-explicit-retry` in your config, then set `retry` on each client.
+
 ## 0.3.2
 
 ### Patch Changes

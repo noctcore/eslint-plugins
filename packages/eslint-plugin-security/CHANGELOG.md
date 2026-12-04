@@ -1,5 +1,19 @@
 # @noctcore/eslint-plugin-security
 
+## 1.3.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-04](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-04).
+
+### Minor Changes
+
+- Add a `bothSecret` option to `no-timing-unsafe-compare` and three opt-in rules for raw config keys, insecure random and missing nosniff. ([#421](https://github.com/noctcore/eslint-plugins/pull/421), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-timing-unsafe-compare/))
+
+### Patch Changes
+
+- A name read inside a `with` body that is declared outside it no longer counts as the value it was given: the `with` object may hold another value under that name. ([#428](https://github.com/noctcore/eslint-plugins/pull/428))
+
+  **Behaviour change:** in a classic script, the URL, shell, HTML, path, nosniff, cookie and timing rules report again where a proof relied on such a read.
+
 ## 1.2.1
 
 ### Patch Changes

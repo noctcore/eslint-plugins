@@ -1,5 +1,13 @@
 # @noctcore/eslint-plugin-code-quality
 
+## 1.1.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-04](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-04).
+
+### Minor Changes
+
+- Three new opt-in rules and two opt-in options. `recommended` is unchanged: a project that spreads it as-is sees no new errors. ([#423](https://github.com/noctcore/eslint-plugins/pull/423))
+
 ## 1.0.2
 
 ### Patch Changes

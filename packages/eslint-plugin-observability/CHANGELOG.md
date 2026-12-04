@@ -1,5 +1,17 @@
 # @noctcore/eslint-plugin-observability
 
+## 1.2.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-04](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-04).
+
+### Minor Changes
+
+- `no-sensitive-fields-in-logs` now reads acronym names (`CSRFToken`, `JWTSecret`); new `matchPlurals` option, and `nameSegments` and `makeNameMatcher` are exported. ([#419](https://github.com/noctcore/eslint-plugins/pull/419), [docs](https://noctcore.github.io/eslint-plugins/rules/observability/no-sensitive-fields-in-logs/))
+
+  **Behaviour change:** `no-sensitive-fields-in-logs` (in `recommended` at `error`) can now report names it missed before. The name splitter breaks an upper-case acronym run before its last capital, so `CSRFToken` reads as `csrf`, `token` and `JWTSecret` as `jwt`, `secret`, and the default single-word denyNames `token` and `secret` now match them. `userID` is `user`, `id`, `HTMLParser` is `html`, `parser`; `base64Key`, `apiKey`, `API_KEY` and `tokenize` split as before, a lone trailing `s` stays with its acronym (`SSNs`), a single-letter prefix does not split (`XToken`), and a compact pattern such as `csrftoken` keeps matching `CSRFToken`. The flag, count and timestamp exemptions (`hasPassword`, `tokenCount`) still read the name without acronym splitting, so an acronym never makes a name exempt and nothing reported before stops being reported (`DIDAccessToken` is still reported). The same splitter feeds `audit-pii-declared`, so a single-word `piiFields` entry matches acronym names there too.
+
+  **Action needed:** a project that spreads `recommended` may see new errors on such names. Rename the field, pass it through a redactor, or list the exact name in `allowNames` (for example `csrfToken`).
+
 ## 1.1.1
 
 ### Patch Changes
