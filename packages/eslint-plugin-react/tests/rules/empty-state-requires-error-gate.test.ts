@@ -147,6 +147,29 @@ ruleTester.run('empty-state-requires-error-gate', emptyStateRequiresErrorGateRul
 }`,
       filename: FILE,
     },
+    // A query result received as a prop, a parameter, or from useQueries.
+    {
+      code: 'function View({ query }) { const isEmpty = !query.isLoading && query.data !== undefined && query.data.length === 0; return isEmpty; }',
+      filename: FILE,
+    },
+    {
+      code: 'function useView(query) { if (query.isError) return null; const isEmpty = !query.isLoading && !query.data?.length; return isEmpty; }',
+      filename: FILE,
+    },
+    {
+      code: 'const [a, b] = useQueries({ queries }); const isEmpty = !a.isLoading && a.data !== undefined && a.data.length === 0;',
+      filename: FILE,
+    },
+    // The object whose loading flag the expression reads is a query result.
+    {
+      code: 'const isEmpty = !other.isPending && other.data !== undefined && other.data.length === 0;',
+      filename: FILE,
+    },
+    // A branch that reads no loading flag and no data is not judged.
+    {
+      code: "const isEmpty = mode === 'search' ? term === '' : !isLoading && !isError && rows.length === 0;",
+      filename: FILE,
+    },
     // A custom error flag through the option.
     {
       code: 'const isEmpty = !isLoading && !fetchFailed && rows.length === 0;',
@@ -155,6 +178,13 @@ ruleTester.run('empty-state-requires-error-gate', emptyStateRequiresErrorGateRul
     },
   ],
   invalid: [
+    // The other branch reads a loading flag and is not gated.
+    {
+      code: "const isEmpty = mode === 'search' ? term === '' : !isLoading && rows.length === 0;",
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+
     // A ternary initializer: the error test sits on the wrong branch.
     {
       code: 'const isEmpty = isError ? !isLoading && rows.length === 0 : false;',
@@ -184,7 +214,7 @@ ruleTester.run('empty-state-requires-error-gate', emptyStateRequiresErrorGateRul
     },
     // A guard on the error member of something that is not a query result.
     {
-      code: `function useList(other) {
+      code: `function build(other) {
   if (other.error) return null;
   const isEmpty = !isLoading && rows.length === 0;
   return { isEmpty };

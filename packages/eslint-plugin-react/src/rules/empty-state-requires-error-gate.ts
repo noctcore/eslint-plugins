@@ -378,18 +378,45 @@ function isNeverTrue(node: TSESTree.Node): boolean {
  * own expression or by the test that selects it (a consequent by a test that excludes failure, an
  * alternate by a test that catches it).
  */
-function initializerIsGated(expression: TSESTree.Node, names: Names): boolean {
+function initializerIsGated(expression: TSESTree.Node, names: Names, keys: VisitorKeys): boolean {
   const inner = peel(expression);
   if (isNeverTrue(inner)) {
     return true;
   }
   if (inner.type === AST_NODE_TYPES.ConditionalExpression) {
+    const testRelevant = isRelevant(inner.test, names, keys);
     return (
-      (excludesFailure(inner.test, names) || initializerIsGated(inner.consequent, names)) &&
-      (coversFailure(inner.test, names) || initializerIsGated(inner.alternate, names))
+      (excludesFailure(inner.test, names) ||
+        !(testRelevant || isRelevant(inner.consequent, names, keys)) ||
+        initializerIsGated(inner.consequent, names, keys)) &&
+      (coversFailure(inner.test, names) ||
+        !(testRelevant || isRelevant(inner.alternate, names, keys)) ||
+        initializerIsGated(inner.alternate, names, keys))
     );
   }
   return excludesFailure(inner, names);
+}
+
+/** A branch is judged only when it, or the test that selects it, reads a loading flag or the query's data. */
+function isRelevant(node: TSESTree.Node, names: Names, keys: VisitorKeys): boolean {
+  return readsLoadingFlag(node, keys) || walkSome(node, keys, (child) => isDataRef(child, names));
+}
+
+/** Objects whose loading flag the expression reads (`a.isLoading`) are query results too. */
+function withLoadingObjects(names: Names, root: TSESTree.Node, keys: VisitorKeys): Names {
+  const found = new Set(names.queryResults);
+  forEachDescendant(root, keys, (node) => {
+    if (
+      node.type === AST_NODE_TYPES.MemberExpression &&
+      !node.computed &&
+      node.property.type === AST_NODE_TYPES.Identifier &&
+      LOADING_FLAGS.has(node.property.name) &&
+      node.object.type === AST_NODE_TYPES.Identifier
+    ) {
+      found.add(node.object.name);
+    }
+  });
+  return { ...names, queryResults: found };
 }
 
 /**
@@ -452,6 +479,46 @@ function guardedByEarlyExit(node: TSESTree.Node, names: Names): boolean {
   return false;
 }
 
+/** Every identifier a binding pattern declares. */
+function bindingNames(pattern: TSESTree.Node, out: Set<string>): void {
+  switch (pattern.type) {
+    case AST_NODE_TYPES.Identifier:
+      out.add(pattern.name);
+      break;
+    case AST_NODE_TYPES.ObjectPattern:
+      for (const property of pattern.properties) {
+        bindingNames(property.type === AST_NODE_TYPES.Property ? property.value : property.argument, out);
+      }
+      break;
+    case AST_NODE_TYPES.ArrayPattern:
+      for (const element of pattern.elements) {
+        if (element !== null) {
+          bindingNames(element, out);
+        }
+      }
+      break;
+    case AST_NODE_TYPES.AssignmentPattern:
+      bindingNames(pattern.left, out);
+      break;
+    case AST_NODE_TYPES.RestElement:
+      bindingNames(pattern.argument, out);
+      break;
+    default:
+      break;
+  }
+}
+
+/** The name of a function declaration, or of the variable an arrow or function expression is bound to. */
+function functionName(node: TSESTree.Node): string | null {
+  if (node.type === AST_NODE_TYPES.FunctionDeclaration) {
+    return node.id?.name ?? null;
+  }
+  const parent = node.parent;
+  return parent.type === AST_NODE_TYPES.VariableDeclarator && parent.id.type === AST_NODE_TYPES.Identifier
+    ? parent.id.name
+    : null;
+}
+
 /** Local names bound to error flags, data or status by a destructure, and the hook results. */
 function collectNames(program: TSESTree.Program, keys: VisitorKeys, errorFlags: readonly string[]): Names {
   const errors = new Set(errorFlags);
@@ -459,14 +526,27 @@ function collectNames(program: TSESTree.Program, keys: VisitorKeys, errorFlags: 
   const statuses = new Set<string>();
   const queryResults = new Set<string>();
   forEachDescendant(program, keys, (node) => {
+    if (
+      node.type === AST_NODE_TYPES.FunctionDeclaration ||
+      node.type === AST_NODE_TYPES.FunctionExpression ||
+      node.type === AST_NODE_TYPES.ArrowFunctionExpression
+    ) {
+      // A hook or component receives its query result as an argument or a prop.
+      if (/^(?:use[A-Z]|[A-Z])/.test(functionName(node) ?? '')) {
+        for (const param of node.params) {
+          bindingNames(param, queryResults);
+        }
+      }
+      return;
+    }
     if (node.type === AST_NODE_TYPES.VariableDeclarator) {
       const init = node.init === null ? null : unwrapTypeWrappers(node.init);
       if (
-        node.id.type === AST_NODE_TYPES.Identifier &&
+        (node.id.type === AST_NODE_TYPES.Identifier || node.id.type === AST_NODE_TYPES.ArrayPattern) &&
         init?.type === AST_NODE_TYPES.CallExpression &&
         /^use[A-Z]/.test(lastName(init.callee) ?? '')
       ) {
-        queryResults.add(node.id.name);
+        bindingNames(node.id, queryResults);
       }
       return;
     }
@@ -538,10 +618,11 @@ export const emptyStateRequiresErrorGateRule = createRule<RuleOptions, MessageId
     const reported = new WeakSet<TSESTree.Node>();
 
     function check(expression: TSESTree.Node, at: TSESTree.Node, owner: TSESTree.Node): void {
+      const judged = withLoadingObjects(names, expression, keys);
       if (
         readsLoadingFlag(expression, keys) &&
-        !initializerIsGated(expression, names) &&
-        !guardedByEarlyExit(owner, { ...names, strictMembers: true }) &&
+        !initializerIsGated(expression, judged, keys) &&
+        !guardedByEarlyExit(owner, { ...judged, strictMembers: true }) &&
         !reported.has(at)
       ) {
         reported.add(at);
@@ -572,10 +653,11 @@ export const emptyStateRequiresErrorGateRule = createRule<RuleOptions, MessageId
           return;
         }
         const outer = outermostConditional(node);
+        const judged = withLoadingObjects(names, outer, keys);
         if (
           readsLoadingFlag(outer, keys) &&
-          !branchIsGated(node, names) &&
-          !guardedByEarlyExit(outer, { ...names, strictMembers: true }) &&
+          !branchIsGated(node, judged) &&
+          !guardedByEarlyExit(outer, { ...judged, strictMembers: true }) &&
           !reported.has(outer)
         ) {
           reported.add(outer);

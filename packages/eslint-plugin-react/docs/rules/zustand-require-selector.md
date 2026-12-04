@@ -82,7 +82,7 @@ export function Cart() {
   `mobx-react`): the package decides what the hook is. Only `./`, `../`, `@/`, `~/` and `#` imports
   are matched by name. Anything else that looks like a package is skipped: a base-URL path
   (`stores/ui`, `src/stores/ui`), a scoped alias (`@app/stores`) and a workspace package
-  (`@acme/store`). List those specifiers in `storeModules` to check them too. A typed hook
+  (`@acme/store`). List those specifiers in `storeModules` to check them too; a listed specifier also covers its subpaths (`@acme/store` covers `@acme/store/ui`). A typed hook
   re-exported from your own `../app/hooks` goes in `allowHooks`.
 - A `create` imported from another module.
 - Hooks listed in `allowHooks`.
@@ -97,7 +97,7 @@ export function Cart() {
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `storeHookPattern` | `string` | `"^use[A-Z]\\w*Store$"` | Regular expression for store hooks created in other files. An invalid expression is reported once on the file and the rule checks nothing. |
-| `storeModules` | `string[]` | `[]` | Package-looking module specifiers (base-URL paths, scoped aliases, workspace packages) whose hooks are matched by name. |
+| `storeModules` | `string[]` | `[]` | Package-looking module specifiers, and their subpaths (base-URL paths, scoped aliases, workspace packages), whose hooks are matched by name. |
 | `allowHooks` | `string[]` | `[]` | Store hooks where subscribing to the whole store is intended. |
 
 ```js

@@ -66,7 +66,7 @@ const optionSchema: JSONSchema4 = {
       items: { type: 'string' },
       uniqueItems: true,
       description:
-        'Module specifiers whose hooks are matched by `storeHookPattern` although they look like packages (a base-URL path such as `stores/ui`, a scoped alias such as `@app/stores`, a workspace package such as `@acme/store`). Relative, `@/`, `~/` and `#` imports always match.',
+        'Module specifiers, and their subpaths, whose hooks are matched by `storeHookPattern` although they look like packages (a base-URL path such as `stores/ui`, a scoped alias such as `@app/stores`, a workspace package such as `@acme/store`). Relative, `@/`, `~/` and `#` imports always match.',
     },
     allowHooks: {
       type: 'array',
@@ -198,7 +198,10 @@ export const zustandRequireSelectorRule = createRule<RuleOptions, MessageIds>({
       };
     }
     const allowed = new Set(options.allowHooks ?? []);
-    const storeModules = new Set(options.storeModules ?? []);
+    const storeModules = options.storeModules ?? [];
+    /** A listed specifier, or a subpath of one (`@acme/store` covers `@acme/store/ui`). */
+    const listedModule = (module: string): boolean =>
+      storeModules.some((listed) => module === listed || module.startsWith(`${listed}/`));
     let imports: ZustandImports = { factories: new Set(), vanillaHooks: new Set(), namespaces: new Map() };
 
     /** What a hook name resolves to at the call: a zustand store, the vanilla hook, or something else. */
@@ -214,7 +217,7 @@ export const zustandRequireSelectorRule = createRule<RuleOptions, MessageIds>({
         if (imports.vanillaHooks.has(callee.name)) {
           return 'vanilla';
         }
-        if (BARE_SPECIFIER.test(module) && !storeModules.has(module)) {
+        if (BARE_SPECIFIER.test(module) && !listedModule(module)) {
           return 'other';
         }
         return pattern.test(callee.name) ? 'store' : 'other';

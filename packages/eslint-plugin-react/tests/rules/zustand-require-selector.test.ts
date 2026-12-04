@@ -81,7 +81,12 @@ function run(useCounter) { return useCounter(); }`,
     { code: `import { useUIStore } from '@app/stores';\nconst s = useUIStore();`, filename: FILE },
     { code: `import { useUIStore } from '@acme/store';\nconst s = useUIStore();`, filename: FILE },
     // storeModules turns the name match back on for those specifiers.
-    // (see the invalid cases)
+    // A listed specifier does not match a different package that starts with the same text.
+    {
+      code: `import { useUIStore } from '@acme/store-extra';\nconst s = useUIStore();`,
+      filename: FILE,
+      options: [{ storeModules: ['@acme/store'] }],
+    },
     // The allowlist.
     {
       code: 'const state = useTinyStore();',
@@ -96,6 +101,12 @@ function run(useCounter) { return useCounter(); }`,
     },
   ],
   invalid: [
+    {
+      code: `import { useUIStore } from '@acme/store/ui';\nconst s = useUIStore();`,
+      filename: FILE,
+      options: [{ storeModules: ['@acme/store'] }],
+      errors: [{ messageId: 'missingSelector' }],
+    },
     {
       code: `import { useUIStore } from 'stores/ui';\nconst s = useUIStore();`,
       filename: FILE,
