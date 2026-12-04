@@ -33,11 +33,11 @@ export function first(items: string[]): string {
 
 ## What it flags
 
-The markers `TODO`, `FIXME`, `HACK` and `XXX` anywhere in a comment, as whole words, one report per
-line, on the marker. `TODO` and `FIXME` match in any case (`todo:`, `@todo`); `HACK` and `XXX` only
-in capitals, because "hack" is also plain English. A JSDoc tag, a prefix such as `note:` and a
-trailing comment all count. A comment that talks about the markers is reported too and should be
-reworded.
+The markers `TODO`, `FIXME`, `HACK` and `XXX` anywhere in a comment, as whole words in capitals,
+and the JSDoc `@todo` tag, reported on the marker (every marker on a line is reported). Lowercase
+`todo`, `fixme` and `hack` are plain English ("a todo item", "todo-list app") and match only with
+`ignoreCase`. A prefix such as `note:` and a trailing comment all count. A comment that talks about
+the markers is reported too and should be reworded.
 
 ```ts bad reports=3
 // FIXME: retry on 503
@@ -50,8 +50,8 @@ export function read(): void {}
 
 ### `owner-and-expiry` mode
 
-Each marker must be followed by `(@owner, YYYY-MM-DD)` with a real calendar date. A marker without
-it, or with an impossible date such as `2026-02-30`, is reported as malformed. A well-formed one is
+Each marker, every one on a line, must be followed by `(@owner, YYYY-MM-DD)` with a real calendar
+date, so `// TODO(@a, 2027-01-01) FIXME later` reports the second marker. A marker without it, or with an impossible date such as `2026-02-30`, is reported as malformed. A well-formed one is
 reported as expired once the date has passed; the expiry day itself is still valid.
 
 ```ts bad options={"mode":"owner-and-expiry","now":"2026-12-04"} reports=3
@@ -69,7 +69,8 @@ reported as expired once the date has passed; the expiry day itself is still val
 
 - The markers inside strings, template literals or identifiers: only comment text is read, and a
   marker must be a whole word (`todoList`, `fixme_value`, `XXXL` and `my_TODO` are not markers).
-- Lowercase `hack` and `xxx` in prose (`// a hack-free path`, `// size xxl`).
+- Lowercase or capitalised prose (`// Todo item renders`, `// todo-list app`, `// a hack-free path`,
+  `// size xxl`), unless `ignoreCase` is on.
 - In `owner-and-expiry` mode, a marker with a valid owner and a date that has not passed.
 
 ```ts good
@@ -82,7 +83,8 @@ const label = 'TODO: not a comment';
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `mode` | `'ban' \| 'owner-and-expiry'` | `'ban'` | `ban` reports every marker. `owner-and-expiry` requires `MARKER(@owner, YYYY-MM-DD)` and reports it once the date has passed. |
-| `now` | `string` | today, UTC | The date `owner-and-expiry` compares against, as `YYYY-MM-DD` or a full ISO timestamp (only the date is read). Tests set it so they never read the real clock; leave it unset in a project config. |
+| `now` | `string` | today, UTC | The date `owner-and-expiry` compares against, as `YYYY-MM-DD` or a full ISO timestamp (only the date is read). It must be a real calendar date, otherwise the rule throws when it is created. Only `owner-and-expiry` reads it or the clock; `ban` never does. Tests set it so they never read the real clock; leave it unset in a project config. |
+| `ignoreCase` | `boolean` | `false` | Match the markers in any case (`todo`, `Fixme`, `hack`). Off by default so prose such as "a todo item" is not reported. |
 
 ```js
 'noctcore-code-quality/no-todo-comment': ['error', { mode: 'owner-and-expiry' }]

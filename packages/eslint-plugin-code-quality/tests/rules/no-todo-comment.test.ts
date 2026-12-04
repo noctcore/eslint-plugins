@@ -1,4 +1,6 @@
 import { ruleTester } from '@noctcore/eslint-test-utils';
+import { Linter } from 'eslint';
+import { describe, expect, it } from 'vitest';
 
 import { noTodoCommentRule } from '../../src/rules/no-todo-comment';
 
@@ -13,6 +15,11 @@ ruleTester.run('no-todo-comment', noTodoCommentRule, {
     { code: '// a hack-free path, see autodoc and todos_total' },
     { code: "const s = 'TODO: not a comment';" },
     { code: '// the word hack in prose is fine' },
+    // Lowercase and capitalised prose is not a marker without ignoreCase.
+    { code: '// Todo item renders in the list' },
+    { code: '// todo-list app, a hack-free path' },
+    { code: '// todo later' },
+    { code: '// fixme: later' },
     { code: '// size XXXL and xxl' },
     { code: '// my_TODO_value' },
     // owner-and-expiry
@@ -33,17 +40,23 @@ ruleTester.run('no-todo-comment', noTodoCommentRule, {
       code: '// TODO: later',
       errors: [{ messageId: 'banned', data: { marker: 'TODO' } }],
     },
-    { code: '// todo later', errors: [{ messageId: 'banned', data: { marker: 'TODO' } }] },
+    { code: '// todo later', options: [{ ignoreCase: true }], errors: [{ messageId: 'banned', data: { marker: 'TODO' } }] },
+    { code: '// Hack it, xxx', options: [{ ignoreCase: true }], errors: [{ messageId: 'banned', data: { marker: 'HACK' } }, { messageId: 'banned', data: { marker: 'XXX' } }] },
+    { code: '// Todo item', options: [{ ignoreCase: true }], errors: [{ messageId: 'banned' }] },
     { code: '// FIXME later', errors: [{ messageId: 'banned', data: { marker: 'FIXME' } }] },
-    { code: '// fixme: later', errors: [{ messageId: 'banned', data: { marker: 'FIXME' } }] },
+    { code: '// fixme: later', options: [{ ignoreCase: true }], errors: [{ messageId: 'banned', data: { marker: 'FIXME' } }] },
     { code: '// HACK around the parser', errors: [{ messageId: 'banned', data: { marker: 'HACK' } }] },
     { code: '// XXX revisit', errors: [{ messageId: 'banned', data: { marker: 'XXX' } }] },
     { code: 'const a = 1; // TODO(@alice): tidy', errors: [{ messageId: 'banned' }] },
-    { code: '/**\n * Parse it.\n * @todo handle empty\n */\nfunction f() {}', errors: [{ messageId: 'banned', line: 3, column: 5 }] },
+    { code: '/**\n * Parse it.\n * @todo handle empty\n */\nfunction f() {}', errors: [{ messageId: 'banned', line: 3, column: 4 }] },
     { code: '/*\n TODO one\n FIXME two\n*/', errors: [{ messageId: 'banned', line: 2 }, { messageId: 'banned', line: 3 }] },
-    // Explicit ban mode, and the default clock is not needed.
+    // Explicit ban mode never needs a clock, even with an unusable now.
+    { code: '// TODO later', options: [{ mode: 'ban', now: '2026-99-99' }], errors: [{ messageId: 'banned' }] },
     { code: '// TODO(@alice, 2099-01-01)', options: [{ mode: 'ban' }], errors: [{ messageId: 'banned' }] },
     // owner-and-expiry
+    // Every marker on a line is checked.
+    { code: '// TODO(@a, 2027-01-01) FIXME later', options: [expiry], errors: [{ messageId: 'missingOwnerAndExpiry', data: { marker: 'FIXME' } }] },
+    { code: '// TODO(@a, 2020-01-01) FIXME(@b, 2027-01-01)', options: [expiry], errors: [{ messageId: 'expired', data: { marker: 'TODO', owner: '@a', date: '2020-01-01' } }] },
     {
       code: '// TODO: later',
       options: [expiry],
@@ -69,4 +82,30 @@ ruleTester.run('no-todo-comment', noTodoCommentRule, {
       errors: [{ messageId: 'expired' }],
     },
   ],
+});
+
+describe('no-todo-comment clock option', () => {
+  const lint = (options: object): string[] => {
+    const linter = new Linter({ configType: 'flat' });
+    return linter
+      .verify('// TODO(@a, 2026-12-04): live\n', [
+        {
+          plugins: { 'noctcore-code-quality': { rules: { 'no-todo-comment': noTodoCommentRule } } },
+          rules: { 'noctcore-code-quality/no-todo-comment': ['error', options] },
+        },
+      ])
+      .map((message) => message.messageId ?? message.message);
+  };
+
+  it('uses a valid now', () => {
+    expect(lint({ mode: 'owner-and-expiry', now: '2026-12-04' })).toEqual([]);
+    expect(lint({ mode: 'owner-and-expiry', now: '2026-12-05' })).toEqual(['expired']);
+  });
+
+  it.each(['2026-99-99', '2026-02-30', '2026-12-04junk', '2026-12-4'])(
+    'refuses the unusable now %s instead of guessing a date',
+    (now) => {
+      expect(() => lint({ mode: 'owner-and-expiry', now })).toThrow();
+    },
+  );
 });
