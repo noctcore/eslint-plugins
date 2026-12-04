@@ -93,6 +93,17 @@ ruleTester.run('no-restricted-imports-layered', noRestrictedImportsLayeredRule, 
     },
     // No options: nothing to check.
     { code: `import { query } from '@anthropic-ai/claude-agent-sdk';`, filename: SURFACE },
+    // Intra-package relative imports resolve inside the allowed layer and stay allowed.
+    {
+      code: `import { a } from './local.ts';\nimport { b } from '../src/index.ts';`,
+      filename: 'packages/a/src/sub/file.ts',
+      options: [
+        {
+          bans: { noB: [{ modules: ['packages/b/**', '**/packages/b/**'] }] },
+          layers: [{ files: ['packages/a/**'], bans: ['noB'] }],
+        },
+      ],
+    },
   ],
   invalid: [
     // The SDK ban reaches every surface, subpaths included.
@@ -206,6 +217,46 @@ ruleTester.run('no-restricted-imports-layered', noRestrictedImportsLayeredRule, 
         },
       ],
       errors: [{ messageId: 'banned', data: { source: '@anthropic-ai/claude-agent-sdk', set: 'sdk', message: '' } }],
+    },
+    // Relative specifiers with redundant `./` or intermediate segments match relative-prefix bans.
+    {
+      code: [
+        `import { a } from './../../core/src/index.ts';`,
+        `export { b } from '../src/../../core/src/index.ts';`,
+        `const c = await import('./../sub/../../core/src/index.ts');`,
+      ].join('\n'),
+      filename: 'packages/templates/src/a.ts',
+      options: [
+        {
+          bans: { noGrandparent: [{ modules: ['../..'] }] },
+          layers: [{ files: ['packages/**'], bans: ['noGrandparent'] }],
+        },
+      ],
+      errors: [
+        { messageId: 'banned', line: 1 },
+        { messageId: 'banned', line: 2 },
+        { messageId: 'banned', line: 3 },
+      ],
+    },
+    // Relative imports resolved against context.filename match repo-path globs.
+    {
+      code: [
+        `import { a } from '../../b/src/index.ts';`,
+        `export { b } from './../../b/src/index.ts';`,
+        `const c = await import('../sub/../../b/src/index.ts');`,
+      ].join('\n'),
+      filename: 'packages/a/src/file.ts',
+      options: [
+        {
+          bans: { noB: [{ modules: ['packages/b/**'] }] },
+          layers: [{ files: ['packages/a/**'], bans: ['noB'] }],
+        },
+      ],
+      errors: [
+        { messageId: 'banned', line: 1 },
+        { messageId: 'banned', line: 2 },
+        { messageId: 'banned', line: 3 },
+      ],
     },
   ],
 });

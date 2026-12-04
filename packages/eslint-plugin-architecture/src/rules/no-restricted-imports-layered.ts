@@ -1,4 +1,6 @@
 
+import path from 'node:path';
+
 import { fileMatchesAnyGlob, globToRegExp, toPosixPath } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
@@ -149,6 +151,38 @@ function specifierAndParents(specifier: string): string[] {
   return out;
 }
 
+function isRelativeSpecifier(specifier: string): boolean {
+  return (
+    specifier === '.' ||
+    specifier === '..' ||
+    specifier.startsWith('./') ||
+    specifier.startsWith('../')
+  );
+}
+
+/** Candidate strings for ban matching: raw specifier, plus normalized & resolved paths for relative imports. */
+function candidatePaths(source: string, filename: string, cwd: string): string[] {
+  const candidates = new Set<string>(specifierAndParents(source));
+  const posixSource = toPosixPath(source);
+  if (!isRelativeSpecifier(posixSource)) {
+    return [...candidates];
+  }
+  for (const entry of specifierAndParents(path.posix.normalize(posixSource))) {
+    candidates.add(entry);
+  }
+  const cwdPosix = toPosixPath(cwd);
+  const filePosix = toPosixPath(filename);
+  const relFile =
+    path.posix.isAbsolute(filePosix) && path.posix.isAbsolute(cwdPosix)
+      ? path.posix.relative(cwdPosix, filePosix)
+      : filePosix;
+  const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(relFile), posixSource));
+  for (const entry of specifierAndParents(resolved)) {
+    candidates.add(entry);
+  }
+  return [...candidates];
+}
+
 /** The static string of an `import()` source, or null for a computed one. */
 function literalSource(node: TSESTree.Expression): string | null {
   if (node.type === AST_NODE_TYPES.Literal && typeof node.value === 'string') {
@@ -214,7 +248,7 @@ export const noRestrictedImportsLayeredRule = createRule<RuleOptions, MessageIds
     }
 
     function bansFor(source: string): ActiveBan[] {
-      const candidates = specifierAndParents(source);
+      const candidates = candidatePaths(source, context.filename, context.cwd);
       return active.filter(({ patterns }) =>
         candidates.some((candidate) => patterns.some((pattern) => pattern.test(candidate))),
       );
