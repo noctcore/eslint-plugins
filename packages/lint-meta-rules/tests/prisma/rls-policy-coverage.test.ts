@@ -279,5 +279,69 @@ CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" AS RESTRICTIVE FOR ALL
       expect.stringMatching(/`Invoice` is not covered.*a policy for reads that matches the tenant predicate/u),
     ]);
   });
-});
 
+  describe('acknowledgedMigrations', () => {
+    const IDEMPOTENT = `DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Invoice_tenant_isolation') THEN
+    CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" USING ("tenantId" = "app_current_tenant_id"());
+  END IF;
+END $$;`;
+    const ACK = 'Applied in production, its checksum is recorded, so the DO block cannot be rewritten.';
+    const path = (name: string): string => `${MIGRATIONS}/${name}/migration.sql`;
+
+    test('an applied DO body is a permanent error until its migration is acknowledged', () => {
+      expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': IDEMPOTENT })).toEqual([
+        expect.stringMatching(/^Cannot fold the row-level security statements of prisma\/migrations\/2\/migration\.sql: .*acknowledgedMigrations/u),
+      ]);
+      expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': IDEMPOTENT }, { acknowledgedMigrations: { [path('2')]: ACK } })).toEqual([]);
+    });
+
+    test('an acknowledged DO body is still not applied: coverage comes from plain statements or the maps', () => {
+      const ack = { acknowledgedMigrations: { [path('1')]: ACK } };
+      expect(run([model('Invoice')], { '1': IDEMPOTENT }, ack)).toEqual([expect.stringMatching(/`Invoice` is not covered/u)]);
+      expect(run([model('Invoice')], { '1': IDEMPOTENT }, { ...ack, exempt: { Invoice: REASON } })).toEqual([]);
+    });
+
+    test('a stale or reasonless acknowledgement is reported, and a file that does not lex is never silenced', () => {
+      expect(run([model('Invoice')], { '1': POLICY('Invoice') }, { acknowledgedMigrations: { [path('1')]: ACK } })).toEqual([
+        expect.stringMatching(/`acknowledgedMigrations` lists `prisma\/migrations\/1\/migration\.sql`, but .* Remove the entry/u),
+      ]);
+      expect(
+        run([model('Invoice')], { '1': POLICY('Invoice'), '2': IDEMPOTENT }, { acknowledgedMigrations: { [path('2')]: 'ok' } }),
+      ).toEqual([expect.stringMatching(/`acknowledgedMigrations` gives `prisma\/migrations\/2\/migration\.sql` no real reason/u)]);
+      const open = run([model('Invoice')], { '1': POLICY('Invoice'), '2': `SELECT 'never closed;` }, { acknowledgedMigrations: { [path('2')]: ACK } });
+      expect(open).toEqual([
+        expect.stringMatching(/string literal opened on line 1 never closes/u),
+        expect.stringMatching(/`acknowledgedMigrations` lists .*2\/migration\.sql/u),
+      ]);
+    });
+  });
+
+  test('a DROP TABLE or rename inside a DO body is reported only for a tracked table', () => {
+    const legacy = `DO $$ BEGIN IF to_regclass('legacy') IS NOT NULL THEN DROP TABLE legacy; END IF; END $$;`;
+    expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': legacy }, { exempt: {} })).toEqual([]);
+    const tracked = `DO $$ BEGIN IF true THEN DROP TABLE "Invoice"; END IF; END $$;`;
+    expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': tracked })).toEqual([
+      expect.stringMatching(/drops `Invoice` inside a DO body/u),
+    ]);
+    const renamedIn = `DO $$ BEGIN ALTER TABLE legacy RENAME TO "Invoice"; END $$;`;
+    expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': renamedIn })).toEqual([
+      expect.stringMatching(/renames `legacy`, `Invoice` inside a DO body/u),
+    ]);
+    const exemptToo = `DO $$ BEGIN DROP TABLE "Country"; END $$;`;
+    expect(
+      run([model('Invoice'), model('Country')], { '1': POLICY('Invoice'), '2': exemptToo }, { exempt: { Country: REASON } }),
+    ).toEqual([expect.stringMatching(/drops `Country`/u)]);
+  });
+
+  test('says when the only tenant read policy is restrictive', () => {
+    const restrictiveOnly = `ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Invoice" FORCE ROW LEVEL SECURITY;
+CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" AS RESTRICTIVE FOR ALL
+    USING ("tenantId" = "app_current_tenant_id"());`;
+    expect(run([model('Invoice')], { '1': restrictiveOnly })).toEqual([
+      expect.stringMatching(/matches the tenant predicate \(an AS RESTRICTIVE policy does not count\)\. /u),
+    ]);
+    expect(run([model('Invoice')], {})[0] ?? '').not.toMatch(/AS RESTRICTIVE/u);
+  });
+});

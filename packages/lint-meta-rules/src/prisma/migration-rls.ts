@@ -12,7 +12,8 @@ import { lexSql, lineAt, overlapsDoBody, splitStatements, type LexedSql } from '
  * string) is seen, as the body runs with the migration, but whether it runs
  * depends on the block's control flow, so it is never applied: every such
  * statement that touches row-level security, and every DROP TABLE or table
- * rename, is reported as unreadable. One inside a function body, or built as a
+ * rename (with the tables it names, when they can be read, so a caller can
+ * keep only the ones it tracks), is reported as unreadable. One inside a function body, or built as a
  * string and run with EXECUTE, is not seen at all.
  *
  * A policy binds rows to the tenant when each expression it has (`USING`,
@@ -85,6 +86,13 @@ const DROP_TABLE = new RegExp(`^\\s*DROP${SEP}TABLE${SEP}(?:IF\\s+EXISTS${SEP})?
 /** The same, anywhere in a statement: inside a DO body one may follow `BEGIN` or `THEN`. */
 const DROP_TABLE_ANYWHERE = new RegExp(`${START}DROP\\s+TABLE${END}`, 'iu');
 const ALTER_TABLE_ANYWHERE = new RegExp(`${START}ALTER\\s+TABLE${END}`, 'iu');
+/** The names a DROP TABLE anywhere in a statement drops, for reading one inside a DO body. */
+const DROP_TABLE_NAMES = new RegExp(
+  `${START}DROP${SEP}TABLE${SEP}(?:IF\\s+EXISTS${SEP})?(${NAME}(?:\\s*,\\s*${NAME})*)`,
+  'diu',
+);
+/** The table an ALTER TABLE anywhere in a statement names, for reading a rename inside a DO body. */
+const ALTER_TABLE_NAME = new RegExp(`${START}ALTER${SEP}TABLE${SEP}(?:IF\\s+EXISTS${SEP})?(?:ONLY${SEP})?(${NAME})`, 'diu');
 /** Any statement that touches row-level security at all, for the ones the patterns above cannot read. */
 const ANY_RLS = new RegExp(`${START}(?:ROW\\s+LEVEL\\s+SECURITY|(?:CREATE|DROP|ALTER)\\s+POLICY)${END}`, 'iu');
 
@@ -314,11 +322,26 @@ export interface RlsMigration {
   readonly sql: string;
 }
 
+/** One thing of a migration the fold could not apply. */
+export interface UnreadableRls {
+  readonly migration: string;
+  readonly why: string;
+  /**
+   * `unterminated`: the file does not lex, so nothing in it was applied.
+   * `statement`: a statement touching row-level security whose table is not read
+   * (one inside a DO body, or in a form the patterns do not know).
+   * `do-table`: a DROP TABLE or table rename inside a DO body.
+   */
+  readonly kind: 'unterminated' | 'statement' | 'do-table';
+  /** For `do-table`: the tables it names, when they could be read. */
+  readonly tables?: readonly string[];
+}
+
 export interface FoldedRls {
   /** Keyed by table name. A table no statement names is absent. */
   readonly tables: ReadonlyMap<string, TableRls>;
-  /** What could not be folded: an unterminated file, or a statement whose table could not be read. */
-  readonly unreadable: readonly { readonly migration: string; readonly why: string }[];
+  /** What could not be folded, in migration order. */
+  readonly unreadable: readonly UnreadableRls[];
 }
 
 interface MutableTable {
@@ -387,7 +410,7 @@ function applyRls(state: MutableTable, statement: RlsStatement): void {
  */
 export function foldRls(migrations: readonly RlsMigration[], tenantPredicate: RegExp): FoldedRls {
   const tables = new Map<string, MutableTable>();
-  const unreadable: { migration: string; why: string }[] = [];
+  const unreadable: UnreadableRls[] = [];
   const tableOf = (name: string): MutableTable => {
     let table = tables.get(name);
     if (table === undefined) {
@@ -403,6 +426,7 @@ export function foldRls(migrations: readonly RlsMigration[], tenantPredicate: Re
     if (lexed.unterminated !== null) {
       unreadable.push({
         migration: name,
+        kind: 'unterminated',
         why: `a ${lexed.unterminated.what} opened on line ${String(lexed.unterminated.line)} never closes`,
       });
       continue;
@@ -412,6 +436,7 @@ export function foldRls(migrations: readonly RlsMigration[], tenantPredicate: Re
       if (statement.table === null) {
         unreadable.push({
           migration: name,
+          kind: 'statement',
           why: `line ${String(statement.line)} \`${statement.statement}\` touches row-level security in a form that cannot be read`,
         });
       }
@@ -419,10 +444,26 @@ export function foldRls(migrations: readonly RlsMigration[], tenantPredicate: Re
     // In file order: what a statement does to the table itself, then to its policies.
     for (const [index, { code, display, start }] of splitStatements(lexed).entries()) {
       if (overlapsDoBody(lexed, start, start + code.length)) {
-        if (DROP_TABLE_ANYWHERE.test(code) || (ALTER_TABLE_ANYWHERE.test(code) && RENAME_TO.test(code))) {
+        const drops = DROP_TABLE_ANYWHERE.test(code);
+        const renames = !drops && ALTER_TABLE_ANYWHERE.test(code) && RENAME_TO.test(code);
+        if (drops || renames) {
+          const read = (span: [number, number] | undefined): string[] | undefined =>
+            span === undefined
+              ? undefined
+              : topLevelParts(display.slice(span[0], span[1])).map((part) => bareName(part.trim()));
+          const named = drops
+            ? read(DROP_TABLE_NAMES.exec(code)?.indices?.[1])
+            : (() => {
+                const from = read(ALTER_TABLE_NAME.exec(code)?.indices?.[1]);
+                const to = read(RENAME_TO.exec(code)?.indices?.[1]);
+                return from === undefined || to === undefined ? undefined : [...from, ...to];
+              })();
+          const line = lineAt(lexed.code, start + code.length - code.trimStart().length);
           unreadable.push({
             migration: name,
-            why: `line ${String(lineAt(lexed.code, start + code.length - code.trimStart().length))} drops or renames a table inside a DO body, where whether it runs depends on the block`,
+            kind: 'do-table',
+            ...(named === undefined ? {} : { tables: named }),
+            why: `line ${String(line)} ${drops ? 'drops' : 'renames'} ${named === undefined ? 'a table' : named.map((table) => `\`${table}\``).join(', ')} inside a DO body, where whether it runs depends on the block`,
           });
         }
         continue;

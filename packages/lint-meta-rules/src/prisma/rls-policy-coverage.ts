@@ -71,6 +71,17 @@ export interface RlsPolicyCoverageOptions {
    * for any other command would show or hand over every tenant's rows.
    */
   readonly openPolicies?: Readonly<Record<string, string>>;
+  /**
+   * Migration path (as the glob returns it) -> why its unreadable statements are
+   * accepted: a DO body already applied that cannot be edited (its checksum is
+   * recorded), such as an idempotent `IF NOT EXISTS ... CREATE POLICY`. It
+   * silences the unreadable findings of that file only; the statements in it are
+   * still not applied, so the tables it touches must be covered by plain
+   * statements in another migration, or listed in `exempt` or `pending`. A file
+   * that does not lex at all is never silenced, and an entry for a file with
+   * nothing unreadable left is reported as stale.
+   */
+  readonly acknowledgedMigrations?: Readonly<Record<string, string>>;
   /** Shorter than this and a reason is a label, not a reason. Default `20`. */
   readonly minReasonLength?: number;
   /** Path reported for map problems. Default: `schemaPath`. */
@@ -118,7 +129,8 @@ function compile(source: string): RegExp | null {
  * predicate in code, outside string literals, on every top-level OR branch. An
  * AS RESTRICTIVE policy is never open and never the covering read policy.
  * Statements inside a DO body are never applied: each one touching row-level
- * security is reported as unreadable.
+ * security, or dropping or renaming a tracked table, is reported as unreadable,
+ * unless its migration is in `acknowledgedMigrations`.
  * What it cannot see: whether that expression is RIGHT (what the predicate is
  * compared with, a nested OR). Fails closed on an unreadable schema, a migration
  * file it cannot read, and SQL it cannot lex or fold (a DO body, dollar-quoted
@@ -134,6 +146,7 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
   const exempt = options.exempt ?? {};
   const pending = options.pending ?? {};
   const openPolicies = options.openPolicies ?? {};
+  const acknowledged = options.acknowledgedMigrations ?? {};
   const minReason = options.minReasonLength ?? DEFAULT_MIN_REASON_LENGTH;
   const registryFile = options.registryFile ?? schemaPath;
 
@@ -181,12 +194,6 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
         migrations.push({ name: file, sql });
       }
       const folded: FoldedRls = foldRls(migrations, predicate);
-      for (const { migration, why } of folded.unreadable) {
-        report(
-          migration,
-          `Cannot fold the row-level security statements of ${migration}: ${why}. The coverage check fails closed on SQL it cannot read.`,
-        );
-      }
 
       const byName = new Map(models.map((model) => [model.name, model]));
       let held: SchemaModel[];
@@ -206,6 +213,30 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
         }
       }
 
+      // A DROP TABLE or rename inside a DO body matters only for a table the
+      // rule tracks (held, or tenant-bearing); one it cannot name always does.
+      const tracked = new Set([...held, ...tenantBearingModels(models, tenantFields)].map((model) => model.table));
+      const stillUnreadable = new Set<string>();
+      for (const entry of folded.unreadable) {
+        if (entry.kind === 'do-table' && entry.tables !== undefined && !entry.tables.some((table) => tracked.has(table))) {
+          continue;
+        }
+        if (entry.kind !== 'unterminated') stillUnreadable.add(entry.migration);
+        if (entry.kind !== 'unterminated' && Object.hasOwn(acknowledged, entry.migration)) continue;
+        report(
+          entry.migration,
+          `Cannot fold the row-level security statements of ${entry.migration}: ${entry.why}. The coverage check fails closed on SQL it cannot read. If the migration is applied and cannot change, list it in \`acknowledgedMigrations\` with the reason, and cover its tables with plain statements in another migration (or \`exempt\` / \`pending\`).`,
+        );
+      }
+      for (const migration of Object.keys(acknowledged)) {
+        if (!stillUnreadable.has(migration)) {
+          report(
+            registryFile,
+            `\`acknowledgedMigrations\` lists \`${migration}\`, but no migration of that path has an unreadable statement left. Remove the entry.`,
+          );
+        }
+      }
+
       const missingFor = (model: SchemaModel, state: TableRls | undefined): string[] => {
         const missing: string[] = [];
         if (state?.enabled !== true) missing.push('ENABLE ROW LEVEL SECURITY');
@@ -220,10 +251,18 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
             (wanted === undefined || name === wanted),
         );
         if (!readPolicy) {
+          const onlyRestrictive = [...(state?.policies ?? new Map())].some(
+            ([name, policy]) =>
+              policy.restrictive &&
+              policy.readsTenant &&
+              (policy.command === 'ALL' || policy.command === 'SELECT') &&
+              (wanted === undefined || name === wanted),
+          );
           missing.push(
-            wanted === undefined
+            (wanted === undefined
               ? 'a policy for reads that matches the tenant predicate'
-              : `a policy for reads named \`${wanted}\` that matches the tenant predicate`,
+              : `a policy for reads named \`${wanted}\` that matches the tenant predicate`) +
+              (onlyRestrictive ? ' (an AS RESTRICTIVE policy does not count)' : ''),
           );
         }
         return missing;
@@ -283,9 +322,10 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
         ...Object.entries(exempt).map(([model, reason]) => ['exempt', model, reason] as const),
         ...Object.entries(pending).map(([model, entry]) => ['pending', model, entry.reason] as const),
         ...Object.entries(openPolicies).map(([policy, reason]) => ['openPolicies', policy, reason] as const),
+        ...Object.entries(acknowledged).map(([migration, reason]) => ['acknowledgedMigrations', migration, reason] as const),
       ];
       for (const [map, key, reason] of entries) {
-        if (map !== 'openPolicies' && !byName.has(key)) {
+        if (map !== 'openPolicies' && map !== 'acknowledgedMigrations' && !byName.has(key)) {
           report(registryFile, `\`${map}\` lists \`${key}\`, but no model of that name is in "${schemaPath}". Remove the entry.`);
         }
         const length = (reason ?? '').trim().length;

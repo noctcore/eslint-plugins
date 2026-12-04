@@ -71,10 +71,21 @@ not compile is a violation, never a pass.
 
 Statements inside a `DO` body (written `$$...$$`, `'...'` or `E'...'`) are read, but never applied:
 whether one runs depends on the block's `IF`s and loops. Every statement there that touches
-row-level security, and every `DROP TABLE` or table rename there, is reported as unreadable. Write
-row-level security as plain statements, or exempt the table with the reason. An `E'...'` body is
+row-level security is reported as unreadable, and so is a `DROP TABLE` or table rename there that
+names a tracked table (a held or tenant-bearing model's table) or a table the rule cannot name; one
+that only drops a table no model maps to (`DROP TABLE legacy`) passes. An `E'...'` body is
 unescaped as Postgres does it, so an escaped line break (`\n`, `\012`, `\x0a`, `\r`) ends a `--`
 comment there.
+
+The finding is per migration file, and `exempt` does not silence it. To clear it:
+
+- **The migration is not applied yet:** write the statements as plain SQL instead of a `DO` block.
+- **The migration is applied** (its checksum is recorded, so it cannot be edited): list its path in
+  `acknowledgedMigrations` with the reason, such as an idempotent
+  `IF NOT EXISTS (SELECT ... FROM pg_policies ...) THEN CREATE POLICY ...` block. The statements in
+  it are still not applied, so the tables it touches still need coverage from plain statements in
+  another migration, or an `exempt` or `pending` entry. A file that does not lex at all is never
+  silenced, and an entry whose file has nothing unreadable left is reported as stale.
 
 ### What "binds to the tenant" proves
 
@@ -118,7 +129,8 @@ createRlsPolicyCoverageRule(options?: RlsPolicyCoverageOptions): IMetaRule
 | `pending` | `Record<string, { issue: string; reason: string }>` | `{}` | Model to the issue that will add its policy, and why it has none yet. |
 | `issuePattern` | `string` | none (any non-empty text) | Regular expression every `pending` issue must match, such as `^#\d+$`. |
 | `openPolicies` | `Record<string, string>` | `{}` | INSERT policy to the reason it may skip the tenant predicate. |
-| `minReasonLength` | `number` | `20` | Shortest reason accepted in the three maps. |
+| `acknowledgedMigrations` | `Record<string, string>` | `{}` | Migration path (as the glob returns it) to the reason its unreadable `DO` body statements are accepted. Silences that file's unreadable findings only; nothing in the body is applied. |
+| `minReasonLength` | `number` | `20` | Shortest reason accepted in `exempt`, `pending`, `openPolicies` and `acknowledgedMigrations`. |
 | `registryFile` | `string` | `schemaPath` | Path reported for map problems: where a maintainer edits the maps. |
 | `ciCritical` | `boolean` | `true` | Whether a violation fails CI. |
 

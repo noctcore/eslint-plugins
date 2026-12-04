@@ -315,10 +315,12 @@ CREATE POLICY t ON "Invoice" USING ("tenantId" = current_setting('app.t'));`;
   test('a DROP TABLE or rename inside a DO body is reported, and leaves the state alone', () => {
     const folded = fold(COVERED, `DO $$ BEGIN DROP TABLE "Invoice"; ALTER TABLE "Invoice" RENAME TO "Bill"; END $$;`);
     expect(folded.tables.get('Invoice')?.enabled).toBe(true);
-    expect(folded.unreadable.map((entry) => entry.why)).toEqual([
-      expect.stringMatching(/drops or renames a table inside a DO body/u),
-      expect.stringMatching(/drops or renames a table inside a DO body/u),
+    expect(folded.unreadable.map(({ kind, tables, why }) => [kind, tables, why])).toEqual([
+      ['do-table', ['Invoice'], expect.stringMatching(/drops `Invoice` inside a DO body/u)],
+      ['do-table', ['Invoice', 'Bill'], expect.stringMatching(/renames `Invoice`, `Bill` inside a DO body/u)],
     ]);
+    const several = fold(`DO $$ BEGIN IF true THEN DROP TABLE IF EXISTS legacy, "Old" CASCADE; END IF; END $$;`);
+    expect(several.unreadable.map((entry) => entry.tables)).toEqual([['legacy', 'Old']]);
   });
 });
 
