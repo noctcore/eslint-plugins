@@ -117,40 +117,65 @@ function childStatements(node: TSESTree.Node): TSESTree.Node[] {
   }
 }
 
+/** What a file imports from the where-type modules. */
+interface IImportedNames {
+  /** Named and default imports (`import { UserWhereInput }`). */
+  readonly names: ReadonlySet<string>;
+  /** Namespace imports (`import * as P`). */
+  readonly namespaces: ReadonlySet<string>;
+}
+
 /** The local names a file imports from any of the modules. */
-function namesImportedFrom(program: TSESTree.Program, modules: ReadonlySet<string>): Set<string> {
+function namesImportedFrom(program: TSESTree.Program, modules: ReadonlySet<string>): IImportedNames {
   const names = new Set<string>();
+  const namespaces = new Set<string>();
   for (const statement of program.body) {
     if (statement.type === AST_NODE_TYPES.ImportDeclaration && modules.has(statement.source.value)) {
       for (const specifier of statement.specifiers) {
-        names.add(specifier.local.name);
+        if (specifier.type === AST_NODE_TYPES.ImportNamespaceSpecifier) {
+          namespaces.add(specifier.local.name);
+        } else {
+          names.add(specifier.local.name);
+        }
       }
     }
   }
-  return names;
+  return { names, namespaces };
 }
 
 /**
  * Build the test for a type annotation that names a Prisma where input, or a
  * list or union of them. The name must end in `WhereInput` or
  * `WhereUniqueInput` AND be Prisma's: qualified by the `Prisma` namespace
- * (`Prisma.UserWhereInput`), or imported by that name from one of
+ * (`Prisma.UserWhereInput`, or `P.Prisma.UserWhereInput` through a namespace
+ * import of one of `whereTypeModules`), or imported by that name from one of
  * `whereTypeModules`. A same-named type from elsewhere (GraphQL codegen) is
  * not one.
  */
-function whereTypeTest(importedNames: ReadonlySet<string>): (type: TSESTree.TypeNode | undefined) => boolean {
+function whereTypeTest(imported: IImportedNames): (type: TSESTree.TypeNode | undefined) => boolean {
+  /**
+   * `Prisma` itself, or `P.Prisma` where `P` is a namespace import of one of
+   * the where-type modules (`import * as P from '@prisma/client'`).
+   */
+  function isPrismaNamespace(name: TSESTree.EntityName): boolean {
+    if (name.type === AST_NODE_TYPES.Identifier) {
+      return name.name === 'Prisma';
+    }
+    return (
+      name.type === AST_NODE_TYPES.TSQualifiedName &&
+      name.right.name === 'Prisma' &&
+      name.left.type === AST_NODE_TYPES.Identifier &&
+      imported.namespaces.has(name.left.name)
+    );
+  }
   function isPrismaName(typeName: TSESTree.EntityName): boolean {
     if (typeName.type === AST_NODE_TYPES.TSQualifiedName) {
-      return (
-        typeName.left.type === AST_NODE_TYPES.Identifier &&
-        typeName.left.name === 'Prisma' &&
-        WHERE_TYPE.test(typeName.right.name)
-      );
+      return WHERE_TYPE.test(typeName.right.name) && isPrismaNamespace(typeName.left);
     }
     return (
       typeName.type === AST_NODE_TYPES.Identifier &&
       WHERE_TYPE.test(typeName.name) &&
-      importedNames.has(typeName.name)
+      imported.names.has(typeName.name)
     );
   }
   function isWhereType(type: TSESTree.TypeNode | undefined): boolean {

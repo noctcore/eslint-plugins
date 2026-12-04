@@ -52,8 +52,8 @@ The rule only reads filters it can tie to Prisma:
   `where` of a relation under its `include` or `select`;
 - an object or array whose type annotation names a Prisma where input: `const where:
   Prisma.UserWhereInput = ...`, `... satisfies Prisma.UserWhereInput`, or the return value of a
-  function declared to return one. The type must be Prisma's: qualified by the `Prisma` namespace,
-  or imported by that name from one of `whereTypeModules` (default `@prisma/client`). A
+  function declared to return one. The type must be Prisma's: qualified by the `Prisma` namespace
+  (also `P.Prisma.UserWhereInput` after `import * as P` from one of `whereTypeModules`), or imported by that name from one of `whereTypeModules` (default `@prisma/client`). A
   `UserWhereInput` from GraphQL codegen is not one.
 
 Inside those it follows nested objects and arrays (relation filters, `AND`, `OR`, `NOT`), spreads,

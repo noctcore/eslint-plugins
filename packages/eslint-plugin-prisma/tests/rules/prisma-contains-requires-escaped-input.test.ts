@@ -33,6 +33,12 @@ ruleTester.run('prisma-contains-requires-escaped-input', prismaContainsRequiresE
     { code: 'prisma.user.findMany({ where: { name: { contains: q && escapeLike(q) } } });', options: [ESC] },
     { code: 'prisma.user.findMany({ where: { name: { startsWith: escapeLike(q) || undefined } } });', options: [ESC] },
     { code: 'const term = q ? escapeLike(q) : null; prisma.user.findMany({ where: { name: { contains: term } } });', options: [ESC] },
+    // A namespace import from a module that is not a where-type module.
+    {
+      code: "import * as G from './graphql/generated'; const w: G.Prisma.UserWhereInput = { name: { contains: q } };",
+      filename: 'src/example.ts',
+      options: [ESC],
+    },
     // A same-named type that is not Prisma's: GraphQL codegen.
     {
       code: "import type { UserWhereInput } from './graphql/generated'; const where: UserWhereInput = { name: { contains: q } };",
@@ -239,6 +245,13 @@ ruleTester.run('prisma-contains-requires-escaped-input', prismaContainsRequiresE
         { messageId: 'unescapedTextMatch', line: 8 },
         { messageId: 'unescapedTextMatch', line: 9 },
       ],
+    },
+    // `Prisma` reached through a namespace import of the client module.
+    {
+      code: "import * as P from '@prisma/client'; const w: P.Prisma.UserWhereInput = { name: { contains: q } };",
+      filename: 'src/example.ts',
+      options: [ESC],
+      errors: [{ messageId: 'unescapedTextMatch' }],
     },
     // A where variable typed AND passed to a call reports once, not twice.
     {
