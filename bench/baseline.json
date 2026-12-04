@@ -7,12 +7,15 @@
       "rules": [
         "auth-cookie-flags",
         "bcrypt-rounds-min",
+        "crypto-key-from-config-must-be-decoded",
+        "no-insecure-random-in-security-context",
         "no-shell-interpolation",
         "no-timing-unsafe-compare",
         "no-unescaped-html-response",
         "no-user-controlled-fetch-url",
         "no-user-controlled-redirect",
         "presigned-post-requires-policy",
+        "require-nosniff-with-dynamic-content-type",
         "require-path-containment",
         "require-sanitized-html",
         "server-action-through-client"
