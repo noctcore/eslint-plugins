@@ -25,7 +25,8 @@ So the rule replays the migrations in order and holds every model it is told abo
 states:
 
 - **covered**: its table ends with `ENABLE ROW LEVEL SECURITY`, `FORCE ROW LEVEL SECURITY` and a
-  policy for reads (`FOR ALL` or `FOR SELECT`) whose text matches the tenant predicate;
+  policy for reads (`FOR ALL` or `FOR SELECT`) whose `USING` expression, and `WITH CHECK` if it has
+  one, binds to the tenant predicate (see below);
 - **exempt**: listed in `exempt` with the reason it needs none;
 - **pending**: listed in `pending` with the issue that will give it one.
 
@@ -52,7 +53,8 @@ CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" FOR ALL
    that rewrites the predicate away counts; a renamed table or policy carries its state.
 2. **A policy that skips the tenant predicate** on any table, unless `openPolicies` lists it.
    Postgres ORs the permissive policies of a command, so one open policy widens every tenant policy
-   on the table.
+   on the table. A policy is open when any expression it has fails to bind: `USING (true) WITH
+   CHECK (tenant check)` is open, and so is `USING (tenant check OR true)`.
 3. **An `openPolicies` entry for a command other than INSERT**, or one naming a policy no migration
    leaves.
 4. **A map entry that describes the wrong world**: a model in `exempt` or `pending` whose table the
@@ -60,10 +62,20 @@ CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" FOR ALL
    shorter than `minReasonLength`; a `pending` entry with no issue, or one that does not match
    `issuePattern`; a `models` entry that names no model.
 
-It **fails closed**: an unreadable schema, a migration with a string, quoted identifier, comment or
-dollar quote that never closes, a statement that touches row-level security in a form the rule
-cannot read (one inside a `DO` body, say), or a `tenantPredicate` that does not compile is a
+It **fails closed**: an unreadable schema, a migration file the glob finds but that cannot be read, a
+migration with a string, quoted identifier, comment or dollar quote that never closes, a statement
+that touches row-level security in a form the rule cannot read (one inside a `DO` body, whether the
+body is written `$$...$$`, `'...'` or `E'...'`), or a `tenantPredicate` that does not compile is a
 violation, never a pass.
+
+### What "binds to the tenant" proves
+
+Each expression of a policy (`USING`, `WITH CHECK`) is read on its own, with comments removed. It
+binds when the predicate matches in code (a match inside a string literal, such as
+`note <> 'current_setting('`, is text and does not count) on every branch of its top-level `OR`.
+`USING (tid = f() OR owner = f())` binds; `USING (tid = f() OR true)` does not. An `OR` nested
+inside parentheses or under `AND` is not split, so `USING (tid = f() AND (a OR b))` binds. This
+proves the predicate is called on every top-level path, not what it is compared with.
 
 ## What it does not flag
 
@@ -72,8 +84,9 @@ violation, never a pass.
   `ENABLE ROW LEVEL SECURITY` is not a statement.
 - A model outside the held set: with the default `models: 'tenant'`, a model that does not carry
   every `tenantFields` entry.
-- Whether a policy's expression is right. It reads that the predicate is there, not how it is used;
-  prove the isolation against a real database as well.
+- Whether a policy's expression is right beyond the shape above. It reads that the predicate is
+  called on every top-level `OR` branch, not what it is compared with or what a nested `OR`, a
+  `CASE` or a function does; prove the isolation against a real database as well.
 - Whether a `pending` issue is still open: the rule runs offline, so a pending entry is a promise a
   reviewer looks up. Keep the map short.
 - SQL run through `EXECUTE` or inside a function body the migration creates and calls.
@@ -91,7 +104,7 @@ createRlsPolicyCoverageRule(options?: RlsPolicyCoverageOptions): IMetaRule
 | `migrationsGlob` | `string` | `'prisma/migrations/*/migration.sql'` | The migration files, replayed in path order. |
 | `models` | `'tenant' \| 'all' \| string[]` | `'tenant'` | Which models must be covered: those carrying `tenantFields`, every model, or the named ones. |
 | `tenantFields` | `string[]` | `['tenantId']` | Columns that make a model tenant-bearing, exact names or patterns (`*TenantId`); a model must match every entry. |
-| `tenantPredicate` | `string` | `'current_setting\\s*\\('` | Regular expression a policy statement (comments removed) must match to count as bound to the tenant. |
+| `tenantPredicate` | `string` | `'current_setting\\s*\\('` | Regular expression each expression of a policy (comments removed) must match, in code and on every top-level `OR` branch, to count as bound to the tenant. |
 | `tenantPolicyName` | `string` | none | When set, the covering read policy must have this name; `{table}` is replaced by the table name. |
 | `exempt` | `Record<string, string>` | `{}` | Model to the reason it needs no policy. |
 | `pending` | `Record<string, { issue: string; reason: string }>` | `{}` | Model to the issue that will add its policy, and why it has none yet. |
@@ -113,7 +126,7 @@ only those with a tenant column) and keeps the maps in a registry module:
 ```ts
 import { createRlsPolicyCoverageRule } from '@noctcore/lint-meta-rules/prisma';
 
-import { RLS_EXEMPT, RLS_OPEN_POLICIES, RLS_PENDING } from './rls-registry';
+import { RLS_EXEMPT, RLS_OPEN_POLICIES, RLS_PENDING } from '../config/rls-registry';
 
 createRlsPolicyCoverageRule({
   schemaPath: 'packages/database/prisma/schema',
@@ -124,7 +137,7 @@ createRlsPolicyCoverageRule({
   pending: RLS_PENDING,
   openPolicies: RLS_OPEN_POLICIES,
   minReasonLength: 40,
-  registryFile: 'tools/lint-meta/rls-registry.ts',
+  registryFile: 'config/rls-registry.ts',
 });
 ```
 

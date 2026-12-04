@@ -8,13 +8,15 @@
  * string literals and quoted identifiers become spaces (newlines stay, so line
  * numbers hold), and the keyword search runs on what is left.
  *
- * Dollar quotes (`$$`, `$tag$`) depend on what they quote. The body of a `DO`
- * block runs as the migration runs, so it is read as code, and the literals and
- * comments inside it are handled as anywhere else. Every other dollar-quoted
- * string (a `COMMENT ... IS $$...$$`, a function body) is a literal and is
- * blanked, so an apostrophe or a `--` inside it cannot throw the rest of the
- * file off. Two blind spots follow: SQL inside a function body, and SQL built
- * as a string and run with `EXECUTE`.
+ * The body of a `DO` block runs as the migration runs, so it is read as code,
+ * whichever way it is quoted: `DO $$...$$`, `DO $tag$...$tag$`, `DO '...'` or
+ * `DO E'...'` (each also after `LANGUAGE <name>`). A quoted body is unescaped
+ * first (`''`, and the backslash escapes of an `E` string), and the literals and
+ * comments inside it are then handled as anywhere else. Every other string and
+ * dollar-quoted string (a `COMMENT ... IS $$...$$`, a function body) is a
+ * literal and is blanked, so an apostrophe or a `--` inside it cannot throw the
+ * rest of the file off. Two blind spots follow: SQL inside a function body, and
+ * SQL built as a string and run with `EXECUTE`.
  *
  * A line comment ends at a line feed or a carriage return, whichever comes
  * first, as in Postgres: what follows a bare carriage return is executed.
@@ -37,7 +39,7 @@ export interface SqlComment {
  * `bodyStart`..`bodyEnd` what stands between them.
  */
 export interface SqlLiteral {
-  /** `do-body`: a dollar-quoted string the lexer read as the body of a `DO`. */
+  /** `do-body`: a string or dollar-quoted string the lexer read as the body of a `DO`. */
   readonly kind: 'string' | 'identifier' | 'dollar' | 'do-body';
   readonly start: number;
   readonly end: number;
@@ -69,6 +71,59 @@ const DOLLAR_DELIMITER = /\$(?:[A-Za-z_\u{80}-\u{10FFFF}][A-Za-z0-9_\u{80}-\u{10
  */
 const BEFORE_DO_BODY =
   /(?:^|[^A-Za-z0-9_$\u{80}-\u{10FFFF}])DO(?:\s+LANGUAGE\s+(?:"[^"]*"|[A-Za-z_\u{80}-\u{10FFFF}][A-Za-z0-9_$\u{80}-\u{10FFFF}]*))?\s*$/iu;
+
+/** What a backslash escape of an `E'...'` string stands for, from the character after the backslash. */
+const ESCAPE = /\\(?:[0-7]{1,3}|x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[\s\S])/uy;
+const SIMPLE_ESCAPES: Readonly<Record<string, string>> = { b: ' ', f: ' ', n: ' ', r: ' ', t: ' ' };
+
+/** The character one backslash escape stands for, kept to one UTF-16 unit; a control character reads as a space. */
+function unescapeOne(escape: string): string {
+  const body = escape.slice(1);
+  let point: number | null = null;
+  if (/^[0-7]+$/u.test(body)) point = Number.parseInt(body, 8);
+  else if (/^x[0-9A-Fa-f]+$/u.test(body)) point = Number.parseInt(body.slice(1), 16);
+  else if (/^[uU][0-9A-Fa-f]+$/u.test(body)) point = Number.parseInt(body.slice(1), 16);
+  if (point === null) return SIMPLE_ESCAPES[body] ?? body;
+  return point < 0x20 || point > 0xffff ? ' ' : String.fromCharCode(point);
+}
+
+/**
+ * The value of the string literal whose contents are `text[from, to)`, with the
+ * offset in `text` each character of the value came from.
+ */
+function unescapeLiteral(text: string, from: number, to: number, backslashEscapes: boolean): { value: string; positions: number[] } {
+  let value = '';
+  const positions: number[] = [];
+  let index = from;
+  while (index < to) {
+    if (text[index] === "'" && text[index + 1] === "'") {
+      value += "'";
+      positions.push(index);
+      index += 2;
+      continue;
+    }
+    if (backslashEscapes && text[index] === '\\') {
+      ESCAPE.lastIndex = index;
+      const escape = ESCAPE.exec(text)?.[0] ?? '\\';
+      const length = Math.min(escape.length, to - index);
+      value += unescapeOne(text.slice(index, index + length));
+      positions.push(index);
+      index += length;
+      continue;
+    }
+    value += text[index] ?? '';
+    positions.push(index);
+    index += 1;
+  }
+  return { value, positions };
+}
+
+/** Whether a quote at `start` may open a DO body: the code before it ends in a word or a quoted name. */
+function mayFollowDo(code: readonly string[], start: number): boolean {
+  let index = start - 1;
+  while (index >= 0 && /\s/u.test(code[index] ?? '')) index -= 1;
+  return index >= 0 && (IDENTIFIER_CHAR.test(code[index] ?? '') || code[index] === '"');
+}
 
 /** Blank every non-newline character in `[start, end)`. */
 function blank(chars: string[], start: number, end: number): void {
@@ -106,6 +161,28 @@ export function lexSql(text: string): LexedSql {
       literals,
       unterminated: { what, line: lineAt(text, start) },
     };
+  };
+
+  /**
+   * Read a DO body as SQL: lex its value (`body`, each character from
+   * `positions[i]` of the text) and write the result over `[from, to)`.
+   * Answers `false` when something is left open inside it.
+   */
+  const inlineDoBody = (body: string, positions: readonly number[], from: number, to: number): boolean => {
+    const lexed = lexSql(body);
+    if (lexed.unterminated !== null) return false;
+    blank(code, from, to);
+    blank(display, from, to);
+    for (let offset = 0; offset < body.length; offset += 1) {
+      const at = positions[offset] ?? from;
+      code[at] = lexed.code[offset] ?? ' ';
+      display[at] = lexed.display[offset] ?? ' ';
+    }
+    const lineOffset = lineAt(text, from) - 1;
+    for (const comment of lexed.lineComments) {
+      lineComments.push({ line: comment.line + lineOffset, text: comment.text });
+    }
+    return true;
   };
 
   while (index < text.length) {
@@ -173,9 +250,17 @@ export function lexSql(text: string): LexedSql {
         index += 1;
       }
       if (!closed) return openAt(char === "'" ? 'string literal' : 'quoted identifier', start);
-      blank(code, start + 1, index);
+      const prefixStart = backslashEscapes ? start - 1 : start;
+      const isDoBody =
+        char === "'" && mayFollowDo(code, prefixStart) && BEFORE_DO_BODY.test(code.slice(0, prefixStart).join(''));
+      if (isDoBody) {
+        const { value, positions } = unescapeLiteral(text, start + 1, index, backslashEscapes);
+        if (!inlineDoBody(value, positions, start + 1, index)) return openAt('DO body', start);
+      } else {
+        blank(code, start + 1, index);
+      }
       literals.push({
-        kind: char === "'" ? 'string' : 'identifier',
+        kind: isDoBody ? 'do-body' : char === "'" ? 'string' : 'identifier',
         start,
         end: index + 1,
         bodyStart: start + 1,
@@ -198,16 +283,8 @@ export function lexSql(text: string): LexedSql {
         if (close === -1) return openAt(isDoBody ? 'DO body' : 'dollar-quoted string', start);
         if (isDoBody) {
           // The body runs with the migration: read it as SQL in its own right.
-          const body = lexSql(text.slice(bodyStart, close));
-          if (body.unterminated !== null) return openAt('DO body', start);
-          for (let offset = 0; offset < body.code.length; offset += 1) {
-            code[bodyStart + offset] = body.code[offset] ?? ' ';
-            display[bodyStart + offset] = body.display[offset] ?? ' ';
-          }
-          const lineOffset = lineAt(text, bodyStart) - 1;
-          for (const comment of body.lineComments) {
-            lineComments.push({ line: comment.line + lineOffset, text: comment.text });
-          }
+          const positions = Array.from({ length: close - bodyStart }, (_, offset) => bodyStart + offset);
+          if (!inlineDoBody(text.slice(bodyStart, close), positions, bodyStart, close)) return openAt('DO body', start);
         } else {
           blank(code, bodyStart, close);
         }

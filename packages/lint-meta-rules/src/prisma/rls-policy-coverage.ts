@@ -43,9 +43,11 @@ export interface RlsPolicyCoverageOptions {
   readonly tenantFields?: readonly string[];
   /**
    * A regular expression (source text) a policy must match to count as binding
-   * rows to the tenant, tested against the policy statement with its comments
-   * removed. Default `current_setting\s*\(`; a project with its own function
-   * passes something like `"app_current_tenant_id"\s*\(`.
+   * rows to the tenant. It is tested on each expression of the policy (`USING`,
+   * `WITH CHECK`) with comments removed; a match must start in code, not inside
+   * a string literal, and every branch of a top-level `OR` must carry one.
+   * Default `current_setting\s*\(`; a project with its own function passes
+   * something like `"app_current_tenant_id"\s*\(`.
    */
   readonly tenantPredicate?: string;
   /**
@@ -112,9 +114,12 @@ function compile(source: string): RegExp | null {
  * will cover it. The maps are held to the migrations the other way too, and
  * every policy that skips the tenant predicate must be a listed INSERT policy.
  *
- * What it cannot see: whether a policy's expression is RIGHT. It reads that the
- * predicate is there, not how it is used. Fails closed on an unreadable schema
- * or migration.
+ * A policy binds when each expression it has (USING, WITH CHECK) calls the
+ * predicate in code, outside string literals, on every top-level OR branch.
+ * What it cannot see: whether that expression is RIGHT (what the predicate is
+ * compared with, a nested OR). Fails closed on an unreadable schema, a migration
+ * file it cannot read, and SQL it cannot lex or fold (a DO body, dollar-quoted
+ * or a plain string, that touches row-level security).
  */
 export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = {}): IMetaRule {
   const id = options.id ?? DEFAULT_ID;
@@ -160,13 +165,19 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
         return violations;
       }
 
-      const folded: FoldedRls = foldRls(
-        ctx
-          .glob(migrationsGlob)
-          .sort()
-          .map((file) => ({ name: file, sql: ctx.read(file) ?? '' })),
-        predicate,
-      );
+      const migrations: { name: string; sql: string }[] = [];
+      for (const file of ctx.glob(migrationsGlob).sort()) {
+        const sql = ctx.read(file);
+        if (sql === null) {
+          report(
+            file,
+            `Cannot read ${file}, so its row-level security statements cannot be folded. The coverage check fails closed on a migration it cannot read.`,
+          );
+          continue;
+        }
+        migrations.push({ name: file, sql });
+      }
+      const folded: FoldedRls = foldRls(migrations, predicate);
       for (const { migration, why } of folded.unreadable) {
         report(
           migration,
@@ -200,6 +211,7 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
         const readPolicy = [...(state?.policies ?? new Map())].some(
           ([name, policy]) =>
             policy.readsTenant &&
+            policy.usingBound === true &&
             (policy.command === 'ALL' || policy.command === 'SELECT') &&
             (wanted === undefined || name === wanted),
         );

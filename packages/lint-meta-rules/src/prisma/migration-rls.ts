@@ -8,10 +8,16 @@ import { lexSql, lineAt, splitStatements, type LexedSql } from './migration-sql'
  * with comments, string literals and the contents of quoted identifiers
  * blanked, so a comment that says "ENABLE ROW LEVEL SECURITY" is not a
  * statement, and names are then read back from the same offsets of the text
- * that keeps them. A statement inside a `DO` body is seen (the body runs with
- * the migration) but its table is not read, so it is reported as unreadable;
- * one inside a function body, or built as a string and run with EXECUTE, is
- * not seen at all.
+ * that keeps them. A statement inside a `DO` body (dollar-quoted or a plain
+ * string) is seen, as the body runs with the migration, but its table is not
+ * read, so it is reported as unreadable; one inside a function body, or built
+ * as a string and run with EXECUTE, is not seen at all.
+ *
+ * A policy binds rows to the tenant when each expression it has (`USING`,
+ * `WITH CHECK`) matches the tenant predicate in code, not inside a string
+ * literal, on every branch of a top-level `OR`. That is what is proven: that
+ * the predicate is called on every path through the expression's top level,
+ * not what it is compared with.
  */
 
 /** What one statement does to a table's row-level security. */
@@ -40,7 +46,11 @@ export interface RlsStatement {
   /** The name an `ALTER POLICY ... RENAME TO` gives it. */
   readonly renamedTo?: string;
   readonly command?: PolicyCommand;
-  /** Whether the statement's text (comments removed) matches the tenant predicate. */
+  /** Whether the `USING` expression binds to the tenant; `null` when the statement has none. */
+  readonly usingBound?: boolean | null;
+  /** Whether the `WITH CHECK` expression binds to the tenant; `null` when the statement has none. */
+  readonly checkBound?: boolean | null;
+  /** Whether the statement has an expression, and every expression it has binds to the tenant. */
   readonly readsTenant?: boolean;
   /** The statement with comments removed and whitespace collapsed, shortened if long. */
   readonly statement: string;
@@ -90,6 +100,88 @@ const FALLBACK_CHANGES: readonly (readonly [RlsChange, RegExp])[] = [
 ];
 
 const MAX_QUOTED = 160;
+
+const USING_CLAUSE = new RegExp(`${START}USING\\s*\\(`, 'iu');
+const CHECK_CLAUSE = new RegExp(`${START}WITH\\s+CHECK\\s*\\(`, 'iu');
+const TOP_LEVEL_OR = new RegExp(`${START}OR${END}`, 'giu');
+
+/** The offset of the parenthesis closing the one at `open`, in code, or -1. */
+function closingParen(code: string, open: number): number {
+  let depth = 0;
+  for (let index = open; index < code.length; index += 1) {
+    if (code[index] === '(') depth += 1;
+    else if (code[index] === ')') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
+/** `[from, to)` with the parentheses that wrap all of it removed, however many. */
+function unwrap(code: string, from: number, to: number): [number, number] {
+  for (;;) {
+    while (from < to && /\s/u.test(code[from] ?? '')) from += 1;
+    while (to > from && /\s/u.test(code[to - 1] ?? '')) to -= 1;
+    if (code[from] !== '(' || closingParen(code, from) !== to - 1) return [from, to];
+    from += 1;
+    to -= 1;
+  }
+}
+
+/** The branches of a top-level `OR` in `[from, to)` of code, as spans. */
+function orBranches(code: string, from: number, to: number): [number, number][] {
+  const branches: [number, number][] = [];
+  let depth = 0;
+  let start = from;
+  for (let index = from; index < to; index += 1) {
+    const char = code[index];
+    if (char === '(') depth += 1;
+    else if (char === ')') depth -= 1;
+    else if (depth === 0 && (char === 'O' || char === 'o')) {
+      TOP_LEVEL_OR.lastIndex = index;
+      const match = TOP_LEVEL_OR.exec(code);
+      if (match?.index === index) {
+        branches.push([start, index]);
+        start = index + 2;
+        index += 1;
+      }
+    }
+  }
+  branches.push([start, to]);
+  return branches;
+}
+
+/**
+ * Whether the expression clause `keyword (...)` of a statement binds rows to
+ * the tenant: `null` when the statement has no such clause, `false` when it
+ * cannot be read or a top-level `OR` branch lacks the predicate.
+ */
+function clauseBound(code: string, display: string, clause: RegExp, predicate: RegExp): boolean | null {
+  const found = clause.exec(code);
+  if (found === null) return null;
+  const open = found.index + found[0].length - 1;
+  const close = closingParen(code, open);
+  if (close === -1) return false;
+  const [from, to] = unwrap(code, open + 1, close);
+  const global = new RegExp(predicate.source, predicate.flags.replace(/[gy]/gu, '') + 'g');
+  const carries = ([start, end]: [number, number]): boolean => {
+    const text = display.slice(start, end);
+    for (const match of text.matchAll(global)) {
+      const at = start + match.index;
+      // A match that starts inside a string literal is text, not a call.
+      if (code[at] === display[at]) return true;
+    }
+    return false;
+  };
+  const branches = orBranches(code, from, to);
+  return branches.every((branch) => carries(unwrap(code, branch[0], branch[1])));
+}
+
+/** A policy's verdict from its two clauses: it has one, and every one it has binds. */
+export function bindsTenant(usingBound: boolean | null, checkBound: boolean | null): boolean {
+  return (usingBound !== null || checkBound !== null) && usingBound !== false && checkBound !== false;
+}
 
 /**
  * The last part of a possibly schema-qualified name, as Postgres resolves it:
@@ -155,6 +247,8 @@ export function findRlsStatements(lexed: LexedSql, tenantPredicate: RegExp): Rls
       const renamed = policy.change === 'ALTER POLICY' ? RENAME_TO.exec(code) : null;
       const renamedTo = nameAt(renamed?.indices?.[1]);
       const command = POLICY_COMMAND.exec(code)?.[1]?.toUpperCase() as PolicyCommand | undefined;
+      const usingBound = clauseBound(code, display, USING_CLAUSE, tenantPredicate);
+      const checkBound = clauseBound(code, display, CHECK_CLAUSE, tenantPredicate);
       found.push({
         index,
         line,
@@ -163,7 +257,9 @@ export function findRlsStatements(lexed: LexedSql, tenantPredicate: RegExp): Rls
         policy: nameAt(policy.match.indices?.[1]) ?? '',
         ...(renamedTo === null ? {} : { renamedTo }),
         command: command ?? 'ALL',
-        readsTenant: tenantPredicate.test(display),
+        usingBound,
+        checkBound,
+        readsTenant: bindsTenant(usingBound, checkBound),
         statement,
       });
     }
@@ -182,7 +278,12 @@ export function findRlsStatements(lexed: LexedSql, tenantPredicate: RegExp): Rls
 /** One policy as the migrations leave it. */
 export interface FoldedPolicy {
   readonly command: PolicyCommand;
+  /** Whether every expression the policy has binds rows to the tenant (see the file comment). */
   readonly readsTenant: boolean;
+  /** Whether its `USING` expression binds to the tenant; `null` when it has none. */
+  readonly usingBound: boolean | null;
+  /** Whether its `WITH CHECK` expression binds to the tenant; `null` when it has none. */
+  readonly checkBound: boolean | null;
 }
 
 /** A table's row-level security once every migration is applied. */
@@ -226,12 +327,17 @@ function applyRls(state: MutableTable, statement: RlsStatement): void {
     case 'NO FORCE ROW LEVEL SECURITY':
       state.forced = false;
       return;
-    case 'CREATE POLICY':
+    case 'CREATE POLICY': {
+      const usingBound = statement.usingBound ?? null;
+      const checkBound = statement.checkBound ?? null;
       state.policies.set(policy, {
         command: statement.command ?? 'ALL',
-        readsTenant: statement.readsTenant === true,
+        readsTenant: bindsTenant(usingBound, checkBound),
+        usingBound,
+        checkBound,
       });
       return;
+    }
     case 'DROP POLICY':
       state.policies.delete(policy);
       return;
@@ -239,14 +345,20 @@ function applyRls(state: MutableTable, statement: RlsStatement): void {
       const existing = state.policies.get(policy);
       if (existing === undefined) return;
       state.policies.delete(policy);
-      // A rename keeps the expressions; any other ALTER POLICY rewrites one,
-      // and is judged by what it now says.
-      state.policies.set(
-        statement.renamedTo ?? policy,
-        statement.renamedTo === undefined
-          ? { command: existing.command, readsTenant: statement.readsTenant === true }
-          : existing,
-      );
+      // A rename keeps the expressions; any other ALTER POLICY rewrites the
+      // ones it names and keeps the others, and is judged by what it leaves.
+      if (statement.renamedTo !== undefined) {
+        state.policies.set(statement.renamedTo, existing);
+        return;
+      }
+      const usingBound = statement.usingBound ?? existing.usingBound;
+      const checkBound = statement.checkBound ?? existing.checkBound;
+      state.policies.set(policy, {
+        command: existing.command,
+        readsTenant: bindsTenant(usingBound, checkBound),
+        usingBound,
+        checkBound,
+      });
     }
   }
 }

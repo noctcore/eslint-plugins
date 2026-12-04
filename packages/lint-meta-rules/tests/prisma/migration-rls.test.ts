@@ -129,13 +129,13 @@ describe('foldRls', () => {
     expect(stateOf({ '1_policies': POLICY('Invoice') }, 'Invoice')).toEqual({
       enabled: true,
       forced: true,
-      policies: { Invoice_tenant_isolation: { command: 'ALL', readsTenant: true } },
+      policies: { Invoice_tenant_isolation: { command: 'ALL', readsTenant: true, usingBound: true, checkBound: true } },
       unreadable: [],
     });
   });
 
   test('a table no statement names has no state', () => {
-    expect(stateOf({ '1_policies': POLICY('Invoice') }, 'Employee')).toEqual({
+    expect(stateOf({ '1_policies': POLICY('Invoice') }, 'Customer')).toEqual({
       enabled: false,
       forced: false,
       policies: {},
@@ -164,7 +164,7 @@ describe('foldRls', () => {
       },
       'Invoice',
     );
-    expect(renamed.policies).toEqual({ Invoice_scope: { command: 'ALL', readsTenant: true } });
+    expect(renamed.policies).toEqual({ Invoice_scope: { command: 'ALL', readsTenant: true, usingBound: true, checkBound: true } });
 
     const rewritten = stateOf(
       {
@@ -173,7 +173,10 @@ describe('foldRls', () => {
       },
       'Invoice',
     );
-    expect(rewritten.policies).toEqual({ Invoice_tenant_isolation: { command: 'ALL', readsTenant: false } });
+    // The USING is rewritten open; the WITH CHECK it does not name stays bound.
+    expect(rewritten.policies).toEqual({
+      Invoice_tenant_isolation: { command: 'ALL', readsTenant: false, usingBound: false, checkBound: true },
+    });
   });
 
   test('a dropped table loses its state and a renamed table carries it', () => {
@@ -203,5 +206,73 @@ describe('foldRls', () => {
     const odd = stateOf({ '1_odd': `ALTER TABLE ROW LEVEL SECURITY;` }, 'Invoice');
     expect(odd.unreadable.length).toBe(1);
     expect(odd.unreadable[0]?.why ?? '').toMatch(/cannot be read/u);
+  });
+});
+
+describe('a DO body written as a string', () => {
+  const ENABLED = `ALTER TABLE "Inv" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Inv" FORCE ROW LEVEL SECURITY;
+CREATE POLICY t ON "Inv" USING (tid = current_setting('a'));`;
+  const fold = (later: string) => foldRls([{ name: '1', sql: ENABLED }, { name: '2', sql: later }], /current_setting\s*\(/u);
+
+  test.each([
+    ['plain', `DO 'BEGIN ALTER TABLE "Inv" DISABLE ROW LEVEL SECURITY; END';`],
+    ['E string', `DO E'BEGIN ALTER TABLE "Inv" DISABLE ROW LEVEL SECURITY; END';`],
+    ['after LANGUAGE', `DO LANGUAGE plpgsql 'BEGIN ALTER TABLE "Inv" DISABLE ROW LEVEL SECURITY; END';`],
+  ])('reads a DISABLE inside a %s body as unreadable, never as nothing', (_, later) => {
+    const folded = fold(later);
+    expect(folded.unreadable.map((entry) => [entry.migration, entry.why])).toEqual([
+      ['2', expect.stringMatching(/DISABLE ROW LEVEL SECURITY/u)],
+    ]);
+  });
+
+  test('undoes doubled quotes and E escapes inside the body, so its own strings stay strings', () => {
+    const plain = fold(`DO 'BEGIN RAISE NOTICE ''DISABLE ROW LEVEL SECURITY''; END';`);
+    expect(plain.unreadable).toEqual([]);
+    const escaped = fold(`DO E'BEGIN RAISE NOTICE \\'DISABLE ROW LEVEL SECURITY\\'; END';`);
+    expect(escaped.unreadable).toEqual([]);
+  });
+
+  test('a body left open inside is reported, and a string after anything but DO stays a string', () => {
+    const open = fold(`DO 'BEGIN RAISE NOTICE ''x; END';`);
+    expect(open.unreadable.map((entry) => entry.why)).toEqual([expect.stringMatching(/DO body/u)]);
+    expect(fold(`COMMENT ON TABLE "Inv" IS 'ALTER TABLE "Inv" DISABLE ROW LEVEL SECURITY';`).unreadable).toEqual([]);
+  });
+});
+
+describe('which expression binds the tenant', () => {
+  const policy = (expressions: string) =>
+    find(`CREATE POLICY p ON "Inv" ${expressions};`).map(({ usingBound, checkBound, readsTenant }) => ({
+      usingBound,
+      checkBound,
+      readsTenant,
+    }))[0];
+  const CALL = '"app_current_tenant_id"()';
+
+  test('an open USING beside a bound WITH CHECK is open', () => {
+    expect(policy(`USING (true) WITH CHECK (tid = ${CALL})`)).toEqual({
+      usingBound: false,
+      checkBound: true,
+      readsTenant: false,
+    });
+  });
+
+  test('a top-level OR binds only when every branch carries the predicate', () => {
+    expect(policy(`USING (tid = ${CALL} OR true)`)?.readsTenant).toBe(false);
+    expect(policy(`USING ((tid = ${CALL}) OR (owner = ${CALL}))`)?.readsTenant).toBe(true);
+    expect(policy(`USING (tid = ${CALL} AND (a OR b))`)?.readsTenant).toBe(true);
+    expect(policy(`USING (((tid = ${CALL} OR true)))`)?.readsTenant).toBe(false);
+  });
+
+  test('a predicate written inside a string literal is text, not a call', () => {
+    const found = findRlsStatements(
+      lexSql(`CREATE POLICY p ON "Inv" USING (note <> 'current_setting(');`),
+      /current_setting\s*\(/u,
+    );
+    expect(found[0]?.readsTenant).toBe(false);
+  });
+
+  test('a policy with no expression binds nothing', () => {
+    expect(policy('FOR SELECT')).toEqual({ usingBound: null, checkBound: null, readsTenant: false });
   });
 });

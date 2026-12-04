@@ -54,7 +54,7 @@ describe('rls-policy-coverage', () => {
   });
 
   test('reports a tenant model with no policy, no exemption and no pending entry, naming what is missing', () => {
-    const [message, ...rest] = run([model('Invoice'), model('Employee')], { '1_policies': POLICY('Employee') });
+    const [message, ...rest] = run([model('Invoice'), model('Customer')], { '1_policies': POLICY('Customer') });
     expect(rest).toEqual([]);
     expect(message ?? '').toMatch(/^prisma\/schema\.prisma:1 `Invoice` is not covered/u);
     expect(message ?? '').toMatch(/lacks ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY, a policy for reads/u);
@@ -63,14 +63,14 @@ describe('rls-policy-coverage', () => {
 
   test('the consumer shape: a new migration adds a scoped table without a policy', () => {
     const migrations = {
-      '20260101000000_init': POLICY('Employee'),
+      '20260101000000_init': POLICY('Customer'),
       '20260102000000_invoice': 'CREATE TABLE "Invoice" ("id" TEXT NOT NULL, "tenantId" TEXT NOT NULL);',
     };
-    const red = run([model('Employee'), model('Invoice')], migrations);
+    const red = run([model('Customer'), model('Invoice')], migrations);
     expect(red.length).toBe(1);
     expect(red[0] ?? '').toMatch(/`Invoice` is not covered by row-level security/u);
 
-    const green = run([model('Employee'), model('Invoice')], {
+    const green = run([model('Customer'), model('Invoice')], {
       ...migrations,
       '20260102000000_invoice': `CREATE TABLE "Invoice" ("id" TEXT NOT NULL, "tenantId" TEXT NOT NULL);${POLICY('Invoice')}`,
     });
@@ -238,5 +238,31 @@ CREATE POLICY "Invoice_insert" ON "Invoice" FOR INSERT WITH CHECK ("tenantId" = 
     expect(run([model('Invoice')], { '1': POLICY('Invoice') }, { tenantPredicate: '(' })[0] ?? '').toMatch(
       /`tenantPredicate` is not a valid regular expression/u,
     );
+  });
+
+  test('fails closed on a globbed migration it cannot read, rather than reading it as empty', () => {
+    const files = {
+      [SCHEMA]: model('Invoice'),
+      [`${MIGRATIONS}/1_policies/migration.sql`]: POLICY('Invoice'),
+      [`${MIGRATIONS}/2_later/migration.sql`]: null,
+    };
+    const messages = (createRlsPolicyCoverageRule({ tenantPredicate: PREDICATE }).run?.(createFakeCtx({ files })) ?? []).map(
+      (violation) => [violation.file, violation.message],
+    );
+    expect(messages).toEqual([
+      [`${MIGRATIONS}/2_later/migration.sql`, expect.stringMatching(/Cannot read .*fails closed/u)],
+    ]);
+  });
+
+  test('an open USING beside a bound WITH CHECK neither covers reads nor escapes the open-policy check', () => {
+    const sql = `ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Invoice" FORCE ROW LEVEL SECURITY;
+CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" FOR ALL
+    USING (true) WITH CHECK ("tenantId" = "app_current_tenant_id"());`;
+    const messages = run([model('Invoice')], { '1': sql });
+    expect(messages).toEqual([
+      expect.stringMatching(/`Invoice` is not covered.*a policy for reads that matches the tenant predicate/u),
+      expect.stringMatching(/Policy `Invoice_tenant_isolation` on `Invoice` does not match the tenant predicate/u),
+    ]);
   });
 });
