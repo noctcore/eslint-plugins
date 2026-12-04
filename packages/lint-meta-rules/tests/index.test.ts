@@ -167,6 +167,7 @@ describe('sub-path entry points', () => {
     expect(typeof prisma.createPrismaMethodSurfaceRule).toBe('function');
     expect(typeof prisma.createRlsPolicyCoverageRule).toBe('function');
     expect(typeof prisma.createTenantRelationCompositeFkRule).toBe('function');
+    expect(typeof prisma.createRecipientQueryExcludesRemovedRule).toBe('function');
     for (const name of [
       'createEslintConfigNoWarnRule',
       'createEslintRulesNotWeakenedRule',
@@ -174,6 +175,7 @@ describe('sub-path entry points', () => {
       'createPrismaMethodSurfaceRule',
       'createRlsPolicyCoverageRule',
       'createTenantRelationCompositeFkRule',
+      'createRecipientQueryExcludesRemovedRule',
     ]) {
       expect((pkg as Record<string, unknown>)[name]).toBeUndefined();
     }

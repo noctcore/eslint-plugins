@@ -72,6 +72,7 @@ const SUBPATH_ENTRIES: Partial<Record<RuleFactoryName, string>> = {
   createTenantModelRegistryParityRule: 'prisma',
   createRlsPolicyCoverageRule: 'prisma',
   createTenantRelationCompositeFkRule: 'prisma',
+  createRecipientQueryExcludesRemovedRule: 'prisma',
   createSessionEpochCapturedRule: 'session',
   createSessionKindStampedRule: 'session',
   createSessionLandingDeclaredRule: 'session',

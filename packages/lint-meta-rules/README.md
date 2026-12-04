@@ -38,8 +38,8 @@ bun add -D @noctcore/harness @noctcore/lint-meta-rules   # or npm i -D / pnpm ad
 ```
 
 The `/i18n`, `/resolved-config` and `/prisma` entry points also need the optional peer `eslint`, and
-`/i18n` needs `@typescript-eslint/parser`; `/typescript` needs the optional peer `typescript` (see
-[Rules](#rules)).
+`/i18n` needs `@typescript-eslint/parser`; `/typescript`, and the recipient query rule on `/prisma`,
+need the optional peer `typescript` (see [Rules](#rules)). `/env` needs no peer.
 
 ## Run with the harness
 
@@ -131,6 +131,7 @@ create one instance per area, each with its own `id`.
 | [`env-example-secrets-refused-in-prod`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/env-example-secrets-refused-in-prod/) | Every secret value the repository commits (env examples, workflow env, fixtures, scanner allowlists) is refused by the env schema under production, and the refusal does not echo it. | `createEnvExampleSecretsRefusedInProdRule` | `@noctcore/lint-meta-rules/env` | `config` | yes |
 | [`translation-dead-keys`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/translation-dead-keys/) | Every translation catalog key must be reachable from the source: named by a translation call, or spelled by some string in the code. | `createTranslationDeadKeysRule` | `@noctcore/lint-meta-rules/i18n` | `source-text` | yes |
 | [`prisma-method-surface`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/prisma-method-surface/) | The Prisma reads and writes the rules police partition the generated client's &lt;Model&gt;Delegate method surface exactly, so a Prisma upgrade cannot add an unguarded method. | `createPrismaMethodSurfaceRule` | `@noctcore/lint-meta-rules/prisma` | `config` | yes |
+| [`recipient-query-excludes-removed`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/recipient-query-excludes-removed/) | A method whose name matches the configured recipient patterns filters out the configured inactive fields (deletedAt: null style) in an inline where on every query it runs. | `createRecipientQueryExcludesRemovedRule` | `@noctcore/lint-meta-rules/prisma` | `source-text` | yes |
 | [`rls-policy-coverage`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/rls-policy-coverage/) | Every tenant-scoped Prisma model has ENABLE and FORCE row level security and a tenant policy in the migrations, or a reasoned exemption, or a pending entry naming an issue; no other policy skips the tenant unless listed. | `createRlsPolicyCoverageRule` | `@noctcore/lint-meta-rules/prisma` | `config` | yes |
 | [`tenant-model-registry-parity`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/tenant-model-registry-parity/) | Every tenant-bearing Prisma model is scoped by the runtime extension or exempt with a reason, and the tenant lint rules resolve with exactly that registry. | `createTenantModelRegistryParityRule` | `@noctcore/lint-meta-rules/prisma` | `config` | yes |
 | [`tenant-relation-composite-fk`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/tenant-relation-composite-fk/) | Every Prisma @relation between two models that both carry the tenant field keys on that field in fields and references (a composite foreign key), so a nested include or connect cannot cross tenants; exceptions are waived with a reason. | `createTenantRelationCompositeFkRule` | `@noctcore/lint-meta-rules/prisma` | `config` | yes |
@@ -148,7 +149,7 @@ create one instance per area, each with its own `id`.
 
 Every factory is callable with no arguments (all options default), so `createAllRules()` and
 per-factory defaults work out of the box; supply options to retarget a rule at your own repo. Ids in
-`OPT_IN_RULE_IDS` (`github-actions-package-cache`, `rust-command-placement`, `rust-layer-rank`,
+`OPT_IN_RULE_IDS` (`compose-service-hardening`, `github-actions-package-cache`, `rust-command-placement`, `rust-layer-rank`,
 `rust-module-shape`, `shared-tool-version-parity`,
 `test-files-require-source-sibling`) run only when named in `optIn`.
 
@@ -175,10 +176,15 @@ Checks over the RESOLVED ESLint config. They load ESLint and resolve configs thr
 
 ### `@noctcore/lint-meta-rules/prisma`
 
-Whole-repo Prisma guardrails that keep `@noctcore/eslint-plugin-prisma`'s inputs honest. They read
-the plugin's method sets, schema parser and registry reconciliation, so the lint rules and these
-checks cannot disagree. The registry parity check resolves an ESLint config (async, `runAsync`) and
-needs the optional peer `eslint`. Neither is in `RULE_FACTORIES`: both need the project's paths.
+Whole-repo Prisma guardrails. The method surface and registry parity checks keep
+`@noctcore/eslint-plugin-prisma`'s inputs honest: they read the plugin's method sets, schema parser
+and registry reconciliation, so the lint rules and these checks cannot disagree. The registry parity
+check resolves an ESLint config (async, `runAsync`), and importing this entry needs the optional peer
+`eslint`. Row-level security coverage replays the migrations through a small Postgres lexer, the
+composite tenant key check reads the schema's relations, and the recipient query check reads source
+through the TypeScript parser, loaded only when it runs (the optional peer `typescript`). None is in
+`RULE_FACTORIES`: each needs the project's paths, and the recipient query check is inert until you
+name the methods and filters.
 
 ### `@noctcore/lint-meta-rules/session`
 
