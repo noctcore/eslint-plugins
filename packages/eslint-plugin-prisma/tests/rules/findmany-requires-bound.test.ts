@@ -3,7 +3,7 @@ import { ruleTester } from '@noctcore/eslint-test-utils';
 import { findmanyRequiresBoundRule } from '../../src/rules/findmany-requires-bound';
 
 const CLIENT = { clientProperties: ['client'] };
-const FILE = 'apps/api/src/modules/billing/invoice.repository.ts';
+const FILE = 'src/billing/invoice.repository.ts';
 
 ruleTester.run('findmany-requires-bound', findmanyRequiresBoundRule, {
   valid: [
@@ -16,6 +16,10 @@ ruleTester.run('findmany-requires-bound', findmanyRequiresBoundRule, {
     'prisma.invoiceLine.findMany({ where: { invoiceId: { equals: id } } });',
     'prisma.invoiceLine.findMany({ where: { AND: [{ invoiceId: id }, { status: "OPEN" }] } });',
     'prisma.invoiceLine.findMany({ where: { AND: { invoiceId: id } } });',
+    // Awaited, logical and conditional scalar values.
+    'prisma.invoice.findMany({ where: { ownerId: await getOwnerId() } });',
+    'prisma.invoice.findMany({ where: { ownerId: a ?? b } });',
+    'prisma.invoice.findMany({ where: { ownerId: useA ? a : b.id } });',
     // The primary key.
     'prisma.invoice.findMany({ where: { id } });',
     // One hop of binding resolution for `where` and the args object.
@@ -45,8 +49,8 @@ ruleTester.run('findmany-requires-bound', findmanyRequiresBoundRule, {
     // Deliberate whole-table reads: a file and a named function.
     {
       code: 'prisma.tenant.findMany({ select: { id: true } });',
-      filename: 'apps/api/src/common/tenancy/cross-tenant-iterator.ts',
-      options: [{ allowIn: ['**/common/tenancy/**'] }],
+      filename: 'src/jobs/full-scan.ts',
+      options: [{ allowIn: ['**/jobs/**'] }],
     },
     {
       code: 'class R { listAllRegions() { return this.client.region.findMany(); } }',
@@ -72,6 +76,9 @@ ruleTester.run('findmany-requires-bound', findmanyRequiresBoundRule, {
     { code: 'prisma.category.findMany({ where: { parentId: null } });', errors: [{ messageId: 'unboundedFindMany' }] },
     // Range and other operators on an id field are not an equality.
     { code: 'prisma.invoice.findMany({ where: { customerId: { not: id } } });', errors: [{ messageId: 'unboundedFindMany' }] },
+    // An arm that is an operator object or null is not a scalar.
+    { code: 'prisma.invoice.findMany({ where: { ownerId: x ? { in: ids } : id } });', errors: [{ messageId: 'unboundedFindMany' }] },
+    { code: 'prisma.invoice.findMany({ where: { ownerId: x ?? null } });', errors: [{ messageId: 'unboundedFindMany' }] },
     // A relation filter is not counted (documented).
     {
       code: 'prisma.invoiceLine.findMany({ where: { invoice: { customerId } } });',
@@ -87,10 +94,10 @@ ruleTester.run('findmany-requires-bound', findmanyRequiresBoundRule, {
     { code: 'const where = { status }; prisma.invoice.findMany({ where });', errors: [{ messageId: 'unboundedFindMany' }] },
     // Configured client property and the `(tx ?? this.client)` receiver shape.
     {
-      code: 'class R { list(tx) { return (tx ?? this.client).complianceItem.findMany({ where: { kind } }); } }',
+      code: 'class R { list(tx) { return (tx ?? this.client).orderItem.findMany({ where: { kind } }); } }',
       filename: FILE,
       options: [CLIENT],
-      errors: [{ messageId: 'unboundedFindMany', data: { model: 'complianceItem' } }],
+      errors: [{ messageId: 'unboundedFindMany', data: { model: 'orderItem' } }],
     },
     // allowInFunctions exempts only the named function.
     {

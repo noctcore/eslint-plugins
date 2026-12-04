@@ -32,8 +32,8 @@ const invoices = await prisma.invoice.findMany({
 A `findMany` on a Prisma client whose argument object carries neither of these bounds:
 
 - **`take`**, with any value;
-- **a parent id in the `where`**: a scalar equality (a value, or `{ equals: value }`) on a field
-  whose name matches `boundFieldPatterns` (default: `id`, and any name ending in `Id`), at the top
+- **a parent id in the `where`**: a scalar equality (a value, `{ equals: value }`, an awaited value,
+  or a `??`, `||` or `? :` whose every arm is one of those) on a field whose name matches `boundFieldPatterns` (default: `id`, and any name ending in `Id`), at the top
   level of the `where` or under `AND`. `{ invoiceId }` returns one invoice's lines, which is as many
   as the invoice has, not as many as the table has.
 
@@ -76,7 +76,7 @@ One hop of binding resolution is done, so `const where = { customerId }` then
   customer, not with the table. A customer with a million invoices still loads a million rows; the
   rule does not know that.
 - **A deliberate whole-table read**, when its file is in `allowIn` or its function in
-  `allowInFunctions`. A small reference table or a cross-tenant sweep is a legitimate whole-table
+  `allowInFunctions`. A small reference table or a nightly full scan is a legitimate whole-table
   read, and the exemption is written down in the config, never as an inline comment.
 
 ```ts good reconfigured options={"allowInFunctions":[{"files":["**/src/example.ts"],"functions":["listAllRegions"]}]}
@@ -111,7 +111,7 @@ it in `nonBoundingFields`: a tenant-wide list is exactly the read that grows.
 'noctcore-prisma/findmany-requires-bound': ['error', {
   clientProperties: ['client'],
   nonBoundingFields: ['tenantId'],
-  allowIn: ['**/tenancy/cross-tenant-iterator.ts'],
+  allowIn: ['**/jobs/full-scan.ts'],
   allowInFunctions: [{ files: ['**/region.repository.ts'], functions: ['listAllRegions'] }],
 }],
 ```

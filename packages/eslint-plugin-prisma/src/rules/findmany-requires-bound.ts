@@ -69,7 +69,7 @@ type MessageIds = 'unboundedFindMany';
  * guess either way would be wrong half the time. A missing argument object is
  * the opposite case and is reported, since it provably reads every row.
  *
- * Deliberate whole-table reads (a reference table, a cross-tenant sweep) are
+ * Deliberate whole-table reads (a reference table, a nightly full scan) are
  * exempted by file (`allowIn`) or by function (`allowInFunctions`), never by
  * an inline comment.
  */
@@ -112,7 +112,11 @@ function combine(verdicts: readonly Verdict[]): Verdict {
   return verdicts.includes('opaque') ? 'opaque' : 'unbounded';
 }
 
-/** True when a field's value is a scalar equality: a value, or `{ equals: value }`. */
+/**
+ * True when a field's value is a scalar equality: a value, or `{ equals: value }`.
+ * An awaited value, and a logical or conditional whose every arm is a scalar,
+ * count too (`await getOwnerId()`, `a ?? b`, `cond ? a : b`).
+ */
 function isScalarEquality(value: TSESTree.Node): boolean {
   if (value.type === AST_NODE_TYPES.Literal) {
     return value.value !== null;
@@ -127,6 +131,16 @@ function isScalarEquality(value: TSESTree.Node): boolean {
   }
   if (value.type === AST_NODE_TYPES.Identifier) {
     return value.name !== 'undefined';
+  }
+  if (value.type === AST_NODE_TYPES.AwaitExpression) {
+    return isScalarEquality(value.argument);
+  }
+  // `a ?? b`, `a || b`, `cond ? a : b`: a scalar when every arm is one.
+  if (value.type === AST_NODE_TYPES.LogicalExpression) {
+    return isScalarEquality(value.left) && isScalarEquality(value.right);
+  }
+  if (value.type === AST_NODE_TYPES.ConditionalExpression) {
+    return isScalarEquality(value.consequent) && isScalarEquality(value.alternate);
   }
   return (
     value.type === AST_NODE_TYPES.MemberExpression ||
