@@ -513,8 +513,8 @@ function functionName(node: TSESTree.Node): string | null {
   if (node.type === AST_NODE_TYPES.FunctionDeclaration) {
     return node.id?.name ?? null;
   }
-  const parent = node.parent;
-  return parent.type === AST_NODE_TYPES.VariableDeclarator && parent.id.type === AST_NODE_TYPES.Identifier
+  const parent: TSESTree.Node | undefined = node.parent;
+  return parent?.type === AST_NODE_TYPES.VariableDeclarator && parent.id.type === AST_NODE_TYPES.Identifier
     ? parent.id.name
     : null;
 }
