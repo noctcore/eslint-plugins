@@ -22,25 +22,25 @@ tenant-bearing model to another is a composite key, so the database itself refus
 parent that belong to different tenants:
 
 ```prisma
-// bad: the key names the employee alone
-model Contract {
+// bad: the key names the customer alone
+model Invoice {
   id         String   @id
   tenantId   String
-  employeeId String
-  employee   Employee @relation(fields: [employeeId], references: [id])
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
 }
 ```
 
 ```prisma
 // good: the tenant is part of the key on both sides
-model Contract {
+model Invoice {
   id         String   @id
   tenantId   String
-  employeeId String
-  employee   Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  customerId String
+  customer   Customer @relation(fields: [tenantId, customerId], references: [tenantId, id])
 }
 
-model Employee {
+model Customer {
   id       String @id
   tenantId String
 
@@ -49,7 +49,7 @@ model Employee {
 ```
 
 The bad shape migrates, passes every test written with single-tenant fixtures, and lets
-`contract.findMany({ include: { employee: true } })` return another tenant's employee once a row
+`invoice.findMany({ include: { customer: true } })` return another tenant's customer once a row
 points across.
 
 ## What it flags

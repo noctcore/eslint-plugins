@@ -18,7 +18,7 @@ export interface CompositeFkWaiver {
  * Options for {@link createTenantRelationCompositeFkRule}.
  *
  * Every path is relative to the repo root the harness runs in. Model names are
- * as the schema spells them (`Employee`).
+ * as the schema spells them (`Customer`).
  */
 export interface TenantRelationCompositeFkOptions {
   /** Rule id, for running more than one instance. Default `tenant-relation-composite-fk`. */
@@ -57,7 +57,7 @@ function matches(waiver: CompositeFkWaiver, model: string, field: string, target
  * safe only when every relation from one tenant-bearing model to another is a
  * composite key, `fields: [tenantId, x]` onto `references: [tenantId, id]`, so
  * the database itself refuses a child and parent of different tenants. A
- * single-column `@relation(fields: [employeeId], references: [id])` between two
+ * single-column `@relation(fields: [customerId], references: [id])` between two
  * scoped models migrates, passes every single-tenant test, and lets a nested
  * read return another tenant's row.
  */
@@ -96,14 +96,16 @@ export function createTenantRelationCompositeFkRule(options: TenantRelationCompo
         if (!bearing.has(model.name)) continue;
         for (const relation of model.relations) {
           if (!bearing.has(relation.target)) continue;
+          const local = relation.fields.indexOf(tenantField);
+          const remote = relation.references.indexOf(tenantField);
+          if (local >= 0 && local === remote) continue;
+          // A waiver is used only when it suppresses a finding: one on a
+          // relation that is composite now is stale.
           const waiver = waivers.find((entry) => matches(entry, model.name, relation.field, relation.target));
           if (waiver !== undefined) {
             used.add(waiver);
             continue;
           }
-          const local = relation.fields.indexOf(tenantField);
-          const remote = relation.references.indexOf(tenantField);
-          if (local >= 0 && local === remote) continue;
           report(
             model.file,
             `${model.file}:${String(relation.line)} \`${model.name}.${relation.field}\` joins two tenant-bearing models on (${relation.fields.join(', ')}) -> ${relation.target}(${relation.references.join(', ')}) without \`${tenantField}\` on both sides at the same position, so the database accepts a ${model.name} pointing at another tenant's ${relation.target}, and a nested include or connect follows it past a root-level tenant scope. Make it \`fields: [${tenantField}, ...]\`, \`references: [${tenantField}, id]\` (the target needs @@unique([${tenantField}, id])), or waive it with the reason.`,
