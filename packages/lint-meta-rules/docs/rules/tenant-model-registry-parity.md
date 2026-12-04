@@ -34,7 +34,10 @@ one rule a hand-written list is all caught.
 
 1. **Schema vs registry** (via `reconcileTenantRegistry` from `@noctcore/eslint-plugin-prisma`): a
    model carrying every `tenantFields` column that is neither scoped nor exempt; a model both scoped
-   and exempt; a scoped model or exemption no schema model maps to.
+   and exempt; a scoped model or exemption no schema model maps to. With `tenantFields` patterns or
+   `ownerModels` set, the rule reads the schema itself (same messages): a model owned through an
+   owner and neither scoped nor exempt, and an owned model listed as scoped (it has no tenant column
+   for the extension to inject), are reported too.
 2. **Hand scope** (when `requireHandScope`): an exemption with no `handScopedModels` columns and no
    `handScopePending` note; a `handScopedModels` or `handScopePending` entry for a model that is not
    exempt.
@@ -69,7 +72,8 @@ createTenantModelRegistryParityRule(options?: TenantModelRegistryParityOptions):
 | --- | --- | --- | --- |
 | `id` | `string` | `'tenant-model-registry-parity'` | Rule id. |
 | `schemaPath` | `string` | `'prisma/schema.prisma'` | The schema: a `.prisma` file, or a folder whose `.prisma` files (recursively) are read together. |
-| `tenantFields` | `string[]` | `['tenantId']` | Columns that make a model tenant-bearing; a model must carry ALL of them. |
+| `tenantFields` | `string[]` | `['tenantId']` | Columns that make a model tenant-bearing; a model must carry ALL of them. An entry may be a glob pattern (`*TenantId`, or `{tenantId,*TenantId}` for either), satisfied by any matching column. |
+| `ownerModels` | `string[]` | `[]` | Models (name or accessor) that own others: a model with no tenant column whose foreign key points at an owner, or at a model owned that way, must be scoped or exempt too. |
 | `registry` | `TenantRegistry` | `{ scopedModels: [], unscopedByDesign: {} }` | The project's registry as injected DATA: `scopedModels`, `unscopedByDesign`, `handScopedModels`, `handScopePending` (the `TenantRegistry` type from `@noctcore/eslint-plugin-prisma`). |
 | `scopedModelsSource` | `{ file, exportName }` | none | Read the scoped models from the runtime source instead of `registry.scopedModels`: the top-level keys of the object literal assigned to `exportName` in `file`. |
 | `requireHandScope` | `boolean` | `true` | Require every exemption to name its hand-scope columns or record why it cannot. |
@@ -124,6 +128,31 @@ createTenantModelRegistryParityRule({
 
 The registry is data the lint-meta registry imports from wherever the project keeps it; the rule
 never reads a project file by a hardcoded path.
+
+### Widening the schema half
+
+By default a model is tenant-bearing only when it carries every `tenantFields` column by exact name,
+so a tenant column named differently (`inviteTargetTenantId`) and a model owned through a
+tenant-bearing owner (a `Token` that belongs to a `User`) are never classified. Both widenings are
+opt-in and leave today's behaviour unchanged when unset:
+
+```ts
+createTenantModelRegistryParityRule({
+  tenantFields: ['{tenantId,*TenantId}'],
+  ownerModels: ['User'],
+  registry: {
+    scopedModels: ['invoice'],
+    unscopedByDesign: {
+      user: 'read before any tenant is known; every read names one account',
+      token: 'owned by one user; every query names the user',
+    },
+    handScopedModels: { user: ['id', 'tenantId'], token: ['userId'] },
+  },
+});
+```
+
+Ownership follows foreign keys transitively through owned models only: a model that points at a
+tenant-bearing model that is not in `ownerModels` is not classified by this.
 
 ## When not to use it
 

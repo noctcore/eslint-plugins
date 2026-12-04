@@ -90,7 +90,10 @@ Some rules are exported but left out of `recommended`. `interface-prefix-i` and
 `no-template-trim-empty-ternary` are house style, not correctness. The test-discipline rules in the
 second block need a per-project fact before they are precise, such as which files are unit tests,
 so each one takes its options from your project. `prefer-web-first-page-assertions` only means
-something in Playwright specs, so the third block scopes it to them.
+something in Playwright specs, so the third block scopes it to them. `no-dynamic-import-of-static-specifier`,
+`no-double-assertion` and `no-todo-comment` are stricter house policies a project adopts on purpose.
+`no-pr-reference-comments` is in `recommended`; its `issueWords` and `commitHashes` options widen it
+and are off until you set them.
 
 ```js
 // eslint.config.js
@@ -102,6 +105,16 @@ export default [
     rules: {
       'noctcore-code-quality/interface-prefix-i': 'error',
       'noctcore-code-quality/no-template-trim-empty-ternary': 'error',
+      'noctcore-code-quality/no-dynamic-import-of-static-specifier': 'error',
+      'noctcore-code-quality/no-double-assertion': ['error', {
+        allowIn: ['**/database/**', '**/*.{spec,test}.{ts,tsx}', '**/__tests__/**'],
+      }],
+      // Ban markers; with owner-and-expiry, require TODO(@owner, YYYY-MM-DD) instead.
+      'noctcore-code-quality/no-todo-comment': ['error', { mode: 'ban' }],
+      'noctcore-code-quality/no-pr-reference-comments': ['error', {
+        issueWords: true,
+        commitHashes: true,
+      }],
     },
   },
   {
@@ -145,6 +158,8 @@ export default [
 | [`interface-prefix-i`](https://noctcore.github.io/eslint-plugins/rules/code-quality/interface-prefix-i/) | Interface names must be prefixed with `I` followed by an uppercase letter. Module/global augmentations are exempt. | 🔘 |  |  |  |  |
 | [`no-bare-date-now`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-bare-date-now/) | Disallow bare `Date.now()` / `new Date()` in business logic. Read wall-clock time through a shared `clock` util (`nowMs()` / `now()`) so time is mockable. | ☑️ |  |  |  |  |
 | [`no-conditional-expect`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-conditional-expect/) | Disallow `expect()` inside a branch, `catch` or loop that may not run: a skipped assertion lets a broken test pass. | ✅ |  |  |  |  |
+| [`no-double-assertion`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-double-assertion/) | Disallow `x as unknown as T` (and `as any as T`, `as never as T`, `<T><unknown>x`) outside test code: the double assertion switches type checking off for that value. | 🔘 |  |  |  |  |
+| [`no-dynamic-import-of-static-specifier`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-dynamic-import-of-static-specifier/) | Disallow `import('x')` in a file that also imports or re-exports `x` statically: the static import already puts the module in the chunk, so the dynamic import splits nothing. | 🔘 |  |  |  |  |
 | [`no-elided-code-comments`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-elided-code-comments/) | Disallow comments that stand in for elided code ('// ... existing code ...', '// rest of the function unchanged', '// your code here'). They are what an agent leaves when it rewrites a file from an abbreviated draft, and the code they replaced has usually been deleted. | ✅ |  |  |  |  |
 | [`no-focused-tests`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-focused-tests/) | Ban focused tests (it.only / describe.only / test.only, fdescribe / fit / ddescribe) so a focused test never silently lands in CI. | ✅ |  |  | 💡 |  |
 | [`no-historical-comments`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-historical-comments/) | Disallow comments that frame code relative to what it used to do or to a past incident ('before the fix', 'after the refactor', 'we used to', 'no longer'). Source comments describe the current invariant; history belongs in the commit message or PR description, where it does not rot when the code changes again. | ✅ |  |  |  |  |
@@ -157,6 +172,7 @@ export default [
 | [`no-sleep-in-unit-tests`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-sleep-in-unit-tests/) | Unit tests must not sleep on the real clock (`new Promise((r) => setTimeout(r, n))`, `timers/promises`): fake the timers or wait for the condition. | 🔘 |  |  |  |  |
 | [`no-swallowed-assertion`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-swallowed-assertion/) | Disallow assertions inside a `try` whose `catch` neither rethrows nor asserts, and `.catch()` handlers that swallow an `expect(...).rejects`/`.resolves` failure: the assertion fails, the error is dropped, and the test passes. | ✅ |  |  |  |  |
 | [`no-template-trim-empty-ternary`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-template-trim-empty-ternary/) | Disallow inline `<template>.trim() === '' ? fallback : <template>.trim()` patterns. Extract to a named utility so the expression is built once and is unit-testable in one place. | 🔘 |  |  |  |  |
+| [`no-todo-comment`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-todo-comment/) | Ban TODO, FIXME, HACK and XXX comment markers, or in `owner-and-expiry` mode require `TODO(@owner, YYYY-MM-DD)` and report it once the date has passed. | 🔘 |  |  |  |  |
 | [`no-vacuous-expect`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-vacuous-expect/) | Disallow vacuous expects (`typeof` checks, literal tautologies, a sole `toBeDefined`/`toBeTruthy`, a sole presence check on the render root): a test must assert behaviour that a real regression would break. | ✅ |  |  |  |  |
 | [`prefer-early-return`](https://noctcore.github.io/eslint-plugins/rules/code-quality/prefer-early-return/) | Prefer guard clauses (early return) over wrapping the whole function body in a multi-statement `if` without an `else`. | ☑️ |  |  |  |  |
 | [`prefer-web-first-page-assertions`](https://noctcore.github.io/eslint-plugins/rules/code-quality/prefer-web-first-page-assertions/) | Disallow asserting on a one-shot Playwright page read (`expect(page.url())`, `expect(await page.title())`): the check runs once, possibly before the navigation lands. Use the retrying `toHaveURL` / `toHaveTitle`. | 🔘 |  |  | 💡 |  |

@@ -37,6 +37,18 @@
  * holds no credential is reported until `authCookieNames` is narrowed. Enable
  * it, naming your shared cookie config, e.g.
  *   'noctcore-security/auth-cookie-flags': ['error', { trustedConfigNames: ['AUTH_COOKIE_OPTIONS'] }]
+ *
+ * `crypto-key-from-config-must-be-decoded`, `no-insecure-random-in-security-context`
+ * and `require-nosniff-with-dynamic-content-type` need no options, but the
+ * package is at 1.x, where a rule entering `recommended` is a breaking change,
+ * so they ship opt-in. The insecure-random rule also judges by names, which
+ * trades some precision for coverage, and the nosniff rule cannot see a
+ * header set by middleware for the whole app (helmet). Enable them, naming
+ * your own config getters, words and header helpers if the defaults miss
+ * them, e.g.
+ *   'noctcore-security/crypto-key-from-config-must-be-decoded': ['error', { configGetters: ['configService.getOrThrow'] }]
+ *   'noctcore-security/no-insecure-random-in-security-context': ['error', { allowIn: ['scripts/seed.ts'] }]
+ *   'noctcore-security/require-nosniff-with-dynamic-content-type': ['error', { helpers: ['applySecurityHeaders'] }]
  */
 export const recommended = {
   'noctcore-security/no-shell-interpolation': 'error',
