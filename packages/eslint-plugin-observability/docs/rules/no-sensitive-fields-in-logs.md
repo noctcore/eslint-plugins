@@ -84,6 +84,10 @@ logger.info('password reset email sent');
   `count`, `length`, `size`, `ttl`, `at`, `in`, `expires`, `expiry`, `consent`, `enabled` or
   `required` segment (`hasPassword`, `tokenCount`, `passwordLength`, `tokenExpiresAt`,
   `cookieConsent`).
+- A single-letter prefix is not split (`XToken`, `AToken` stay one segment and do not match `token`),
+  and a lone trailing `s` stays with its acronym (`SSNs` is one segment, `ssns`). An acronym that
+  is a metadata word reads as one (`DIDToken` splits to `did`, `token`, and `did` is a flag prefix,
+  so it is exempt, while `IDToken` is reported); rename or list it in `denyNames` if that matters.
 - A plural of a denyName while `matchPlurals` is off (`passwords`, `authTokens`).
 - With `matchPlurals` on, a longer word that is not a plural of the denyName (`secretary`,
   `secretaries`, `passwordless`).
@@ -111,8 +115,10 @@ logger.info('password reset email sent');
 ```
 
 `matchPlurals` strips a plural ending from a segment and compares the result with the single-word
-denyNames: `s` (`tokens`), `es` (`addresses`) and `ies` (`policies` for `policy`). A segment ending
-in `ss` is never stripped, so `address` is not read as the plural of `addres`. It does not handle
+denyNames: `ies` becomes `y` (`policies` for `policy`), `es` is stripped only after `s`, `x`, `z`,
+`ch` or `sh` (`addresses`, `boxes`), and any other plural just loses its `s` (`tokens`), so `secretes`
+is not `secret` and `codes` is not `cod`. A segment ending in `ss` is never stripped, so `address`
+is not read as the plural of `addres`. It does not handle
 irregular plurals (`people`, `indices`), and it does not turn a plural denyName into its singular
 (`emails` as a denyName does not match `email`). A multi-word denyName already matches its plural,
 because it matches on the compacted name (`apikeys` contains `apikey`).
