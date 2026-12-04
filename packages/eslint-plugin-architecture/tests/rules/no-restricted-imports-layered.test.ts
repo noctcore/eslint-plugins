@@ -325,6 +325,30 @@ ruleTester.run('no-restricted-imports-layered', noRestrictedImportsLayeredRule, 
       ],
       errors: [{ messageId: 'banned' }],
     },
+    // The same-folder unit is the shortest path the glob matches: with `X/**` each child of `X` is its own unit.
+    {
+      code: `import { y } from './y';`,
+      filename: 'src/a/internal/x.ts',
+      options: [
+        {
+          bans: { internal: [{ modules: ['**/internal/**'] }] },
+          layers: [{ files: ['src/**'], bans: ['internal'] }],
+        },
+      ],
+      errors: [{ messageId: 'banned' }],
+    },
+    // `**/features/*` makes each feature its own unit, so a sibling feature is reported.
+    {
+      code: `import { y } from '../orders/y';`,
+      filename: 'src/features/billing/x.ts',
+      options: [
+        {
+          bans: { features: [{ modules: ['**/features/*'] }] },
+          layers: [{ files: ['src/**'], bans: ['features'] }],
+        },
+      ],
+      errors: [{ messageId: 'banned' }],
+    },
   ],
 });
 
