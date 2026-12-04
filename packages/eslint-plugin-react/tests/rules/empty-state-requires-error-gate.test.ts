@@ -2,7 +2,7 @@ import { ruleTester } from '@noctcore/eslint-test-utils';
 
 import { emptyStateRequiresErrorGateRule } from '../../src/rules/empty-state-requires-error-gate';
 
-const FILE = 'src/notifications/NotificationBell.hooks.ts';
+const FILE = 'src/list.hooks.ts';
 
 ruleTester.run('empty-state-requires-error-gate', emptyStateRequiresErrorGateRule, {
   valid: [
@@ -49,6 +49,43 @@ ruleTester.run('empty-state-requires-error-gate', emptyStateRequiresErrorGateRul
     { code: 'const nothingToShow = !isLoading && rows.length === 0;', filename: FILE },
     // A destructured isEmpty is a value some other hook computed.
     { code: 'const { isEmpty } = useNotifications();', filename: FILE },
+    // Negated group that holds the error flag.
+    { code: 'const isEmpty = !(isLoading || isError) && rows.length === 0;', filename: FILE },
+    // Bare data as a conjunct, and a status check.
+    { code: 'const isEmpty = !isLoading && data && data.length === 0;', filename: FILE },
+    { code: "const isEmpty = !isLoading && status !== 'error' && rows.length === 0;", filename: FILE },
+    // Error tested first in the chain, and the data-missing test first.
+    {
+      code: "const s = isLoading ? 'loading' : isError ? 'error' : rows.length === 0 ? 'empty' : 'ready';",
+      filename: FILE,
+    },
+    {
+      code: "const s = isLoading ? 'loading' : data === undefined ? 'error' : data.length === 0 ? 'empty' : 'ready';",
+      filename: FILE,
+    },
+    // A negated error flag in the test of the empty branch.
+    {
+      code: "const s = isLoading ? 'loading' : !isError && rows.length === 0 ? 'empty' : 'ready';",
+      filename: FILE,
+    },
+    // 'empty' as const, gated.
+    {
+      code: "const s = isLoading ? 'loading' : isError ? 'error' : rows.length === 0 ? ('empty' as const) : 'ready';",
+      filename: FILE,
+    },
+    // A renamed destructured error flag.
+    {
+      code: 'const { isError: failed } = useQuery(); const isEmpty = !isLoading && !failed && rows.length === 0;',
+      filename: FILE,
+    },
+    // A renamed destructured data.
+    {
+      code: 'const { data: items } = useQuery(); const isEmpty = !isLoading && items !== undefined && items.length === 0;',
+      filename: FILE,
+    },
+    // Class fields and plain assignments are not checked.
+    { code: 'class A { isEmpty = !isLoading && rows.length === 0; }', filename: FILE },
+    { code: 'let isEmpty; isEmpty = !isLoading && rows.length === 0;', filename: FILE },
     // A custom error flag through the option.
     {
       code: 'const isEmpty = !isLoading && !fetchFailed && rows.length === 0;',
@@ -57,6 +94,48 @@ ruleTester.run('empty-state-requires-error-gate', emptyStateRequiresErrorGateRul
     },
   ],
   invalid: [
+    // Empty checked before error: the failed load still reads as empty.
+    {
+      code: "const s = isLoading ? 'loading' : rows.length === 0 ? 'empty' : isError ? 'error' : 'ready';",
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    // The error flag is a disjunct of the emptiness test.
+    {
+      code: 'const isEmpty = !isLoading && (rows.length === 0 || isError);',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    // data === undefined makes it empty, not gated.
+    {
+      code: 'const isEmpty = !isLoading && (data === undefined || data.length === 0);',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    // An 'error' literal that is not a status branch.
+    {
+      code: "const isEmpty = !isLoading && rows.filter((r) => r.level !== 'error').length === 0;",
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    // A .error member deep inside a callback.
+    {
+      code: 'const isEmpty = !isLoading && rows.every((r) => r.error) && rows.length === 0;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    // 'empty' as const, ungated.
+    {
+      code: "const s = isLoading ? 'loading' : rows.length === 0 ? ('empty' as const) : 'ready';",
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
+    // A renamed destructure that is not an error flag.
+    {
+      code: 'const { isFetching: failed } = useQuery(); const isEmpty = !isLoading && !failed && rows.length === 0;',
+      filename: FILE,
+      errors: [{ messageId: 'emptyWithoutErrorGate' }],
+    },
     {
       code: 'const isEmpty = !isLoading && notifications.length === 0;',
       filename: FILE,
