@@ -110,4 +110,16 @@ describe('recipient-query-excludes-removed', () => {
     const body = `  listStaffRecipients() {\n    return this.c.user.findMany({ where: { status: {not:  'REMOVED'} } });\n  }`;
     expect(await run(body, options)).toEqual([]);
   });
+
+  test('a later spread or repeated key overrides a filter, so it no longer counts', async () => {
+    const options = { ...OPTIONS, requiredFilters: { deletedAt: 'null' } };
+    const query = (where: string): string => `  listStaffRecipients(extra) {\n    return this.c.user.findMany({ where: ${where} });\n  }`;
+    expect(messages(await run(query('{ deletedAt: null, ...extra }'), options))).toEqual([
+      expect.stringMatching(/without `deletedAt: null`/u),
+    ]);
+    expect(messages(await run(query('{ deletedAt: null, deletedAt: undefined }'), options))).toEqual([
+      expect.stringMatching(/without `deletedAt: null`/u),
+    ]);
+    expect(await run(query('{ ...extra, deletedAt: null }'), options)).toEqual([]);
+  });
 });

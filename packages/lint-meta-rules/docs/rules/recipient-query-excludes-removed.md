@@ -44,7 +44,9 @@ matched by `sourceGlobs`:
 
 - a `queryMethods` call (default `findMany`) whose first argument's `where` is an object literal
   missing a `requiredFilters` entry, or holding it with another value (compared with whitespace
-  removed), at the line of the call;
+  removed), at the line of the call. The last property that could set the key decides it, so a
+  filter followed by a spread (`{ deletedAt: null, ...extra }`) or by the same key again does not
+  count;
 - a call whose `where` is not an inline object literal (a variable, a spread helper): the filters
   cannot be checked, so the rule refuses it rather than following it;
 - a recipient-named method with no query call at all.

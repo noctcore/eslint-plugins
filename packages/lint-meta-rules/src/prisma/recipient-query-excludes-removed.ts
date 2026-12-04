@@ -169,15 +169,20 @@ export function createRecipientQueryExcludesRemovedRule(options: RecipientQueryE
                 );
                 continue;
               }
-              const missing = required.filter(
-                ([key, value]) =>
-                  !where.properties.some(
-                    (property) =>
-                      ts.isPropertyAssignment(property) &&
-                      nameText(property.name) === key &&
-                      squash(property.initializer.getText(source)) === squash(value),
-                  ),
-              );
+              // The last property that could set the key decides it: a later
+              // spread or a repeated key overrides an earlier filter.
+              const missing = required.filter(([key, value]) => {
+                const last = [...where.properties].reverse().find(
+                  (property) =>
+                    ts.isSpreadAssignment(property) ||
+                    (property.name !== undefined && nameText(property.name) === key),
+                );
+                return !(
+                  last !== undefined &&
+                  ts.isPropertyAssignment(last) &&
+                  squash(last.initializer.getText(source)) === squash(value)
+                );
+              });
               if (missing.length > 0) {
                 report(
                   query,
