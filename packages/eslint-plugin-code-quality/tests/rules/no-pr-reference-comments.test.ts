@@ -1,6 +1,30 @@
 import { ruleTester } from '@noctcore/eslint-test-utils';
+import { Linter } from 'eslint';
+import { describe, expect, it } from 'vitest';
 
 import { noPrReferenceCommentsRule } from '../../src/rules/no-pr-reference-comments';
+
+describe('no-pr-reference-comments performance', () => {
+  it.each([
+    ['commit '.repeat(15000)],
+    ['we fix it '.repeat(10000)],
+    [`${'fixed in the release notes, '.repeat(4000)}`],
+  ])('commitHashes and issueWords scan a 100 KB comment in well under a second', (body) => {
+    const linter = new Linter({ configType: 'flat' });
+    const started = performance.now();
+    linter.verify(`/* ${body} */`, [
+      {
+        plugins: {
+          'noctcore-code-quality': { rules: { 'no-pr-reference-comments': noPrReferenceCommentsRule } },
+        },
+        rules: {
+          'noctcore-code-quality/no-pr-reference-comments': ['error', { issueWords: true, commitHashes: true }],
+        },
+      },
+    ]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
 
 ruleTester.run('no-pr-reference-comments', noPrReferenceCommentsRule, {
   valid: [
@@ -121,6 +145,12 @@ ruleTester.run('no-pr-reference-comments', noPrReferenceCommentsRule, {
       options: [{ commitHashes: true }],
       errors: [{ messageId: 'prReferenceComment', data: { label: 'commit hash', snippet: 'abc1234' } }],
     },
+    // A path is not a repo slug.
+    { code: '// src/utils.ts issue 4', options: [{ issueWords: true }], errors: [{ messageId: 'prReferenceComment' }] },
+    { code: '// lib/index issue 5', options: [{ issueWords: true }], errors: [{ messageId: 'prReferenceComment' }] },
+    { code: '// a/b/c issue 5', options: [{ issueWords: true }], errors: [{ messageId: 'prReferenceComment' }] },
+    // A git-describe dirty suffix is still a hash.
+    { code: '// fixed abc1234-dirty', options: [{ commitHashes: true }], errors: [{ messageId: 'prReferenceComment', data: { label: 'commit hash', snippet: 'abc1234' } }] },
     // A slash pair of common words is not a repo slug.
     {
       code: '// client/server issue 12',

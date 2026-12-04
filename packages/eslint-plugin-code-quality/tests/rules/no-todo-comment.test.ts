@@ -50,8 +50,10 @@ ruleTester.run('no-todo-comment', noTodoCommentRule, {
     { code: 'const a = 1; // TODO(@alice): tidy', errors: [{ messageId: 'banned' }] },
     { code: '/**\n * Parse it.\n * @todo handle empty\n */\nfunction f() {}', errors: [{ messageId: 'banned', line: 3, column: 4 }] },
     { code: '/*\n TODO one\n FIXME two\n*/', errors: [{ messageId: 'banned', line: 2 }, { messageId: 'banned', line: 3 }] },
-    // Explicit ban mode never needs a clock, even with an unusable now.
-    { code: '// TODO later', options: [{ mode: 'ban', now: '2026-99-99' }], errors: [{ messageId: 'banned' }] },
+    // Explicit ban mode, with a usable now it does not read.
+    { code: '// TODO later', options: [{ mode: 'ban', now: '2026-12-04' }], errors: [{ messageId: 'banned' }] },
+    { code: '// @TODO later', errors: [{ messageId: 'banned', line: 1, column: 4 }] },
+    { code: '// @TODO(@a, 2020-01-01)', options: [expiry], errors: [{ messageId: 'expired', column: 4 }] },
     { code: '// TODO(@alice, 2099-01-01)', options: [{ mode: 'ban' }], errors: [{ messageId: 'banned' }] },
     // owner-and-expiry
     // Every marker on a line is checked.
@@ -100,6 +102,11 @@ describe('no-todo-comment clock option', () => {
   it('uses a valid now', () => {
     expect(lint({ mode: 'owner-and-expiry', now: '2026-12-04' })).toEqual([]);
     expect(lint({ mode: 'owner-and-expiry', now: '2026-12-05' })).toEqual(['expired']);
+  });
+
+  it('validates now in ban mode too', () => {
+    expect(() => lint({ mode: 'ban', now: '2026-99-99' })).toThrow();
+    expect(() => lint({ now: '2026-99-99' })).toThrow();
   });
 
   it.each(['2026-99-99', '2026-02-30', '2026-12-04junk', '2026-12-4'])(

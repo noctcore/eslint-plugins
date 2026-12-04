@@ -88,13 +88,13 @@ not get stricter inside a 1.x release.
 - `issueWords`: `issues` is read as a plural noun only with two or more numbers joined by `,`,
   `and` or `&`, and not after a pronoun or determiner (`this issues 10 or 20 requests` is a verb and
   a count). A number right after an `owner/repo` slug passes; a slash pair of common words
-  (`client/server`, `and/or`) is not a slug. The plural check is a heuristic: a verb after a plain
+  (`client/server`, `and/or`) or a path (`src/utils.ts`, `lib/index`, `a/b/c`) is not a slug. The plural check is a heuristic: a verb after a plain
   noun (`the proxy issues 10, 20 requests`) is still read as a reference.
 - `commitHashes`: the token must have a digit and a letter, so a date literal such as `13052026` or
   an English word that happens to be hex (`deadbeef` alone) does not match. The keyword is
   required, `fix:` (a conventional-commit prefix) is not one, and after a bare `fix` the token must
   be in backticks. A token after `#` (`#1a2b3c4d`, a colour) or joined to another hex group by `-`
-  (a UUID fragment) is not a hash. Every candidate in the 30 characters is checked, not only the
+  (a UUID fragment) is not a hash, but a git-describe `-dirty` suffix (`abc1234-dirty`) is. Every candidate in the 30 characters is checked, not only the
   first.
 
 ## When not to use it

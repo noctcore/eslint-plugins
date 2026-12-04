@@ -54,7 +54,7 @@ const a = parseInvoice(value);
 
 - A single assertion, `as unknown` on its own, or a hop through a concrete type
   (`value as Base as Derived`): the compiler checks each step.
-- A chain whose outer target is itself `unknown` or `any`: it hides nothing.
+- A chain whose outer target is itself `unknown`, `any` or `never`: it hides nothing.
 - Files matching `allowIn`. By default that is test code: `*.test.*` and `*.spec.*` files,
   `__tests__`, `__mocks__`, `test`, `tests` and `testing` folders, `*.stories.*`, `*.setup.*` and
   `vitest.setup.*` / `jest.setup.*`.
@@ -62,7 +62,7 @@ const a = parseInvoice(value);
   listed in `mockFactories`, directly or through a variable bound to one) cast through `unknown`.
   That shape belongs to [`typed-mock-over-double-cast`](./typed-mock-over-double-cast.md), which
   finds it with the same detector, so a node is never reported by both rules, in any file and
-  whatever `allowIn` says. Set `mockFactories: []` to have this rule report those casts instead.
+  whatever `allowIn` says, as long as both rules use the same `mockFactories`. Set `mockFactories: []` to have this rule report those casts instead.
 
 ```ts prose reason="the default allowIn exempts test files, so this is silent only under the default options"
 const client = { query: () => [] } as unknown as DatabaseClient;

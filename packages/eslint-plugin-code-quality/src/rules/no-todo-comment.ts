@@ -37,12 +37,12 @@ type MessageIds = 'banned' | 'missingOwnerAndExpiry' | 'expired';
  * The clock is the `now` option so a test never reads real time. Only in
  * `owner-and-expiry` mode, with `now` unset, the rule reads the current UTC date
  * once per linted file; `ban` mode never touches the clock. An invalid `now`
- * (not a real calendar date) throws when the rule is created. The expiry day
+ * (not a real calendar date) throws when the rule is created, in either mode. The expiry day
  * itself is still valid: a marker is reported from the day after.
  */
 const NOT_WORD = '(?<![\\p{L}\\p{N}_])';
 const NOT_WORD_AFTER = '(?![\\p{L}\\p{N}_])';
-const MARKER_SOURCE = `${NOT_WORD}(?:@todo|TODO|FIXME|HACK|XXX)${NOT_WORD_AFTER}`;
+const MARKER_SOURCE = `${NOT_WORD}(?:@(?:todo|TODO)|TODO|FIXME|HACK|XXX)${NOT_WORD_AFTER}`;
 const OWNER_AND_EXPIRY = /^\(\s*(@[\w.-]+)\s*,\s*(\d{4}-\d{2}-\d{2})\s*\)/u;
 const NOW_FORMAT = /^(\d{4}-\d{2}-\d{2})(?:[T ].*)?$/u;
 
@@ -114,7 +114,10 @@ export const noTodoCommentRule = createRule<RuleOptions, MessageIds>({
   create(context, [options]) {
     const mode = options.mode ?? 'ban';
     const markers = new RegExp(MARKER_SOURCE, options.ignoreCase === true ? 'giu' : 'gu');
-    const today = mode === 'owner-and-expiry' ? resolveToday(options.now) : '';
+    // `now` is validated in either mode so a bad value fails the same way everywhere;
+    // only owner-and-expiry reads it, or the clock.
+    const checkedNow = options.now === undefined ? undefined : resolveToday(options.now);
+    const today = mode === 'owner-and-expiry' ? (checkedNow ?? resolveToday(undefined)) : '';
 
     function checkLine({ text, line, column }: CommentLine): void {
       for (const found of text.matchAll(markers)) {

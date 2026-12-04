@@ -83,7 +83,7 @@ const label = 'TODO: not a comment';
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `mode` | `'ban' \| 'owner-and-expiry'` | `'ban'` | `ban` reports every marker. `owner-and-expiry` requires `MARKER(@owner, YYYY-MM-DD)` and reports it once the date has passed. |
-| `now` | `string` | today, UTC | The date `owner-and-expiry` compares against, as `YYYY-MM-DD` or a full ISO timestamp (only the date is read). It must be a real calendar date, otherwise the rule throws when it is created. Only `owner-and-expiry` reads it or the clock; `ban` never does. Tests set it so they never read the real clock; leave it unset in a project config. |
+| `now` | `string` | today, UTC | The date `owner-and-expiry` compares against, as `YYYY-MM-DD` or a full ISO timestamp (only the date is read). It must be a real calendar date, otherwise the rule throws when it is created, in either mode. Only `owner-and-expiry` uses it or reads the clock; `ban` never does. Tests set it so they never read the real clock; leave it unset in a project config. |
 | `ignoreCase` | `boolean` | `false` | Match the markers in any case (`todo`, `Fixme`, `hack`). Off by default so prose such as "a todo item" is not reported. |
 
 ```js

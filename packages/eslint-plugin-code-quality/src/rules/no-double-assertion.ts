@@ -87,7 +87,7 @@ export const noDoubleAssertionRule = createRule<RuleOptions, MessageIds>({
     schema: [optionSchema],
     messages: {
       doubleAssertion:
-        'This value is asserted through `unknown` or `any` to `{{target}}`, which switches type checking off for it. Narrow it with a type guard, fix the type at its source, or parse it, and keep a single `as` only where the compiler accepts it.',
+        'This value is asserted through `unknown`, `any` or `never` to `{{target}}`, which switches type checking off for it. Narrow it with a type guard, fix the type at its source, or parse it, and keep a single `as` only where the compiler accepts it.',
     },
   },
   defaultOptions: [{}],
