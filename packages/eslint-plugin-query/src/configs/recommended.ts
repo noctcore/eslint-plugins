@@ -9,6 +9,8 @@
  * - `prefix-query-key-must-use-set-queries-data`: it reads one file, so a prefix
  *   that hooks in another file also use as a bare key looks unused here; with that
  *   blind spot it is a check to opt into, not a default error.
+ * - `query-client-explicit-retry`: the default of 3 retries is a legitimate choice for many
+ *   apps, so asking every `new QueryClient()` to spell it out is a convention to opt into.
  * - `query-fn-must-not-swallow-error`: returning `null` from a `queryFn` for an optional
  *   resource is a legitimate contract, so the rule is an opt-in check for codebases that want
  *   every fallback marked.
