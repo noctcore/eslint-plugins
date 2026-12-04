@@ -14,7 +14,10 @@ Not a good fit if you are not running the harness.
 
 - **config**: workspace package names and build fields, the workspace dependency graph against
   imports and tsconfig references, ESLint severities, and, opt-in, one version of each shared dev
-  tool across workspace packages.
+  tool across workspace packages and every compose service run with `no-new-privileges` and every
+  capability dropped. On the sub-entries: Prisma tenant registries, row-level security policies and
+  composite tenant keys (`/prisma`), and every committed secret value refused by your env schema
+  under production (`/env`).
 - **source-text**: layering between packages, a file-size ratchet, agent-doc presence, colocated
   tests, one home per helper, no cloned component folders, UI primitive shape, and, opt-in, Rust
   module size, `mod.rs` manifests, layering between Rust modules or crates, and command placement.
@@ -35,8 +38,8 @@ bun add -D @noctcore/harness @noctcore/lint-meta-rules   # or npm i -D / pnpm ad
 ```
 
 The `/i18n`, `/resolved-config` and `/prisma` entry points also need the optional peer `eslint`, and
-`/i18n` needs `@typescript-eslint/parser`; `/typescript` needs the optional peer `typescript` (see
-[Rules](#rules)).
+`/i18n` needs `@typescript-eslint/parser`; `/typescript`, and the recipient query rule on `/prisma`,
+need the optional peer `typescript` (see [Rules](#rules)). `/env` needs no peer.
 
 ## Run with the harness
 
@@ -77,7 +80,7 @@ out `OPT_IN_RULE_IDS` there to get the same set as a bare `createAllRules()`.
 
 ## Rules
 
-The main entry exports 39 factories. `createFileSizeRatchetRule` covers any number of capped areas:
+The main entry exports 40 factories. `createFileSizeRatchetRule` covers any number of capped areas:
 create one instance per area, each with its own `id`.
 
 <!-- begin generated rules -->
@@ -88,6 +91,7 @@ create one instance per area, each with its own `id`.
 | [`agents-doc-presence`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/agents-doc-presence/) | AGENTS.md must exist at the repo root, every surface, and every non-opted-out package. | `createAgentsDocPresenceRule` | `@noctcore/lint-meta-rules` | `source-text` | yes |
 | [`banned-dependencies`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/banned-dependencies/) | Workspace manifests must not declare a banned dependency. | `createBannedDependenciesRule` | `@noctcore/lint-meta-rules` | `supply-chain` | yes |
 | [`canonical-helpers-single-home`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/canonical-helpers-single-home/) | Pure helpers must live in one canonical home (flag the same exported symbol appearing in multiple homes). | `createCanonicalHelpersSingleHomeRule` | `@noctcore/lint-meta-rules` | `source-text` | yes |
+| [`compose-service-hardening`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/compose-service-hardening/) | Every service in the configured compose files sets security_opt no-new-privileges and cap_drop [ALL] (an explicit cap_add list is allowed); a read-only root, no privileged mode and no shared host namespace are optional checks. | `createComposeServiceHardeningRule` | `@noctcore/lint-meta-rules` | `config` | yes |
 | [`dockerfile-base-image-digest-pin`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/dockerfile-base-image-digest-pin/) | Dockerfile FROM base images must be pinned by `@sha256:` digest (scratch and earlier build stages exempt). | `createDockerfileBaseImageDigestPinRule` | `@noctcore/lint-meta-rules` | `ci` | yes |
 | [`eslint-override-paths-exist`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/eslint-override-paths-exist/) | Paths written in an ESLint flat config `files` or `ignores` entry (and the directory a `files` glob starts in) must exist, so a moved folder cannot leave an override that applies to nothing. | `createEslintOverridePathsExistRule` | `@noctcore/lint-meta-rules` | `config` | yes |
 | [`file-size-ratchet`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/file-size-ratchet/) | Source files stay at or under 400 raw lines. Today's offenders are grandfathered by .noctcore/lint-meta/baselines/file-size-ratchet.json; a new/grown offender fails, and a stale/shrunk baseline entry demands tightening. | `createFileSizeRatchetRule` | `@noctcore/lint-meta-rules` | `source-text` | yes |
@@ -124,9 +128,13 @@ create one instance per area, each with its own `id`.
 | [`tsconfig-include-paths-exist`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/tsconfig-include-paths-exist/) | Every literal path in a tsconfig `include` or `files` (and the directory a glob entry starts in) must exist, so a renamed folder cannot drop out of type checking in silence. | `createTsconfigIncludePathsExistRule` | `@noctcore/lint-meta-rules` | `config` | yes |
 | [`ui-primitive-shape`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/ui-primitive-shape/) | A folder primitive under the ui root must ship its proof siblings (test, stories); a flat primitive must not carry sibling proof files at the root. | `createUiPrimitiveShapeRule` | `@noctcore/lint-meta-rules` | `source-text` | yes |
 | [`workspace-graph-parity`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/workspace-graph-parity/) | Imported &lt;scope&gt;/* specifiers must be declared workspace:* deps, and tsconfig references must mirror those deps. | `createWorkspaceGraphParityRule` | `@noctcore/lint-meta-rules` | `config` | yes |
+| [`env-example-secrets-refused-in-prod`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/env-example-secrets-refused-in-prod/) | Every secret value the repository commits (env examples, workflow env, fixtures, scanner allowlists) is refused by the env schema under production, and the refusal does not echo it. | `createEnvExampleSecretsRefusedInProdRule` | `@noctcore/lint-meta-rules/env` | `config` | yes |
 | [`translation-dead-keys`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/translation-dead-keys/) | Every translation catalog key must be reachable from the source: named by a translation call, or spelled by some string in the code. | `createTranslationDeadKeysRule` | `@noctcore/lint-meta-rules/i18n` | `source-text` | yes |
 | [`prisma-method-surface`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/prisma-method-surface/) | The Prisma reads and writes the rules police partition the generated client's &lt;Model&gt;Delegate method surface exactly, so a Prisma upgrade cannot add an unguarded method. | `createPrismaMethodSurfaceRule` | `@noctcore/lint-meta-rules/prisma` | `config` | yes |
+| [`recipient-query-excludes-removed`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/recipient-query-excludes-removed/) | A method whose name matches the configured recipient patterns filters out the configured inactive fields (deletedAt: null style) in an inline where on every query it runs. | `createRecipientQueryExcludesRemovedRule` | `@noctcore/lint-meta-rules/prisma` | `source-text` | yes |
+| [`rls-policy-coverage`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/rls-policy-coverage/) | Every tenant-scoped Prisma model has ENABLE and FORCE row level security and a tenant policy in the migrations, or a reasoned exemption, or a pending entry naming an issue; no other policy skips the tenant unless listed. | `createRlsPolicyCoverageRule` | `@noctcore/lint-meta-rules/prisma` | `config` | yes |
 | [`tenant-model-registry-parity`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/tenant-model-registry-parity/) | Every tenant-bearing Prisma model is scoped by the runtime extension or exempt with a reason, and the tenant lint rules resolve with exactly that registry. | `createTenantModelRegistryParityRule` | `@noctcore/lint-meta-rules/prisma` | `config` | yes |
+| [`tenant-relation-composite-fk`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/tenant-relation-composite-fk/) | Every Prisma @relation between two models that both carry the tenant field keys on that field in fields and references (a composite foreign key), so a nested include or connect cannot cross tenants; exceptions are waived with a reason. | `createTenantRelationCompositeFkRule` | `@noctcore/lint-meta-rules/prisma` | `config` | yes |
 | [`eslint-config-no-warn`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/eslint-config-no-warn/) | Every rule in the RESOLVED ESLint config is "error" or "off", never "warn", including severities a spread preset injects. | `createEslintConfigNoWarnRule` | `@noctcore/lint-meta-rules/resolved-config` | `config` | yes |
 | [`eslint-rules-not-weakened`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/eslint-rules-not-weakened/) | Every pinned ESLint rule holds at least its pinned severity and options in the RESOLVED config, so a spread preset or a later override cannot weaken it. | `createEslintRulesNotWeakenedRule` | `@noctcore/lint-meta-rules/resolved-config` | `config` | yes |
 | [`session-epoch-captured`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/session-epoch-captured/) | Every call into the sign-in seam must pass the session epoch captured before the credential was read, or a revocation landing during the credential check loses the race. | `createSessionEpochCapturedRule` | `@noctcore/lint-meta-rules/session` | `source-text` | yes |
@@ -141,9 +149,16 @@ create one instance per area, each with its own `id`.
 
 Every factory is callable with no arguments (all options default), so `createAllRules()` and
 per-factory defaults work out of the box; supply options to retarget a rule at your own repo. Ids in
-`OPT_IN_RULE_IDS` (`github-actions-package-cache`, `rust-command-placement`, `rust-layer-rank`,
+`OPT_IN_RULE_IDS` (`compose-service-hardening`, `github-actions-package-cache`, `rust-command-placement`, `rust-layer-rank`,
 `rust-module-shape`, `shared-tool-version-parity`,
 `test-files-require-source-sibling`) run only when named in `optIn`.
+
+### `@noctcore/lint-meta-rules/env`
+
+Checks on the environment a production boot reads. The rule here is inert until you pass your own env
+schema as a validator callback and name the committed files to read, so it is not in
+`RULE_FACTORIES`. It loads nothing beyond the harness contract and implements `runAsync`, so an async
+validator works.
 
 ### `@noctcore/lint-meta-rules/i18n`
 
@@ -161,10 +176,15 @@ Checks over the RESOLVED ESLint config. They load ESLint and resolve configs thr
 
 ### `@noctcore/lint-meta-rules/prisma`
 
-Whole-repo Prisma guardrails that keep `@noctcore/eslint-plugin-prisma`'s inputs honest. They read
-the plugin's method sets, schema parser and registry reconciliation, so the lint rules and these
-checks cannot disagree. The registry parity check resolves an ESLint config (async, `runAsync`) and
-needs the optional peer `eslint`. Neither is in `RULE_FACTORIES`: both need the project's paths.
+Whole-repo Prisma guardrails. The method surface and registry parity checks keep
+`@noctcore/eslint-plugin-prisma`'s inputs honest: they read the plugin's method sets, schema parser
+and registry reconciliation, so the lint rules and these checks cannot disagree. The registry parity
+check resolves an ESLint config (async, `runAsync`), and importing this entry needs the optional peer
+`eslint`. Row-level security coverage replays the migrations through a small Postgres lexer, the
+composite tenant key check reads the schema's relations, and the recipient query check reads source
+through the TypeScript parser, loaded only when it runs (the optional peer `typescript`). None is in
+`RULE_FACTORIES`: each needs the project's paths, and the recipient query check is inert until you
+name the methods and filters.
 
 ### `@noctcore/lint-meta-rules/session`
 

@@ -3,6 +3,7 @@ import type { IMetaRule } from '@noctcore/harness';
 import { createAgentsDocPresenceRule } from './agents-doc-presence';
 import { createBannedDependenciesRule } from './banned-dependencies';
 import { createCanonicalHelpersSingleHomeRule } from './canonical-helpers-single-home';
+import { createComposeServiceHardeningRule } from './compose-service-hardening';
 import { createDockerfileBaseImageDigestPinRule } from './dockerfile-base-image-digest-pin';
 import { createEslintOverridePathsExistRule } from './eslint-override-paths-exist';
 import { createFileSizeRatchetRule } from './file-size-ratchet';
@@ -46,6 +47,12 @@ export { createBannedDependenciesRule } from './banned-dependencies';
 export type { BannedDependenciesOptions } from './banned-dependencies';
 export { createCanonicalHelpersSingleHomeRule } from './canonical-helpers-single-home';
 export type { CanonicalHelpersSingleHomeOptions } from './canonical-helpers-single-home';
+export { createComposeServiceHardeningRule } from './compose-service-hardening';
+export type {
+  ComposeHardeningCheck,
+  ComposeHardeningExemptions,
+  ComposeServiceHardeningOptions,
+} from './compose-service-hardening';
 export { createDockerfileBaseImageDigestPinRule } from './dockerfile-base-image-digest-pin';
 export type { DockerfileBaseImageDigestPinOptions } from './dockerfile-base-image-digest-pin';
 export { createEslintOverridePathsExistRule } from './eslint-override-paths-exist';
@@ -145,6 +152,7 @@ export const RULE_FACTORIES = {
   'agents-doc-presence': createAgentsDocPresenceRule,
   'banned-dependencies': createBannedDependenciesRule,
   'canonical-helpers-single-home': createCanonicalHelpersSingleHomeRule,
+  'compose-service-hardening': createComposeServiceHardeningRule,
   'dockerfile-base-image-digest-pin': createDockerfileBaseImageDigestPinRule,
   'eslint-override-paths-exist': createEslintOverridePathsExistRule,
   'file-size-ratchet': createFileSizeRatchetRule,
@@ -192,6 +200,7 @@ export const RULE_IDS = Object.keys(RULE_FACTORIES) as (keyof typeof RULE_FACTOR
  * {@link RULE_IDS} itself still builds them unless it filters these ids out.
  */
 export const OPT_IN_RULE_IDS: readonly (keyof typeof RULE_FACTORIES)[] = [
+  'compose-service-hardening',
   'github-actions-package-cache',
   'rust-command-placement',
   'rust-layer-rank',

@@ -7,7 +7,9 @@ import {
 } from '@noctcore/eslint-plugin-prisma';
 
 import { firstOptionOf, resolveRules, severityOf } from '../resolved-config/resolve';
+import { isGlobPattern } from '../rules/glob-match';
 import { stripTrailingSlashes } from '../rules/shared';
+import { classifySchemaModels } from './tenant-classification';
 
 /** Where the runtime scope map is declared, when it is read from source. */
 export interface ScopedModelsSource {
@@ -59,9 +61,19 @@ export interface TenantModelRegistryParityOptions {
   readonly schemaPath?: string;
   /**
    * The columns that make a model tenant-bearing: a model carrying ALL of them
-   * must be scoped or exempt. Default `['tenantId']`.
+   * must be scoped or exempt. An entry may be a pattern read with the package's
+   * glob matcher (`*TenantId`, or `{tenantId,*TenantId}` for either), which a
+   * model satisfies with any matching column. Default `['tenantId']`.
    */
   readonly tenantFields?: readonly string[];
+  /**
+   * Models (by name or delegate accessor) that own other models: a model with no
+   * tenant column whose foreign key points at one of them, or at a model already
+   * owned that way, must be scoped or exempt as well. Owned models have no
+   * tenant column for an extension to inject, so in practice they are exempt
+   * and hand-scoped. Default none (no model is classified as owned).
+   */
+  readonly ownerModels?: readonly string[];
   /**
    * The project's registry, injected as data (`TenantRegistry` from
    * `@noctcore/eslint-plugin-prisma`). `scopedModels` is ignored when
@@ -289,8 +301,18 @@ export function createTenantModelRegistryParityRule(
         for (const message of handScopeMessages(registry)) report(registryFile, message);
       }
 
-      const parsed = readSchema(ctx, schemaPath);
-      if (parsed === null) {
+      const widened = (options.ownerModels?.length ?? 0) > 0 || tenantFields.some(isGlobPattern);
+      const parsed = widened ? null : readSchema(ctx, schemaPath);
+      if (widened) {
+        const outcome = classifySchemaModels(ctx, {
+          schemaPath,
+          tenantFields,
+          ownerModels: options.ownerModels ?? [],
+          scopedModels,
+          unscopedByDesign: registry.unscopedByDesign,
+        });
+        for (const message of outcome) report(message.file ?? source?.file ?? registryFile, message.text);
+      } else if (parsed === null) {
         report(
           schemaPath,
           `Could not read a Prisma schema with any model at "${schemaPath}", so tenant-bearing models cannot be derived. Point \`schemaPath\` at the schema file or folder rather than dropping the check.`,
