@@ -376,25 +376,18 @@ export interface UnreadableRls {
 const RAISE_LEVELS = new Set(['DEBUG', 'LOG', 'INFO', 'NOTICE', 'WARNING']);
 /** Tokens after which a word starts a PL/pgSQL statement. */
 const STATEMENT_STARTS = new Set([';', 'BEGIN', 'THEN', 'ELSE', 'LOOP', 'DECLARE']);
-/**
- * The one guard recognised around a policy: `IF NOT EXISTS (SELECT ... FROM
- * pg_policies WHERE ... policyname = '<name>' ...) THEN`, as the display text
- * of the DO body from the IF holds it.
- */
-const POLICY_GUARD =
-  /^IF\s+NOT\s+EXISTS\s*\(\s*SELECT\b[^;]*?\bFROM\s+(?:pg_catalog\s*\.\s*)?pg_policies\b[^;]*?\bpolicyname\s*=\s*'((?:[^']|'')*)'[^;]*?\)\s*THEN\b/iu;
 
 /**
  * Whether the statement at `offset` of a DO body is sure to run when the body
  * runs: it sits at the top level of the outermost BEGIN block (no enclosing IF,
  * CASE, LOOP or nested block), that block has no EXCEPTION section, no RETURN,
  * EXIT, CONTINUE, ROLLBACK or RAISE above NOTICE comes before it, and the body
- * has no ROLLBACK after it. A CREATE POLICY directly under the recognised
- * `IF NOT EXISTS (... pg_policies ... policyname = '<name>') THEN` guard for
- * that same policy counts as sure to run too. Anything the token walk cannot
- * follow answers `false`.
+ * has no ROLLBACK after it. A statement under any IF, guard or not, is not
+ * sure to run: a guard's condition can hold for reasons the walk cannot judge
+ * (the same policy name on another table, extra conditions). Anything the token
+ * walk cannot follow answers `false`.
  */
-function runsUnconditionally(lexed: LexedSql, offset: number, policy: string | undefined): boolean {
+function runsUnconditionally(lexed: LexedSql, offset: number): boolean {
   const body = lexed.literals.find(
     (literal) => literal.kind === 'do-body' && literal.bodyStart <= offset && offset < literal.bodyEnd,
   );
@@ -404,7 +397,7 @@ function runsUnconditionally(lexed: LexedSql, offset: number, policy: string | u
   const text = lexed.code.slice(body.bodyStart, body.bodyEnd);
   for (const match of text.matchAll(TOKEN)) tokens.push({ word: match[0].toUpperCase(), at: body.bodyStart + match.index });
 
-  type Frame = { kind: 'block' | 'if' | 'case' | 'loop' | 'expr-case'; at: number; sawElse: boolean };
+  type Frame = { kind: 'block' | 'if' | 'case' | 'loop' | 'expr-case' };
   const stack: Frame[] = [];
   let outerOpened = false;
   let outerHasException = false;
@@ -417,7 +410,7 @@ function runsUnconditionally(lexed: LexedSql, offset: number, policy: string | u
   for (let index = 0; index < tokens.length; index += 1) {
     const { word, at } = tokens[index] ?? { word: '', at: 0 };
     if (atStatement === null && at >= offset) {
-      atStatement = stack.map((frame) => ({ ...frame }));
+      atStatement = [...stack];
       stoppedBefore = stopped;
     }
     const previous = tokens[index - 1]?.word;
@@ -425,21 +418,17 @@ function runsUnconditionally(lexed: LexedSql, offset: number, policy: string | u
     const startsStatement = previous === undefined || STATEMENT_STARTS.has(previous);
     switch (word) {
       case 'BEGIN':
-        stack.push({ kind: 'block', at, sawElse: false });
+        stack.push({ kind: 'block' });
         outerOpened = true;
         break;
       case 'IF':
-        if (startsStatement) stack.push({ kind: 'if', at, sawElse: false });
+        if (startsStatement) stack.push({ kind: 'if' });
         break;
       case 'CASE':
-        stack.push({ kind: startsStatement ? 'case' : 'expr-case', at, sawElse: false });
+        stack.push({ kind: startsStatement ? 'case' : 'expr-case' });
         break;
       case 'LOOP':
-        if (previous !== 'END') stack.push({ kind: 'loop', at, sawElse: false });
-        break;
-      case 'ELSE':
-      case 'ELSIF':
-        if (stack.at(-1) !== undefined) (stack.at(-1) as Frame).sawElse = true;
+        if (previous !== 'END') stack.push({ kind: 'loop' });
         break;
       case 'END': {
         const closes = next === 'IF' ? 'if' : next === 'LOOP' ? 'loop' : next === 'CASE' ? 'case' : null;
@@ -474,14 +463,7 @@ function runsUnconditionally(lexed: LexedSql, offset: number, policy: string | u
     }
   }
   if (atStatement === null || confused || outerHasException || stoppedBefore || rollbackAfter) return false;
-  if (atStatement.length === 1 && atStatement[0]?.kind === 'block') return true;
-  // The recognised policy guard, directly around this policy.
-  const guard = atStatement[1];
-  if (policy === undefined || atStatement.length !== 2 || atStatement[0]?.kind !== 'block' || guard?.kind !== 'if' || guard.sawElse) {
-    return false;
-  }
-  const condition = POLICY_GUARD.exec(lexed.display.slice(guard.at, offset).replace(/\s+/gu, ' '));
-  return condition !== null && (condition[1] ?? '').replace(/''/gu, "'") === policy;
+  return atStatement.length === 1 && atStatement[0]?.kind === 'block';
 }
 
 /** Whether a statement could only add coverage, never remove or widen it. */
@@ -635,16 +617,15 @@ export function foldRls(
      * The DO body statements of statement `index`. One that could weaken
      * coverage is applied as if it ran. One that could only add coverage is
      * applied only in a trusted (acknowledged) migration, and only when it is
-     * sure to run: at the top level of the outermost block, or under the
-     * recognised policy guard (see runsUnconditionally).
+     * sure to run: at the top level of the outermost block (see
+     * runsUnconditionally).
      */
     const isTrusted = trusted.has(name);
     const applyDoBody = (index: number, commandAt: number): void => {
       for (const statement of rls) {
         if (statement.index !== index || statement.table === null || statement.inDoBody !== true) continue;
         if (onlyStrengthens(statement)) {
-          const policy = statement.change === 'CREATE POLICY' ? statement.policy : undefined;
-          if (isTrusted && runsUnconditionally(lexed, commandAt, policy)) applyRls(tableOf(statement.table), statement);
+          if (isTrusted && runsUnconditionally(lexed, commandAt)) applyRls(tableOf(statement.table), statement);
           continue;
         }
         const state = tableOf(statement.table);

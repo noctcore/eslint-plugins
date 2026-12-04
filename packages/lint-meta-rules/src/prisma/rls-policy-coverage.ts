@@ -93,8 +93,7 @@ export interface RlsPolicyCoverageOptions {
   /**
    * Migration path (as the glob returns it) -> why its DO body statements are
    * accepted, and the hash of the content that was reviewed: a DO body already
-   * applied that cannot be edited (its checksum is recorded), such as an
-   * idempotent `IF NOT EXISTS ... CREATE POLICY`.
+   * applied that cannot be edited (its checksum is recorded).
    *
    * While the hash matches, the file's DO body findings are silenced. A
    * statement there that removes or widens coverage is still assumed to run; one
@@ -102,12 +101,11 @@ export interface RlsPolicyCoverageOptions {
    * is applied only when it is sure to run: at the top level of the outermost
    * BEGIN block (no enclosing IF, CASE, LOOP or nested block), in a block with
    * no EXCEPTION section, with no RETURN, EXIT, CONTINUE, ROLLBACK or RAISE
-   * above NOTICE before it and no ROLLBACK after it, or a CREATE POLICY
-   * directly under `IF NOT EXISTS (SELECT ... FROM pg_policies WHERE ...
-   * policyname = '<the same name>' ...) THEN`.
-   * So an unconditional `DROP POLICY IF EXISTS ...; CREATE POLICY ...` block,
-   * or the recognised guard, counts like plain statements; anything behind
-   * other control flow is silenced but adds nothing. A rename inside a DO body, a
+   * above NOTICE before it and no ROLLBACK after it. So an unconditional
+   * `DROP POLICY IF EXISTS <name> ON <table>; CREATE POLICY <name> ...` block
+   * counts like plain statements; anything behind an IF (an `IF NOT EXISTS ...
+   * pg_policies` guard included) or other control flow is silenced but adds
+   * nothing. A rename inside a DO body, a
    * statement whose table is not read, and a file that does not lex are never
    * silenced. An entry whose hash no longer matches, or whose file has nothing
    * to silence, is reported.
@@ -283,7 +281,7 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
             ? ' Its `acknowledgedMigrations` entry is ignored: a file that does not lex is never silenced.'
             : '';
         const remedy = entry.acknowledgeable
-          ? ' To clear it: if the migration is not applied yet, write the DO body as plain statements; if it is applied and cannot change, list it in `acknowledgedMigrations` with the reason and its sha256. Its DO body statements that add coverage then count only when they are sure to run (top level of the outermost block, or the IF NOT EXISTS pg_policies guard); ones behind other control flow add nothing.'
+          ? ' To clear it: if the migration is not applied yet, write the DO body as plain statements; if it is applied and cannot change, list it in `acknowledgedMigrations` with the reason and its sha256. Its DO body statements that add coverage then count only when they are sure to run (top level of the outermost block); ones behind an IF (a pg_policies guard included) or other control flow add nothing. For idempotent coverage use a top-level DROP POLICY IF EXISTS <name> ON <table>; CREATE POLICY <name> ....'
           : entry.kind === 'unterminated'
             ? ' To clear it: close what the file leaves open. No acknowledgment applies to a file that does not lex.'
             : entry.rename === true

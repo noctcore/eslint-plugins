@@ -299,9 +299,9 @@ END $$;`;
       expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': IDEMPOTENT }, ack('2', IDEMPOTENT))).toEqual([]);
     });
 
-    test('an acknowledged DO body is folded as written, so its policy counts but missing ENABLE and FORCE still show', () => {
+    test('an acknowledged IF NOT EXISTS guard is silenced, but its policy does not count', () => {
       expect(run([model('Invoice')], { '1': IDEMPOTENT }, ack('1', IDEMPOTENT))).toEqual([
-        expect.stringMatching(/`Invoice` is not covered.*lacks ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY\. /u),
+        expect.stringMatching(/`Invoice` is not covered.*lacks ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY, a policy for reads/u),
       ]);
     });
 
@@ -466,17 +466,27 @@ CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" AS RESTRICTIVE FOR ALL
       ]);
     });
 
-    test('C7 the recognised IF NOT EXISTS pg_policies guard around the same policy is applied', () => {
-      const guarded = `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname='t') THEN CREATE POLICY t ON "Invoice" USING ("tenantId" = "app_current_tenant_id"()); END IF; END $$;`;
-      const migrations = {
-        '1_a': `${CREATE}ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY; ALTER TABLE "Invoice" FORCE ROW LEVEL SECURITY;\n${guarded}`,
-      };
-      expect(run([model('Invoice')], migrations, pinned(migrations, '1_a'))).toEqual([]);
-      // A guard naming another policy is not the recognised guard.
-      const other = { '1_a': migrations['1_a'].replace("policyname='t'", "policyname='u'") };
-      expect(run([model('Invoice')], other, pinned(other, '1_a'))).toEqual([
-        expect.stringMatching(/`Invoice` is not covered.*lacks a policy for reads/u),
-      ]);
+    describe('C7 a CREATE POLICY under an IF NOT EXISTS pg_policies guard adds nothing', () => {
+      const SCHEMA = [model('Customer'), model('Invoice')];
+      const CUSTOMER = `CREATE TABLE "Customer" (id text, "tenantId" text);
+ALTER TABLE "Customer" ENABLE ROW LEVEL SECURITY; ALTER TABLE "Customer" FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON "Customer" USING ("tenantId" = "app_current_tenant_id"());`;
+      const INVOICE = `${CREATE}ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY; ALTER TABLE "Invoice" FORCE ROW LEVEL SECURITY;\n`;
+      const guarded = (condition: string) =>
+        `${INVOICE}DO $$ BEGIN IF ${condition} THEN CREATE POLICY tenant_isolation ON "Invoice" USING ("tenantId" = "app_current_tenant_id"()); END IF; END $$;`;
+      test.each([
+        ['the plain guard', `NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation' AND tablename = 'Invoice')`],
+        ['the same name already on another table', `NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation')`],
+        ['a subquery testing another table', `NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation' AND tablename = 'Other')`],
+        ['an extra condition outside EXISTS', `NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation') AND (current_setting('app.env', true) = 'prod')`],
+        ['OR true inside the subquery', `NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation' OR true)`],
+        ['a literal holding ) THEN inside the subquery', `NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation' AND ') THEN' <> '')`],
+      ])('%s: silenced by the acknowledgment, reported as lacking a policy', (_, condition) => {
+        const migrations = { '1_a': CUSTOMER, '2_b': guarded(condition) };
+        expect(run(SCHEMA, migrations, pinned(migrations, '2_b'))).toEqual([
+          expect.stringMatching(/`Invoice` is not covered.*lacks a policy for reads/u),
+        ]);
+      });
     });
 
     test('C8 an unconditional DROP POLICY IF EXISTS then CREATE POLICY is applied', () => {

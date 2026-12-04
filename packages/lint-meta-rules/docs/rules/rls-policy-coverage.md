@@ -90,7 +90,7 @@ The finding is per migration file, and `exempt` does not silence it. What clears
 
 | Finding | What clears it |
 | --- | --- |
-| A statement in a `DO` body whose table is read (any `ENABLE`, `FORCE`, `DISABLE`, `NO FORCE`, `CREATE`, `DROP` or `ALTER POLICY`), or a `DROP TABLE` there whose tables are read | Not applied yet: write the body as plain statements. Applied (its checksum is recorded, so it cannot be edited): list the file in `acknowledgedMigrations` with the reason and the SHA-256 of its content. Its findings are then silenced. A statement that removes or widens coverage is still assumed to run, so it shows in the coverage it leaves. A statement that adds coverage counts only when it is sure to run (see below), so an unconditional `DROP POLICY IF EXISTS ...; CREATE POLICY ...` block counts like plain statements, and one behind other control flow adds nothing. |
+| A statement in a `DO` body whose table is read (any `ENABLE`, `FORCE`, `DISABLE`, `NO FORCE`, `CREATE`, `DROP` or `ALTER POLICY`), or a `DROP TABLE` there whose tables are read | Not applied yet: write the body as plain statements. Applied (its checksum is recorded, so it cannot be edited): list the file in `acknowledgedMigrations` with the reason and the SHA-256 of its content. Its findings are then silenced. A statement that removes or widens coverage is still assumed to run, so it shows in the coverage it leaves. A statement that adds coverage counts only when it is sure to run (see below), so an unconditional `DROP POLICY IF EXISTS <name> ON <table>; CREATE POLICY <name> ...` block counts like plain statements, and one behind an `IF` (an `IF NOT EXISTS ... pg_policies` guard included) or other control flow adds nothing. |
 | A rename inside a `DO` body | Write it as a plain `ALTER TABLE ... RENAME TO`. It cannot be acknowledged: the rule cannot tell which name ends up covered. Keep renames out of `DO` bodies. |
 | A statement whose table is not read (in a `DO` body or not), or a `DROP TABLE` there with no readable name | Write it as a plain statement that names its table. It cannot be acknowledged. |
 | A file that does not lex | Close what it leaves open. No acknowledgment applies. |
@@ -99,9 +99,11 @@ In an acknowledged file, a statement that adds coverage (`ENABLE`, `FORCE`, a bi
 `CREATE POLICY`) is sure to run, and counts, when it sits at the top level of the outermost `BEGIN`
 block: no enclosing `IF`, `CASE`, loop or nested block, no `EXCEPTION` section in that block, no
 `RETURN`, `EXIT`, `CONTINUE`, `ROLLBACK` or `RAISE` above `NOTICE` before it, and no `ROLLBACK` after
-it. The one guard recognised is
-`IF NOT EXISTS (SELECT ... FROM pg_policies WHERE ... policyname = '<name>' ...) THEN CREATE POLICY <name> ...`
-with the same policy name and no `ELSE`. Anything else stays silenced but adds no coverage.
+it. Anything else stays silenced but adds no coverage, and that includes a `CREATE POLICY` under
+`IF NOT EXISTS (SELECT ... FROM pg_policies ...)`: such a guard can hold while the policy is not
+created (the same name on another table, a test on another table, extra conditions). For an
+idempotent block that counts, write `DROP POLICY IF EXISTS <name> ON <table>; CREATE POLICY <name> ...`
+at the top level of the block.
 
 An acknowledgment is pinned to the content that was reviewed. The hash is SHA-256 (hex) of the file
 with line endings normalised to `\n`: for a file committed with LF endings,
