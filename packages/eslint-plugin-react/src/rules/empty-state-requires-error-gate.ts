@@ -166,13 +166,16 @@ function isStringLiteral(node: TSESTree.Node, value: string): boolean {
   return node.type === AST_NODE_TYPES.Literal && node.value === value;
 }
 
-function isCallTo(node: TSESTree.Node, name: string): node is TSESTree.CallExpression {
-  return (
-    node.type === AST_NODE_TYPES.CallExpression &&
+/** The argument of `Boolean(x)`, else null. */
+function booleanArgument(node: TSESTree.Node): TSESTree.Node | null {
+  const [argument] = node.type === AST_NODE_TYPES.CallExpression ? node.arguments : [];
+  return node.type === AST_NODE_TYPES.CallExpression &&
     node.arguments.length === 1 &&
     node.callee.type === AST_NODE_TYPES.Identifier &&
-    node.callee.name === name
-  );
+    node.callee.name === 'Boolean' &&
+    argument !== undefined
+    ? argument
+    : null;
 }
 
 /** What a comparison tells: true only on a good load (`success`), or true on a failed one (`failure`). */
@@ -233,8 +236,9 @@ function coversFailure(node: TSESTree.Node, names: Names): boolean {
   if (inner.type === AST_NODE_TYPES.UnaryExpression && inner.operator === '!') {
     return excludesFailure(inner.argument, names);
   }
-  if (isCallTo(inner, 'Boolean')) {
-    return coversFailure(inner.arguments[0], names);
+  const covered = booleanArgument(inner);
+  if (covered !== null) {
+    return coversFailure(covered, names);
   }
   if (inner.type === AST_NODE_TYPES.LogicalExpression) {
     return inner.operator === '||'
@@ -258,8 +262,9 @@ function excludesFailure(node: TSESTree.Node, names: Names): boolean {
   if (inner.type === AST_NODE_TYPES.BinaryExpression) {
     return classifyComparison(inner, names) === 'success';
   }
-  if (isCallTo(inner, 'Boolean')) {
-    return excludesFailure(inner.arguments[0], names);
+  const excluded = booleanArgument(inner);
+  if (excluded !== null) {
+    return excludesFailure(excluded, names);
   }
   if (
     inner.type === AST_NODE_TYPES.CallExpression &&
@@ -271,7 +276,7 @@ function excludesFailure(node: TSESTree.Node, names: Names): boolean {
     inner.callee.property.type === AST_NODE_TYPES.Identifier &&
     inner.callee.property.name === 'isArray'
   ) {
-    return isDataRef(inner.arguments[0], names);
+    return isDataRef(inner.arguments[0] as TSESTree.Node, names);
   }
   return isDataRef(inner, names) || lastName(inner) === 'isSuccess';
 }
@@ -334,8 +339,8 @@ function peel(node: TSESTree.Node): TSESTree.Node {
     const negated = doubleNegated(current);
     if (negated !== null) {
       current = unwrapTypeWrappers(negated);
-    } else if (isCallTo(current, 'Boolean')) {
-      current = unwrapTypeWrappers(current.arguments[0]);
+    } else if (booleanArgument(current) !== null) {
+      current = unwrapTypeWrappers(booleanArgument(current) ?? current);
     } else if (current.type === AST_NODE_TYPES.CallExpression) {
       const result = callbackResult(current);
       if (result === null) {
