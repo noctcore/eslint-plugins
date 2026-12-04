@@ -41,6 +41,7 @@ import {
   urlArgumentOf,
 } from '../url-origin';
 import { requestSourceOf, type TaintOptions } from '../request-taint';
+import { withMayShadow } from '../utils';
 import { callArguments, flowSteps, holdsAlongFlow, importedBinding, withArguments } from '../value-flow';
 
 const RULE_NAME = 'no-user-controlled-fetch-url';
@@ -269,7 +270,9 @@ function requestInput(
       variable?.defs.length !== 1 ||
       def?.type !== 'Variable' ||
       def.parent.kind !== 'const' ||
-      def.node.init === null
+      def.node.init === null ||
+      // A `with` object may hold another request under the name.
+      withMayShadow(current, variable)
     ) {
       return null;
     }

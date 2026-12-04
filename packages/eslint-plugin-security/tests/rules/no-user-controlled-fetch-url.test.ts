@@ -968,5 +968,79 @@ ruleTester.run('no-user-controlled-fetch-url: checks the rule cannot read keep t
       filename: TS,
       errors: [error],
     },
+    {
+      code: `function f(req) { const endpoint = 'https://api.example.com/ok'; with (req.query) { return fetch(endpoint); } }`,
+      filename: 'handler.js',
+      languageOptions: { parserOptions: { sourceType: 'script' } },
+      errors: [error],
+    },
+  ],
+});
+
+// A `with` object may stand in for any name its body reads that is declared
+// outside the body, so a proof cannot rely on what that binding holds (#403).
+const WITH_SCRIPT = { filename: 'handler.js', languageOptions: { parserOptions: { sourceType: 'script' } } } as const;
+ruleTester.run("no-user-controlled-fetch-url: a value read inside a with body", noUserControlledFetchUrlRule, {
+  valid: [
+    // The object expression is outside the body: `endpoint` there is the const.
+    { code: "function f(req) { const endpoint = 'https://api.example.com/ok'; with (fetch(endpoint)) {} }", ...WITH_SCRIPT },
+    // A const declared inside the body is read as written.
+    { code: "function f(req) { with (req.query) { const e = 'https://api.example.com/ok'; return fetch(e); } }", ...WITH_SCRIPT },
+    // So is one declared in a function inside the body.
+    { code: "function f(req) { with (req.query) { const g = function () { const e = 'https://api.example.com/ok'; return fetch(e); }; return g(); } }", ...WITH_SCRIPT },
+    // And one read in an arrow inside the body that declares it.
+    { code: "function f(req) { with (req.query) { const e = 'https://api.example.com/ok'; return [1].map(() => fetch(e)); } }", ...WITH_SCRIPT },
+    // Declared inside the innermost with, inside every outer one too.
+    { code: "function f(req, a) { with (a) { with (req.query) { const e = 'https://api.example.com/ok'; return fetch(e); } } }", ...WITH_SCRIPT },
+  ],
+  invalid: [
+    // A single statement body.
+    { code: "function f(req) { const endpoint = 'https://api.example.com/ok'; with (req.query) return fetch(endpoint); }", ...WITH_SCRIPT, errors: [error] },
+    // A function declared inside the body.
+    { code: "function f(req) { const endpoint = 'https://api.example.com/ok'; with (req.query) { function g() { return fetch(endpoint); } return g(); } }", ...WITH_SCRIPT, errors: [error] },
+    // An arrow inside the body.
+    { code: "function f(req) { const endpoint = 'https://api.example.com/ok'; with (req.query) { const g = () => fetch(endpoint); return g(); } }", ...WITH_SCRIPT, errors: [error] },
+    // A module-level const.
+    { code: "const E = 'https://api.example.com/ok'; function f(req) { with (req.query) { return fetch(E); } }", ...WITH_SCRIPT, errors: [error] },
+    // A const declared in an outer with body, read in an inner one.
+    { code: "function f(req, a) { with (a) { const e = 'https://api.example.com/ok'; with (req.query) { return fetch(e); } } }", ...WITH_SCRIPT, errors: [error] },
+    // A var in the body belongs to the function, outside the body.
+    { code: "function f(req) { with (req.query) { var e = 'https://api.example.com/ok'; return fetch(e); } }", ...WITH_SCRIPT, errors: [error] },
+    // A template.
+    { code: "function f(req) { const BASE = 'https://api.example.com'; with (req.query) { return fetch(`${BASE}/x`); } }", ...WITH_SCRIPT, errors: [error] },
+    // A concatenation.
+    { code: "function f(req) { const BASE = 'https://api.example.com/'; with (req.query) { return fetch(BASE + 'x'); } }", ...WITH_SCRIPT, errors: [error] },
+    // A new URL base.
+    { code: "function f(req) { const BASE = 'https://api.example.com'; with (req.query) { return fetch(new URL('/x', BASE)); } }", ...WITH_SCRIPT, errors: [error] },
+    // The URL constructor itself.
+    { code: "function f(req) { with (req.query) { return fetch(new URL('/x', 'https://api.example.com')); } }", ...WITH_SCRIPT, errors: [error] },
+    // A join.
+    { code: "function f(req) { const BASE = 'https://api.example.com'; with (req.query) { return fetch([BASE, '/x'].join('')); } }", ...WITH_SCRIPT, errors: [error] },
+    // A property of a const object.
+    { code: "function f(req) { const cfg = { url: 'https://api.example.com/ok' }; with (req.query) { return fetch(cfg.url); } }", ...WITH_SCRIPT, errors: [error] },
+    // An element of a const array.
+    { code: "function f(req) { const urls = ['https://api.example.com/ok']; with (req.query) { return fetch(urls[0]); } }", ...WITH_SCRIPT, errors: [error] },
+    // An identity helper.
+    { code: "function id(x) { return x; } function f(req) { const endpoint = 'https://api.example.com/ok'; with (req.query) { return fetch(id(endpoint)); } }", ...WITH_SCRIPT, errors: [error] },
+    // A let written once.
+    { code: "function f(req) { let u; u = 'https://api.example.com/ok'; with (req.query) { return fetch(u); } }", ...WITH_SCRIPT, errors: [error] },
+    // A const holding a Request.
+    { code: "function f(req) { const r = new Request('https://api.example.com/x'); with (req.query) { return fetch(r); } }", ...WITH_SCRIPT, errors: [error] },
+    // A configured trusted source.
+    { code: "function f(req) { with (req.query) { return fetch(process.env.API_URL + '/x'); } }", ...WITH_SCRIPT, options: [{ trustedSources: ['process.env.API_URL'] }], errors: [error] },
+    // A configured trusted source bound in the file.
+    { code: "const config = { apiBase: 'https://api.example.com' }; function f(req) { with (req.query) { return fetch(config.apiBase + '/x'); } }", ...WITH_SCRIPT, options: [{ trustedSources: ['config.apiBase'] }], errors: [error] },
+    // A configured trusted origin call.
+    { code: "function f(req) { with (req.query) { return fetch(getApiBaseUrl() + '/x'); } }", ...WITH_SCRIPT, options: [{ trustedOrigins: ['getApiBaseUrl()'] }], errors: [error] },
+    // A configured sanitizer.
+    { code: "const API = 'https://api.example.com'; function f(req) { with (req.query) { return fetch(API + toSafePath(p)); } }", ...WITH_SCRIPT, options: [{ trustedOrigins: ['API'], sanitizers: ['toSafePath'] }], errors: [error] },
+    // A host pinned to a const.
+    { code: "function f(req) { const HOST = 'api.example.com'; with (req.query) { const u = new URL(target); if (u.hostname !== HOST) return; return fetch(u); } }", ...WITH_SCRIPT, errors: [error] },
+    // A host checked against a const allowlist.
+    { code: "function f(req) { const ALLOWED = ['api.example.com']; with (req.query) { const u = new URL(target); if (!ALLOWED.includes(u.hostname)) return; return fetch(u); } }", ...WITH_SCRIPT, errors: [error] },
+    // The global Number.
+    { code: "function f(req) { with (req.query) { return fetch('https://' + Number(x)); } }", ...WITH_SCRIPT, errors: [error] },
+    // A const options object.
+    { code: "const https = require('https'); function f(req) { const opts = { host: 'api.example.com', path: '/x' }; with (req.query) { https.get(opts); } }", ...WITH_SCRIPT, errors: [error] },
   ],
 });

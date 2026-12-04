@@ -33,6 +33,7 @@ import {
 } from '../fs-sinks';
 import { isAllowlistedMember, isGuardedBefore, isProvenSafeValue } from '../guards';
 import { isRequestFieldParameter, requestSourceOf, type TaintOptions } from '../request-taint';
+import { readsShadowedByWith } from '../utils';
 import {
   ELEMENT_CALLBACKS,
   flowStep,
@@ -679,8 +680,10 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
       pathFunction: (callee) => pathFunction(callee, current),
       isPathSep: (node) => isPathSep(node, current),
       holdsResolved: (node) => holdsResolved(node, values, current),
-      // A base the requester picks proves nothing.
-      fixedBase: (node) => requestSourceOf(node, node, taintFor(current), sourceCode) === null,
+      // A base the requester picks proves nothing, and neither does one a
+      // `with` object may stand in for (see `readsShadowedByWith`).
+      fixedBase: (node) =>
+        !readsShadowedByWith(node, sourceCode) && requestSourceOf(node, node, taintFor(current), sourceCode) === null,
       isGuardCall: (node) => guardCall(node, values, current),
     });
 

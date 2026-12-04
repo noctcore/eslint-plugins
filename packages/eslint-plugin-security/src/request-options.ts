@@ -5,9 +5,19 @@
  */
 import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
+import { withMayShadow } from './utils';
 import { holdsAlongFlow, isReachableElsewhere } from './value-flow';
 
 type SourceCode = Readonly<TSESLint.SourceCode>;
+
+/**
+ * The binding a name reads, or null when a `with` object may stand in for it
+ * (see `withMayShadow`): what the binding was given says nothing about the read.
+ */
+function variableOf(node: TSESTree.Identifier, sourceCode: SourceCode): TSESLint.Scope.Variable | null {
+  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  return variable === null || withMayShadow(node, variable) ? null : variable;
+}
 
 /** One key of an options object: the node to report and the value, null when it cannot be read. */
 export interface OptionEntry {
@@ -159,7 +169,7 @@ export function objectLiteralOf(
   if (inner.type !== AST_NODE_TYPES.Identifier) {
     return undefined;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(inner), inner);
+  const variable = variableOf(inner, sourceCode);
   const def = variable?.defs[0];
   const init = def?.type === 'Variable' && def.node.init !== null ? peelTypes(def.node.init) : null;
   if (
@@ -180,7 +190,7 @@ export function objectLiteralOf(
 /**
  * True for an in-file `const` bound to an object literal that something may
  * change before the call (`opts.host = x`, `helper(opts)`), so it is not read
- * as written.
+ * as written. So is one read where a `with` object may stand in for it.
  */
 export function isChangedConstObject(
   node: TSESTree.Node | undefined,
@@ -212,7 +222,7 @@ export function isChangedConstObject(
 export function copiesOnlyPrimitives(node: TSESTree.Node, sourceCode: SourceCode): boolean {
   let object = peelTypes(node);
   if (object.type === AST_NODE_TYPES.Identifier) {
-    const variable = ASTUtils.findVariable(sourceCode.getScope(object), object);
+    const variable = variableOf(object, sourceCode);
     const def = variable?.defs[0];
     if (
       variable?.defs.length !== 1 ||
@@ -370,7 +380,7 @@ export function isFixedValue(node: TSESTree.Node, sourceCode: SourceCode, depth 
   if (node.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const variable = variableOf(node, sourceCode);
   const def = variable?.defs[0];
   return (
     variable?.defs.length === 1 &&
@@ -409,7 +419,7 @@ function writtenHere(raw: TSESTree.Node, sourceCode: SourceCode): boolean {
       if (node.name === 'undefined') {
         return true;
       }
-      const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+      const variable = variableOf(node, sourceCode);
       const def = variable?.defs[0];
       if (variable === null || variable.defs.length !== 1 || def === undefined) {
         return false;
@@ -433,7 +443,7 @@ export function isFunctionValue(raw: TSESTree.Node, sourceCode: SourceCode): boo
   if (node.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const variable = variableOf(node, sourceCode);
   const def = variable?.defs[0];
   if (variable === null || variable.defs.length !== 1 || def === undefined) {
     return false;

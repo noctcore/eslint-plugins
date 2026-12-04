@@ -2,7 +2,7 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
-import { calleeText, constInitOf, squash, unwrapExpression } from '../utils';
+import { calleeText, constInitOf, provenConstInitOf, squash, unwrapExpression } from '../utils';
 import { handlerRole } from '../value-flow';
 import { DEFAULT_REPLY_OBJECTS, DEFAULT_RESPONSE_OBJECTS } from './no-unescaped-html-response';
 
@@ -146,7 +146,7 @@ function isStaticString(raw: TSESTree.Node, sourceCode: SourceCode, depth = 0): 
         isStaticString(node.right, sourceCode, depth + 1)
       );
     case AST_NODE_TYPES.Identifier: {
-      const init = constInitOf(node, sourceCode);
+      const init = provenConstInitOf(node, sourceCode);
       return init !== undefined && isStaticString(init, sourceCode, depth + 1);
     }
     case AST_NODE_TYPES.ConditionalExpression:
@@ -261,15 +261,19 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
       return responseObjects.has(text) ? text : undefined;
     };
 
-    /** A header name argument: a static string, or a `const` in this file that holds one. Lower-cased. */
-    const headerName = (raw: TSESTree.Node | undefined, depth = 0): string | undefined => {
+    /**
+     * A header name argument: a static string, or a `const` in this file that
+     * holds one. Lower-cased. With `proof`, for a header that makes the call
+     * safe, a `const` read a `with` object may hide does not count.
+     */
+    const headerName = (raw: TSESTree.Node | undefined, proof: boolean, depth = 0): string | undefined => {
       if (raw === undefined || depth > MAX_DEPTH || raw.type === AST_NODE_TYPES.SpreadElement) {
         return undefined;
       }
       const node = unwrapExpression(raw as TSESTree.Expression);
       if (node.type === AST_NODE_TYPES.Identifier) {
-        const init = constInitOf(node, sourceCode);
-        return init === undefined ? undefined : headerName(init, depth + 1);
+        const init = proof ? provenConstInitOf(node, sourceCode) : constInitOf(node, sourceCode);
+        return init === undefined ? undefined : headerName(init, proof, depth + 1);
       }
       return node.type === AST_NODE_TYPES.Literal || node.type === AST_NODE_TYPES.TemplateLiteral
         ? staticText(node)
@@ -291,7 +295,7 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
           return value !== undefined && !isStaticString(value, sourceCode);
         }
         return (
-          headerName(first) === CONTENT_TYPE &&
+          headerName(first, false) === CONTENT_TYPE &&
           second !== undefined &&
           !isStaticString(second, sourceCode)
         );
@@ -322,7 +326,7 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
         if (first?.type === AST_NODE_TYPES.ObjectExpression) {
           return isNosniffValue(headerValue(first, NOSNIFF_HEADER));
         }
-        return headerName(first) === NOSNIFF_HEADER && isNosniffValue(second);
+        return headerName(first, true) === NOSNIFF_HEADER && isNosniffValue(second);
       }
       return method === 'writeHead' && isNosniffValue(headerValue(node.arguments.at(-1), NOSNIFF_HEADER));
     };

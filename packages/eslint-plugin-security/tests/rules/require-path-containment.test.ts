@@ -2267,3 +2267,19 @@ ruleTester.run('require-path-containment (checks the rule cannot read keep the r
     },
   ],
 });
+
+// A `with` object may stand in for any name its body reads that is declared
+// outside the body, so a proof cannot rely on what that binding holds (#403).
+const WITH_SCRIPT = { filename: 'handler.js', languageOptions: { parserOptions: { sourceType: 'script' } } } as const;
+ruleTester.run("require-path-containment: a value read inside a with body", requirePathContainmentRule, {
+  valid: [
+    // A base declared inside the body is read as written.
+    { code: "const path = require('path'); const fs = require('fs'); function h(req, o) { with (o) { const ROOT = '/srv/app/'; const full = path.resolve(ROOT, req.query.f); if (!full.startsWith(ROOT)) return; fs.readFileSync(full); } }", ...WITH_SCRIPT },
+  ],
+  invalid: [
+    // A const base.
+    { code: "const path = require('path'); const fs = require('fs'); function h(req, o) { const ROOT = '/srv/app/'; with (o) { const full = path.resolve(ROOT, req.query.f); if (!full.startsWith(ROOT)) return; fs.readFileSync(full); } }", ...WITH_SCRIPT, errors: ERR },
+    // A const base joined with path.sep.
+    { code: "const path = require('path'); const fs = require('fs'); function h(req, o) { const ROOT = '/srv/app'; with (o) { const full = path.resolve(ROOT, req.query.f); if (!full.startsWith(ROOT + path.sep)) return; fs.readFileSync(full); } }", ...WITH_SCRIPT, errors: ERR },
+  ],
+});

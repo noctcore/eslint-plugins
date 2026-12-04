@@ -1799,3 +1799,25 @@ ruleTester.run('no-unescaped-html-response (a check on a value that holds the ch
     },
   ],
 });
+
+// A `with` object may stand in for any name its body reads that is declared
+// outside the body, so a proof cannot rely on what that binding holds (#403).
+const WITH_SCRIPT = { filename: 'handler.js', languageOptions: { parserOptions: { sourceType: 'script' } } } as const;
+ruleTester.run("no-unescaped-html-response: a value read inside a with body", noUnescapedHtmlResponseRule, {
+  valid: [
+    // A const declared inside the body is read as written.
+    { code: "function h(req, res) { with (req.query) { const FOOTER = '<footer>v1</footer>'; res.send(`<main>ok</main>${FOOTER}`); } }", ...WITH_SCRIPT },
+  ],
+  invalid: [
+    // A const.
+    { code: "function h(req, res) { const FOOTER = '<footer>v1</footer>'; with (req.query) { res.send(`<main>ok</main>${FOOTER}`); } }", ...WITH_SCRIPT, errors: html },
+    // A property of a const object.
+    { code: "function h(req, res) { const T = { footer: '<footer>v1</footer>' }; with (req.query) { res.send(`<main>ok</main>${T.footer}`); } }", ...WITH_SCRIPT, errors: html },
+    // An imported encoder.
+    { code: "const escapeHtml = require('escape-html'); function h(req, res) { with (req.query) { res.send(`<p>${escapeHtml(req.query.q)}</p>`); } }", ...WITH_SCRIPT, errors: html },
+    // A global encoder.
+    { code: "function h(req, res) { with (req.query) { res.send(`<a href=\"/x?q=${encodeURIComponent(req.query.q)}\">x</a>`); } }", ...WITH_SCRIPT, errors: html },
+    // A decoder is still found.
+    { code: "const escapeHtml = require('escape-html'); function h(req, res) { with (req.query) { res.send(`<p>${decodeURIComponent(escapeHtml(req.query.q))}</p>`); } }", ...WITH_SCRIPT, errors: html },
+  ],
+});

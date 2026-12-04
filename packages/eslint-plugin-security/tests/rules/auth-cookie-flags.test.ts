@@ -239,3 +239,17 @@ ruleTester.run('auth-cookie-flags: an inline awaited options literal', authCooki
     },
   ],
 });
+
+// A `with` object may stand in for any name its body reads that is declared
+// outside the body, so a proof cannot rely on what that binding holds (#403).
+const WITH_SCRIPT = { filename: 'handler.js', languageOptions: { parserOptions: { sourceType: 'script' } } } as const;
+ruleTester.run("auth-cookie-flags: a value read inside a with body", authCookieFlagsRule, {
+  valid: [
+  ],
+  invalid: [
+    // A configured trusted config passed whole.
+    { code: "function h(req, res, t) { with (req.query) { res.cookie('session', t, config.cookie); } }", ...WITH_SCRIPT, options: [{ trustedConfigNames: ['config.cookie'] }], errors: missing('session', ...ALL) },
+    // A configured trusted config spread.
+    { code: "function h(req, res, t) { with (req.query) { res.cookie('session', t, { ...AUTH }); } }", ...WITH_SCRIPT, options: [{ trustedConfigNames: ['AUTH'] }], errors: missing('session', ...ALL) },
+  ],
+});

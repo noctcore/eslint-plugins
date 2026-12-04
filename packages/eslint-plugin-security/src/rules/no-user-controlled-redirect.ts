@@ -42,7 +42,7 @@ import {
   type UrlTrustOptions,
   urlArgumentOf,
 } from '../url-origin';
-import { squash, unwrapExpression } from '../utils';
+import { squash, unwrapExpression, withMayShadow } from '../utils';
 import {
   callArguments,
   evalReaches,
@@ -54,7 +54,6 @@ import {
   mayAddThen,
   importedBinding,
   objectLiteralOf,
-  readInsideWith,
   withArguments,
 } from '../value-flow';
 
@@ -438,9 +437,10 @@ function isNumberArgument(node: TSESTree.CallExpressionArgument | undefined): bo
  * True when `node` is a literal `accept` takes, or a binding whose every write
  * is. An `await` counts only when this file cannot add `then` to a prototype.
  * A binding does not count when an `eval` can reach it, when this read sits
- * inside a `with`, or when it is a non-`const` top-level binding of a classic
- * script (`evalReaches`, `readInsideWith`, `isScriptGlobal`). `new Function`
- * cannot see a local, so it does not refuse the proof.
+ * inside a `with` whose object may hide it, or when it is a non-`const`
+ * top-level binding of a classic script (`evalReaches`, `withMayShadow`,
+ * `isScriptGlobal`). `new Function` cannot see a local, so it does not
+ * refuse the proof.
  */
 function provenLiteral(
   node: TSESTree.Node | undefined,
@@ -466,7 +466,7 @@ function provenLiteral(
     if (
       variable !== null &&
       (evalReaches(variable) ||
-        readInsideWith(current) ||
+        withMayShadow(current, variable) ||
         (isScriptGlobal(variable) && !isConstBinding(variable)))
     ) {
       return false;

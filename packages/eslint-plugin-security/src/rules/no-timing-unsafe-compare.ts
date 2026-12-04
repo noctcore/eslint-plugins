@@ -10,6 +10,7 @@ import {
   squash,
   toVocabulary,
   unwrapExpression,
+  withMayShadow,
 } from '../utils';
 import { handlerRole } from '../value-flow';
 
@@ -644,6 +645,10 @@ function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boole
         return false;
       }
       const variable = variableOf(node, ctx);
+      // A `with` object may hold another value under the name.
+      if (withMayShadow(node, variable)) {
+        return false;
+      }
       if (variable === null || variable.defs.length === 0) {
         const written = writtenGlobals(ctx);
         return node.name !== 'arguments' && !written.has(ALL_GLOBALS) && !written.has(node.name);
@@ -691,8 +696,8 @@ function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boole
         }
         // The receiver is part of the value: `clientKey.trim()` is as fixed as
         // `clientKey`. A module import (`crypto.randomBytes`) is a receiver, not data.
-        const moduleReceiver =
-          root.type === AST_NODE_TYPES.Identifier && variableOf(root, ctx)?.defs[0]?.type === 'ImportBinding';
+        const receiver = root.type === AST_NODE_TYPES.Identifier ? variableOf(root, ctx) : null;
+        const moduleReceiver = receiver?.defs[0]?.type === 'ImportBinding' && !withMayShadow(root, receiver);
         if (!moduleReceiver && !isServerFixed(callee.object, ctx, true, depth + 1)) {
           return false;
         }
@@ -700,7 +705,7 @@ function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boole
         // A global or imported function; a function of this file (or a
         // parameter, or a binding holding a function) is not analysed, so refused.
         const variable = variableOf(callee, ctx);
-        if (variable !== null && variable.defs[0]?.type !== 'ImportBinding') {
+        if ((variable !== null && variable.defs[0]?.type !== 'ImportBinding') || withMayShadow(callee, variable)) {
           return false;
         }
       } else {

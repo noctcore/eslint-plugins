@@ -1,6 +1,7 @@
 import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { publicSuffixLabels } from './public-suffixes';
+import { withMayShadow } from './utils';
 import {
   type FlowStep,
   flowStep,
@@ -729,17 +730,28 @@ export function peelStringWrappers(node: TSESTree.Node, sourceCode?: SourceCode)
   }
 }
 
-function variableOf(node: TSESTree.Identifier, sourceCode: SourceCode): Variable | null {
+/** The binding a name reads, as far as a scope lookup can tell. */
+function lookUp(node: TSESTree.Identifier, sourceCode: SourceCode): Variable | null {
   return ASTUtils.findVariable(sourceCode.getScope(node), node);
 }
 
-/** True when `node` names the global `name`, not a local binding that shadows it. */
+/**
+ * The binding a name reads, or null when a `with` object may stand in for it
+ * (see `withMayShadow`): nothing proven about the binding then holds for the
+ * read. Every proof here starts from this, so null always means "not proven".
+ */
+function variableOf(node: TSESTree.Identifier, sourceCode: SourceCode): Variable | null {
+  const variable = lookUp(node, sourceCode);
+  return variable === null || withMayShadow(node, variable) ? null : variable;
+}
+
+/** True when `node` names the global `name`: no local binding and no `with` object can hide it. */
 function isGlobal(node: TSESTree.Node, name: string, sourceCode: SourceCode): boolean {
   if (node.type !== AST_NODE_TYPES.Identifier || node.name !== name) {
     return false;
   }
-  const variable = variableOf(node, sourceCode);
-  return variable === null || variable.defs.length === 0;
+  const variable = lookUp(node, sourceCode);
+  return (variable === null || variable.defs.length === 0) && !withMayShadow(node, variable);
 }
 
 /** The variable a subject expression reads, through `String(x)` and `${x}`. */
@@ -1040,7 +1052,11 @@ function readsUrlStrings(reference: Reference): boolean {
         return false;
       }
       const callee = ASTUtils.findVariable(write.from, value.callee);
-      return value.callee.name === 'URL' && (callee === null || callee.defs.length === 0);
+      return (
+        value.callee.name === 'URL' &&
+        (callee === null || callee.defs.length === 0) &&
+        !withMayShadow(value.callee, callee)
+      );
     })
   );
 }

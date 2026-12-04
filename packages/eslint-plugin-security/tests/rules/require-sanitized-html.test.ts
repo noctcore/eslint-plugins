@@ -190,3 +190,23 @@ ruleTester.run('require-sanitized-html: a write to an inert document is reported
     },
   ],
 });
+
+// A `with` object may stand in for any name its body reads that is declared
+// outside the body, so a proof cannot rely on what that binding holds (#403).
+const WITH_SCRIPT = { filename: 'handler.js', languageOptions: { parserOptions: { sourceType: 'script' } } } as const;
+ruleTester.run("require-sanitized-html: a value read inside a with body", requireSanitizedHtmlRule, {
+  valid: [
+    // A const declared inside the body is read as written.
+    { code: "function h(el, data) { with (data) { const ICON = '<svg></svg>'; el.innerHTML = ICON; } }", ...WITH_SCRIPT },
+  ],
+  invalid: [
+    // A const.
+    { code: "function h(el, data) { const ICON = '<svg></svg>'; with (data) { el.innerHTML = ICON; } }", ...WITH_SCRIPT, errors: [{ messageId: 'unsanitizedHtml' }] },
+    // A property of a const object.
+    { code: "function h(el, data) { const T = { icon: '<svg></svg>' }; with (data) { el.innerHTML = T.icon; } }", ...WITH_SCRIPT, errors: [{ messageId: 'unsanitizedHtml' }] },
+    // A configured trusted source.
+    { code: "function h(el, data) { with (data) { el.innerHTML = TEMPLATES.icon; } }", ...WITH_SCRIPT, options: [{ trustedSources: ['TEMPLATES.icon'] }], errors: [{ messageId: 'unsanitizedHtml' }] },
+    // A sanitizer.
+    { code: "const DOMPurify = require('dompurify'); function h(el, x, data) { with (data) { el.innerHTML = DOMPurify.sanitize(x); } }", ...WITH_SCRIPT, errors: [{ messageId: 'unsanitizedHtml' }] },
+  ],
+});
