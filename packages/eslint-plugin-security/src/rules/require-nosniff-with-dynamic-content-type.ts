@@ -40,8 +40,10 @@ type FunctionLike = TSESTree.ArrowFunctionExpression | TSESTree.FunctionExpressi
  * authoring time, through `setHeader` / `set` / `header` with a
  * `Content-Type` name (or an object with that key), `writeHead(status,
  * { 'Content-Type': ... })`, `type(...)` or `contentType(...)`, when the same
- * function never sets `X-Content-Type-Options: nosniff` (any of those forms,
- * any case, before or after) and calls none of the configured `helpers`.
+ * function never sets `X-Content-Type-Options: nosniff` on the same response
+ * (any of those forms, any case, before or after; a header name may sit in a
+ * `const`) and calls none of the configured `helpers`. A header object passed
+ * to `writeHead` or `set` by variable is not read.
  *
  * A response is a receiver named in `responseObjects` (`res`, `response`,
  * `reply`), or a handler parameter in the response position, as
@@ -234,12 +236,32 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
     );
     const helpers = (options.helpers ?? []).map((entry) => squash(entry).replace(/^this\./u, ''));
 
-    const isResponse = (receiver: TSESTree.Node): boolean => {
+    /** The response a receiver is on, by its root's text, or `undefined` when it is not a response. */
+    const responseRoot = (receiver: TSESTree.Node): string | undefined => {
       const root = rootReceiver(receiver);
       if (root.type === AST_NODE_TYPES.Identifier) {
-        return responseObjects.has(root.name) || handlerRole(root, sourceCode) === 'response';
+        return responseObjects.has(root.name) || handlerRole(root, sourceCode) === 'response' ? root.name : undefined;
       }
-      return root.type === AST_NODE_TYPES.MemberExpression && responseObjects.has(squash(sourceCode.getText(root)));
+      if (root.type !== AST_NODE_TYPES.MemberExpression) {
+        return undefined;
+      }
+      const text = squash(sourceCode.getText(root));
+      return responseObjects.has(text) ? text : undefined;
+    };
+
+    /** A header name argument: a static string, or a `const` in this file that holds one. Lower-cased. */
+    const headerName = (raw: TSESTree.Node | undefined, depth = 0): string | undefined => {
+      if (raw === undefined || depth > MAX_DEPTH || raw.type === AST_NODE_TYPES.SpreadElement) {
+        return undefined;
+      }
+      const node = unwrapExpression(raw as TSESTree.Expression);
+      if (node.type === AST_NODE_TYPES.Identifier) {
+        const init = constInitOf(node, sourceCode);
+        return init === undefined ? undefined : headerName(init, depth + 1);
+      }
+      return node.type === AST_NODE_TYPES.Literal || node.type === AST_NODE_TYPES.TemplateLiteral
+        ? staticText(node)
+        : undefined;
     };
 
     /** True when the call sets the content type from a runtime value. */
@@ -257,8 +279,7 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
           return value !== undefined && !isStaticString(value, sourceCode);
         }
         return (
-          (first.type === AST_NODE_TYPES.Literal || first.type === AST_NODE_TYPES.TemplateLiteral) &&
-          staticText(first) === CONTENT_TYPE &&
+          headerName(first) === CONTENT_TYPE &&
           second !== undefined &&
           !isStaticString(second, sourceCode)
         );
@@ -270,8 +291,8 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
       return false;
     };
 
-    /** True when the call sets nosniff, on any receiver, or is a configured helper. */
-    const setsNosniff = (node: TSESTree.CallExpression): boolean => {
+    /** True when the call sets nosniff on the response `root`, or is a configured helper. */
+    const setsNosniff = (node: TSESTree.CallExpression, root: string): boolean => {
       const path = calleeText(node.callee, { allowThis: true });
       if (path !== null) {
         const text = path.replace(/^this\./u, '');
@@ -279,8 +300,9 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
           return true;
         }
       }
-      const method = propertyName(node.callee);
-      if (method === undefined) {
+      const callee = unwrapExpression(node.callee as TSESTree.Expression);
+      const method = propertyName(callee);
+      if (callee.type !== AST_NODE_TYPES.MemberExpression || method === undefined || responseRoot(callee.object) !== root) {
         return false;
       }
       const [first, second] = node.arguments;
@@ -288,20 +310,17 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
         if (first?.type === AST_NODE_TYPES.ObjectExpression) {
           return isNosniffValue(headerValue(first, NOSNIFF_HEADER));
         }
-        return (
-          first !== undefined &&
-          (first.type === AST_NODE_TYPES.Literal || first.type === AST_NODE_TYPES.TemplateLiteral) &&
-          staticText(first) === NOSNIFF_HEADER &&
-          isNosniffValue(second)
-        );
+        return headerName(first) === NOSNIFF_HEADER && isNosniffValue(second);
       }
       return method === 'writeHead' && isNosniffValue(headerValue(node.arguments.at(-1), NOSNIFF_HEADER));
     };
 
-    /** Whether the function (not its nested functions) sets nosniff anywhere. */
-    const nosniffCache = new Map<TSESTree.Node, boolean>();
-    const functionSetsNosniff = (scope: FunctionLike | TSESTree.Program): boolean => {
-      const cached = nosniffCache.get(scope);
+    /** Whether the function (not its nested functions) sets nosniff on `root` anywhere. */
+    const nosniffCache = new Map<TSESTree.Node, Map<string, boolean>>();
+    const functionSetsNosniff = (scope: FunctionLike | TSESTree.Program, root: string): boolean => {
+      const byRoot = nosniffCache.get(scope) ?? new Map<string, boolean>();
+      nosniffCache.set(scope, byRoot);
+      const cached = byRoot.get(root);
       if (cached !== undefined) {
         return cached;
       }
@@ -310,7 +329,7 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
         if (found || (node !== scope && isFunction(node))) {
           return;
         }
-        if (node.type === AST_NODE_TYPES.CallExpression && setsNosniff(node)) {
+        if (node.type === AST_NODE_TYPES.CallExpression && setsNosniff(node, root)) {
           found = true;
           return;
         }
@@ -324,7 +343,7 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
         }
       };
       visit(scope);
-      nosniffCache.set(scope, found);
+      byRoot.set(root, found);
       return found;
     };
 
@@ -335,11 +354,12 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
         if (callee.type !== AST_NODE_TYPES.MemberExpression || method === undefined) {
           return;
         }
-        if (!setsDynamicType(node, method) || !isResponse(callee.object)) {
+        if (!setsDynamicType(node, method)) {
           return;
         }
+        const root = responseRoot(callee.object);
         const scope = enclosingFunction(node);
-        if (scope === undefined || functionSetsNosniff(scope)) {
+        if (root === undefined || scope === undefined || functionSetsNosniff(scope, root)) {
           return;
         }
         context.report({ node, messageId: 'missingNosniff' });

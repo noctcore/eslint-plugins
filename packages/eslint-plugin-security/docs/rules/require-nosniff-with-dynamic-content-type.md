@@ -35,7 +35,10 @@ export function download(res: Response, file: { mime: string; body: Buffer }) {
 ## What it flags
 
 A response's content type set from a value that is not fixed in the source, when the same
-function never sets `X-Content-Type-Options: nosniff` and calls none of the configured `helpers`.
+function never sets `X-Content-Type-Options: nosniff` on that same response and calls none of the
+configured `helpers`. A nosniff header set on another object (a second response, a `Map`, a
+`Headers`) does not count. Header names may be literals or a `const` in the file that holds one
+(`const CT = 'Content-Type'`).
 The content type can be set with:
 
 - `setHeader`, `set` or `header` with a `Content-Type` name (any case), or with an object that
@@ -80,8 +83,8 @@ declare function loadFile(id: string): Promise<{ mime: string; body: Buffer }>;
   (`csv ? 'text/csv' : 'application/json'`).
 - **Other headers**, and header calls on something that is not a response (`headers.set(...)` on
   a `Headers` object).
-- **nosniff set anywhere in the same function**, before or after, in any of the forms above and in
-  any case. A runtime value for the header is taken on trust; a literal other than `nosniff` is not.
+- **nosniff set on the same response anywhere in the same function**, before or after, in any of
+  the forms above and in any case. A runtime value for the header is taken on trust; a literal other than `nosniff` is not.
 
 ```ts good
 import type { Response } from 'express';
@@ -98,6 +101,12 @@ A header set for every response by middleware (`helmet()`, `helmet.noSniff()`, a
 interceptor) is invisible to the rule. A project that does that should leave the rule off, or
 name a per-route helper in `helpers`. A nosniff header set in another function, even one that
 runs first, does not count either.
+
+### Blind spot: header objects held in a variable
+
+A header object passed by variable, `res.writeHead(200, headers)` or `res.set(headers)`, is not
+read, so a dynamic `Content-Type` inside it is not reported, and a nosniff inside it does not
+count. Write the object inline, or set the two headers with their own calls.
 
 ## Options
 

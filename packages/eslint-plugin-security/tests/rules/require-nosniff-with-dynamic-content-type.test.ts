@@ -21,6 +21,13 @@ ruleTester.run('require-nosniff-with-dynamic-content-type', requireNosniffWithDy
     { code: `function f(res) { res.header('X-CONTENT-TYPE-OPTIONS', 'nosniff').contentType(file.mime).send(file.body); }`, filename: TS },
     { code: `function f(res) { res.writeHead(200, { 'Content-Type': file.mime, 'X-Content-Type-Options': 'nosniff' }); }`, filename: TS },
     { code: `function f(reply) { reply.header('Content-Type', mime); reply.header('X-Content-Type-Options', 'nosniff'); }`, filename: TS },
+    // Header names held in consts, both sides.
+    {
+      code: `const CT = 'Content-Type';
+const XCTO = 'X-Content-Type-Options';
+function f(res) { res.setHeader(CT, mime); res.setHeader(XCTO, 'nosniff'); }`,
+      filename: TS,
+    },
     // Literal types are not dynamic.
     { code: `function f(res) { res.setHeader('Content-Type', 'application/pdf'); }`, filename: TS },
     { code: `function f(res) { res.type('json'); res.contentType(\`text/csv\`); }`, filename: TS },
@@ -77,6 +84,25 @@ function g(res) { res.setHeader('X-Content-Type-Options', 'nosniff'); }`,
     },
     // The header with another value is not nosniff.
     { code: `function f(res) { res.type(mime); res.setHeader('X-Content-Type-Options', 'none'); }`, filename: TS, errors: [{ messageId: 'missingNosniff' }] },
+    // nosniff on another response, or on a Map, is not this response's header.
+    {
+      code: `function f(res, res2, req) { res.setHeader('Content-Type', req.query.t); res2.setHeader('X-Content-Type-Options', 'nosniff'); }`,
+      filename: TS,
+      options: [{ responseObjects: ['res', 'res2'] }],
+      errors: [{ messageId: 'missingNosniff' }],
+    },
+    {
+      code: `function f(res, m: Map<string, string>) { res.type(mime); m.set('X-Content-Type-Options', 'nosniff'); }`,
+      filename: TS,
+      errors: [{ messageId: 'missingNosniff' }],
+    },
+    // A header name in a const.
+    {
+      code: `const CT = 'Content-Type';
+function f(res) { res.setHeader(CT, mime); }`,
+      filename: TS,
+      errors: [{ messageId: 'missingNosniff' }],
+    },
     // An unlisted helper.
     { code: `function f(res) { res.type(mime); applySecurityHeaders(res); }`, filename: TS, errors: [{ messageId: 'missingNosniff' }] },
   ],
