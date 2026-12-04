@@ -101,18 +101,33 @@ export class EmployeeService {
 ```
 
 The double-HMAC pattern stays silent even with `bothSecret` on: both sides are digests of
-`createHmac` calls in the same function, under a key the code proves is one value the caller did
-not choose. That is the same `const` binding, resolved through scope (usually a key drawn for
-this comparison, `const key = randomBytes(32)`), or the same expression over bindings that are
-never reassigned (`config.macKey`). The attacker cannot choose the bytes being compared, which is
-the point of the pattern. These do not get the pass, and are reported:
+`createHmac` calls in the same function, under the same key, and the code proves that key is a
+value the server fixed and the caller cannot influence. The proof is strict. The key may be
+built only from literals, globals that are not named like the request (`process.env.KEY`) and
+`const` bindings declared once to a plain name and never written, whose initializers pass the
+same test. An initializer runs once, so a call there is fine as long as its arguments pass too
+(`const key = randomBytes(32)`, `const config = loadConfig()`). A lone identifier key is matched
+by its declaration, so a shadowing name is a different key. The attacker cannot choose the bytes
+being compared, which is the point of the pattern.
+
+Everything else is reported:
 
 - an HMAC against a stored digest, or two minted in different functions;
 - two HMACs under different keys, including a shadowing `const key` in an inner block and a
   `let key` reassigned between the two calls;
 - a key minted inline on each side (`createHmac('sha256', randomBytes(32))` twice: two keys);
-- a key read from the request (`req.body.key`, `headers.x`, `ctx.request.query.k`, a handler's
-  request parameter), directly or through a `const`: the caller would choose it.
+- a key that uses a **parameter** anywhere, even a bare `key: Buffer` parameter. Any parameter
+  can carry what the caller sent (a Nest `@Body() dto`, a route handler's `req`, an options
+  object), so the rule does not try to tell them apart. Hoist the key into a `const` the
+  function draws or loads itself;
+- a key that reads the request anywhere: a name like `req`, `request`, `body`, `query`, `params`
+  or `headers` (also passed whole to a call, `deriveKey(req)`), a `.request` or `.req` member on
+  any object (`context.request.query.k`), or Koa's `ctx.query`;
+- a key built from an import read as a value, a `this.` field, a `let`, or a destructured
+  binding: the rule cannot prove what they hold.
+
+A key that mixes a parameter with a module secret (`` `${t}:${SECRET}` ``) is reported too: the
+rule cannot prove the secret part makes the whole key unguessable, so it does not guess.
 
 ```ts good options={"bothSecret":true,"secretSources":["this.blindIndex.index()","existing.ssnHash"]}
 import { createHmac, randomBytes } from 'node:crypto';
@@ -162,7 +177,7 @@ code.
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `secretSources` | `string[]` | `[]` | Expressions (source text) that hold a secret the rule cannot derive on its own: `process.env.API_KEY`, `config.webhookSecret`. An entry ending in `()` matches any call to that callee, whatever its arguments: `getApiKey()`. |
-| `bothSecret` | `boolean` | `false` | Also report a secret compared with another secret (a computed digest against a stored one, two configured sources). The double-HMAC pattern stays silent: both sides minted by `createHmac` in the same function under one key the code proves is the same value and not read from the request. |
+| `bothSecret` | `boolean` | `false` | Also report a secret compared with another secret (a computed digest against a stored one, two configured sources). The double-HMAC pattern stays silent: both sides minted by `createHmac` in the same function under the same key, proven server-fixed (literals, globals and `const` bindings only; no parameter, import or request read). |
 
 ```js
 'noctcore-security/no-timing-unsafe-compare': ['error', {

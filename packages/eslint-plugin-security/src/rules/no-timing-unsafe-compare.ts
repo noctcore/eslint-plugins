@@ -61,12 +61,12 @@ type MessageIds = 'timingUnsafeCompare' | 'timingUnsafeCompareBothSecret';
  *    With `bothSecret` on, two secrets are reported too (a computed blind index
  *    against a stored one, two configured sources), and only the double-HMAC
  *    shape stays silent: both sides are digests of `createHmac` calls in the
- *    same function whose key the AST proves is one value the caller did not
- *    choose: the same `const` binding (resolved through scope, so a shadowing
- *    name is another key), or the same expression over settled bindings, with
- *    no call, `new` or request read in it. Under such a key the attacker cannot
+ *    same function under the same key, proven a server-fixed value
+ *    (`isServerFixed`): built only from literals, globals and `const` bindings
+ *    whose initializers pass the same test, with no parameter, import, `let`
+ *    or request read anywhere in it. Under such a key the attacker cannot
  *    choose the bytes being compared; a stored digest, a digest under another
- *    or a fresh key, or a key read from the request gives no such cover.
+ *    or a fresh key, or a key the caller could influence gives no such cover.
  *  - `secret.length === other.length`: the length guard `timingSafeEqual` needs.
  * `timingSafeEqual` without a length guard is not checked: equal lengths often
  * hold by construction (both sides digested, a validated fixed-length header),
@@ -88,7 +88,7 @@ const optionSchema: JSONSchema4 = {
     bothSecret: {
       type: 'boolean',
       description:
-        'Also report a secret compared with another secret. The double-HMAC pattern stays silent: both sides minted by `createHmac` in the same function under one key the code proves is the same value (one `const` binding, never a `let`, a shadowing name, a fresh call or a key read from the request).',
+        'Also report a secret compared with another secret. The double-HMAC pattern stays silent: both sides minted by `createHmac` in the same function under the same key, proven server-fixed (built from literals, globals and `const` bindings only; never a parameter, an import, a `let`, a fresh call or a request read).',
     },
   },
 };
@@ -262,10 +262,13 @@ function enclosingScope(node: TSESTree.Node): TSESTree.Node {
   return node;
 }
 
-/** Roots that hold what the caller sent. */
+/** Names that hold what the caller sent, wherever they appear in a key. */
 const REQUEST_NAMES: ReadonlySet<string> = new Set(['req', 'request', 'body', 'query', 'params', 'headers']);
+/** Members that hold what the caller sent, on any object (`ctx.request`, `context.req`). */
+const REQUEST_MEMBERS: ReadonlySet<string> = new Set(['request', 'req']);
 /** Members of a Koa-style `ctx` that hold what the caller sent. */
 const CONTEXT_REQUEST_MEMBERS: ReadonlySet<string> = new Set(['request', 'req', 'query', 'body', 'params', 'headers']);
+const MAX_KEY_DEPTH = 8;
 
 type Variable = TSESLint.Scope.Variable;
 
@@ -273,128 +276,147 @@ function variableOf(node: TSESTree.Identifier, ctx: SecretContext): Variable | n
   return ASTUtils.findVariable(ctx.sourceCode.getScope(node), node);
 }
 
-/** True when the binding holds one value for its whole life: one definition, never written after it. */
-function isSettled(variable: Variable): boolean {
-  const [def] = variable.defs;
-  if (variable.defs.length !== 1 || def === undefined) {
-    return false;
-  }
-  if (def.type === 'Variable' && def.parent.kind !== 'const') {
-    return false;
-  }
-  return variable.references.every((reference) => !reference.isWrite() || reference.init === true);
-}
-
-/**
- * True when a member read in `node` starts at the request: `req.body.key`,
- * `headers.secret`, `ctx.request.query.k`, or a handler's request parameter.
- */
-function readsRequest(node: TSESTree.MemberExpression, ctx: SecretContext): boolean {
+/** The root identifier of a member chain, and whether any link on the way reads the request. */
+function memberRoot(node: TSESTree.MemberExpression): { root: TSESTree.Node; readsRequestMember: boolean } {
   let current: TSESTree.Expression = node;
-  let child: TSESTree.MemberExpression | undefined;
+  let readsRequestMember = false;
+  let last: TSESTree.MemberExpression | undefined;
   while (current.type === AST_NODE_TYPES.MemberExpression) {
-    child = current;
+    last = current;
+    const name = memberName(current);
+    if (name !== undefined && REQUEST_MEMBERS.has(name) && current.object.type !== AST_NODE_TYPES.ThisExpression) {
+      readsRequestMember = true;
+    }
     current = unwrapExpression(current.object);
   }
-  if (current.type !== AST_NODE_TYPES.Identifier) {
-    return false;
+  if (current.type === AST_NODE_TYPES.Identifier && current.name === 'ctx' && last !== undefined) {
+    readsRequestMember ||= CONTEXT_REQUEST_MEMBERS.has(memberName(last) ?? '');
   }
-  if (REQUEST_NAMES.has(current.name) || handlerRole(current, ctx.sourceCode) === 'request') {
-    return true;
-  }
-  return current.name === 'ctx' && child !== undefined && CONTEXT_REQUEST_MEMBERS.has(memberName(child) ?? '');
+  return { root: current, readsRequestMember };
+}
+
+/** True when an identifier names the request: by name, or as a handler's request parameter. */
+function isRequestIdentifier(node: TSESTree.Identifier, ctx: SecretContext): boolean {
+  return REQUEST_NAMES.has(node.name) || handlerRole(node, ctx.sourceCode) === 'request';
 }
 
 /**
- * The identity of an HMAC key the same at every use, or `undefined` when the
- * AST cannot prove that: a call or `new` (each one can mint a fresh value), an
- * assignment, a read from the request (the caller would choose the key), or a
- * binding that is a `let`, written again, or defined more than once. An
- * identifier key resolves through scope, so a shadowing name is another key.
+ * True when the AST proves `raw` is one value fixed by the server, the same at
+ * every read, that the caller did not choose. Every identifier read as a value
+ * must be a global that is not named like the request (`process.env.KEY`), or
+ * a `const` declared once to a plain name, never written, whose initializer
+ * passes the same test. Refused: parameters (any parameter can carry caller
+ * input, decorated or not), imports read as values, `let` / `var`, destructured
+ * bindings, a request name anywhere (`deriveKey(req)`), a member read through
+ * `.request` / `.req` or Koa's `ctx.query`, assignments and functions. With
+ * `allowCalls` off (the key expression itself) a call or `new` is refused too,
+ * since each evaluation can mint a fresh key; inside a `const` initializer it
+ * runs once, so a call is allowed and only its receiver and arguments are
+ * checked (`randomBytes(32)`, `loadConfig()`).
+ */
+function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boolean, depth: number): boolean {
+  if (depth > MAX_KEY_DEPTH) {
+    return false;
+  }
+  const node = unwrapExpression(raw as TSESTree.Expression);
+  switch (node.type) {
+    case AST_NODE_TYPES.Identifier: {
+      if (isRequestIdentifier(node, ctx)) {
+        return false;
+      }
+      const variable = variableOf(node, ctx);
+      if (variable === null) {
+        return node.name !== 'arguments';
+      }
+      const def = variable.defs[0];
+      if (
+        variable.defs.length !== 1 ||
+        def?.type !== 'Variable' ||
+        def.parent.kind !== 'const' ||
+        def.node.id.type !== AST_NODE_TYPES.Identifier ||
+        def.node.init === null ||
+        variable.references.some((reference) => reference.isWrite() && reference.init !== true)
+      ) {
+        return false;
+      }
+      return isServerFixed(def.node.init, ctx, true, depth + 1);
+    }
+    case AST_NODE_TYPES.MemberExpression: {
+      const { root, readsRequestMember } = memberRoot(node);
+      if (readsRequestMember) {
+        return false;
+      }
+      if (node.computed && !isServerFixed(node.property, ctx, allowCalls, depth + 1)) {
+        return false;
+      }
+      return root.type === AST_NODE_TYPES.ThisExpression
+        ? false
+        : isServerFixed(node.object, ctx, allowCalls, depth + 1);
+    }
+    case AST_NODE_TYPES.CallExpression:
+    case AST_NODE_TYPES.NewExpression: {
+      if (!allowCalls) {
+        return false;
+      }
+      const callee = unwrapExpression(node.callee as TSESTree.Expression);
+      if (callee.type === AST_NODE_TYPES.MemberExpression) {
+        const { root, readsRequestMember } = memberRoot(callee);
+        if (readsRequestMember || (root.type === AST_NODE_TYPES.Identifier && isRequestIdentifier(root, ctx))) {
+          return false;
+        }
+      } else if (callee.type !== AST_NODE_TYPES.Identifier) {
+        return false;
+      }
+      return node.arguments.every((argument) => isServerFixed(argument, ctx, allowCalls, depth + 1));
+    }
+    case AST_NODE_TYPES.Literal:
+      return true;
+    case AST_NODE_TYPES.TemplateLiteral:
+      return node.expressions.every((part) => isServerFixed(part, ctx, allowCalls, depth + 1));
+    case AST_NODE_TYPES.BinaryExpression:
+    case AST_NODE_TYPES.LogicalExpression:
+      return (
+        node.left.type !== AST_NODE_TYPES.PrivateIdentifier &&
+        isServerFixed(node.left, ctx, allowCalls, depth + 1) &&
+        isServerFixed(node.right, ctx, allowCalls, depth + 1)
+      );
+    case AST_NODE_TYPES.ConditionalExpression:
+      return (
+        isServerFixed(node.test, ctx, allowCalls, depth + 1) &&
+        isServerFixed(node.consequent, ctx, allowCalls, depth + 1) &&
+        isServerFixed(node.alternate, ctx, allowCalls, depth + 1)
+      );
+    case AST_NODE_TYPES.UnaryExpression:
+      return isServerFixed(node.argument, ctx, allowCalls, depth + 1);
+    case AST_NODE_TYPES.ArrayExpression:
+      return node.elements.every(
+        (element) => element === null || (element.type !== AST_NODE_TYPES.SpreadElement && isServerFixed(element, ctx, allowCalls, depth + 1)),
+      );
+    default:
+      return false;
+  }
+}
+
+/**
+ * The identity of an HMAC key proven the same server-fixed value at both calls
+ * (see `isServerFixed`), or `undefined`. A lone identifier is identified by its
+ * declaration, so a shadowing name is another key; any other expression by its
+ * text plus the declarations its identifiers resolve to.
  */
 function keyIdentity(raw: TSESTree.Node, ctx: SecretContext): string | undefined {
   const node = unwrapExpression(raw as TSESTree.Expression);
-  if (node.type === AST_NODE_TYPES.Identifier) {
-    const variable = variableOf(node, ctx);
-    const def = variable?.defs[0];
-    if (
-      variable == null ||
-      !isSettled(variable) ||
-      def?.type !== 'Variable' ||
-      def.node.id.type !== AST_NODE_TYPES.Identifier ||
-      def.node.init === null ||
-      containsRequestRead(def.node.init, ctx) ||
-      (unwrapExpression(def.node.init).type === AST_NODE_TYPES.Identifier && keyIdentity(def.node.init, ctx) === undefined)
-    ) {
-      return undefined;
-    }
-    return `@${def.node.range[0]}`;
+  if (!isServerFixed(node, ctx, false, 0)) {
+    return undefined;
   }
   const parts: string[] = [];
-  let refused = false;
   const visit = (current: TSESTree.Node): void => {
-    if (refused) {
+    if (current.type === AST_NODE_TYPES.Identifier) {
+      const variable = variableOf(current, ctx);
+      parts.push(variable === null ? current.name : `@${variable.defs[0]?.name.range[0] ?? -1}`);
       return;
     }
-    switch (current.type) {
-      case AST_NODE_TYPES.CallExpression:
-      case AST_NODE_TYPES.NewExpression:
-      case AST_NODE_TYPES.TaggedTemplateExpression:
-      case AST_NODE_TYPES.AssignmentExpression:
-      case AST_NODE_TYPES.UpdateExpression:
-      case AST_NODE_TYPES.AwaitExpression:
-      case AST_NODE_TYPES.YieldExpression:
-      case AST_NODE_TYPES.ImportExpression:
-        refused = true;
-        return;
-      case AST_NODE_TYPES.MemberExpression:
-        if (readsRequest(current, ctx)) {
-          refused = true;
-          return;
-        }
-        visit(current.object);
-        if (current.computed) {
-          visit(current.property);
-        }
-        return;
-      case AST_NODE_TYPES.Identifier: {
-        const variable = variableOf(current, ctx);
-        if (variable === null) {
-          parts.push(current.name);
-          return;
-        }
-        if (!isSettled(variable)) {
-          refused = true;
-          return;
-        }
-        parts.push(`@${variable.defs[0]?.name.range[0] ?? -1}`);
-        return;
-      }
-      default:
-        break;
-    }
-    for (const key of ctx.sourceCode.visitorKeys[current.type] ?? []) {
-      const child = (current as unknown as Record<string, unknown>)[key];
-      for (const item of Array.isArray(child) ? child : [child]) {
-        if (item !== null && typeof item === 'object' && 'type' in item) {
-          visit(item as TSESTree.Node);
-        }
-      }
-    }
-  };
-  visit(node);
-  return refused ? undefined : `${squash(ctx.sourceCode.getText(node))}|${parts.join(',')}`;
-}
-
-/** True when any member read inside `node` starts at the request. */
-function containsRequestRead(node: TSESTree.Node, ctx: SecretContext): boolean {
-  let found = false;
-  const visit = (current: TSESTree.Node): void => {
-    if (found) {
-      return;
-    }
-    if (current.type === AST_NODE_TYPES.MemberExpression && readsRequest(current, ctx)) {
-      found = true;
+    if (current.type === AST_NODE_TYPES.MemberExpression && !current.computed) {
+      visit(current.object);
       return;
     }
     for (const key of ctx.sourceCode.visitorKeys[current.type] ?? []) {
@@ -407,7 +429,7 @@ function containsRequestRead(node: TSESTree.Node, ctx: SecretContext): boolean {
     }
   };
   visit(node);
-  return found;
+  return `${squash(ctx.sourceCode.getText(node))}|${parts.join(',')}`;
 }
 
 /**
