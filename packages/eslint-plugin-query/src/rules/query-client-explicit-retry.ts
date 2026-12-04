@@ -1,4 +1,4 @@
-import { calleeName, unwrapTypeWrappers } from '@noctcore/eslint-utils';
+import { unwrapTypeWrappers } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 
 import { createRule } from '../createRule';
@@ -17,8 +17,18 @@ type MessageIds = 'missingRetry';
  *
  * `mutations.retry` defaults to 0, so leaving it out is already the safe choice and the
  * rule does not ask for it. A config the rule cannot read (an identifier, a call, a
- * spread, a computed key) is not claimed.
+ * spread, a computed key) is not claimed, and `undefined` (as the config or as one of the
+ * keys) counts as absent. Only a `QueryClient` imported from a TanStack Query package is
+ * checked, renamed imports and namespace imports included; a local class of that name is not.
  */
+
+function isUndefined(node: TSESTree.Node): boolean {
+  const inner = unwrapTypeWrappers(node);
+  return inner.type === AST_NODE_TYPES.Identifier && inner.name === 'undefined';
+}
+
+/** Modules that export TanStack's `QueryClient`, under any of its framework adapters. */
+const QUERY_MODULE = /^(?:@tanstack\/(?:[a-z]+-query|query-core)|react-query)$/;
 
 /** The value of a statically named property, `undefined` when absent, `null` when unreadable. */
 function propertyValue(
@@ -43,7 +53,7 @@ function propertyValue(
       found = property.value;
     }
   }
-  return found;
+  return found !== undefined && isUndefined(found) ? undefined : found;
 }
 
 function asObject(node: TSESTree.Node): TSESTree.ObjectExpression | null {
@@ -94,13 +104,46 @@ export const queryClientExplicitRetryRule = createRule<[], MessageIds>({
   },
   defaultOptions: [],
   create(context) {
+    const clients = new Set<string>();
+    const namespaces = new Set<string>();
+
+    function isQueryClient(callee: TSESTree.Node): boolean {
+      if (callee.type === AST_NODE_TYPES.Identifier) {
+        return clients.has(callee.name);
+      }
+      return (
+        callee.type === AST_NODE_TYPES.MemberExpression &&
+        !callee.computed &&
+        callee.object.type === AST_NODE_TYPES.Identifier &&
+        namespaces.has(callee.object.name) &&
+        callee.property.type === AST_NODE_TYPES.Identifier &&
+        callee.property.name === 'QueryClient'
+      );
+    }
+
     return {
+      ImportDeclaration(node): void {
+        if (!QUERY_MODULE.test(String(node.source.value))) {
+          return;
+        }
+        for (const specifier of node.specifiers) {
+          if (specifier.type === AST_NODE_TYPES.ImportNamespaceSpecifier) {
+            namespaces.add(specifier.local.name);
+          } else if (
+            specifier.type === AST_NODE_TYPES.ImportSpecifier &&
+            specifier.imported.type === AST_NODE_TYPES.Identifier &&
+            specifier.imported.name === 'QueryClient'
+          ) {
+            clients.add(specifier.local.name);
+          }
+        }
+      },
       NewExpression(node): void {
-        if (calleeName(node.callee) !== 'QueryClient') {
+        if (!isQueryClient(node.callee)) {
           return;
         }
         const [config] = node.arguments;
-        if (config === undefined || lacksRetry(config)) {
+        if (config === undefined || isUndefined(config) || lacksRetry(config)) {
           context.report({ node, messageId: 'missingRetry' });
         }
       },

@@ -15,10 +15,14 @@ The default is a decision someone should make on purpose, so the rule asks for i
 down, as `false`, a number or a predicate.
 
 ```ts bad
+import { QueryClient } from '@tanstack/react-query';
+
 const client = new QueryClient();
 ```
 
 ```ts good
+import { QueryClient } from '@tanstack/react-query';
+
 const client = new QueryClient({
   defaultOptions: { queries: { retry: shouldRetryQuery } },
 });
@@ -31,18 +35,24 @@ Left out of `recommended`. The default of 3 is a reasonable choice for many apps
 
 ## What it flags
 
-`new QueryClient(...)` (or `ns.QueryClient`) whose config is readable and lacks
-`defaultOptions.queries.retry`: no argument at all, an object literal with no `defaultOptions`, one
-with no `queries`, or a `queries` object without a `retry` key. The report sits on the `new`
-expression.
+`new QueryClient(...)` (or `ns.QueryClient`) imported from `@tanstack/query-core`, a
+`@tanstack/*-query` package or `react-query` (renamed imports such as `QueryClient as QC` and
+namespace imports are followed), whose config is readable and lacks `defaultOptions.queries.retry`:
+no argument at all, `undefined`, an object literal with no `defaultOptions`, one with no `queries`,
+or a `queries` object without a `retry` key. A key whose value is `undefined` counts as absent. The
+report sits on the `new` expression.
 
 ```ts bad reports=3
+import { QueryClient } from '@tanstack/react-query';
+
 const a = new QueryClient();
 const b = new QueryClient({ defaultOptions: { queries: { staleTime: 0 } } });
 const c = new QueryClient({ defaultOptions: { mutations: { retry: 2 } } });
 ```
 
 ```ts good
+import { QueryClient } from '@tanstack/react-query';
+
 const a = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const b = new QueryClient({ defaultOptions: { queries: { staleTime: 0, retry: 1 } } });
 const c = new QueryClient({ defaultOptions: { queries: { retry: 2 }, mutations: { retry: 2 } } });
@@ -56,6 +66,8 @@ const c = new QueryClient({ defaultOptions: { queries: { retry: 2 }, mutations: 
   key. It does not claim what it cannot see.
 - `mutations.retry`. It defaults to 0, so leaving it out is already the safe choice and the rule
   does not ask for it. Setting only `mutations.retry` does not satisfy the rule.
+- A `QueryClient` that is a local class or comes from another module: only the TanStack packages
+  count.
 - Other constructors such as `new QueryCache()`.
 - A per-query `retry` on `useQuery`: the rule is about the client's default.
 
