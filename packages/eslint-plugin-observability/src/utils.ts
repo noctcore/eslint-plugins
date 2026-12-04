@@ -12,10 +12,17 @@ export {
 
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 
-/** Lowercased camelCase / snake_case / kebab segments of a name. */
+/**
+ * Lowercased segments of a name, split on camelCase, snake_case and kebab-case
+ * boundaries and on the end of an acronym run: `CSRFToken` gives `csrf`,
+ * `token`; `userID` gives `user`, `id`; `base64Key` gives `base64`, `key`. A
+ * run needs two or more capitals to split, so `OAuthToken` stays `oauth`,
+ * `token`.
+ */
 export function nameSegments(name: string): string[] {
   return name
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]{2,})([A-Z][a-z])/g, '$1 $2')
     .split(/[^a-zA-Z0-9]+/)
     .join(' ')
     .toLowerCase()
@@ -28,28 +35,63 @@ export function compactName(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+/** Options of {@link makeNameMatcher}. */
+export interface NameMatcherOptions {
+  /**
+   * Also match a plural segment against a single-word pattern: `passwords`,
+   * `authTokens` (`s`), `addresses` (`es`) and `policies` (`ies`) match
+   * `password`, `token`, `address` and `policy`. Default `false`.
+   */
+  readonly matchPlurals?: boolean;
+}
+
+/** The singular forms a segment could be the plural of: `addresses` gives `addresse`, `address`. */
+function singularCandidates(segment: string): string[] {
+  const candidates: string[] = [];
+  if (segment.endsWith('ies') && segment.length > 3) {
+    candidates.push(`${segment.slice(0, -3)}y`);
+  }
+  if (segment.endsWith('es') && segment.length > 2) {
+    candidates.push(segment.slice(0, -2));
+  }
+  if (segment.endsWith('s') && !segment.endsWith('ss') && segment.length > 1) {
+    candidates.push(segment.slice(0, -1));
+  }
+  return candidates;
+}
+
 /**
  * Build a name matcher from a list of name patterns. A single-word pattern
  * (`token`) matches a camelCase / snake_case SEGMENT (`accessToken`,
- * `access_token`) but not a longer word that merely contains it (`tokenize`). A
- * multi-word pattern (`apiKey`) matches on the compacted name (`myApiKey` →
- * `myapikey` contains `apikey`).
+ * `access_token`, `CSRFToken`) but not a longer word that merely contains it
+ * (`tokenize`). A multi-word pattern (`apiKey`) matches on the compacted name
+ * (`myApiKey` → `myapikey` contains `apikey`). With `matchPlurals`, a segment
+ * that is the simple plural of a single-word pattern matches too.
  */
-export function makeNameMatcher(patterns: readonly string[]): (name: string) => boolean {
-  const single: string[] = [];
+export function makeNameMatcher(
+  patterns: readonly string[],
+  options: NameMatcherOptions = {},
+): (name: string) => boolean {
+  const matchPlurals = options.matchPlurals === true;
+  const single = new Set<string>();
   const multi: string[] = [];
   for (const pattern of patterns) {
     const segs = nameSegments(pattern);
     if (segs.length <= 1) {
-      single.push(compactName(pattern));
+      single.add(compactName(pattern));
     } else {
       multi.push(compactName(pattern));
     }
   }
   return (name: string): boolean => {
-    const segs = new Set(nameSegments(name));
-    if (single.some((p) => segs.has(p))) {
-      return true;
+    const segs = nameSegments(name);
+    for (const seg of segs) {
+      if (single.has(seg)) {
+        return true;
+      }
+      if (matchPlurals && singularCandidates(seg).some((c) => single.has(c))) {
+        return true;
+      }
     }
     const flat = compactName(name);
     return multi.some((p) => flat.includes(p));

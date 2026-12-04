@@ -46,8 +46,40 @@ ruleTester.run('no-sensitive-fields-in-logs', noSensitiveFieldsInLogsRule, {
       filename: TS,
       options: [{ loggers: ['logger'] }],
     },
+    // Plurals are not matched unless `matchPlurals` is on.
+    { code: `logger.info('x', { authTokens: v });`, filename: TS },
+    // A longer word that merely starts with a pattern, with the plural option on.
+    {
+      code: `logger.info('x', { secretary: x, tokenize: y });`,
+      filename: TS,
+      options: [{ matchPlurals: true }],
+    },
   ],
   invalid: [
+    // An upper-case acronym run is split before its last capital.
+    {
+      code: `logger.info('x', { CSRFToken: v });`,
+      filename: TS,
+      errors: [{ messageId: 'sensitiveField' }],
+    },
+    {
+      code: `logger.info('x', { JWTSecret: v });`,
+      filename: TS,
+      errors: [{ messageId: 'sensitiveField' }],
+    },
+    // A plural segment matches its singular pattern with `matchPlurals`.
+    {
+      code: `logger.info('x', { authTokens: v });`,
+      filename: TS,
+      options: [{ matchPlurals: true }],
+      errors: [{ messageId: 'sensitiveField' }],
+    },
+    {
+      code: `logger.info('x', { passwords, secrets });`,
+      filename: TS,
+      options: [{ matchPlurals: true }],
+      errors: [{ messageId: 'sensitiveField' }, { messageId: 'sensitiveField' }],
+    },
     // Object shorthand carrying a denied name.
     {
       code: `logger.info('login', { password });`,
