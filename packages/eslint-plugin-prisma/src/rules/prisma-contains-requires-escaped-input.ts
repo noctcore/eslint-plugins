@@ -22,6 +22,12 @@ export interface PrismaContainsRequiresEscapedInputOptions
    * as a bare function or as a method, is an escaped value.
    */
   readonly escapers?: readonly string[];
+  /**
+   * Modules whose unqualified `*WhereInput` types count as Prisma where inputs
+   * (a client generated to a custom output path). `Prisma.*WhereInput` counts
+   * whatever it is imported from.
+   */
+  readonly whereTypeModules?: readonly string[];
 }
 
 type RuleOptions = [PrismaContainsRequiresEscapedInputOptions];
@@ -37,8 +43,9 @@ type MessageIds = 'unescapedTextMatch' | 'unescapedTextMatchNoEscaper';
  *
  * The rule reports the value of one of those operators when it is neither a
  * string literal (or a template with no expressions) nor a call to one of the
- * configured `escapers`. A `const` bound to one of those, one hop away, counts
- * as the same thing.
+ * configured `escapers`, or a guard whose arms are each one of those or nothing
+ * (`q ? escapeLike(q) : undefined`, `q && escapeLike(q)`). A `const` bound to
+ * one of those, one hop away, counts as the same thing.
  *
  * It only reads filters it can tie to Prisma, so a `contains` key on an
  * unrelated object stays silent:
@@ -47,11 +54,14 @@ type MessageIds = 'unescapedTextMatch' | 'unescapedTextMatchNoEscaper';
  *   - an object or array whose type annotation names a Prisma where input
  *     (`const where: Prisma.UserWhereInput = ...`, `satisfies
  *     Prisma.UserWhereInput`, or the return value of a function declared to
- *     return one).
+ *     return one). The type must be qualified by `Prisma.` or imported by that
+ *     name from one of `whereTypeModules`, so GraphQL codegen types stay out.
  * Inside those it follows nested objects and arrays (relation filters, `AND`,
  * `OR`, `NOT`), spreads, both arms of a conditional, and one hop of binding
  * resolution, including the objects pushed onto a list the filter names
- * (`and.push({ ... })` then `{ AND: and }`).
+ * (`and.push({ ... })` then `{ AND: and }`) and assigned to its properties
+ * (`where.name = { ... }`), and what an inline `map` / `flatMap` callback
+ * returns.
  *
  * With no `escapers` configured, every non-literal value is reported: there is
  * no safe call to recognise yet, and the message says to add one.
@@ -59,8 +69,10 @@ type MessageIds = 'unescapedTextMatch' | 'unescapedTextMatchNoEscaper';
 const OPERATORS: ReadonlySet<string> = new Set(['contains', 'startsWith', 'endsWith']);
 const DELEGATE_METHODS: ReadonlySet<string> = new Set(PRISMA_DELEGATE_METHODS);
 const LIST_ADDERS: ReadonlySet<string> = new Set(['push', 'unshift']);
+const MAPPERS: ReadonlySet<string> = new Set(['map', 'flatMap']);
 const WHERE_TYPE = /Where(?:Unique)?Input$/u;
 const DEFAULT_ESCAPERS: readonly string[] = [];
+const DEFAULT_WHERE_TYPE_MODULES: readonly string[] = ['@prisma/client'];
 
 /** Cheap blowup guard; real Prisma filters nest a handful of levels. */
 const MAX_DEPTH = 16;
@@ -70,6 +82,7 @@ const optionSchema: JSONSchema4 = {
   additionalProperties: false,
   properties: {
     escapers: nameListSchema,
+    whereTypeModules: nameListSchema,
     receiverPattern: receiverPatternSchema,
     clientProperties: nameListSchema,
     txRootNames: nameListSchema,
@@ -88,30 +101,77 @@ function unwrap(node: TSESTree.Node): TSESTree.Node {
   return current;
 }
 
-/** True when a type annotation names a Prisma where input, or a list or union of them. */
-function isWhereType(type: TSESTree.TypeNode | undefined): boolean {
-  if (type === undefined) {
-    return false;
-  }
-  switch (type.type) {
-    case AST_NODE_TYPES.TSTypeReference: {
-      const name =
-        type.typeName.type === AST_NODE_TYPES.TSQualifiedName ? type.typeName.right : type.typeName;
-      if (name.type === AST_NODE_TYPES.Identifier && WHERE_TYPE.test(name.name)) {
-        return true;
-      }
-      // `Array<Prisma.UserWhereInput>`, `ReadonlyArray<...>`.
-      return (type.typeArguments?.params ?? []).some(isWhereType);
-    }
-    case AST_NODE_TYPES.TSArrayType:
-      return isWhereType(type.elementType);
-    case AST_NODE_TYPES.TSTypeOperator:
-      return isWhereType(type.typeAnnotation);
-    case AST_NODE_TYPES.TSUnionType:
-      return type.types.some(isWhereType);
+/** The statements directly nested in a statement, not entering nested functions. */
+function childStatements(node: TSESTree.Node): TSESTree.Node[] {
+  switch (node.type) {
+    case AST_NODE_TYPES.BlockStatement:
+      return node.body;
+    case AST_NODE_TYPES.IfStatement:
+      return node.alternate === null ? [node.consequent] : [node.consequent, node.alternate];
+    case AST_NODE_TYPES.SwitchStatement:
+      return node.cases.flatMap((switchCase) => switchCase.consequent);
+    case AST_NODE_TYPES.TryStatement:
+      return [node.block, ...(node.handler === null ? [] : [node.handler.body]), ...(node.finalizer === null ? [] : [node.finalizer])];
     default:
-      return false;
+      return [];
   }
+}
+
+/** The local names a file imports from any of the modules. */
+function namesImportedFrom(program: TSESTree.Program, modules: ReadonlySet<string>): Set<string> {
+  const names = new Set<string>();
+  for (const statement of program.body) {
+    if (statement.type === AST_NODE_TYPES.ImportDeclaration && modules.has(statement.source.value)) {
+      for (const specifier of statement.specifiers) {
+        names.add(specifier.local.name);
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * Build the test for a type annotation that names a Prisma where input, or a
+ * list or union of them. The name must end in `WhereInput` or
+ * `WhereUniqueInput` AND be Prisma's: qualified by the `Prisma` namespace
+ * (`Prisma.UserWhereInput`), or imported by that name from one of
+ * `whereTypeModules`. A same-named type from elsewhere (GraphQL codegen) is
+ * not one.
+ */
+function whereTypeTest(importedNames: ReadonlySet<string>): (type: TSESTree.TypeNode | undefined) => boolean {
+  function isPrismaName(typeName: TSESTree.EntityName): boolean {
+    if (typeName.type === AST_NODE_TYPES.TSQualifiedName) {
+      return (
+        typeName.left.type === AST_NODE_TYPES.Identifier &&
+        typeName.left.name === 'Prisma' &&
+        WHERE_TYPE.test(typeName.right.name)
+      );
+    }
+    return (
+      typeName.type === AST_NODE_TYPES.Identifier &&
+      WHERE_TYPE.test(typeName.name) &&
+      importedNames.has(typeName.name)
+    );
+  }
+  function isWhereType(type: TSESTree.TypeNode | undefined): boolean {
+    if (type === undefined) {
+      return false;
+    }
+    switch (type.type) {
+      case AST_NODE_TYPES.TSTypeReference:
+        // `Array<Prisma.UserWhereInput>`, `ReadonlyArray<...>`.
+        return isPrismaName(type.typeName) || (type.typeArguments?.params ?? []).some(isWhereType);
+      case AST_NODE_TYPES.TSArrayType:
+        return isWhereType(type.elementType);
+      case AST_NODE_TYPES.TSTypeOperator:
+        return isWhereType(type.typeAnnotation);
+      case AST_NODE_TYPES.TSUnionType:
+        return type.types.some(isWhereType);
+      default:
+        return false;
+    }
+  }
+  return isWhereType;
 }
 
 export const prismaContainsRequiresEscapedInputRule = createRule<RuleOptions, MessageIds>({
@@ -131,13 +191,19 @@ export const prismaContainsRequiresEscapedInputRule = createRule<RuleOptions, Me
         'The value of `{{operator}}` is not a literal. Prisma compiles it to a LIKE, so a `%` or `_` in it matches every row. Escape it with a function that escapes `%`, `_` and `\\`, and name that function in the `escapers` option.',
     },
   },
-  defaultOptions: [{ escapers: [...DEFAULT_ESCAPERS] }],
+  defaultOptions: [{ escapers: [...DEFAULT_ESCAPERS], whereTypeModules: [...DEFAULT_WHERE_TYPE_MODULES] }],
   create(context, [options]) {
     const receivers = resolveReceiverOptions(options);
     const escaperList = options.escapers ?? DEFAULT_ESCAPERS;
     const escapers = new Set(escaperList);
     const escaperText = escaperList.map((name) => `${name}()`).join(' or ');
     const reported = new Set<TSESTree.Node>();
+    const isWhereType = whereTypeTest(
+      namesImportedFrom(
+        context.sourceCode.ast,
+        new Set(options.whereTypeModules ?? DEFAULT_WHERE_TYPE_MODULES),
+      ),
+    );
     const scopeOf = (node: TSESTree.Node): TSESLint.Scope.Scope => context.sourceCode.getScope(node);
 
     function isEscaperCall(node: TSESTree.Node): boolean {
@@ -155,10 +221,34 @@ export const prismaContainsRequiresEscapedInputRule = createRule<RuleOptions, Me
       return false;
     }
 
+    function isNullish(node: TSESTree.Node): boolean {
+      return (
+        (node.type === AST_NODE_TYPES.Literal && node.value === null) ||
+        (node.type === AST_NODE_TYPES.Identifier && node.name === 'undefined')
+      );
+    }
+
+    /** Safe as an arm of a guard: static, escaped, or nothing at all. */
+    function isSafeArm(node: TSESTree.Node): boolean {
+      const value = unwrap(node);
+      return isNullish(value) || isStaticOrEscaped(value);
+    }
+
     function isStaticOrEscaped(node: TSESTree.Node): boolean {
       const value = unwrap(node);
       if (value.type === AST_NODE_TYPES.Literal) {
         return typeof value.value === 'string';
+      }
+      // `q ? escapeLike(q) : undefined`
+      if (value.type === AST_NODE_TYPES.ConditionalExpression) {
+        return isSafeArm(value.consequent) && isSafeArm(value.alternate);
+      }
+      // `q && escapeLike(q)`: the left side is only a guard (a falsy `q` is
+      // the empty string or nothing). `a ?? b` and `a || b` can be either side.
+      if (value.type === AST_NODE_TYPES.LogicalExpression) {
+        return value.operator === '&&'
+          ? isSafeArm(value.right)
+          : isSafeArm(value.left) && isSafeArm(value.right);
       }
       if (value.type === AST_NODE_TYPES.TemplateLiteral) {
         return value.expressions.length === 0;
@@ -206,7 +296,10 @@ export const prismaContainsRequiresEscapedInputRule = createRule<RuleOptions, Me
       });
     }
 
-    /** The values a bare identifier stands for: its initializer and what is pushed onto it. */
+    /**
+     * The values a bare identifier stands for: its initializer, what is pushed
+     * onto it, and what is assigned to one of its properties.
+     */
     function bindingValues(identifier: TSESTree.Identifier): TSESTree.Node[] {
       const variable = ASTUtils.findVariable(scopeOf(identifier), identifier);
       if (variable === null) {
@@ -229,8 +322,52 @@ export const prismaContainsRequiresEscapedInputRule = createRule<RuleOptions, Me
         ) {
           values.push(...member.parent.arguments);
         }
+        // `where.name = { contains: q }`, `where.AND = [...]`.
+        if (
+          member.type === AST_NODE_TYPES.MemberExpression &&
+          member.object === reference.identifier &&
+          member.parent.type === AST_NODE_TYPES.AssignmentExpression &&
+          member.parent.left === member
+        ) {
+          values.push(member.parent.right);
+        }
       }
       return values;
+    }
+
+    /**
+     * What an inline callback passed to `map` / `flatMap` returns: the
+     * expression body of an arrow, or the `return` values of its own body
+     * (`OR: words.map((w) => ({ name: { contains: w } }))`).
+     */
+    function mappedValues(call: TSESTree.CallExpression): TSESTree.Node[] {
+      const callback = call.arguments[0];
+      if (
+        call.callee.type !== AST_NODE_TYPES.MemberExpression ||
+        !MAPPERS.has(staticPropertyName(call.callee) ?? '') ||
+        callback === undefined ||
+        (callback.type !== AST_NODE_TYPES.ArrowFunctionExpression &&
+          callback.type !== AST_NODE_TYPES.FunctionExpression)
+      ) {
+        return [];
+      }
+      if (callback.body.type !== AST_NODE_TYPES.BlockStatement) {
+        return [callback.body];
+      }
+      const returned: TSESTree.Node[] = [];
+      const visit = (node: TSESTree.Node): void => {
+        if (node.type === AST_NODE_TYPES.ReturnStatement) {
+          if (node.argument !== null) {
+            returned.push(node.argument);
+          }
+          return;
+        }
+        for (const child of childStatements(node)) {
+          visit(child);
+        }
+      };
+      visit(callback.body);
+      return returned;
     }
 
     /** Walk a filter value, checking every text-match operator in it. */
@@ -273,6 +410,11 @@ export const prismaContainsRequiresEscapedInputRule = createRule<RuleOptions, Me
         case AST_NODE_TYPES.LogicalExpression:
           walkFilter(value.left, depth + 1, visited);
           walkFilter(value.right, depth + 1, visited);
+          break;
+        case AST_NODE_TYPES.CallExpression:
+          for (const returned of mappedValues(value)) {
+            walkFilter(returned, depth + 1, visited);
+          }
           break;
         case AST_NODE_TYPES.Identifier:
           for (const bound of bindingValues(value)) {

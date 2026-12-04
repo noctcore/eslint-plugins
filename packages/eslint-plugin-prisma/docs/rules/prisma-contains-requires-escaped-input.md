@@ -38,6 +38,8 @@ The value of `contains`, `startsWith` or `endsWith` when it is not:
 
 - a string literal, or a template literal with no expressions;
 - a call to one of `escapers`, as a bare function (`escapeLike(q)`) or a method (`this.text.escapeLike(q)`);
+- a guard whose arms are each one of those or nothing: `q ? escapeLike(q) : undefined`,
+  `q && escapeLike(q)`, `escapeLike(q) || undefined`;
 - a `const` bound to one of those, one hop away (`const term = escapeLike(q)`).
 
 So a shorthand `{ contains }` (a bare variable passed straight through), a pattern built around an
@@ -50,27 +52,31 @@ The rule only reads filters it can tie to Prisma:
   `where` of a relation under its `include` or `select`;
 - an object or array whose type annotation names a Prisma where input: `const where:
   Prisma.UserWhereInput = ...`, `... satisfies Prisma.UserWhereInput`, or the return value of a
-  function declared to return one.
+  function declared to return one. The type must be Prisma's: qualified by the `Prisma` namespace,
+  or imported by that name from one of `whereTypeModules` (default `@prisma/client`). A
+  `UserWhereInput` from GraphQL codegen is not one.
 
 Inside those it follows nested objects and arrays (relation filters, `AND`, `OR`, `NOT`), spreads,
-both arms of a conditional, and one hop of binding resolution, including the objects pushed onto a
-list the filter names.
+both arms of a conditional, and one hop of binding resolution: a binding's initializer, the objects
+pushed onto it (`and.push({ ... })`), and the objects assigned to its properties
+(`where.name = { contains: q }`). It also reads what an inline callback passed to `map` or
+`flatMap` returns, so `OR: fields.map((f) => ({ [f]: { contains: q } }))` is checked.
 
 ```ts bad reports=2 options={"escapers":["escapeLike"]}
-function employeeWhere(search: string): Prisma.EmployeeWhereInput {
-  const and: Prisma.EmployeeWhereInput[] = [];
+function userSearchWhere(search: string): Prisma.UserWhereInput {
+  const and: Prisma.UserWhereInput[] = [];
   for (const word of search.split(' ')) {
-    and.push({ searchName: { contains: word } });
+    and.push({ displayName: { contains: word } });
   }
   return { AND: and, lastName: { startsWith: search } };
 }
 ```
 
 ```ts good options={"escapers":["escapeLike"]}
-function employeeWhere(search: string): Prisma.EmployeeWhereInput {
-  const and: Prisma.EmployeeWhereInput[] = [];
+function userSearchWhere(search: string): Prisma.UserWhereInput {
+  const and: Prisma.UserWhereInput[] = [];
   for (const word of search.split(' ')) {
-    and.push({ searchName: { contains: escapeLike(word) } });
+    and.push({ displayName: { contains: escapeLike(word) } });
   }
   return { AND: and, lastName: { startsWith: escapeLike(search) } };
 }
@@ -93,6 +99,11 @@ Blind spots, from reading the call site without type information:
   variable nor the function's return type names a where input;
 - a value escaped two or more hops away, or held in a `let`. Pass it through the escaper where it is
   used, or add the function that escapes it to `escapers`;
+- a guard arm that is itself a variable (`prefix ?? null`) is not resolved, and is reported;
+- a filter list built by a callback that is not inline (`words.map(toFilter)`), by `reduce`, or by
+  a loop that assigns into an index (`filters[i] = ...`);
+- an unqualified where type imported under another name (`import { UserWhereInput as W }`) or
+  re-exported through a module not in `whereTypeModules`;
 - an escaper that does not actually escape. The rule trusts the names it is given.
 
 ## Options
@@ -100,6 +111,7 @@ Blind spots, from reading the call site without type information:
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `escapers` | `string[]` | `[]` | Functions that escape `%`, `_` and `\` for a LIKE pattern. With none, every non-literal value is reported. |
+| `whereTypeModules` | `string[]` | `['@prisma/client']` | Modules whose unqualified `*WhereInput` types count as Prisma where inputs, e.g. a client generated to a custom path. `Prisma.*WhereInput` counts from anywhere. Setting it replaces the default. |
 | `receiverPattern` | `string` (regex source) | `'prisma'` | A name in the client chain matching this (case-insensitive) makes it a Prisma client. |
 | `clientProperties` | `string[]` | `[]` | Extra property names that expose a Prisma client, e.g. `['client']`. |
 | `txRootNames` | `string[]` | `['tx']` | Root identifiers that are a transaction client. |

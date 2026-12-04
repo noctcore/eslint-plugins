@@ -28,13 +28,32 @@ ruleTester.run('prisma-contains-requires-escaped-input', prismaContainsRequiresE
     { code: 'prisma.user.findMany({ where: { lastName: search } });', options: [ESC] },
     // `this.client` is not a Prisma client unless configured.
     { code: 'this.client.user.findMany({ where: { name: { contains: q } } });', options: [ESC] },
+    // Guards whose arms are each escaped or nothing, inline and hoisted.
+    { code: 'prisma.user.findMany({ where: { name: { contains: q ? escapeLike(q) : undefined } } });', options: [ESC] },
+    { code: 'prisma.user.findMany({ where: { name: { contains: q && escapeLike(q) } } });', options: [ESC] },
+    { code: 'prisma.user.findMany({ where: { name: { startsWith: escapeLike(q) || undefined } } });', options: [ESC] },
+    { code: 'const term = q ? escapeLike(q) : null; prisma.user.findMany({ where: { name: { contains: term } } });', options: [ESC] },
+    // A same-named type that is not Prisma's: GraphQL codegen.
+    {
+      code: "import type { UserWhereInput } from './graphql/generated'; const where: UserWhereInput = { name: { contains: q } };",
+      filename: 'src/example.ts',
+      options: [ESC],
+    },
+    // An unqualified where type from a configured generated client module.
+    {
+      code: "import type { UserWhereInput } from '../generated/client'; const where: UserWhereInput = { name: { contains: escapeLike(q) } };",
+      filename: 'src/example.ts',
+      options: [{ ...ESC, whereTypeModules: ['../generated/client'] }],
+    },
+    // Map-built filters that escape.
+    { code: 'prisma.user.findMany({ where: { OR: words.map((w) => ({ name: { contains: escapeLike(w) } })) } });', options: [ESC] },
     // The consumer's escaped search: words pushed onto an `AND` list, typed as a where input.
     {
       code: `
-        function employeeWhere(search: string): Prisma.EmployeeWhereInput {
-          const and: Prisma.EmployeeWhereInput[] = [];
-          for (const word of searchWords(search)) {
-            and.push({ searchName: { contains: escapeLike(word) } });
+        function userSearchWhere(search: string): Prisma.UserWhereInput {
+          const and: Prisma.UserWhereInput[] = [];
+          for (const word of search.split(" ")) {
+            and.push({ displayName: { contains: escapeLike(word) } });
           }
           const literal = { name: { startsWith: 'Acme' } };
           return { AND: and };
@@ -122,17 +141,17 @@ ruleTester.run('prisma-contains-requires-escaped-input', prismaContainsRequiresE
     },
     // Configured client property, `(tx ?? this.client)` receiver.
     {
-      code: 'class R { list(tx, q) { return (tx ?? this.client).employee.findMany({ where: { searchName: { contains: q } } }); } }',
+      code: 'class R { list(tx, q) { return (tx ?? this.client).employee.findMany({ where: { displayName: { contains: q } } }); } }',
       options: [CLIENT_ESC],
       errors: [{ messageId: 'unescapedTextMatch' }],
     },
     // A where built in a helper typed as a Prisma where input, with no call in sight.
     {
       code: `
-        function employeeWhere(search: string): Prisma.EmployeeWhereInput {
-          const and: Prisma.EmployeeWhereInput[] = [];
-          for (const word of searchWords(search)) {
-            and.push({ searchName: { contains: word } });
+        function userSearchWhere(search: string): Prisma.UserWhereInput {
+          const and: Prisma.UserWhereInput[] = [];
+          for (const word of search.split(" ")) {
+            and.push({ displayName: { contains: word } });
           }
           return { AND: and, lastName: { startsWith: search } };
         }
@@ -148,10 +167,78 @@ ruleTester.run('prisma-contains-requires-escaped-input', prismaContainsRequiresE
       errors: [{ messageId: 'unescapedTextMatch' }],
     },
     {
-      code: "const where: UserWhereInput = { name: { contains: q } };",
+      code: "import type { UserWhereInput } from '@prisma/client'; const where: UserWhereInput = { name: { contains: q } };",
       filename: 'src/example.ts',
       options: [ESC],
       errors: [{ messageId: 'unescapedTextMatch' }],
+    },
+    // Guards with an unescaped arm.
+    {
+      code: 'prisma.user.findMany({ where: { name: { contains: q ? q : undefined } } });',
+      options: [ESC],
+      errors: [{ messageId: 'unescapedTextMatch' }],
+    },
+    {
+      code: 'prisma.user.findMany({ where: { name: { contains: q ?? escapeLike(r) } } });',
+      options: [ESC],
+      errors: [{ messageId: 'unescapedTextMatch' }],
+    },
+    // An unqualified where type from a configured module.
+    {
+      code: "import type { UserWhereInput } from '../generated/client'; const where: UserWhereInput = { name: { contains: q } };",
+      filename: 'src/example.ts',
+      options: [{ ...ESC, whereTypeModules: ['../generated/client'] }],
+      errors: [{ messageId: 'unescapedTextMatch' }],
+    },
+    // Property assignment on a typed where.
+    {
+      code: "const where: Prisma.UserWhereInput = {}; if (q) where.name = { contains: q }; prisma.user.findMany({ where, take: 20 });",
+      filename: 'src/example.ts',
+      options: [ESC],
+      errors: [{ messageId: 'unescapedTextMatch' }],
+    },
+    // Property assignment on an untyped where that reaches a delegate call.
+    {
+      code: "const where = {}; where.AND = [{ name: { startsWith: q } }]; prisma.user.findMany({ where, take: 20 });",
+      options: [ESC],
+      errors: [{ messageId: 'unescapedTextMatch' }],
+    },
+    // Map-built filters.
+    {
+      code: 'prisma.user.findMany({ where: { OR: words.map((w) => ({ name: { contains: w } })) } });',
+      options: [ESC],
+      errors: [{ messageId: 'unescapedTextMatch' }],
+    },
+    {
+      code: "prisma.user.findMany({ where: { OR: ['firstName', 'lastName'].map((f) => ({ [f]: { contains: q } })) } });",
+      options: [ESC],
+      errors: [{ messageId: 'unescapedTextMatch' }],
+    },
+    {
+      code: 'prisma.user.findMany({ where: { AND: words.flatMap(function (w) { if (!w) { return []; } return [{ name: { endsWith: w } }]; }) } });',
+      options: [ESC],
+      errors: [{ messageId: 'unescapedTextMatch' }],
+    },
+    // The replaced lint-meta rule's cases, each reaching a delegate call.
+    {
+      code: `
+        const where = {
+          OR: [
+            { firstName: { contains: search, mode: 'insensitive' } },
+            { lastName: { contains: search, mode: 'insensitive' } },
+          ],
+        };
+        const w = { name: { contains: escapeLike(term) + '%' } };
+        const short = { lastName: { contains } };
+        await prisma.user.findMany({ where: { AND: [where, w, short] }, take: 20 });
+      `,
+      options: [ESC],
+      errors: [
+        { messageId: 'unescapedTextMatch', line: 4 },
+        { messageId: 'unescapedTextMatch', line: 5 },
+        { messageId: 'unescapedTextMatch', line: 8 },
+        { messageId: 'unescapedTextMatch', line: 9 },
+      ],
     },
     // A where variable typed AND passed to a call reports once, not twice.
     {
