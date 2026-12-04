@@ -16,9 +16,14 @@ import { lexSql, lineAt, overlapsDoBody, splitStatements, type LexedSql } from '
  * (DISABLE, NO FORCE, DROP POLICY, an ALTER POLICY that leaves it unbound, an
  * open CREATE POLICY, a DROP TABLE or rename) is assumed to run. Every such
  * statement is reported as unreadable, marked `acknowledgeable` unless it is a
- * rename or its table is not read; a trusted (acknowledged) migration's DO
- * bodies are folded as written instead, renames still pessimistically. One inside a function body, or built as a string and
- * run with EXECUTE, is not seen at all.
+ * rename or its table is not read. In a trusted (acknowledged) migration, a
+ * statement that adds coverage is applied when it is sure to run (see
+ * runsUnconditionally); the others are folded the same way. One inside a
+ * function body, or built as a string and run with EXECUTE, is not seen at all.
+ *
+ * Tables are keyed by bare name, whatever schema a statement qualifies them
+ * with, so a weakening statement or a CREATE TABLE in any schema counts against
+ * the name (fails closed).
  *
  * A policy binds rows to the tenant when each expression it has (`USING`,
  * `WITH CHECK`) matches the tenant predicate in code, not inside a string
@@ -226,34 +231,6 @@ export function bareName(written: string): string {
   return last.startsWith('"') ? last.slice(1, -1).replace(/""/gu, '"') : last.toLowerCase();
 }
 
-/** The schema a table name without one resolves to, as Prisma and a default search path put it. */
-export const DEFAULT_SCHEMA = 'public';
-
-/** One part of a name as Postgres resolves it: quoted keeps its case, unquoted folds to lower case. */
-function namePart(part: string): string {
-  return part.startsWith('"') ? part.slice(1, -1).replace(/""/gu, '"') : part.toLowerCase();
-}
-
-/**
- * The key a table's state is kept under: its bare name in the default schema
- * (written `"Invoice"` or `public."Invoice"`), `schema.name` in any other, so
- * `other."Invoice"` and `public."Invoice"` are different tables. `inSchema`
- * gives the schema a name without one resolves to (the old name's schema, for
- * `RENAME TO`).
- */
-export function tableKey(written: string, inSchema: string = DEFAULT_SCHEMA): string {
-  const parts = written.match(/"(?:[^"]|"")*"|[^.\s"]+/gu) ?? [];
-  const name = namePart(parts.at(-1) ?? '');
-  const schema = parts.length >= 2 ? namePart(parts.at(-2) ?? '') : inSchema;
-  return schema === DEFAULT_SCHEMA ? name : `${schema}.${name}`;
-}
-
-/** The schema of a table key. */
-function schemaOf(key: string): string {
-  const dot = key.lastIndexOf('.');
-  return dot === -1 ? DEFAULT_SCHEMA : key.slice(0, dot);
-}
-
 /** Split an action list on the commas outside parentheses. */
 function topLevelParts(text: string): string[] {
   const parts: string[] = [];
@@ -291,8 +268,7 @@ export function findRlsStatements(lexed: LexedSql, tenantPredicate: RegExp): Rls
     const display = from < 0 ? '' : fullDisplay.slice(from);
     const nameAt = (span: [number, number] | undefined): string | null =>
       span === undefined ? null : bareName(display.slice(span[0], span[1]));
-    const tableAt = (span: [number, number] | undefined): string | null =>
-      span === undefined ? null : tableKey(display.slice(span[0], span[1]));
+    const tableAt = nameAt;
     const marks = inDo ? { inDoBody: true } : {};
 
     const alterTable = ALTER_TABLE.exec(code);
@@ -397,6 +373,117 @@ export interface UnreadableRls {
   readonly acknowledgeable: boolean;
 }
 
+const RAISE_LEVELS = new Set(['DEBUG', 'LOG', 'INFO', 'NOTICE', 'WARNING']);
+/** Tokens after which a word starts a PL/pgSQL statement. */
+const STATEMENT_STARTS = new Set([';', 'BEGIN', 'THEN', 'ELSE', 'LOOP', 'DECLARE']);
+/**
+ * The one guard recognised around a policy: `IF NOT EXISTS (SELECT ... FROM
+ * pg_policies WHERE ... policyname = '<name>' ...) THEN`, as the display text
+ * of the DO body from the IF holds it.
+ */
+const POLICY_GUARD =
+  /^IF\s+NOT\s+EXISTS\s*\(\s*SELECT\b[^;]*?\bFROM\s+(?:pg_catalog\s*\.\s*)?pg_policies\b[^;]*?\bpolicyname\s*=\s*'((?:[^']|'')*)'[^;]*?\)\s*THEN\b/iu;
+
+/**
+ * Whether the statement at `offset` of a DO body is sure to run when the body
+ * runs: it sits at the top level of the outermost BEGIN block (no enclosing IF,
+ * CASE, LOOP or nested block), that block has no EXCEPTION section, no RETURN,
+ * EXIT, CONTINUE, ROLLBACK or RAISE above NOTICE comes before it, and the body
+ * has no ROLLBACK after it. A CREATE POLICY directly under the recognised
+ * `IF NOT EXISTS (... pg_policies ... policyname = '<name>') THEN` guard for
+ * that same policy counts as sure to run too. Anything the token walk cannot
+ * follow answers `false`.
+ */
+function runsUnconditionally(lexed: LexedSql, offset: number, policy: string | undefined): boolean {
+  const body = lexed.literals.find(
+    (literal) => literal.kind === 'do-body' && literal.bodyStart <= offset && offset < literal.bodyEnd,
+  );
+  if (body === undefined) return false;
+  const tokens: { word: string; at: number }[] = [];
+  const TOKEN = /[A-Za-z_][A-Za-z0-9_$]*|;/gu;
+  const text = lexed.code.slice(body.bodyStart, body.bodyEnd);
+  for (const match of text.matchAll(TOKEN)) tokens.push({ word: match[0].toUpperCase(), at: body.bodyStart + match.index });
+
+  type Frame = { kind: 'block' | 'if' | 'case' | 'loop' | 'expr-case'; at: number; sawElse: boolean };
+  const stack: Frame[] = [];
+  let outerOpened = false;
+  let outerHasException = false;
+  let stopped = false;
+  let confused = false;
+  let rollbackAfter = false;
+  let atStatement: Frame[] | null = null;
+  let stoppedBefore = false;
+
+  for (let index = 0; index < tokens.length; index += 1) {
+    const { word, at } = tokens[index] ?? { word: '', at: 0 };
+    if (atStatement === null && at >= offset) {
+      atStatement = stack.map((frame) => ({ ...frame }));
+      stoppedBefore = stopped;
+    }
+    const previous = tokens[index - 1]?.word;
+    const next = tokens[index + 1]?.word;
+    const startsStatement = previous === undefined || STATEMENT_STARTS.has(previous);
+    switch (word) {
+      case 'BEGIN':
+        stack.push({ kind: 'block', at, sawElse: false });
+        outerOpened = true;
+        break;
+      case 'IF':
+        if (startsStatement) stack.push({ kind: 'if', at, sawElse: false });
+        break;
+      case 'CASE':
+        stack.push({ kind: startsStatement ? 'case' : 'expr-case', at, sawElse: false });
+        break;
+      case 'LOOP':
+        if (previous !== 'END') stack.push({ kind: 'loop', at, sawElse: false });
+        break;
+      case 'ELSE':
+      case 'ELSIF':
+        if (stack.at(-1) !== undefined) (stack.at(-1) as Frame).sawElse = true;
+        break;
+      case 'END': {
+        const closes = next === 'IF' ? 'if' : next === 'LOOP' ? 'loop' : next === 'CASE' ? 'case' : null;
+        const top = stack.pop();
+        if (top === undefined) confused = true;
+        else if (closes !== null && top.kind !== closes) confused = true;
+        else if (closes === null && top.kind !== 'block' && top.kind !== 'expr-case') confused = true;
+        if (closes !== null) index += 1;
+        break;
+      }
+      case 'EXCEPTION':
+        if (previous !== 'RAISE' && stack.length === 1 && stack[0]?.kind === 'block') outerHasException = true;
+        break;
+      case 'RETURN':
+      case 'EXIT':
+      case 'CONTINUE':
+        if (startsStatement) stopped = true;
+        break;
+      case 'RAISE':
+        if (next === undefined || !RAISE_LEVELS.has(next)) stopped = true;
+        break;
+      case 'ROLLBACK':
+        if (atStatement === null) stopped = true;
+        else rollbackAfter = true;
+        break;
+      default:
+        break;
+    }
+    if (!outerOpened && stack.length === 0 && word !== 'DECLARE' && word !== ';' && index === 0 && word !== 'BEGIN') {
+      // A body that does not open with DECLARE or BEGIN is not a block the walk knows.
+      confused = true;
+    }
+  }
+  if (atStatement === null || confused || outerHasException || stoppedBefore || rollbackAfter) return false;
+  if (atStatement.length === 1 && atStatement[0]?.kind === 'block') return true;
+  // The recognised policy guard, directly around this policy.
+  const guard = atStatement[1];
+  if (policy === undefined || atStatement.length !== 2 || atStatement[0]?.kind !== 'block' || guard?.kind !== 'if' || guard.sawElse) {
+    return false;
+  }
+  const condition = POLICY_GUARD.exec(lexed.display.slice(guard.at, offset).replace(/\s+/gu, ' '));
+  return condition !== null && (condition[1] ?? '').replace(/''/gu, "'") === policy;
+}
+
 /** Whether a statement could only add coverage, never remove or widen it. */
 function onlyStrengthens(statement: RlsStatement): boolean {
   switch (statement.change) {
@@ -412,8 +499,9 @@ function onlyStrengthens(statement: RlsStatement): boolean {
 
 export interface FoldedRls {
   /**
-   * Keyed by table: the bare name for a table in the default schema (`public`),
-   * `schema.name` for one in any other. A table no statement names is absent.
+   * Keyed by bare table name, whatever schema a statement qualifies it with,
+   * so a weakening statement or a reset in any schema counts against the name
+   * (fails closed). A table no statement names is absent.
    */
   readonly tables: ReadonlyMap<string, TableRls>;
   /** What could not be folded, in migration order. */
@@ -486,9 +574,11 @@ function applyRls(state: MutableTable, statement: RlsStatement): void {
  */
 export interface FoldRlsOptions {
   /**
-   * Migrations whose DO bodies were reviewed (acknowledged and pinned): their
-   * statements are applied as written, every one assumed to run, except a
-   * rename, which is still assumed to leave the old name bare.
+   * Migrations whose DO bodies were reviewed (acknowledged and pinned). In
+   * them a DO body statement that adds coverage is applied when it is sure to
+   * run (see runsUnconditionally); statements that remove or widen coverage are
+   * assumed to run, as in any migration, and a rename still leaves the old name
+   * bare.
    */
   readonly trusted?: ReadonlySet<string>;
 }
@@ -542,19 +632,21 @@ export function foldRls(
       }
     }
     /**
-     * The DO body statements of statement `index`: in a trusted migration all
-     * applied as written; otherwise only the ones that could weaken coverage,
-     * applied as if they ran.
+     * The DO body statements of statement `index`. One that could weaken
+     * coverage is applied as if it ran. One that could only add coverage is
+     * applied only in a trusted (acknowledged) migration, and only when it is
+     * sure to run: at the top level of the outermost block, or under the
+     * recognised policy guard (see runsUnconditionally).
      */
     const isTrusted = trusted.has(name);
-    const applyDoBody = (index: number): void => {
+    const applyDoBody = (index: number, commandAt: number): void => {
       for (const statement of rls) {
         if (statement.index !== index || statement.table === null || statement.inDoBody !== true) continue;
-        if (isTrusted) {
-          applyRls(tableOf(statement.table), statement);
+        if (onlyStrengthens(statement)) {
+          const policy = statement.change === 'CREATE POLICY' ? statement.policy : undefined;
+          if (isTrusted && runsUnconditionally(lexed, commandAt, policy)) applyRls(tableOf(statement.table), statement);
           continue;
         }
-        if (onlyStrengthens(statement)) continue;
         const state = tableOf(statement.table);
         const before = new Map(state.policies);
         applyRls(state, statement);
@@ -571,18 +663,17 @@ export function foldRls(
         const drops = DROP_TABLE_ANYWHERE.test(code);
         const renames = !drops && ALTER_TABLE_ANYWHERE.test(code) && RENAME_TO.test(code);
         if (drops || renames) {
-          const read = (span: [number, number] | undefined, inSchema?: string): string[] | undefined =>
+          const read = (span: [number, number] | undefined): string[] | undefined =>
             span === undefined
               ? undefined
               : topLevelParts(display.slice(span[0], span[1])).map((part) =>
-                  tableKey(part.replace(/\s+(?:CASCADE|RESTRICT)\s*$/iu, '').trim(), inSchema),
+                  bareName(part.replace(/\s+(?:CASCADE|RESTRICT)\s*$/iu, '').trim()),
                 );
           const named = drops
             ? read(DROP_TABLE_NAMES.exec(code)?.indices?.[1])
             : (() => {
                 const from = read(ALTER_TABLE_NAME.exec(code)?.indices?.[1]);
-                const old = from?.[0];
-                const to = old === undefined ? undefined : read(RENAME_TO.exec(code)?.indices?.[1], schemaOf(old));
+                const to = read(RENAME_TO.exec(code)?.indices?.[1]);
                 return from === undefined || to === undefined ? undefined : [...from, ...to];
               })();
           const line = lineAt(lexed.code, start + code.length - code.trimStart().length);
@@ -600,27 +691,27 @@ export function foldRls(
             why: `line ${String(line)} ${drops ? 'drops' : 'renames'} ${named === undefined ? 'a table' : named.map((table) => `\`${table}\``).join(', ')} inside a DO body, where whether it runs depends on the block`,
           });
         }
-        applyDoBody(index);
+        applyDoBody(index, start + (COMMAND_START.exec(code)?.index ?? 0));
         continue;
       }
       // A plain CREATE TABLE starts the table with no row-level security.
       const created = CREATE_TABLE.exec(code)?.indices?.[1];
-      if (created !== undefined) tables.delete(tableKey(display.slice(created[0], created[1])));
+      if (created !== undefined) tables.delete(bareName(display.slice(created[0], created[1])));
       if (DROP_TABLE.test(code)) {
         const names = display.replace(DROP_TABLE, (matched) => ' '.repeat(matched.length));
         for (const part of topLevelParts(names)) {
-          tables.delete(tableKey(part.replace(/\s+(?:CASCADE|RESTRICT)\s*$/iu, '').trim()));
+          tables.delete(bareName(part.replace(/\s+(?:CASCADE|RESTRICT)\s*$/iu, '').trim()));
         }
       }
       // `ALTER TABLE a RENAME TO b`, not `RENAME COLUMN x TO y` or `RENAME CONSTRAINT`.
       const from = ALTER_TABLE.exec(code)?.indices?.[1];
       const to = from === undefined ? undefined : RENAME_TO.exec(code)?.indices?.[1];
       if (from !== undefined && to !== undefined) {
-        const oldName = tableKey(display.slice(from[0], from[1]));
+        const oldName = bareName(display.slice(from[0], from[1]));
         const state = tables.get(oldName);
         if (state !== undefined) {
           tables.delete(oldName);
-          tables.set(tableKey(display.slice(to[0], to[1]), schemaOf(oldName)), state);
+          tables.set(bareName(display.slice(to[0], to[1])), state);
         }
       }
       for (const statement of rls) {

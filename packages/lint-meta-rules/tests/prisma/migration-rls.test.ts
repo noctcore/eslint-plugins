@@ -359,33 +359,9 @@ describe('CREATE TABLE', () => {
     expect(stateAfter(`CREATE UNLOGGED TABLE public."Invoice" ("id" TEXT);`)).toBeUndefined();
   });
 
-  test('a CREATE TABLE in another schema is another table, in both directions', () => {
-    // other."Invoice" does not reset public."Invoice" ...
-    expect(stateAfter(`CREATE TABLE other."Invoice" ("id" TEXT);`)?.enabled).toBe(true);
-    // ... and public."Invoice" does not reset other."Invoice".
-    const folded = foldRls(
-      [
-        { name: '1', sql: POLICY('Invoice').replaceAll('ON "Invoice"', 'ON other."Invoice"').replaceAll('TABLE "Invoice"', 'TABLE other."Invoice"') },
-        { name: '2', sql: `CREATE TABLE public."Invoice" ("id" TEXT);` },
-      ],
-      READS_TENANT,
-    );
-    expect(folded.tables.get('other.Invoice')?.enabled).toBe(true);
-    expect(folded.tables.get('other.Invoice')?.policies.size).toBe(1);
-    expect(folded.tables.get('Invoice')).toBeUndefined();
-    // An explicit public. is the default schema.
+  test('tables are keyed by bare name: a CREATE TABLE in any schema resets the name (fails closed)', () => {
+    expect(stateAfter(`CREATE TABLE other."Invoice" ("id" TEXT);`)).toBeUndefined();
     expect(stateAfter(`CREATE TABLE public."Invoice" ("id" TEXT);`)).toBeUndefined();
-  });
-
-  test('a rename keeps the table in its schema', () => {
-    const folded = foldRls(
-      [
-        { name: '1', sql: `ALTER TABLE other."Invoice" ENABLE ROW LEVEL SECURITY;` },
-        { name: '2', sql: `ALTER TABLE other."Invoice" RENAME TO "Bill";` },
-      ],
-      READS_TENANT,
-    );
-    expect([...folded.tables.keys()]).toEqual(['other.Bill']);
   });
 
   test('CREATE TABLE IF NOT EXISTS, or another table, keeps the state', () => {

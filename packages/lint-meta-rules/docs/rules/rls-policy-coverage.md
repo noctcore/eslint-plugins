@@ -83,18 +83,25 @@ Every such statement is reported as unreadable, and so is one whose table cannot
 TABLE` or rename is reported only when it names a tracked table (a held or tenant-bearing model's
 table) or a table the rule cannot name; `DROP TABLE legacy` passes. A plain `CREATE TABLE` (not `IF
 NOT EXISTS`) starts a table with no row-level security, so a dropped and recreated table must be
-covered again. Tables are told apart by schema: an unqualified name is in `public`, so
-`CREATE TABLE other."Invoice"` leaves `public."Invoice"` alone, and the reverse. An `E'...'` body is unescaped as Postgres does it, so an escaped line break (`\n`,
+covered again. An `E'...'` body is unescaped as Postgres does it, so an escaped line break (`\n`,
 `\012`, `\x0a`, `\r`) ends a `--` comment there.
 
 The finding is per migration file, and `exempt` does not silence it. What clears each one:
 
 | Finding | What clears it |
 | --- | --- |
-| A statement in a `DO` body whose table is read (any `ENABLE`, `FORCE`, `DISABLE`, `NO FORCE`, `CREATE`, `DROP` or `ALTER POLICY`), or a `DROP TABLE` there whose tables are read | Not applied yet: write the body as plain statements. Applied (its checksum is recorded, so it cannot be edited): list the file in `acknowledgedMigrations` with the reason and the SHA-256 of its content. Its `DO` bodies are then folded as written, every statement assumed to run, so an idempotent `DROP POLICY IF EXISTS ...; CREATE POLICY ...` block counts like the plain statements, and a weakening statement still shows in the coverage it leaves. |
+| A statement in a `DO` body whose table is read (any `ENABLE`, `FORCE`, `DISABLE`, `NO FORCE`, `CREATE`, `DROP` or `ALTER POLICY`), or a `DROP TABLE` there whose tables are read | Not applied yet: write the body as plain statements. Applied (its checksum is recorded, so it cannot be edited): list the file in `acknowledgedMigrations` with the reason and the SHA-256 of its content. Its findings are then silenced. A statement that removes or widens coverage is still assumed to run, so it shows in the coverage it leaves. A statement that adds coverage counts only when it is sure to run (see below), so an unconditional `DROP POLICY IF EXISTS ...; CREATE POLICY ...` block counts like plain statements, and one behind other control flow adds nothing. |
 | A rename inside a `DO` body | Write it as a plain `ALTER TABLE ... RENAME TO`. It cannot be acknowledged: the rule cannot tell which name ends up covered. Keep renames out of `DO` bodies. |
 | A statement whose table is not read (in a `DO` body or not), or a `DROP TABLE` there with no readable name | Write it as a plain statement that names its table. It cannot be acknowledged. |
 | A file that does not lex | Close what it leaves open. No acknowledgment applies. |
+
+In an acknowledged file, a statement that adds coverage (`ENABLE`, `FORCE`, a binding or restrictive
+`CREATE POLICY`) is sure to run, and counts, when it sits at the top level of the outermost `BEGIN`
+block: no enclosing `IF`, `CASE`, loop or nested block, no `EXCEPTION` section in that block, no
+`RETURN`, `EXIT`, `CONTINUE`, `ROLLBACK` or `RAISE` above `NOTICE` before it, and no `ROLLBACK` after
+it. The one guard recognised is
+`IF NOT EXISTS (SELECT ... FROM pg_policies WHERE ... policyname = '<name>' ...) THEN CREATE POLICY <name> ...`
+with the same policy name and no `ELSE`. Anything else stays silenced but adds no coverage.
 
 An acknowledgment is pinned to the content that was reviewed. The hash is SHA-256 (hex) of the file
 with line endings normalised to `\n`: for a file committed with LF endings,
@@ -135,6 +142,11 @@ proves the predicate is called on every top-level path, not what it is compared 
 - Whether a `pending` issue is still open: the rule runs offline, so a pending entry is a promise a
   reviewer looks up. Keep the map short.
 - SQL run through `EXECUTE` or inside a function body the migration creates and calls.
+- Schemas. Tables are keyed by bare name, whatever schema a statement qualifies them with, and a
+  model's `@@schema` is not read. So a statement on `other."Invoice"` counts for `Invoice`: a
+  `DISABLE`, `DROP TABLE` or `CREATE TABLE other."Invoice"` there weakens or resets `Invoice`'s
+  coverage (fails closed), and a project that qualifies everything with its own schema is matched
+  by bare name.
 
 ## Options
 
@@ -155,7 +167,7 @@ createRlsPolicyCoverageRule(options?: RlsPolicyCoverageOptions): IMetaRule
 | `pending` | `Record<string, { issue: string; reason: string }>` | `{}` | Model to the issue that will add its policy, and why it has none yet. |
 | `issuePattern` | `string` | none (any non-empty text) | Regular expression every `pending` issue must match, such as `^#\d+$`. |
 | `openPolicies` | `Record<string, string>` | `{}` | INSERT policy to the reason it may skip the tenant predicate. |
-| `acknowledgedMigrations` | `Record<string, { reason: string; sha256: string }>` | `{}` | Migration path (as the glob returns it) to why its `DO` bodies are accepted and the hash of the reviewed content. While the hash matches, their findings are silenced and their statements folded as written; a rename and a statement whose table is not read stay reported. |
+| `acknowledgedMigrations` | `Record<string, { reason: string; sha256: string }>` | `{}` | Migration path (as the glob returns it) to why its `DO` bodies are accepted and the hash of the reviewed content. While the hash matches, their findings are silenced; what they add counts only when it is sure to run. A rename and a statement whose table is not read stay reported. |
 | `minReasonLength` | `number` | `20` | Shortest reason accepted in `exempt`, `pending`, `openPolicies` and `acknowledgedMigrations`. |
 | `registryFile` | `string` | `schemaPath` | Path reported for map problems: where a maintainer edits the maps. |
 | `ciCritical` | `boolean` | `true` | Whether a violation fails CI. |

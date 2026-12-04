@@ -418,4 +418,109 @@ CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" AS RESTRICTIVE FOR ALL
     ]);
     expect(run([model('Invoice')], {})[0] ?? '').not.toMatch(/AS RESTRICTIVE/u);
   });
+
+  describe('an acknowledged DO body applies what adds coverage only when it is sure to run', () => {
+    const ENF = `ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY; ALTER TABLE "Invoice" FORCE ROW LEVEL SECURITY; CREATE POLICY t ON "Invoice" USING ("tenantId" = "app_current_tenant_id"());`;
+    const FULL = ENF.replaceAll('; ', ';\n');
+    const CREATE = `CREATE TABLE "Invoice" (id text, "tenantId" text);\n`;
+    const REASON_ACK = 'Applied in production; its checksum is recorded, so it cannot be edited.';
+    const pinned = (migrations: Readonly<Record<string, string>>, ...names: string[]) => ({
+      acknowledgedMigrations: Object.fromEntries(
+        names.map((name) => [
+          `${MIGRATIONS}/${name}/migration.sql`,
+          { reason: REASON_ACK, sha256: migrationContentHash(migrations[name] ?? '') },
+        ]),
+      ),
+    });
+    const NOT_COVERED = /`Invoice` is not covered.*lacks ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY, a policy for reads/u;
+
+    test.each([
+      ['C1 an IF on a setting', `DO $$ BEGIN IF current_setting('app.env', true) = 'prod' THEN ${ENF} END IF; END $$;`],
+      ['C2 IF false', `DO $$ BEGIN IF false THEN NULL; ${ENF} END IF; END $$;`],
+      ['C3 an EXCEPTION section', `DO $$ BEGIN ${ENF} EXCEPTION WHEN others THEN NULL; END $$;`],
+      ['C4 a loop over no rows', `DO $$ DECLARE r record; BEGIN FOR r IN SELECT 1 WHERE false LOOP ${ENF} END LOOP; END $$;`],
+      ['C5 a RETURN before it', `DO $$ BEGIN RETURN; ${ENF} END $$;`],
+      ['a nested block', `DO $$ BEGIN BEGIN ${ENF} END; END $$;`],
+      ['a RAISE EXCEPTION before it', `DO $$ BEGIN RAISE EXCEPTION 'stop'; ${ENF} END $$;`],
+      ['a ROLLBACK after it', `DO $$ BEGIN ${ENF} ROLLBACK; END $$;`],
+      ['a CASE', `DO $$ BEGIN CASE WHEN false THEN ${ENF} ELSE NULL; END CASE; END $$;`],
+    ])('%s: silenced by the acknowledgment, but not applied', (_, body) => {
+      const migrations = { '1_a': `${CREATE}${body}` };
+      expect(run([model('Invoice')], migrations, pinned(migrations, '1_a'))).toEqual([expect.stringMatching(NOT_COVERED)]);
+    });
+
+    test('a top-level statement of the outermost block is applied, with a RAISE NOTICE before it', () => {
+      const migrations = { '1_a': `${CREATE}DO $$ BEGIN RAISE NOTICE 'policies'; ${ENF} END $$;` };
+      expect(run([model('Invoice')], migrations, pinned(migrations, '1_a'))).toEqual([]);
+      // Unacknowledged, the same body adds nothing and is reported.
+      expect(run([model('Invoice')], migrations).length).toBe(4);
+    });
+
+    test('C6 a DISABLE hidden in EXECUTE is not seen, so the acknowledgment is stale', () => {
+      const migrations = {
+        '1_a': FULL,
+        '2_b': `DO $$ BEGIN EXECUTE format('ALTER TABLE %I DISABLE ROW LEVEL SECURITY', 'Invoice'); PERFORM 1; END $$;`,
+      };
+      expect(run([model('Invoice')], migrations, pinned(migrations, '2_b'))).toEqual([
+        expect.stringMatching(/`acknowledgedMigrations` lists .*2_b\/migration\.sql.*Remove the entry/u),
+      ]);
+    });
+
+    test('C7 the recognised IF NOT EXISTS pg_policies guard around the same policy is applied', () => {
+      const guarded = `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname='t') THEN CREATE POLICY t ON "Invoice" USING ("tenantId" = "app_current_tenant_id"()); END IF; END $$;`;
+      const migrations = {
+        '1_a': `${CREATE}ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY; ALTER TABLE "Invoice" FORCE ROW LEVEL SECURITY;\n${guarded}`,
+      };
+      expect(run([model('Invoice')], migrations, pinned(migrations, '1_a'))).toEqual([]);
+      // A guard naming another policy is not the recognised guard.
+      const other = { '1_a': migrations['1_a'].replace("policyname='t'", "policyname='u'") };
+      expect(run([model('Invoice')], other, pinned(other, '1_a'))).toEqual([
+        expect.stringMatching(/`Invoice` is not covered.*lacks a policy for reads/u),
+      ]);
+    });
+
+    test('C8 an unconditional DROP POLICY IF EXISTS then CREATE POLICY is applied', () => {
+      const migrations = {
+        '1_a': FULL,
+        '2_b': `DO $$ BEGIN DROP POLICY IF EXISTS t ON "Invoice"; CREATE POLICY t ON "Invoice" USING ("tenantId" = "app_current_tenant_id"()); END $$;`,
+      };
+      expect(run([model('Invoice')], migrations, pinned(migrations, '2_b'))).toEqual([]);
+    });
+
+    test('C9 a conditional DISABLE is still assumed to run when acknowledged', () => {
+      const migrations = { '1_a': FULL, '2_b': `DO $$ BEGIN IF false THEN NULL; ALTER TABLE "Invoice" DISABLE ROW LEVEL SECURITY; END IF; END $$;` };
+      expect(run([model('Invoice')], migrations, pinned(migrations, '2_b'))).toEqual([
+        expect.stringMatching(/`Invoice` is not covered.*lacks ENABLE ROW LEVEL SECURITY\. /u),
+      ]);
+    });
+  });
+
+  describe('tables are keyed by bare name, whatever the schema', () => {
+    const FULL = `ALTER TABLE "Invoice" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Invoice" FORCE ROW LEVEL SECURITY;
+CREATE POLICY t ON "Invoice" USING ("tenantId" = "app_current_tenant_id"());`;
+
+    test('S1 a DISABLE qualified with another schema counts against the bare name', () => {
+      expect(run([model('Invoice')], { '1_a': FULL, '2_b': `ALTER TABLE app."Invoice" DISABLE ROW LEVEL SECURITY;` })).toEqual([
+        expect.stringMatching(/`Invoice` is not covered.*lacks ENABLE ROW LEVEL SECURITY\. /u),
+      ]);
+    });
+
+    test('S2 a public-qualified DISABLE counts too', () => {
+      expect(run([model('Invoice')], { '1_a': FULL, '2_b': `ALTER TABLE public."Invoice" DISABLE ROW LEVEL SECURITY;` })).toEqual([
+        expect.stringMatching(/`Invoice` is not covered.*lacks ENABLE ROW LEVEL SECURITY\. /u),
+      ]);
+    });
+
+    test('S3 a CREATE TABLE in another schema resets the name (fails closed)', () => {
+      expect(run([model('Invoice')], { '1_a': FULL, '2_b': `CREATE TABLE audit."Invoice" (id text);` })).toEqual([
+        expect.stringMatching(/`Invoice` is not covered.*lacks ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY, a policy for reads/u),
+      ]);
+    });
+
+    test('S4 a project that qualifies everything with its own schema is covered', () => {
+      expect(run([model('Invoice')], { '1_a': FULL.replaceAll('"Invoice"', 'app."Invoice"') })).toEqual([]);
+    });
+  });
 });
+
