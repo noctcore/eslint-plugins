@@ -1790,6 +1790,7 @@ ruleTester.run('no-user-controlled-redirect: a status that is not a number liter
     { code: `function h(ctx) { ctx.response.redirect().toPath('/done'); }`, filename: TS },
     { code: `function h({ response }) { response.redirect('/a').toPath('/done'); }`, filename: TS },
     { code: `function h(req, res) { let r = response.redirect(); r = urls; r.toPath(req.query.next); }`, filename: TS },
+    { code: `function h(req, res) { let r = urls; r.toPath(req.query.next); r = response.redirect(); }`, filename: TS },
     { code: `async function h(req, res) { res.redirect(await '/home'); }`, filename: TS },
     {
       code: raw`function h(req, res) { const STATUS = 302; const next = String(req.query.next); if (!/^\/(?![\/\\])[\x21-\x7e]*$/.test(next)) return; res.redirect(next, STATUS); }`,
@@ -1861,6 +1862,16 @@ ruleTester.run('no-user-controlled-redirect: a status that is not a number liter
     },
     {
       code: `function h({ request, response }) { let r = urls; r = response.redirect(); r.toPath(request.input('next')); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `function h({ request, response }, c) { let r; if (c) { r = response.redirect(); } else { r = urls; } r.toPath(request.input('next')); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `function h({ request, response }, ps) { let r = urls; for (const p of ps) { r.toPath(request.input('next')); r = response.redirect(); } }`,
       filename: TS,
       errors: [error],
     },

@@ -1,0 +1,30 @@
+// @bench category=open-redirect cwe=CWE-601 framework=node pair=node-response-builder-branch title="handler sets redirect builder in one branch and passes an allowlisted path"
+// ok
+const http = require('node:http');
+
+const ROUTES = new Map([['home', '/home'], ['settings', '/settings']]);
+const urls = { toPath() {} };
+
+function handler(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const next = url.searchParams.get('next') ?? '';
+  const target = ROUTES.get(next) ?? '/home';
+  const response = {
+    redirect() {
+      return {
+        toPath() {
+          res.end('ok');
+        },
+      };
+    },
+  };
+  let r;
+  if (url.searchParams.has('r')) {
+    r = response.redirect();
+  } else {
+    r = urls;
+  }
+  r.toPath(target);
+}
+
+http.createServer(handler).listen(3000);

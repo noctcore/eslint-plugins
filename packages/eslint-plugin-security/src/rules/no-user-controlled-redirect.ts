@@ -15,6 +15,7 @@
  * (`new URL(url).hostname` checked against an allowlist before the redirect,
  * see `../guards`).
  */
+import { isFunctionNode } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import { findVariable } from '@typescript-eslint/utils/ast-utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
@@ -302,47 +303,132 @@ function peelTypeWrappers(node: TSESTree.Node): TSESTree.Node {
   return current;
 }
 
+const BUILDER_LOOPS: ReadonlySet<string> = new Set([
+  AST_NODE_TYPES.ForStatement,
+  AST_NODE_TYPES.ForInStatement,
+  AST_NODE_TYPES.ForOfStatement,
+  AST_NODE_TYPES.WhileStatement,
+  AST_NODE_TYPES.DoWhileStatement,
+]);
+
+/** True when `write` only runs after `read` in the same function, with no shared loop around both. */
+function builderWriteRunsOnlyAfter(
+  write: TSESTree.Node,
+  read: TSESTree.Node,
+): boolean {
+  let earlier: TSESTree.Node = read;
+  let list: TSESTree.BlockStatement | TSESTree.Program | null = null;
+  for (let parent: TSESTree.Node | undefined = read.parent; parent != null; earlier = parent, parent = parent.parent) {
+    if (
+      (parent.type === AST_NODE_TYPES.BlockStatement || parent.type === AST_NODE_TYPES.Program) &&
+      parent.range[0] <= write.range[0] &&
+      parent.range[1] >= write.range[1]
+    ) {
+      list = parent;
+      break;
+    }
+    if (isFunctionNode(parent)) {
+      return false;
+    }
+  }
+  if (list === null) {
+    return false;
+  }
+  const body: readonly TSESTree.Node[] = list.body;
+  const later = body.find((statement) => statement.range[0] <= write.range[0] && statement.range[1] >= write.range[1]);
+  if (later === undefined || later === earlier || body.indexOf(later) <= body.indexOf(earlier)) {
+    return false;
+  }
+  for (let node: TSESTree.Node | undefined = list; node != null && !isFunctionNode(node); node = node.parent) {
+    if (BUILDER_LOOPS.has(node.type)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** True when `write` is unconditionally overwritten in an enclosing block before `read`. */
+function isOverwrittenBefore(
+  write: TSESTree.Node,
+  read: TSESTree.Node,
+  otherWrites: readonly TSESTree.Node[],
+): boolean {
+  let child: TSESTree.Node = read;
+  for (let parent: TSESTree.Node | undefined = read.parent; parent != null; child = parent, parent = parent.parent) {
+    if (parent.type === AST_NODE_TYPES.BlockStatement || parent.type === AST_NODE_TYPES.Program) {
+      const readIdx = parent.body.indexOf(child as TSESTree.Statement);
+      if (readIdx !== -1) {
+        for (const other of otherWrites) {
+          if (other === write) {
+            continue;
+          }
+          const stmt = parent.body.find(
+            (s) =>
+              s.range[0] <= other.range[0] &&
+              s.range[1] >= other.range[1] &&
+              (s.type === AST_NODE_TYPES.ExpressionStatement || s.type === AST_NODE_TYPES.VariableDeclaration),
+          );
+          if (stmt === undefined) {
+            continue;
+          }
+          const killIdx = parent.body.indexOf(stmt);
+          if (killIdx !== -1 && killIdx < readIdx && write.range[1] <= stmt.range[0]) {
+            return true;
+          }
+        }
+      }
+    }
+    if (isFunctionNode(parent)) {
+      break;
+    }
+  }
+  return false;
+}
+
 /**
- * The last plain `=` this binding was given before `name` was read, when every
- * write is a plain `=` in the same function. A write in a nested function, or
- * a compound write, returns null: the value is not the builder.
+ * Every plain `=` expression this binding was given that can reach `name`,
+ * when every write is a plain `=` in the same function. A write in a nested
+ * function, or a compound write, returns empty: the value is not the builder.
  */
-function heldExpression(
+function heldExpressions(
   name: TSESTree.Identifier,
   sourceCode: Readonly<TSESLint.SourceCode>,
-): TSESTree.Expression | null {
+  seen: Set<TSESLint.Scope.Variable>,
+): TSESTree.Expression[] {
   const variable = findVariable(sourceCode.getScope(name), name);
   const def = variable?.defs[0];
   if (
     variable === null ||
+    seen.has(variable) ||
     variable.defs.length !== 1 ||
     def?.type !== 'Variable' ||
     def.node.id.type !== AST_NODE_TYPES.Identifier
   ) {
-    return null;
+    return [];
   }
   const home = variable.scope.variableScope;
-  let last: { readonly expr: TSESTree.Expression; readonly at: number } | null = null;
+  const writes: { readonly id: TSESTree.Identifier; readonly expr: TSESTree.Expression }[] = [];
   for (const reference of variable.references) {
     if (!reference.isWrite()) {
       continue;
     }
     if (reference.from.variableScope !== home) {
-      return null;
+      return [];
     }
     const parent = reference.identifier.parent;
     const plain =
       reference.init === true ||
       (parent?.type === AST_NODE_TYPES.AssignmentExpression && parent.operator === '=');
-    if (!plain || reference.writeExpr == null) {
-      return null;
+    if (!plain || reference.writeExpr == null || reference.identifier.type !== AST_NODE_TYPES.Identifier) {
+      return [];
     }
-    const at = reference.identifier.range[0];
-    if (at < name.range[0] && (last === null || at > last.at)) {
-      last = { expr: reference.writeExpr as TSESTree.Expression, at };
-    }
+    writes.push({ id: reference.identifier, expr: reference.writeExpr as TSESTree.Expression });
   }
-  return last?.expr ?? null;
+  seen.add(variable);
+  const allIds = writes.map((w) => w.id);
+  return writes
+    .filter((w) => !builderWriteRunsOnlyAfter(w.id, name) && !isOverwrittenBefore(w.id, name, allIds))
+    .map((w) => w.expr);
 }
 
 /** `status` / `withQs` / `clearQs` peeled off a builder, up to {@link MAX_NAME_DEPTH}. */
@@ -362,35 +448,38 @@ function peelBuilderChain(node: TSESTree.Node, sourceCode: Readonly<TSESLint.Sou
 }
 
 /**
- * The redirect call a `toPath` receiver holds: `response.redirect()`, also
- * `response.redirect(path)`, a binding set to that call, and the same after
- * `status`, `withQs` and `clearQs`. Null when it cannot be proven.
+ * The redirect calls a `toPath` receiver can hold: `response.redirect()`, also
+ * `response.redirect(path)`, a binding set to that call (including in a branch
+ * or loop), and the same after `status`, `withQs` and `clearQs`.
  */
-function builderCall(
+function builderCalls(
   node: TSESTree.Node,
   sourceCode: Readonly<TSESLint.SourceCode>,
   depth: number,
-): TSESTree.CallExpression | null {
+  seen: Set<TSESLint.Scope.Variable>,
+): TSESTree.CallExpression[] {
   if (depth > MAX_NAME_DEPTH) {
-    return null;
+    return [];
   }
   let current = peelTypeWrappers(node);
   if (current.type === AST_NODE_TYPES.AwaitExpression) {
     if (mayAddThen(sourceCode)) {
-      return null;
+      return [];
     }
-    return builderCall(current.argument, sourceCode, depth + 1);
+    return builderCalls(current.argument, sourceCode, depth + 1, seen);
   }
   if (current.type === AST_NODE_TYPES.Identifier) {
-    const held = heldExpression(current, sourceCode);
-    return held === null ? null : builderCall(held, sourceCode, depth + 1);
+    return heldExpressions(current, sourceCode, seen).flatMap((held) =>
+      builderCalls(held, sourceCode, depth + 1, new Set(seen)),
+    );
   }
   current = peelBuilderChain(current, sourceCode);
   if (current.type === AST_NODE_TYPES.Identifier) {
-    const held = heldExpression(current, sourceCode);
-    return held === null ? null : builderCall(held, sourceCode, depth + 1);
+    return heldExpressions(current, sourceCode, seen).flatMap((held) =>
+      builderCalls(held, sourceCode, depth + 1, new Set(seen)),
+    );
   }
-  return current.type === AST_NODE_TYPES.CallExpression ? current : null;
+  return current.type === AST_NODE_TYPES.CallExpression ? [current] : [];
 }
 
 /**
@@ -409,16 +498,14 @@ function builderTargets(
   if (callee.type !== AST_NODE_TYPES.MemberExpression || propertyName(callee, sourceCode) !== 'toPath') {
     return [];
   }
-  const builder = builderCall(callee.object, sourceCode, 0);
-  if (builder === null) {
-    return [];
+  for (const builder of builderCalls(callee.object, sourceCode, 0, new Set())) {
+    const spec = matchRedirectCallee(builder, specs, sourceCode, responseObjects);
+    if (spec?.object !== undefined && responseObjects.has(squash(spec.object))) {
+      const [target] = callArguments(node.arguments, sourceCode);
+      return target === undefined || target.type === AST_NODE_TYPES.SpreadElement ? [] : [target];
+    }
   }
-  const spec = matchRedirectCallee(builder, specs, sourceCode, responseObjects);
-  if (spec?.object === undefined || !responseObjects.has(squash(spec.object))) {
-    return [];
-  }
-  const [target] = callArguments(node.arguments, sourceCode);
-  return target === undefined || target.type === AST_NODE_TYPES.SpreadElement ? [] : [target];
+  return [];
 }
 
 /** True when a call argument is a literal of the given type. */
