@@ -277,6 +277,47 @@ function variableOf(node: TSESTree.Identifier, ctx: SecretContext): Variable | n
   return ASTUtils.findVariable(ctx.sourceCode.getScope(node), node);
 }
 
+/** True when a name is not declared in this file: unresolved, or a library global with no definition (`globalThis`). */
+function isGlobalName(node: TSESTree.Identifier, ctx: SecretContext): boolean {
+  const variable = variableOf(node, ctx);
+  return variable === null || variable.defs.length === 0;
+}
+
+/** True when an identifier is read as a value here, not a property key, a type name or a declaration. */
+function isValueRead(node: TSESTree.Identifier): boolean {
+  const parent = node.parent;
+  if (parent === undefined) {
+    return false;
+  }
+  switch (parent.type) {
+    case AST_NODE_TYPES.MemberExpression:
+      return parent.object === node || parent.computed;
+    case AST_NODE_TYPES.Property:
+      return parent.value === node || (parent.computed && parent.key === node);
+    case AST_NODE_TYPES.MethodDefinition:
+    case AST_NODE_TYPES.PropertyDefinition:
+      return parent.computed && parent.key === node;
+    case AST_NODE_TYPES.VariableDeclarator:
+      return parent.init === node;
+    case AST_NODE_TYPES.LabeledStatement:
+    case AST_NODE_TYPES.BreakStatement:
+    case AST_NODE_TYPES.ContinueStatement:
+    case AST_NODE_TYPES.ImportSpecifier:
+    case AST_NODE_TYPES.ImportDefaultSpecifier:
+    case AST_NODE_TYPES.ImportNamespaceSpecifier:
+    case AST_NODE_TYPES.ExportSpecifier:
+      return false;
+    default:
+      return (
+        !parent.type.startsWith('TS') ||
+        parent.type === AST_NODE_TYPES.TSAsExpression ||
+        parent.type === AST_NODE_TYPES.TSNonNullExpression ||
+        parent.type === AST_NODE_TYPES.TSSatisfiesExpression ||
+        parent.type === AST_NODE_TYPES.TSTypeAssertion
+      );
+  }
+}
+
 /** The root identifier of a member chain, and whether any link on the way reads the request. */
 function memberRoot(node: TSESTree.MemberExpression): { root: TSESTree.Node; readsRequestMember: boolean } {
   let current: TSESTree.Expression = node;
@@ -412,35 +453,60 @@ function contentsMayChange(variable: Variable): boolean {
 }
 
 /** The global a member path or name is rooted at, as the write check keys it: `process.env` or the name. */
-function globalRootKey(node: TSESTree.Node, ctx: SecretContext): string | undefined {
+/** Names of the global object itself: `global.process` is `process`. */
+const GLOBAL_OBJECT_NAMES: ReadonlySet<string> = new Set(['global', 'globalThis', 'window', 'self']);
+/** Marks every global as written: the global object itself was aliased or handed over. */
+const ALL_GLOBALS = '*';
+
+/**
+ * The global path a member chain or name reads, outermost name first, with any
+ * leading `global.` / `globalThis.` / `window.` / `self.` dropped, or
+ * `undefined` when it does not start at an undeclared name. A bare global
+ * object gives an empty path.
+ */
+function globalPath(node: TSESTree.Node, ctx: SecretContext): string[] | undefined {
   let current = unwrapExpression(node as TSESTree.Expression);
-  let second: string | undefined;
+  const names: string[] = [];
   while (current.type === AST_NODE_TYPES.MemberExpression) {
-    second = memberName(current);
+    const name = memberName(current);
+    if (name === undefined) {
+      return undefined;
+    }
+    names.unshift(name);
     current = unwrapExpression(current.object);
   }
-  if (current.type !== AST_NODE_TYPES.Identifier || variableOf(current, ctx) !== null) {
+  if (current.type !== AST_NODE_TYPES.Identifier || !isGlobalName(current, ctx)) {
     return undefined;
   }
-  return current.name === 'process' && second === 'env' ? 'process.env' : current.name;
+  const path = [current.name, ...names];
+  while (path.length > 0 && GLOBAL_OBJECT_NAMES.has(path[0] ?? '')) {
+    path.shift();
+  }
+  return path;
 }
 
-function isProcessEnvObject(node: TSESTree.Node): boolean {
-  return (
-    node.type === AST_NODE_TYPES.MemberExpression &&
-    memberName(node) === 'env' &&
-    node.object.type === AST_NODE_TYPES.Identifier &&
-    node.object.name === 'process'
-  );
+/** The key the write check uses for a global path: `process.env`, the name, or every global. */
+function globalRootKey(node: TSESTree.Node, ctx: SecretContext): string | undefined {
+  const path = globalPath(node, ctx);
+  if (path === undefined) {
+    return undefined;
+  }
+  const [first, second] = path;
+  if (first === undefined) {
+    return ALL_GLOBALS;
+  }
+  return first === 'process' && (second === 'env' || second === undefined) ? 'process.env' : first;
 }
 
 const writtenGlobalsCache = new WeakMap<TSESTree.Program, ReadonlySet<string>>();
 
 /**
- * Globals this file writes or hands to a changing call, anywhere: an
- * assignment, update or `delete` on a path rooted at one (`process.env.MAC =
- * ...` marks all of `process.env`), or handing the global object itself to
- * any call but a reading one (`Object.assign(process.env, ...)`).
+ * Globals this file writes, anywhere: an assignment, update or `delete` on a
+ * path rooted at one, through `global.` / `globalThis.` too (`process.env.MAC =
+ * ...` marks all of `process.env`); a bare global name handed to a call other
+ * than a reading one; and `process.env` or the global object used anywhere
+ * but as the object of a member read (an alias, a call argument, a spread),
+ * which marks `process.env` or every global.
  */
 function writtenGlobals(ctx: SecretContext): ReadonlySet<string> {
   const program = ctx.sourceCode.ast;
@@ -473,9 +539,23 @@ function writtenGlobals(ctx: SecretContext): ReadonlySet<string> {
           continue;
         }
         const value = unwrapExpression(argument);
-        if (value.type === AST_NODE_TYPES.Identifier || isProcessEnvObject(value)) {
+        if (value.type === AST_NODE_TYPES.Identifier) {
           mark(value);
         }
+      }
+    }
+    // `process.env` or the global object used as a value, not just read from
+    // (`const vars = process.env`, `Object.assign(global.process.env, x)`,
+    // `const g = globalThis`): whatever holds it now can write it.
+    if ((node.type === AST_NODE_TYPES.Identifier && isValueRead(node)) || node.type === AST_NODE_TYPES.MemberExpression) {
+      const path = globalPath(node, ctx);
+      const objectLevel =
+        path !== undefined &&
+        (path.length === 0 || (path[0] === 'process' && (path.length === 1 || (path.length === 2 && path[1] === 'env'))));
+      const outer = climbWrappers(node).parent;
+      const readFrom = outer?.type === AST_NODE_TYPES.MemberExpression && outer.object === climbWrappers(node);
+      if (objectLevel && !readFrom && !(outer?.type === AST_NODE_TYPES.MemberExpression && outer.property === node)) {
+        mark(node);
       }
     }
     for (const key of ctx.sourceCode.visitorKeys[node.type] ?? []) {
@@ -522,8 +602,9 @@ function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boole
         return false;
       }
       const variable = variableOf(node, ctx);
-      if (variable === null) {
-        return node.name !== 'arguments' && !writtenGlobals(ctx).has(node.name);
+      if (variable === null || variable.defs.length === 0) {
+        const written = writtenGlobals(ctx);
+        return node.name !== 'arguments' && !written.has(ALL_GLOBALS) && !written.has(node.name);
       }
       const def = variable.defs[0];
       if (
@@ -545,7 +626,7 @@ function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boole
         return false;
       }
       const globalKey = globalRootKey(node, ctx);
-      if (globalKey !== undefined && writtenGlobals(ctx).has(globalKey)) {
+      if (globalKey !== undefined && (writtenGlobals(ctx).has(globalKey) || writtenGlobals(ctx).has(ALL_GLOBALS))) {
         return false;
       }
       if (node.computed && !isServerFixed(node.property, ctx, allowCalls, depth + 1)) {

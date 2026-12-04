@@ -114,9 +114,14 @@ key per call.
 
 - a literal, or a template, `+`, `||`, `??`, conditional or array of these values;
 - a global that is not named like the request (`process.env.MAC`), and that this file never
-  writes: no assignment, update or `delete` on a path rooted at it, and the global object itself
-  (`process.env`) never handed to a call other than a reading one. Any write to `process.env`
-  counts for every `process.env` key;
+  writes. A leading `global.`, `globalThis.`, `window.` or `self.` is dropped before matching, so
+  `global.process.env` is `process.env`. Counted as a write, anywhere in the file: an assignment,
+  update or `delete` on a path rooted at the global; a bare global name passed to a call other
+  than a reading one; and `process.env` (or `process`) used as anything but the object of a
+  member read, such as an alias (`const vars = process.env`) or a call argument
+  (`Object.assign(global.process.env, body)`). Any such write counts for every `process.env`
+  key. The global object itself used that way (`const g = globalThis`) counts for every global.
+  Reading a value out (`connect(process.env.URL)`) is not a write;
 - a `const` declared once to a plain name (not destructured), never reassigned, whose
   initializer passes these same checks, and whose contents this file never changes (below).
 
@@ -155,6 +160,9 @@ The checks above are the whole proof; anything they do not name is not checked. 
   reference to, and changes, is not seen.
 - **Runtime behaviour of trusted calls.** A global or imported function is assumed to return the
   same server-side value for the same arguments; the rule does not look inside it.
+- **Objects handed back by a method.** A member chain is followed only through member reads. An
+  object returned by a non-mutating method (such as `Map#get`) and then changed is not seen:
+  `cfg.map.get('mac').key = req.body.key` leaves `cfg` accepted.
 
 ```ts good options={"bothSecret":true,"secretSources":["this.blindIndex.index()","existing.ssnHash"]}
 import { createHmac, randomBytes } from 'node:crypto';

@@ -238,6 +238,18 @@ function f(stored: string, token: string) {
       filename: SERVICE,
       options: [{ bothSecret: true }],
     },
+    // Reads through global. and keys named like globals do not write them.
+    {
+      code: `const settings = { process: 'worker', env: 'prod' };
+connect(global.process.env.URL, settings);
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', process.env.MAC!).update(stored).digest('hex');
+  const y = createHmac('sha256', process.env.MAC!).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+    },
     // The fix for the hit shapes.
     {
       code: `const ssnHash = this.blindIndex.index(input.ssn, firmId);
@@ -654,6 +666,53 @@ function f(stored: string, token: string) {
 function f(stored: string, token: string) {
   const x = createHmac('sha256', process.env.MAC!).update(stored).digest('hex');
   const y = createHmac('sha256', process.env.MAC!).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    // process.env or the global object aliased, or reached through global.
+    {
+      code: `const vars = process.env;
+export function onReq(req: Request) { vars.MAC = req.body.key; }
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', process.env.MAC!).update(stored).digest('hex');
+  const y = createHmac('sha256', process.env.MAC!).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    {
+      code: `export function onReq(req: Request) { Object.assign(global.process.env, req.body); }
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', process.env.MAC!).update(stored).digest('hex');
+  const y = createHmac('sha256', process.env.MAC!).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    {
+      code: `export function onReq(req: Request) { globalThis.process.env.MAC = req.body.key; }
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', process.env.MAC!).update(stored).digest('hex');
+  const y = createHmac('sha256', process.env.MAC!).update(token).digest('hex');
+  return x === y;
+}`,
+      filename: SERVICE,
+      options: [{ bothSecret: true }],
+      errors: [{ messageId: 'timingUnsafeCompareBothSecret' }],
+    },
+    {
+      code: `const g = globalThis;
+export function onReq(req: Request) { g.SECRET = req.body.key; }
+function f(stored: string, token: string) {
+  const x = createHmac('sha256', SECRET).update(stored).digest('hex');
+  const y = createHmac('sha256', SECRET).update(token).digest('hex');
   return x === y;
 }`,
       filename: SERVICE,
