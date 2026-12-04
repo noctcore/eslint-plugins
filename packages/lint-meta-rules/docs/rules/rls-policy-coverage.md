@@ -83,21 +83,18 @@ Every such statement is reported as unreadable, and so is one whose table cannot
 TABLE` or rename is reported only when it names a tracked table (a held or tenant-bearing model's
 table) or a table the rule cannot name; `DROP TABLE legacy` passes. A plain `CREATE TABLE` (not `IF
 NOT EXISTS`) starts a table with no row-level security, so a dropped and recreated table must be
-covered again. An `E'...'` body is unescaped as Postgres does it, so an escaped line break (`\n`,
+covered again. Tables are told apart by schema: an unqualified name is in `public`, so
+`CREATE TABLE other."Invoice"` leaves `public."Invoice"` alone, and the reverse. An `E'...'` body is unescaped as Postgres does it, so an escaped line break (`\n`,
 `\012`, `\x0a`, `\r`) ends a `--` comment there.
 
-The finding is per migration file, and `exempt` does not silence it. To clear it:
+The finding is per migration file, and `exempt` does not silence it. What clears each one:
 
-- **The migration is not applied yet:** write the statements as plain SQL instead of a `DO` block.
-- **The migration is applied** (its checksum is recorded, so it cannot be edited) and its `DO` body
-  only adds coverage, such as an idempotent
-  `IF NOT EXISTS (SELECT ... FROM pg_policies ...) THEN CREATE POLICY ...`: list it in
-  `acknowledgedMigrations` with the reason and the SHA-256 of its content. Those statements are still
-  not applied, so the tables they touch still need coverage from plain statements in another
-  migration, or an `exempt` or `pending` entry.
-- **The `DO` body could remove or widen coverage, or its table cannot be read:** no acknowledgment
-  silences it. Undo its effect with plain statements in a later migration, and list the table in
-  `exempt` or `pending` if it is meant to stay bare.
+| Finding | What clears it |
+| --- | --- |
+| A statement in a `DO` body whose table is read (any `ENABLE`, `FORCE`, `DISABLE`, `NO FORCE`, `CREATE`, `DROP` or `ALTER POLICY`), or a `DROP TABLE` there whose tables are read | Not applied yet: write the body as plain statements. Applied (its checksum is recorded, so it cannot be edited): list the file in `acknowledgedMigrations` with the reason and the SHA-256 of its content. Its `DO` bodies are then folded as written, every statement assumed to run, so an idempotent `DROP POLICY IF EXISTS ...; CREATE POLICY ...` block counts like the plain statements, and a weakening statement still shows in the coverage it leaves. |
+| A rename inside a `DO` body | Write it as a plain `ALTER TABLE ... RENAME TO`. It cannot be acknowledged: the rule cannot tell which name ends up covered. Keep renames out of `DO` bodies. |
+| A statement whose table is not read (in a `DO` body or not), or a `DROP TABLE` there with no readable name | Write it as a plain statement that names its table. It cannot be acknowledged. |
+| A file that does not lex | Close what it leaves open. No acknowledgment applies. |
 
 An acknowledgment is pinned to the content that was reviewed. The hash is SHA-256 (hex) of the file
 with line endings normalised to `\n`: for a file committed with LF endings,
@@ -158,7 +155,7 @@ createRlsPolicyCoverageRule(options?: RlsPolicyCoverageOptions): IMetaRule
 | `pending` | `Record<string, { issue: string; reason: string }>` | `{}` | Model to the issue that will add its policy, and why it has none yet. |
 | `issuePattern` | `string` | none (any non-empty text) | Regular expression every `pending` issue must match, such as `^#\d+$`. |
 | `openPolicies` | `Record<string, string>` | `{}` | INSERT policy to the reason it may skip the tenant predicate. |
-| `acknowledgedMigrations` | `Record<string, { reason: string; sha256: string }>` | `{}` | Migration path (as the glob returns it) to why its `DO` body statements are accepted and the hash of the reviewed content. Silences only statements that could only add coverage, while the hash matches; nothing in the body is applied. |
+| `acknowledgedMigrations` | `Record<string, { reason: string; sha256: string }>` | `{}` | Migration path (as the glob returns it) to why its `DO` bodies are accepted and the hash of the reviewed content. While the hash matches, their findings are silenced and their statements folded as written; a rename and a statement whose table is not read stay reported. |
 | `minReasonLength` | `number` | `20` | Shortest reason accepted in `exempt`, `pending`, `openPolicies` and `acknowledgedMigrations`. |
 | `registryFile` | `string` | `schemaPath` | Path reported for map problems: where a maintainer edits the maps. |
 | `ciCritical` | `boolean` | `true` | Whether a violation fails CI. |

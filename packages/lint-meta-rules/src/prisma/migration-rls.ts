@@ -15,8 +15,9 @@ import { lexSql, lineAt, overlapsDoBody, splitStatements, type LexedSql } from '
  * POLICY) is assumed not to run, and one that would REMOVE or widen it
  * (DISABLE, NO FORCE, DROP POLICY, an ALTER POLICY that leaves it unbound, an
  * open CREATE POLICY, a DROP TABLE or rename) is assumed to run. Every such
- * statement is reported as unreadable, marked `acknowledgeable` only when it
- * could only add coverage. One inside a function body, or built as a string and
+ * statement is reported as unreadable, marked `acknowledgeable` unless it is a
+ * rename or its table is not read; a trusted (acknowledged) migration's DO
+ * bodies are folded as written instead, renames still pessimistically. One inside a function body, or built as a string and
  * run with EXECUTE, is not seen at all.
  *
  * A policy binds rows to the tenant when each expression it has (`USING`,
@@ -225,6 +226,34 @@ export function bareName(written: string): string {
   return last.startsWith('"') ? last.slice(1, -1).replace(/""/gu, '"') : last.toLowerCase();
 }
 
+/** The schema a table name without one resolves to, as Prisma and a default search path put it. */
+export const DEFAULT_SCHEMA = 'public';
+
+/** One part of a name as Postgres resolves it: quoted keeps its case, unquoted folds to lower case. */
+function namePart(part: string): string {
+  return part.startsWith('"') ? part.slice(1, -1).replace(/""/gu, '"') : part.toLowerCase();
+}
+
+/**
+ * The key a table's state is kept under: its bare name in the default schema
+ * (written `"Invoice"` or `public."Invoice"`), `schema.name` in any other, so
+ * `other."Invoice"` and `public."Invoice"` are different tables. `inSchema`
+ * gives the schema a name without one resolves to (the old name's schema, for
+ * `RENAME TO`).
+ */
+export function tableKey(written: string, inSchema: string = DEFAULT_SCHEMA): string {
+  const parts = written.match(/"(?:[^"]|"")*"|[^.\s"]+/gu) ?? [];
+  const name = namePart(parts.at(-1) ?? '');
+  const schema = parts.length >= 2 ? namePart(parts.at(-2) ?? '') : inSchema;
+  return schema === DEFAULT_SCHEMA ? name : `${schema}.${name}`;
+}
+
+/** The schema of a table key. */
+function schemaOf(key: string): string {
+  const dot = key.lastIndexOf('.');
+  return dot === -1 ? DEFAULT_SCHEMA : key.slice(0, dot);
+}
+
 /** Split an action list on the commas outside parentheses. */
 function topLevelParts(text: string): string[] {
   const parts: string[] = [];
@@ -262,11 +291,13 @@ export function findRlsStatements(lexed: LexedSql, tenantPredicate: RegExp): Rls
     const display = from < 0 ? '' : fullDisplay.slice(from);
     const nameAt = (span: [number, number] | undefined): string | null =>
       span === undefined ? null : bareName(display.slice(span[0], span[1]));
+    const tableAt = (span: [number, number] | undefined): string | null =>
+      span === undefined ? null : tableKey(display.slice(span[0], span[1]));
     const marks = inDo ? { inDoBody: true } : {};
 
     const alterTable = ALTER_TABLE.exec(code);
     if (alterTable !== null) {
-      const table = nameAt(alterTable.indices?.[1]);
+      const table = tableAt(alterTable.indices?.[1]);
       for (const part of topLevelParts(code.slice(alterTable[0].length))) {
         const action = TABLE_ACTIONS.find(([, pattern]) => pattern.test(part.trim()));
         if (action !== undefined) found.push({ index, line, change: action[0], table, statement, ...marks });
@@ -293,7 +324,7 @@ export function findRlsStatements(lexed: LexedSql, tenantPredicate: RegExp): Rls
         index,
         line,
         change: policy.change,
-        table: nameAt(policy.match.indices?.[2]),
+        table: tableAt(policy.match.indices?.[2]),
         policy: nameAt(policy.match.indices?.[1]) ?? '',
         ...(renamedTo === null ? {} : { renamedTo }),
         command: command ?? 'ALL',
@@ -356,11 +387,12 @@ export interface UnreadableRls {
   readonly kind: 'unterminated' | 'statement' | 'do-table';
   /** For `do-table`: the tables it names, when they could be read. */
   readonly tables?: readonly string[];
+  /** For `do-table`: a rename (never acknowledgeable: it moves coverage to a name the fold cannot follow). */
+  readonly rename?: boolean;
   /**
-   * Whether an acknowledgment may silence it: only a DO body statement whose
-   * table is read and that could only add coverage (ENABLE, FORCE, a binding or
-   * restrictive CREATE POLICY). Anything that could remove or widen coverage,
-   * or whose table is not read, stays reported.
+   * Whether an acknowledgment may silence it: a DO body statement whose table
+   * is read, or a DROP TABLE there whose tables are read. A rename, a statement
+   * whose table is not read, and a file that does not lex never are.
    */
   readonly acknowledgeable: boolean;
 }
@@ -379,7 +411,10 @@ function onlyStrengthens(statement: RlsStatement): boolean {
 }
 
 export interface FoldedRls {
-  /** Keyed by table name. A table no statement names is absent. */
+  /**
+   * Keyed by table: the bare name for a table in the default schema (`public`),
+   * `schema.name` for one in any other. A table no statement names is absent.
+   */
   readonly tables: ReadonlyMap<string, TableRls>;
   /** What could not be folded, in migration order. */
   readonly unreadable: readonly UnreadableRls[];
@@ -449,7 +484,21 @@ function applyRls(state: MutableTable, statement: RlsStatement): void {
  * and answer the state each table ends in. A dropped table loses its state; a
  * renamed one carries it.
  */
-export function foldRls(migrations: readonly RlsMigration[], tenantPredicate: RegExp): FoldedRls {
+export interface FoldRlsOptions {
+  /**
+   * Migrations whose DO bodies were reviewed (acknowledged and pinned): their
+   * statements are applied as written, every one assumed to run, except a
+   * rename, which is still assumed to leave the old name bare.
+   */
+  readonly trusted?: ReadonlySet<string>;
+}
+
+export function foldRls(
+  migrations: readonly RlsMigration[],
+  tenantPredicate: RegExp,
+  options: FoldRlsOptions = {},
+): FoldedRls {
+  const trusted = options.trusted ?? new Set<string>();
   const tables = new Map<string, MutableTable>();
   const unreadable: UnreadableRls[] = [];
   const tableOf = (name: string): MutableTable => {
@@ -487,15 +536,24 @@ export function foldRls(migrations: readonly RlsMigration[], tenantPredicate: Re
         unreadable.push({
           migration: name,
           kind: 'statement',
-          acknowledgeable: strengthens,
+          acknowledgeable: true,
           why: `line ${String(statement.line)} \`${statement.statement}\` runs inside a DO body, where whether it runs depends on the block (${strengthens ? 'it would add coverage, so it is assumed not to run' : 'it could remove or widen coverage, so it is assumed to run'})`,
         });
       }
     }
-    /** The DO body statements of statement `index` that could weaken coverage, applied as if they ran. */
-    const applyWeakening = (index: number): void => {
+    /**
+     * The DO body statements of statement `index`: in a trusted migration all
+     * applied as written; otherwise only the ones that could weaken coverage,
+     * applied as if they ran.
+     */
+    const isTrusted = trusted.has(name);
+    const applyDoBody = (index: number): void => {
       for (const statement of rls) {
         if (statement.index !== index || statement.table === null || statement.inDoBody !== true) continue;
+        if (isTrusted) {
+          applyRls(tableOf(statement.table), statement);
+          continue;
+        }
         if (onlyStrengthens(statement)) continue;
         const state = tableOf(statement.table);
         const before = new Map(state.policies);
@@ -513,15 +571,18 @@ export function foldRls(migrations: readonly RlsMigration[], tenantPredicate: Re
         const drops = DROP_TABLE_ANYWHERE.test(code);
         const renames = !drops && ALTER_TABLE_ANYWHERE.test(code) && RENAME_TO.test(code);
         if (drops || renames) {
-          const read = (span: [number, number] | undefined): string[] | undefined =>
+          const read = (span: [number, number] | undefined, inSchema?: string): string[] | undefined =>
             span === undefined
               ? undefined
-              : topLevelParts(display.slice(span[0], span[1])).map((part) => bareName(part.trim()));
+              : topLevelParts(display.slice(span[0], span[1])).map((part) =>
+                  tableKey(part.replace(/\s+(?:CASCADE|RESTRICT)\s*$/iu, '').trim(), inSchema),
+                );
           const named = drops
             ? read(DROP_TABLE_NAMES.exec(code)?.indices?.[1])
             : (() => {
                 const from = read(ALTER_TABLE_NAME.exec(code)?.indices?.[1]);
-                const to = read(RENAME_TO.exec(code)?.indices?.[1]);
+                const old = from?.[0];
+                const to = old === undefined ? undefined : read(RENAME_TO.exec(code)?.indices?.[1], schemaOf(old));
                 return from === undefined || to === undefined ? undefined : [...from, ...to];
               })();
           const line = lineAt(lexed.code, start + code.length - code.trimStart().length);
@@ -533,32 +594,33 @@ export function foldRls(migrations: readonly RlsMigration[], tenantPredicate: Re
           unreadable.push({
             migration: name,
             kind: 'do-table',
-            acknowledgeable: false,
+            acknowledgeable: drops && named !== undefined,
+            ...(renames ? { rename: true } : {}),
             ...(named === undefined ? {} : { tables: named }),
             why: `line ${String(line)} ${drops ? 'drops' : 'renames'} ${named === undefined ? 'a table' : named.map((table) => `\`${table}\``).join(', ')} inside a DO body, where whether it runs depends on the block`,
           });
         }
-        applyWeakening(index);
+        applyDoBody(index);
         continue;
       }
       // A plain CREATE TABLE starts the table with no row-level security.
       const created = CREATE_TABLE.exec(code)?.indices?.[1];
-      if (created !== undefined) tables.delete(bareName(display.slice(created[0], created[1])));
+      if (created !== undefined) tables.delete(tableKey(display.slice(created[0], created[1])));
       if (DROP_TABLE.test(code)) {
         const names = display.replace(DROP_TABLE, (matched) => ' '.repeat(matched.length));
         for (const part of topLevelParts(names)) {
-          tables.delete(bareName(part.replace(/\s+(?:CASCADE|RESTRICT)\s*$/iu, '').trim()));
+          tables.delete(tableKey(part.replace(/\s+(?:CASCADE|RESTRICT)\s*$/iu, '').trim()));
         }
       }
       // `ALTER TABLE a RENAME TO b`, not `RENAME COLUMN x TO y` or `RENAME CONSTRAINT`.
       const from = ALTER_TABLE.exec(code)?.indices?.[1];
       const to = from === undefined ? undefined : RENAME_TO.exec(code)?.indices?.[1];
       if (from !== undefined && to !== undefined) {
-        const oldName = bareName(display.slice(from[0], from[1]));
+        const oldName = tableKey(display.slice(from[0], from[1]));
         const state = tables.get(oldName);
         if (state !== undefined) {
           tables.delete(oldName);
-          tables.set(bareName(display.slice(to[0], to[1])), state);
+          tables.set(tableKey(display.slice(to[0], to[1]), schemaOf(oldName)), state);
         }
       }
       for (const statement of rls) {

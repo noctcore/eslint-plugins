@@ -299,46 +299,64 @@ END $$;`;
       expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': IDEMPOTENT }, ack('2', IDEMPOTENT))).toEqual([]);
     });
 
-    test('an acknowledged DO body is still not applied: coverage comes from plain statements or the maps', () => {
+    test('an acknowledged DO body is folded as written, so its policy counts but missing ENABLE and FORCE still show', () => {
       expect(run([model('Invoice')], { '1': IDEMPOTENT }, ack('1', IDEMPOTENT))).toEqual([
-        expect.stringMatching(/`Invoice` is not covered/u),
+        expect.stringMatching(/`Invoice` is not covered.*lacks ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY\. /u),
       ]);
-      expect(run([model('Invoice')], { '1': IDEMPOTENT }, { ...ack('1', IDEMPOTENT), exempt: { Invoice: REASON } })).toEqual([]);
+    });
+
+    test('an idempotent DROP POLICY IF EXISTS plus CREATE POLICY in a DO body is reported, and clean once acknowledged', () => {
+      const recreate = `DO $$ BEGIN
+  DROP POLICY IF EXISTS "Invoice_tenant_isolation" ON "Invoice";
+  CREATE POLICY "Invoice_tenant_isolation" ON "Invoice" USING ("tenantId" = "app_current_tenant_id"());
+END $$;`;
+      const without = run([model('Invoice')], { '1': POLICY('Invoice'), '2': recreate });
+      expect(without).toEqual([
+        expect.stringMatching(/line 1 .*DROP POLICY.*assumed to run.*To clear it: .*acknowledgedMigrations/u),
+        expect.stringMatching(/line 3 .*CREATE POLICY.*assumed not to run.*To clear it: /u),
+        expect.stringMatching(/`Invoice` is not covered.*a policy for reads/u),
+      ]);
+      expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': recreate }, ack('2', recreate))).toEqual([]);
     });
 
     test.each([
-      ['DISABLE', 'ALTER TABLE "Invoice" DISABLE ROW LEVEL SECURITY', /lacks ENABLE ROW LEVEL SECURITY/u, 3],
-      ['NO FORCE', 'ALTER TABLE "Invoice" NO FORCE ROW LEVEL SECURITY', /lacks FORCE ROW LEVEL SECURITY/u, 3],
-      ['DROP POLICY', 'DROP POLICY "Invoice_tenant_isolation" ON "Invoice"', /lacks a policy for reads/u, 3],
-      ['ALTER POLICY', 'ALTER POLICY "Invoice_tenant_isolation" ON "Invoice" USING (true)', /lacks a policy for reads/u, 4],
-      ['open CREATE POLICY', 'CREATE POLICY wide ON "Invoice" FOR SELECT USING (true)', /Policy `wide` on `Invoice` does not match/u, 3],
-    ])('an acknowledgment never silences a DO body %s, which is assumed to run', (_, statement, consequence, count) => {
+      ['DISABLE', 'ALTER TABLE "Invoice" DISABLE ROW LEVEL SECURITY', /lacks ENABLE ROW LEVEL SECURITY/u, 1],
+      ['NO FORCE', 'ALTER TABLE "Invoice" NO FORCE ROW LEVEL SECURITY', /lacks FORCE ROW LEVEL SECURITY/u, 1],
+      ['DROP POLICY', 'DROP POLICY "Invoice_tenant_isolation" ON "Invoice"', /lacks a policy for reads/u, 1],
+      ['ALTER POLICY', 'ALTER POLICY "Invoice_tenant_isolation" ON "Invoice" USING (true)', /lacks a policy for reads/u, 2],
+      ['open CREATE POLICY', 'CREATE POLICY wide ON "Invoice" FOR SELECT USING (true)', /Policy `wide` on `Invoice` does not match/u, 1],
+    ])('a DO body %s is assumed to run; an acknowledgment silences the finding but keeps its effect', (_, statement, consequence, effects) => {
       const weakening = `DO $$ BEGIN IF true THEN ${statement}; END IF; END $$;`;
-      const messages = run([model('Invoice')], { '1': POLICY('Invoice'), '2': weakening }, ack('2', weakening));
-      expect(messages).toEqual(
+      const without = run([model('Invoice')], { '1': POLICY('Invoice'), '2': weakening });
+      expect(without).toEqual(
         expect.arrayContaining([
-          expect.stringMatching(/migrations\/2\/migration\.sql: .*could remove or widen coverage.*no acknowledgment silences it/u),
+          expect.stringMatching(/migrations\/2\/migration\.sql: .*could remove or widen coverage, so it is assumed to run/u),
           expect.stringMatching(consequence),
-          expect.stringMatching(/`acknowledgedMigrations` lists .*2\/migration\.sql.*Remove the entry/u),
         ]),
       );
-      // The ALTER POLICY also leaves the rewritten policy open, a fourth finding.
-      expect(messages.length).toBe(count);
+      expect(without.length).toBe(1 + effects);
+      // Acknowledged: folded as written, so the weakening still shows in the coverage it leaves.
+      const acknowledged = run([model('Invoice')], { '1': POLICY('Invoice'), '2': weakening }, ack('2', weakening));
+      expect(acknowledged).toEqual(expect.arrayContaining([expect.stringMatching(consequence)]));
+      expect(acknowledged.length).toBe(effects);
     });
 
     test('a DO body DROP TABLE of a tracked table is assumed to run, and a later plain CREATE TABLE starts it bare', () => {
       const drop = `DO $$ BEGIN DROP TABLE IF EXISTS public."Invoice"; END $$;`;
-      const messages = run(
-        [model('Invoice')],
-        { '1': POLICY('Invoice'), '2': drop, '3': `CREATE TABLE "Invoice" ("id" TEXT NOT NULL, "tenantId" TEXT NOT NULL);` },
-        ack('2', drop),
-      );
-      expect(messages).toEqual(
-        expect.arrayContaining([
-          expect.stringMatching(/drops `Invoice` inside a DO body.*no acknowledgment silences it/u),
-          expect.stringMatching(/`Invoice` is not covered/u),
-        ]),
-      );
+      const migrations = { '1': POLICY('Invoice'), '2': drop, '3': `CREATE TABLE "Invoice" ("id" TEXT NOT NULL, "tenantId" TEXT NOT NULL);` };
+      expect(run([model('Invoice')], migrations)).toEqual([
+        expect.stringMatching(/drops `Invoice` inside a DO body.*To clear it: .*acknowledgedMigrations/u),
+        expect.stringMatching(/`Invoice` is not covered/u),
+      ]);
+      expect(run([model('Invoice')], migrations, ack('2', drop))).toEqual([expect.stringMatching(/`Invoice` is not covered/u)]);
+    });
+
+    test('a rename inside a DO body is never acknowledged', () => {
+      const rename = `DO $$ BEGIN ALTER TABLE legacy RENAME TO "Invoice"; END $$;`;
+      expect(run([model('Invoice')], { '1': POLICY('Invoice'), '2': rename }, ack('2', rename))).toEqual([
+        expect.stringMatching(/renames `legacy`, `Invoice` inside a DO body.*To clear it: write the rename as a plain `ALTER TABLE \.\.\. RENAME TO` statement\. A rename inside a DO body cannot be acknowledged/u),
+        expect.stringMatching(/`acknowledgedMigrations` lists .*2\/migration\.sql.*Remove the entry/u),
+      ]);
     });
 
     test('an acknowledgment is pinned to the content it reviewed', () => {

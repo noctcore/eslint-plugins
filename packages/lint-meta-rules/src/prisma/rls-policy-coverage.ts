@@ -96,15 +96,13 @@ export interface RlsPolicyCoverageOptions {
    * applied that cannot be edited (its checksum is recorded), such as an
    * idempotent `IF NOT EXISTS ... CREATE POLICY`.
    *
-   * It silences only the DO body statements that could only ADD coverage
-   * (ENABLE, FORCE, a binding or restrictive CREATE POLICY); those are still not
-   * applied, so the tables they touch must be covered by plain statements in
-   * another migration, or listed in `exempt` or `pending`. A statement that could
-   * remove or widen coverage (DISABLE, NO FORCE, DROP POLICY, ALTER POLICY, an
-   * open CREATE POLICY, a drop or rename of a tracked table) or whose table is
-   * not read stays reported. A file that does not lex is never silenced; an
-   * entry whose hash no longer matches, or whose file has nothing to silence, is
-   * reported.
+   * While the hash matches, the file's DO bodies count as reviewed: their
+   * findings are silenced and their statements are folded as written (every one
+   * assumed to run), so an idempotent `DROP POLICY IF EXISTS ...; CREATE POLICY
+   * ...` block counts like the plain statements. A rename inside a DO body, a
+   * statement whose table is not read, and a file that does not lex are never
+   * silenced. An entry whose hash no longer matches, or whose file has nothing
+   * to silence, is reported.
    */
   readonly acknowledgedMigrations?: Readonly<Record<string, RlsAcknowledgedMigration>>;
   /** Shorter than this and a reason is a label, not a reason. Default `20`. */
@@ -155,8 +153,10 @@ function compile(source: string): RegExp | null {
  * AS RESTRICTIVE policy is never open and never the covering read policy.
  * Statements inside a DO body are folded pessimistically (one that adds
  * coverage is assumed not to run, one that removes or widens it is assumed to
- * run) and reported as unreadable; `acknowledgedMigrations` silences only the
- * ones that could only add coverage, in a file whose hash still matches.
+ * run) and reported as unreadable, unless the file is in
+ * `acknowledgedMigrations` with a matching hash: then they are folded as
+ * written and silenced, except a rename and a statement whose table is not
+ * read.
  * What it cannot see: whether that expression is RIGHT (what the predicate is
  * compared with, a nested OR). Fails closed on an unreadable schema, a migration
  * file it cannot read, and SQL it cannot lex or fold (a DO body, dollar-quoted
@@ -221,7 +221,23 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
         migrations.push({ name: file, sql });
         if (Object.hasOwn(acknowledged, file)) hashes.set(file, migrationContentHash(sql));
       }
-      const folded: FoldedRls = foldRls(migrations, predicate);
+      // An acknowledgment holds only while the file hashes to what was reviewed.
+      const pinned = new Set<string>();
+      for (const [migration, entry] of Object.entries(acknowledged)) {
+        const actual = hashes.get(migration);
+        const expected = (entry.sha256 ?? '').trim().toLowerCase();
+        if (actual === undefined) continue;
+        if (actual === expected) {
+          pinned.add(migration);
+        } else {
+          report(
+            registryFile,
+            `\`acknowledgedMigrations\` pins \`${migration}\` to sha256 ${expected === '' ? '(none)' : expected}, but its content now hashes to ${actual}. The acknowledgment is ignored: review the file's DO blocks again, then update the hash.`,
+          );
+        }
+      }
+      // A pinned file's DO bodies were reviewed: folded as written.
+      const folded: FoldedRls = foldRls(migrations, predicate, { trusted: pinned });
 
       const byName = new Map(models.map((model) => [model.name, model]));
       let held: SchemaModel[];
@@ -244,21 +260,6 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
       // A DROP TABLE or rename inside a DO body matters only for a table the
       // rule tracks (held, or tenant-bearing); one it cannot name always does.
       const tracked = new Set([...held, ...tenantBearingModels(models, tenantFields)].map((model) => model.table));
-      // An acknowledgment holds only while the file hashes to what was reviewed.
-      const pinned = new Set<string>();
-      for (const [migration, entry] of Object.entries(acknowledged)) {
-        const actual = hashes.get(migration);
-        const expected = (entry.sha256 ?? '').trim().toLowerCase();
-        if (actual === undefined) continue;
-        if (actual === expected) {
-          pinned.add(migration);
-        } else {
-          report(
-            registryFile,
-            `\`acknowledgedMigrations\` pins \`${migration}\` to sha256 ${expected === '' ? '(none)' : expected}, but its content now hashes to ${actual}. The acknowledgment is ignored: review the file's DO blocks again, then update the hash.`,
-          );
-        }
-      }
       const unterminated = new Set(folded.unreadable.filter((entry) => entry.kind === 'unterminated').map((entry) => entry.migration));
       const silenceable = new Set<string>();
       for (const entry of folded.unreadable) {
@@ -274,10 +275,12 @@ export function createRlsPolicyCoverageRule(options: RlsPolicyCoverageOptions = 
             ? ' Its `acknowledgedMigrations` entry is ignored: a file that does not lex is never silenced.'
             : '';
         const remedy = entry.acknowledgeable
-          ? ' If the migration is applied and cannot change, list it in `acknowledgedMigrations` with the reason and its sha256, and cover its tables with plain statements in another migration (or `exempt` / `pending`).'
+          ? ' To clear it: if the migration is not applied yet, write the DO body as plain statements; if it is applied and cannot change, list it in `acknowledgedMigrations` with the reason and its sha256, and its DO bodies are then folded as written (every statement in them assumed to run).'
           : entry.kind === 'unterminated'
-            ? ''
-            : ' This statement could remove or widen coverage, or its table cannot be read, so no acknowledgment silences it: undo it with plain statements in a later migration, and list the table in `exempt` or `pending` if it is meant to stay bare.';
+            ? ' To clear it: close what the file leaves open. No acknowledgment applies to a file that does not lex.'
+            : entry.rename === true
+              ? ' To clear it: write the rename as a plain `ALTER TABLE ... RENAME TO` statement. A rename inside a DO body cannot be acknowledged, because the rule cannot tell which name ends up covered, so keep renames out of DO bodies.'
+              : ' To clear it: write the statement as a plain `ALTER TABLE`, `CREATE POLICY`, `DROP POLICY` or `DROP TABLE` that names its table. A statement whose table is not read cannot be acknowledged, so keep such statements out of DO bodies.';
         report(
           entry.migration,
           `Cannot fold the row-level security statements of ${entry.migration}: ${entry.why}. The coverage check fails closed on SQL it cannot read.${remedy}${ignored}`,
