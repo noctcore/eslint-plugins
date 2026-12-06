@@ -78,6 +78,10 @@ an object copies its keys, and a spread or computed key the rule cannot read (`.
 the client reads every key it does not find through: a prototype the rule cannot read is reported
 the same way, and `__proto__: null` adds nothing.
 
+An options name read inside the body of a `with (req.query)` and declared outside it is reported
+even when it is a parameter, which is otherwise left alone: the request object may supply it
+(`with (req.query) { https.get('https://api.example.com/x', opts); }`).
+
 **Node `http` / `https`.** The rule reads the options the way Node picks the target. With
 `http.get(url, options)`, each key of `options` overrides the same part of the URL, so both are
 checked. Node takes `hostname` over `host` and does not read `href` on a plain options object, so

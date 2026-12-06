@@ -1,4 +1,6 @@
 import { ruleTester } from '@noctcore/eslint-test-utils';
+import { Linter } from 'eslint';
+import { describe, expect, it } from 'vitest';
 
 import { requirePathContainmentRule } from '../../src/rules/require-path-containment';
 
@@ -2275,12 +2277,19 @@ ruleTester.run("require-path-containment: a value read inside a with body", requ
   valid: [
     // A base declared inside the body is read as written.
     { code: "const path = require('path'); const fs = require('fs'); function h(req, o) { with (o) { const ROOT = '/srv/app/'; const full = path.resolve(ROOT, req.query.f); if (!full.startsWith(ROOT)) return; fs.readFileSync(full); } }", ...WITH_SCRIPT },
+    // A name read inside a non-request `with` object is not request input.
+    { code: "const fs = require('fs'); function h(o) { with (o) { fs.unlinkSync('/srv/files/' + name); } }", ...WITH_SCRIPT },
+    // A name declared inside the `with` body is not shadowed by `req.query`.
+    { code: "const fs = require('fs'); function h(req) { with (req.query) { const name = 'a.txt'; fs.unlinkSync('/srv/files/' + name); } }", ...WITH_SCRIPT },
   ],
   invalid: [
     // A const base.
     { code: "const path = require('path'); const fs = require('fs'); function h(req, o) { const ROOT = '/srv/app/'; with (o) { const full = path.resolve(ROOT, req.query.f); if (!full.startsWith(ROOT)) return; fs.readFileSync(full); } }", ...WITH_SCRIPT, errors: ERR },
     // A const base joined with path.sep.
     { code: "const path = require('path'); const fs = require('fs'); function h(req, o) { const ROOT = '/srv/app'; with (o) { const full = path.resolve(ROOT, req.query.f); if (!full.startsWith(ROOT + path.sep)) return; fs.readFileSync(full); } }", ...WITH_SCRIPT, errors: ERR },
+    // A name supplied by a request `with` object is request input (#431).
+    { code: "const fs = require('fs'); function h(req) { with (req.query) { fs.unlinkSync('/srv/files/' + name); } }", ...WITH_SCRIPT, errors: [{ messageId: 'unguardedFsPath' }] },
+    { code: "const path = require('path'); const fs = require('fs'); function h(req) { with (req.query) { fs.readFileSync(path.join('/srv/files', name)); } }", ...WITH_SCRIPT, errors: ERR },
   ],
 });
 
@@ -2336,4 +2345,95 @@ ruleTester.run('require-path-containment: what a base holder holds by the test (
     { code: holderCase("const [a] = [['/']]; const [b] = a; const o = { c: b };"), filename: TS, errors: ERR },
     { code: loopCase("const A = [BASE, '/']; const ROOTS = A;"), filename: TS, errors: ERR },
   ],
+});
+
+// A path resolved and checked outside a `with` body, then read inside it, may
+// be the `with` object's member instead, so the check does not hold for the
+// read (#431). Guards inside a request `with` body read names the object may
+// hide too (`req`, `path`, the allowlist), so they prove nothing either (#428).
+const RESOLVED = "const path = require('path'); const fs = require('fs'); function h(req, o) { ";
+const CHECKED = "full = path.resolve('/srv', req.query.f); if (!full.startsWith('/srv' + path.sep)) return; ";
+ruleTester.run('require-path-containment: a checked path read inside a with body', requirePathContainmentRule, {
+  valid: [
+    // The same check with no `with`.
+    { code: `${RESOLVED}const ${CHECKED}fs.readFileSync(full); }`, ...WITH_SCRIPT },
+    // A regex guard on a name declared inside the body.
+    { code: "const fs = require('fs'); function h(req) { with (req.query) { const n = req.query.file; if (!/^[a-z0-9_-][a-z0-9_.-]*$/i.test(n)) return; fs.readFileSync('/srv/files/' + n); } }", ...WITH_SCRIPT },
+    // A `with` around the sink only, with the read outside its body.
+    { code: `${RESOLVED}const ${CHECKED}with (o) {} fs.readFileSync(full); }`, ...WITH_SCRIPT },
+  ],
+  invalid: [
+    // A checked `const` read inside a request `with`.
+    { code: `${RESOLVED}const ${CHECKED}with (req.query) { fs.readFileSync(full); } }`, ...WITH_SCRIPT, errors: FS },
+    // A checked `let`.
+    { code: `${RESOLVED}let ${CHECKED}with (req.query) { fs.readFileSync(full); } }`, ...WITH_SCRIPT, errors: FS },
+    // Any `with` object: the check does not hold for the read.
+    { code: `${RESOLVED}const ${CHECKED}with (o) { fs.readFileSync(full); } }`, ...WITH_SCRIPT, errors: FS },
+    // A resolved path read further on keeps no test either.
+    { code: `${RESOLVED}const ${CHECKED}with (req.query) { fs.readFileSync([full][0]); } }`, ...WITH_SCRIPT, errors: FS },
+    // A literal allowlist guard inside a request `with` body.
+    { code: "const fs = require('fs'); function h(req) { with (req.query) { if (!['a.json', 'b.json'].includes(req.query.f)) return; fs.readFileSync('/srv/files/' + req.query.f); } }", ...WITH_SCRIPT, errors: FS },
+    // A regex guard on a name declared outside the body.
+    { code: "const fs = require('fs'); function h(req) { const n = req.query.file; if (!/^[a-z0-9_-][a-z0-9_.-]*$/i.test(n)) return; with (req.query) { fs.readFileSync('/srv/files/' + n); } }", ...WITH_SCRIPT, errors: FS },
+    // A full resolve and check inside the body: `path` is read inside it.
+    { code: "const path = require('path'); const fs = require('fs'); function h(req) { with (req.query) { const full = path.resolve('/srv', req.query.f); if (!full.startsWith('/srv' + path.sep)) return; fs.readFileSync(full); } }", ...WITH_SCRIPT, errors: ERR },
+  ],
+});
+
+// A `with` first reached near the walk's depth limit is cut off there; a
+// shallower read of the same `with` later in the walk still follows it, so
+// the result does not depend on operand order.
+const chain = Array.from({ length: 21 }, (_, index) => `var c${String(index)} = c${String(index + 1)};`).join(' ');
+const DEEP_FIRST = `const fs = require('fs'); function h(req) { var c21, d; with (req.query) { c21 = x; d = y; } ${chain} `;
+const nestedInRequest = (depth: number): string => {
+  const names = Array.from({ length: depth }, (_, index) => `o${String(index)}`);
+  const open = names.map((name) => `with (${name}) { `).join('');
+  return `const fs = require('fs'); function h(req, ${names.join(', ')}) { with (req.query) { ${open}fs.readFileSync(name); ${'} '.repeat(depth)}} }`;
+};
+ruleTester.run('require-path-containment: a with reached near the depth limit', requirePathContainmentRule, {
+  valid: [],
+  invalid: [
+    { code: `${DEEP_FIRST}fs.readFileSync('/srv/' + c0 + d); }`, ...WITH_SCRIPT, errors: FS },
+    { code: `${DEEP_FIRST}fs.readFileSync('/srv/' + d + c0); }`, ...WITH_SCRIPT, errors: FS },
+    { code: nestedInRequest(30), ...WITH_SCRIPT, errors: FS },
+  ],
+});
+
+describe('require-path-containment: nested with statements stay fast', () => {
+  // Every `with` object here is a name the outer `with` objects may hide in
+  // turn. Following each again for every inner `with` doubles the work per
+  // level, while following each once grows about linearly.
+  const nested = (depth: number): string => {
+    const names = Array.from({ length: depth }, (_, index) => `o${String(index)}`);
+    const open = names.map((name) => `with (${name}) { `).join('');
+    return `const fs = require('fs'); function h(req, ${names.join(', ')}) { ${open}fs.readFileSync(name); ${'} '.repeat(depth)}}`;
+  };
+  it('follows each with object once', () => {
+    const linter = new Linter({ configType: 'flat' });
+    const config = [
+      {
+        files: ['**/*.js'],
+        languageOptions: { sourceType: 'script' },
+        plugins: { s: { rules: { path: requirePathContainmentRule } } },
+        rules: { 's/path': 'error' },
+      },
+    ];
+    const small = nested(6);
+    const large = nested(18);
+    const time = (code: string): number => {
+      const started = performance.now();
+      linter.verify(code, config as never, 'handler.js');
+      return performance.now() - started;
+    };
+    // One warmup, then interleaved pairs so load hits both sizes alike; the minimum of each drops noise.
+    time(small);
+    let smallMin = Number.POSITIVE_INFINITY;
+    let largeMin = Number.POSITIVE_INFINITY;
+    for (let pair = 0; pair < 5; pair += 1) {
+      smallMin = Math.min(smallMin, time(small));
+      largeMin = Math.min(largeMin, time(large));
+    }
+    // 3x the nesting: about 3x to 9x when each with is followed once, about 4000x when doubled per level.
+    expect(largeMin).toBeLessThan(smallMin * 30);
+  }, 30_000);
 });
