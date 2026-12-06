@@ -51,7 +51,7 @@
       "j": 0.715,
       "extra": 1,
       "crossFp": 0,
-      "crossSafe": 204,
+      "crossSafe": 206,
       "enabledBy": "recommended",
       "categories": [
         "security/command-injection"
@@ -87,7 +87,7 @@
       "j": 0.5676,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 213,
+      "crossSafe": 215,
       "enabledBy": "recommended",
       "categories": [
         "security/ssrf"
@@ -99,10 +99,10 @@
       "tp": 36,
       "fn": 9,
       "fp": 7,
-      "tn": 38,
+      "tn": 40,
       "detection": 0.8,
-      "falseAlarm": 0.1556,
-      "j": 0.6444,
+      "falseAlarm": 0.1489,
+      "j": 0.6511,
       "extra": 0,
       "crossFp": 0,
       "crossSafe": 205,
@@ -191,10 +191,10 @@
       "tp": 36,
       "fn": 9,
       "fp": 7,
-      "tn": 38,
+      "tn": 40,
       "detection": 0.8,
-      "falseAlarm": 0.1556,
-      "j": 0.6444,
+      "falseAlarm": 0.1489,
+      "j": 0.6511,
       "extra": 0,
       "title": "Open redirect",
       "cwe": "CWE-601",
@@ -5796,6 +5796,39 @@
       "cwe": "CWE-601",
       "title": "OAuth step 302s the code to the redirect_uri query value"
     },
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case#security/no-shell-interpolation": {
+      "outcome": "TN",
+      "category": "security/open-redirect",
+      "rule": "security/no-shell-interpolation",
+      "file": "security/open-redirect/node-response-builder-branch.safe-2.js.case",
+      "line": null,
+      "pair": "node-response-builder-branch",
+      "framework": "node",
+      "cwe": "CWE-601",
+      "title": "handler calls toPath in the branch that never sets the redirect builder"
+    },
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case#security/no-user-controlled-fetch-url": {
+      "outcome": "TN",
+      "category": "security/open-redirect",
+      "rule": "security/no-user-controlled-fetch-url",
+      "file": "security/open-redirect/node-response-builder-branch.safe-2.js.case",
+      "line": null,
+      "pair": "node-response-builder-branch",
+      "framework": "node",
+      "cwe": "CWE-601",
+      "title": "handler calls toPath in the branch that never sets the redirect builder"
+    },
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case#security/no-user-controlled-redirect": {
+      "outcome": "TN",
+      "category": "security/open-redirect",
+      "rule": "security/no-user-controlled-redirect",
+      "file": "security/open-redirect/node-response-builder-branch.safe-2.js.case",
+      "line": null,
+      "pair": "node-response-builder-branch",
+      "framework": "node",
+      "cwe": "CWE-601",
+      "title": "handler calls toPath in the branch that never sets the redirect builder"
+    },
     "security/open-redirect/node-response-builder-branch.safe.js.case#security/no-shell-interpolation": {
       "outcome": "TN",
       "category": "security/open-redirect",
@@ -5839,6 +5872,39 @@
       "framework": "node",
       "cwe": "CWE-601",
       "title": "handler sets redirect builder in one branch and sends query input to toPath"
+    },
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case#security/no-shell-interpolation": {
+      "outcome": "TN",
+      "category": "security/open-redirect",
+      "rule": "security/no-shell-interpolation",
+      "file": "security/open-redirect/node-response-builder-loop.safe-2.js.case",
+      "line": null,
+      "pair": "node-response-builder-loop",
+      "framework": "node",
+      "cwe": "CWE-601",
+      "title": "handler declares the builder binding fresh on each loop pass before calling toPath"
+    },
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case#security/no-user-controlled-fetch-url": {
+      "outcome": "TN",
+      "category": "security/open-redirect",
+      "rule": "security/no-user-controlled-fetch-url",
+      "file": "security/open-redirect/node-response-builder-loop.safe-2.js.case",
+      "line": null,
+      "pair": "node-response-builder-loop",
+      "framework": "node",
+      "cwe": "CWE-601",
+      "title": "handler declares the builder binding fresh on each loop pass before calling toPath"
+    },
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case#security/no-user-controlled-redirect": {
+      "outcome": "TN",
+      "category": "security/open-redirect",
+      "rule": "security/no-user-controlled-redirect",
+      "file": "security/open-redirect/node-response-builder-loop.safe-2.js.case",
+      "line": null,
+      "pair": "node-response-builder-loop",
+      "framework": "node",
+      "cwe": "CWE-601",
+      "title": "handler declares the builder binding fresh on each loop pass before calling toPath"
     },
     "security/open-redirect/node-response-builder-loop.safe.js.case#security/no-shell-interpolation": {
       "outcome": "TN",
@@ -14000,10 +14066,10 @@
       "tp": 499,
       "fn": 135,
       "fp": 113,
-      "tn": 512,
+      "tn": 536,
       "detection": 0.7871,
-      "falseAlarm": 0.1808,
-      "j": 0.6063,
+      "falseAlarm": 0.1741,
+      "j": 0.613,
       "transforms": {
         "arrow-to-function": {
           "variants": 60,
@@ -14013,22 +14079,22 @@
           "gained": 0
         },
         "callback": {
-          "variants": 86,
-          "holds": 85,
+          "variants": 88,
+          "holds": 87,
           "missed": 0,
           "falseAlarms": 1,
           "gained": 0
         },
         "cjs-to-esm": {
-          "variants": 48,
-          "holds": 48,
+          "variants": 50,
+          "holds": 50,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "import-alias": {
-          "variants": 88,
-          "holds": 88,
+          "variants": 90,
+          "holds": 90,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14041,8 +14107,8 @@
           "gained": 0
         },
         "node-prefix": {
-          "variants": 24,
-          "holds": 24,
+          "variants": 26,
+          "holds": 26,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14062,15 +14128,15 @@
           "gained": 0
         },
         "rename-locals": {
-          "variants": 85,
-          "holds": 82,
+          "variants": 87,
+          "holds": 84,
           "missed": 3,
           "falseAlarms": 0,
           "gained": 0
         },
         "rename-params": {
-          "variants": 90,
-          "holds": 90,
+          "variants": 92,
+          "holds": 92,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14125,43 +14191,43 @@
           "gained": 0
         },
         "via-array": {
-          "variants": 90,
-          "holds": 89,
+          "variants": 92,
+          "holds": 91,
           "missed": 1,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-destructuring": {
-          "variants": 90,
-          "holds": 90,
+          "variants": 92,
+          "holds": 92,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-helper": {
-          "variants": 90,
-          "holds": 90,
+          "variants": 92,
+          "holds": 92,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-object": {
-          "variants": 90,
-          "holds": 89,
+          "variants": 92,
+          "holds": 91,
           "missed": 1,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-spread": {
-          "variants": 56,
-          "holds": 55,
+          "variants": 58,
+          "holds": 57,
           "missed": 0,
           "falseAlarms": 1,
           "gained": 0
         },
         "via-variable": {
-          "variants": 90,
-          "holds": 90,
+          "variants": 92,
+          "holds": 92,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -18049,6 +18115,18 @@
     "security/open-redirect/node-oauth-redirect-uri.vuln.js.case~via-helper#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/node-oauth-redirect-uri.vuln.js.case~via-object#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/node-oauth-redirect-uri.vuln.js.case~via-variable#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case~callback#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case~cjs-to-esm#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case~import-alias#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case~node-prefix#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case~rename-locals#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case~rename-params#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case~via-array#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case~via-destructuring#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case~via-helper#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case~via-object#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case~via-spread#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-branch.safe-2.js.case~via-variable#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-response-builder-branch.safe.js.case~callback#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-response-builder-branch.safe.js.case~cjs-to-esm#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-response-builder-branch.safe.js.case~import-alias#security/no-user-controlled-redirect": "TN",
@@ -18073,6 +18151,18 @@
     "security/open-redirect/node-response-builder-branch.vuln.js.case~via-object#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/node-response-builder-branch.vuln.js.case~via-spread#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/node-response-builder-branch.vuln.js.case~via-variable#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case~callback#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case~cjs-to-esm#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case~import-alias#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case~node-prefix#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case~rename-locals#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case~rename-params#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case~via-array#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case~via-destructuring#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case~via-helper#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case~via-object#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case~via-spread#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-response-builder-loop.safe-2.js.case~via-variable#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-response-builder-loop.safe.js.case~callback#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-response-builder-loop.safe.js.case~cjs-to-esm#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-response-builder-loop.safe.js.case~import-alias#security/no-user-controlled-redirect": "TN",
