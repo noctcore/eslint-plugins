@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'bun:test';
 
-import { expectLinearScaling } from '../helpers/linearScaling';
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
 
 import {
   checkWorkflowExpressionSyntax,
@@ -201,13 +201,13 @@ describe('github-actions-expression-syntax', () => {
 
   test('tokenizes a long digit run in linear time', () => {
     expectLinearScaling(
-      `A: \${{ ${'1'.repeat(25_000)}x }}\n`,
-      `A: \${{ ${'1'.repeat(100_000)}x }}\n`,
+      `A: \${{ ${'1'.repeat(250_000)}x }}\n`,
+      `A: \${{ ${'1'.repeat(1_000_000)}x }}\n`,
       (input) => {
         expect(checkWorkflowExpressionSyntax('w.yml', input)).toHaveLength(1);
       },
     );
-  });
+  }, 20_000);
 
   test('reports a grammar problem in an expression that spans a block scalar, at the opener line', () => {
     const body = ['    if: >-', '      ${{ github.event_name == &&', "      github.ref == 'x' }}", ''].join('\n');
@@ -484,17 +484,15 @@ describe('github-actions-expression-syntax', () => {
       const items = Array.from({ length: count }, (_, index) => `    b${String(index)},`);
       return ['on:', '  push:', '    branches: [main,', ...items, '    last]', 'jobs:', '  b:', '    if: ${{ a = b }}', ''].join('\n');
     };
-    const small = buildText(64);
-    const large = buildText(250);
-    const violations = checkWorkflowExpressionSyntax('w.yml', large);
+    const violations = checkWorkflowExpressionSyntax('w.yml', buildText(250));
     expect(violations).toHaveLength(1);
     expect(violations[0]?.line).toBe(257);
     expect(violations[0]?.message ?? '').toContain('uses `=`');
 
-    expectLinearScaling(small, large, (input) => {
+    expectLinearScaling(buildText(1000), buildText(4000), (input) => {
       expect(checkWorkflowExpressionSyntax('w.yml', input)).toHaveLength(1);
     });
-  });
+  }, 20_000);
 
   test.each([
     [

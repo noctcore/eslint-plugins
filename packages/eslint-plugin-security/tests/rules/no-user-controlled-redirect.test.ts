@@ -1,4 +1,5 @@
 import { ruleTester } from '@noctcore/eslint-test-utils';
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
 import { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
@@ -1293,26 +1294,21 @@ describe('no-user-controlled-redirect: runs of runtime pieces stay fast', () => 
     });
   }
 
-  it('scales near-linearly as runtime pieces grow 4x', () => {
-    const small = `function h(req, res) { const x = req.query.x; res.redirect(\`${pieces(7)}\`); }`;
-    const large = `function h(req, res) { const x = req.query.x; res.redirect(\`${pieces(28)}\`); }`;
-    linter.verify(small, config as never);
-    linter.verify(large, config as never);
-
-    let smallMin = Infinity;
-    let largeMin = Infinity;
-    for (let round = 0; round < 3; round += 1) {
-      const s0 = performance.now();
-      linter.verify(small, config as never);
-      smallMin = Math.min(smallMin, performance.now() - s0);
-
-      const l0 = performance.now();
-      linter.verify(large, config as never);
-      largeMin = Math.min(largeMin, performance.now() - l0);
-    }
-
-    expect(largeMin).toBeLessThan(Math.max(smallMin * 10, 50));
-  });
+  it(
+    'scales linearly as a header name gains runtime pieces',
+    () => {
+      const sources = (count: number) => [
+        `function h(req, res) { const x = req.query.x; res.set(\`${pieces(count)}n\`, x); }`,
+        `function h(req, res) { const x = req.query.x; let v = 'ation'; v = \`${pieces(count)}\${v}\`; res.writeHead(302, { [v]: x }); }`,
+      ];
+      expectLinearScaling(sources(3000), sources(12_000), (code) => {
+        for (const source of code) {
+          linter.verify(source, config as never);
+        }
+      });
+    },
+    30_000,
+  );
 });
 
 /** Declarations shared by the cases below: a local-path regex, allowlists and small helpers. */

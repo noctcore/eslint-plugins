@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { expectLinearScaling } from '../helpers/linearScaling';
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
 
 import { createGithubActionsPackageCacheRule, installsIn } from '../../src/rules/github-actions-package-cache';
 import { createFakeCtx } from '../test-utils/createFakeCtx';
@@ -248,9 +248,9 @@ describe('github-actions-package-cache', () => {
         flow: workflow(`      - uses: ${SETUP_NODE}\n        with: { cache:${spaces}pnpm${spaces}, a${spaces} }\n      - run: pnpm install\n`),
       };
     };
-    expectLinearScaling(buildCases(25_000), buildCases(100_000), ({ block, flow }) => {
+    expectLinearScaling(buildCases(125_000), buildCases(500_000), ({ block, flow }) => {
       expect(run(block)).toEqual([]);
       expect(run(flow)).toEqual([]);
     });
-  });
+  }, 20_000);
 });
