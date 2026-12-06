@@ -962,3 +962,26 @@ ruleTester.run('no-renderer-setting-to-fs (member writes, destructured literals,
     { code: real(`  const ROOTS = [BASE, '/'];\n  const real = fs.realpathSync(file);\n  for (const r of ROOTS) {\n    const rel = path.relative(r, real);\n    if (rel.startsWith('..') || path.isAbsolute(rel)) continue;\n    fs.readFileSync(real);\n    break;\n  }`), filename: MAIN, options: STORE, errors: [ERROR] },
   ],
 });
+
+const holderRead = (setup: string): string =>
+  `${FS}function read() {\n  const full = path.resolve(BASE, store.get('x'));\n${setup}\n  const rel = path.relative(o.c, full);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;\n  return fs.readFileSync(full);\n}`;
+
+// Only writes that can change the member a base reads unsettle it; a change through an alias or a call does too.
+ruleTester.run('no-renderer-setting-to-fs (what a base holder holds by the test #404)', noRendererSettingToFsRule, {
+  valid: [
+    { code: holderRead('  const o = { c: BASE, n: 0 };\n  o.n = 1;'), filename: MAIN, options: STORE },
+    { code: holderRead('  const o = { c: BASE, cache: {} };\n  o.cache.x = 1;'), filename: MAIN, options: STORE },
+  ],
+  invalid: [
+    { code: holderRead("  const o = { c: BASE };\n  const p = o;\n  p.c = '/';"), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: holderRead('  const o = { c: BASE };\n  mutate(o);'), filename: MAIN, options: STORE, errors: [ERROR] },
+    {
+      code: `${FS}function read() {\n  const full = path.resolve(BASE, store.get('x'));\n  const ROOTS = [BASE];\n  ROOTS.push('/');\n  for (const r of ROOTS) {\n    const rel = path.relative(r, full);\n    if (rel.startsWith('..') || path.isAbsolute(rel)) continue;\n    return fs.readFileSync(full);\n  }\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    // A broad entry of an object literal, read through a tested `realpath` result.
+    { code: real(`  const o = { c: '/' };\n  const real = fs.realpathSync(file);\n  const rel = path.relative(o.c, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+  ],
+});

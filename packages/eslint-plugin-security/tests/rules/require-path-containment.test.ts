@@ -2295,3 +2295,45 @@ ruleTester.run('require-path-containment: member writes, destructured literals, 
     { code: "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); const ROOTS = [BASE, '/']; function h(req) { const full = path.resolve(BASE, req.query.f); for (const r of ROOTS) { const rel = path.relative(r, full); if (rel.startsWith('..') || path.isAbsolute(rel)) continue; fs.readFileSync(full); } }", filename: TS, errors: ERR },
   ],
 });
+
+const HOLDER_PRE = "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); ";
+const HOLDER_REL = " const rel = path.relative(o.c, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }";
+const holderCase = (setup: string): string =>
+  `${HOLDER_PRE}function h(req) { const full = path.resolve(BASE, req.query.f); ${setup}${HOLDER_REL}`;
+const loopCase = (setup: string): string =>
+  `${HOLDER_PRE}function h(req) { const full = path.resolve(BASE, req.query.f); ${setup} for (const r of ROOTS) { const rel = path.relative(r, full); if (rel.startsWith('..') || path.isAbsolute(rel)) continue; fs.readFileSync(full); } }`;
+
+ruleTester.run('require-path-containment: what a base holder holds by the test (#404)', requirePathContainmentRule, {
+  valid: [
+    // A write to another key of the holder leaves the base as it was.
+    { code: holderCase("const o = { c: BASE, n: 0 }; o.n = 1;"), filename: TS },
+    { code: holderCase("const o = { c: BASE, cache: {} }; o.cache.x = 1;"), filename: TS },
+    { code: `${HOLDER_PRE}const state = { root: BASE, hits: 0 }; function inc() { state.hits++; } function h(req) { const full = path.resolve(BASE, req.query.f); const rel = path.relative(state.root, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }`, filename: TS },
+    { code: `${HOLDER_PRE}function h(req) { const cfg = { root: BASE, cache: {} }; cfg.cache.x = 1; const full = path.resolve(cfg.root, req.query.f); if (!full.startsWith(cfg.root + path.sep)) return; fs.readFileSync(full); }`, filename: TS },
+    { code: loopCase("const ROOTS = [BASE, '/srv/x']; ROOTS.label = 'x';"), filename: TS },
+    // Handing the base itself to a call cannot change what the holder holds.
+    { code: holderCase('const o = { c: BASE }; console.log(o.c, JSON.stringify(o));'), filename: TS },
+    // A change that only runs after the test.
+    { code: `${HOLDER_PRE}function h(req) { const full = path.resolve(BASE, req.query.f); const o = { c: BASE }; const rel = path.relative(o.c, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); mutate(o); }`, filename: TS },
+    { code: holderCase("const [b = '/'] = [BASE + '/x']; const o = { c: b };"), filename: TS },
+  ],
+  invalid: [
+    { code: holderCase("const o = { c: BASE }; const p = o; p.c = '/';"), filename: TS, errors: ERR },
+    { code: holderCase("const o = { c: BASE }; Object.assign(o, { c: '/' });"), filename: TS, errors: ERR },
+    { code: holderCase("const o = { c: BASE }; Reflect.set(o, 'c', '/');"), filename: TS, errors: ERR },
+    { code: holderCase("const o = { c: BASE }; Object.defineProperty(o, 'c', { value: '/' });"), filename: TS, errors: ERR },
+    { code: holderCase('const o = { c: BASE }; mutate(o);'), filename: TS, errors: ERR },
+    { code: holderCase("const o = { c: BASE }; o[k] = '/';"), filename: TS, errors: ERR },
+    { code: loopCase("const ROOTS = [BASE]; ROOTS.push('/');"), filename: TS, errors: ERR },
+    { code: loopCase("const ROOTS = [BASE]; ROOTS.unshift('/');"), filename: TS, errors: ERR },
+    { code: loopCase("const ROOTS = [BASE]; ROOTS.splice(0, 1, '/');"), filename: TS, errors: ERR },
+    { code: loopCase("const ROOTS = [BASE]; ROOTS.fill('/');"), filename: TS, errors: ERR },
+    { code: loopCase('const ROOTS = [BASE]; addRoots(ROOTS);'), filename: TS, errors: ERR },
+    // A broad base read through an object literal, a default, or more than one name.
+    { code: holderCase("const o = { c: '/' };"), filename: TS, errors: ERR },
+    { code: holderCase("const [b = '/'] = [void 0]; const o = { c: b };"), filename: TS, errors: ERR },
+    { code: holderCase("const [b = '/'] = [maybe()]; const o = { c: b };"), filename: TS, errors: ERR },
+    { code: holderCase("const [a] = [['/']]; const [b] = a; const o = { c: b };"), filename: TS, errors: ERR },
+    { code: loopCase("const A = [BASE, '/']; const ROOTS = A;"), filename: TS, errors: ERR },
+  ],
+});

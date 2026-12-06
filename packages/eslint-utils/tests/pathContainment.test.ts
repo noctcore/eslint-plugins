@@ -551,3 +551,91 @@ describe('member writes, destructured literals and named loop arrays (#404)', ()
     expect(contained(body)).toBe(true);
   });
 });
+
+describe('what a base holder may hold by the test (#404)', () => {
+  const REL = "const rel = path.relative(o.c, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);";
+  const LOOP = "for (const r of ROOTS) {\n  const rel = path.relative(r, full);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) continue;\n  sink(full);\n}";
+
+  it.each([
+    ['a write through an alias', `const o = { c: BASE };\nconst p = o;\np.c = '/';\n${REL}`],
+    ['a write through an alias of an alias', `const o = { c: BASE };\nconst p = o;\nconst q = p;\nq.c = '/';\n${REL}`],
+    ['Object.assign', `const o = { c: BASE };\nObject.assign(o, { c: '/' });\n${REL}`],
+    ['Reflect.set', `const o = { c: BASE };\nReflect.set(o, 'c', '/');\n${REL}`],
+    ['Object.defineProperty', `const o = { c: BASE };\nObject.defineProperty(o, 'c', { value: '/' });\n${REL}`],
+    ['an unknown call', `const o = { c: BASE };\nmutate(o);\n${REL}`],
+    ['a method call on the holder', `const o = { c: BASE, reset() { this.c = '/'; } };\no.reset();\n${REL}`],
+    ['a write under a key that is not fixed', `const o = { c: BASE };\no[key] = '/';\n${REL}`],
+    ['a write in a closure', `const o = { c: BASE };\nconst f = () => { o.c = '/'; };\n${REL}`],
+    ['a write through || ', `const o = { c: BASE };\n(other || o).c = '/';\n${REL}`],
+    ['a holder stored elsewhere', `const o = { c: BASE };\nregistry.o = o;\n${REL}`],
+    ['a holder returned from a closure', `const o = { c: BASE };\nconst get = () => o;\n${REL}`],
+    ['a deeper read under a written key', `const o = { c: { d: BASE } };\no.c = { d: '/' };\nconst rel = path.relative(o.c.d, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`],
+    ['a deeper read under a handed-on part', `const o = { c: { d: BASE } };\nmutate(o.c);\nconst rel = path.relative(o.c.d, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`],
+    ['a destructured alias of a written holder', `const o = { c: BASE };\no.c = '/';\nconst { c } = o;\nconst rel = path.relative(c, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`],
+    ['a name that holds a written holder', `const o = { c: BASE };\nconst p = o;\no.c = '/';\nconst rel = path.relative(p.c, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`],
+    ['a startsWith base under a written key', `const o = { c: BASE };\no.c = '/';\nif (!full.startsWith(o.c + path.sep)) return;\nsink(full);`],
+  ])('refuses a member base after %s', (_name, body) => {
+    expect(contained(body)).toBe(false);
+  });
+
+  it.each([
+    ['push', "ROOTS.push('/');"],
+    ['unshift', "ROOTS.unshift('/');"],
+    ['splice', "ROOTS.splice(0, 1, '/');"],
+    ['fill', "ROOTS.fill('/');"],
+    ['an index write', "ROOTS[0] = '/';"],
+    ['a length write', 'ROOTS.length = 0;'],
+    ['an unknown call', 'addRoots(ROOTS);'],
+    ['an alias push', "const more = ROOTS;\nmore.push('/');"],
+  ])('refuses a named loop array changed by %s', (_name, change) => {
+    expect(contained(`const ROOTS = [BASE];\n${change}\n${LOOP}`)).toBe(false);
+  });
+
+  it.each([
+    ['a write to another key', `const o = { c: BASE, n: 0 };\no.n = 1;\n${REL}`],
+    ['an update of another key in a closure', `const o = { c: BASE, hits: 0 };\nfunction inc() { o.hits++; }\n${REL}`],
+    ['a write deeper under another key', `const o = { c: BASE, cache: {} };\no.cache.x = 1;\n${REL}`],
+    ['a startsWith base and a write under another key', `const o = { c: BASE, cache: {} };\no.cache.x = 1;\nif (!full.startsWith(o.c + path.sep)) return;\nsink(full);`],
+    ['a member read handed to a call', `const o = { c: BASE };\nlog(o.c);\n${REL}`],
+    ['a reading method on the holder', `const o = { c: BASE };\nconst has = o.hasOwnProperty('c');\n${REL}`],
+    ['JSON.stringify of the holder', `const o = { c: BASE };\nconsole.log(JSON.stringify(o));\n${REL}`],
+    ['a test of the holder', `const o = { c: BASE };\nif (!o) return;\n${REL}`],
+    ['a write that only runs after the test', `const o = { c: BASE };\n${REL}\nmutate(o);`],
+    ['an alias written under another key', `const o = { c: BASE, n: 0 };\nconst p = o;\np.n = 1;\n${REL}`],
+  ])('accepts a member base after %s', (_name, body) => {
+    expect(contained(body)).toBe(true);
+  });
+
+  it.each([
+    ['a write to a key that is not an element', "ROOTS.label = 'x';"],
+    ['a reading method', "const all = ROOTS.join(',');"],
+    ['a map', 'const upper = ROOTS.map((r) => r.toUpperCase());'],
+    ['a spread copy that is pushed', "const copy = [...ROOTS];\ncopy.push('/');"],
+  ])('accepts a named loop array after %s', (_name, change) => {
+    expect(contained(`const ROOTS = [BASE, '/srv/x'];\n${change}\n${LOOP}`)).toBe(true);
+  });
+
+  it.each([
+    ['an object literal entry', "const o = { c: '/' };\nconst rel = path.relative(o.c, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);"],
+    ['a nested object literal entry', "const o = { a: { c: '' } };\nconst rel = path.relative(o.a.c, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);"],
+    ['an array literal entry', "const a = [BASE, '/'];\nconst rel = path.relative(a[1], full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);"],
+    ['a default beside void 0', "const [b = '/'] = [void 0];\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);"],
+    ['a default beside an unknown value', "const [b = '/'] = [maybe()];\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);"],
+    ['a default beside a missing element', "const [, b = '/'] = [BASE];\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);"],
+    ['an object default beside an unknown object', "const { b = '/' } = opts();\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);"],
+    ['a destructuring of a destructured array', "const [a] = [['/']];\nconst [b] = a;\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);"],
+    ['a loop over an alias of an array', "const A = [BASE, '/'];\nconst ROOTS = A;\nfor (const r of ROOTS) {\n  const rel = path.relative(r, full);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) continue;\n  sink(full);\n}"],
+    ['a loop over a member array', "const cfg = { roots: [BASE, '/'] };\nfor (const r of cfg.roots) {\n  const rel = path.relative(r, full);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) continue;\n  sink(full);\n}"],
+  ])('refuses a broad base read through %s', (_name, body) => {
+    expect(contained(body)).toBe(false);
+  });
+
+  it.each([
+    ['a default beside a known value', "const [b = '/'] = [BASE + '/x'];\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);"],
+    ['a default beside a settled name', "const SAFE = '/srv/app';\nconst [b = '/'] = [SAFE];\nconst rel = path.relative(b, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);"],
+    ['an object literal entry that is not broad', "const o = { c: '/srv/app', d: '/' };\nconst rel = path.relative(o.c, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);"],
+    ['a loop over an alias of an array that is not broad', "const A = [BASE, '/srv/x'];\nconst ROOTS = A;\nfor (const r of ROOTS) {\n  const rel = path.relative(r, full);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) continue;\n  sink(full);\n}"],
+  ])('accepts a base read through %s', (_name, body) => {
+    expect(contained(body)).toBe(true);
+  });
+});
