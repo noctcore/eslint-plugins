@@ -1,7 +1,23 @@
 export interface LinearScalingOptions {
-  /** CPU milliseconds one timed sample should last, so a coarse CPU clock can resolve it (default 60). */
+  /**
+   * How many times bigger `largeInput` is than `smallInput`, in the dimension that drives the
+   * guarded cost (default 8). A bigger step separates linear (`scale`) from quadratic
+   * (`scale ** 2`) by more, so a noisy run cannot cross from one to the other.
+   */
+  scale?: number;
+  /**
+   * Largest accepted `largeMin / smallMin` (default `3 * scale`). Linear code lands near `scale`
+   * and quadratic code near `scale ** 2`; the limit sits well between them, clear of the
+   * allocation, GC and cache noise that moves a linear ratio by a factor of two or so.
+   */
+  maxRatio?: number;
+  /**
+   * CPU milliseconds one large sample should last (default 320), so a coarse CPU clock can
+   * resolve it; the small sample then lasts about `1 / scale` of that. The repeat count is sized
+   * from the large input, so a slow `run` repeats less instead of running longer.
+   */
   sampleMs?: number;
-  /** Most repetitions of `run` in one sample (default 200). */
+  /** Most repetitions of `run` in one sample (default 2000). */
   maxRepeats?: number;
   /** Timed rounds that always run before a pass is accepted (default 3). */
   minRounds?: number;
@@ -9,12 +25,8 @@ export interface LinearScalingOptions {
   maxRounds?: number;
   /** Stop trying after this many milliseconds once `minRounds` have run (default 4000). */
   budgetMs?: number;
-  /**
-   * Largest accepted `largeMin / smallMin`. The large input is 4x the small one, so linear code
-   * lands near 4 and quadratic code near 16; the default of 10 sits between them, with room for
-   * the allocation and cache effects that put a measured linear ratio at 4 to 5.
-   */
-  maxRatio?: number;
+  /** Fail at once when a single run of the large input uses more CPU milliseconds than this (default 5000). */
+  hangMs?: number;
 }
 
 /**
@@ -27,37 +39,73 @@ function cpuMs(): number {
   return (user + system) / 1000;
 }
 
+function wallMs(run: () => void): number {
+  const started = performance.now();
+  run();
+  return performance.now() - started;
+}
+
+function cpuSpentMs(run: () => void): number {
+  const started = cpuMs();
+  run();
+  return cpuMs() - started;
+}
+
 /**
- * Time `run` on `smallInput` and on a `largeInput` that is 4x bigger, in interleaved rounds, and
- * throw unless the fastest large sample comes in under `maxRatio` times the fastest small one.
+ * Time `run` on `smallInput` and on a `largeInput` that is `scale` times bigger, in interleaved
+ * rounds, and throw unless the fastest large sample comes in under `maxRatio` times the fastest
+ * small one.
  *
  * It asserts a ratio, never an absolute duration, and it reads CPU time on every platform, so
  * neither a slow machine nor a loaded one fails it. Windows accounts CPU time in scheduler ticks
- * of about 15.6 ms, so a sample is `r` repetitions of `run`, with `r` chosen so the small sample
- * lasts about `sampleMs` (the large one then lasts about four times that). Load only ever makes a
- * sample slower, so rounds continue until one passes (a pass is conclusive) and only code that is
- * really super-linear uses them all. There is deliberately no absolute floor.
+ * of about 15.6 ms, so a sample is `r` repetitions of `run`, with `r` chosen so the large sample
+ * lasts about `sampleMs`; the inputs themselves can stay small. Load only ever makes a sample
+ * slower, so rounds continue until one passes (a pass is conclusive) and only code that is really
+ * super-linear uses them all. There is deliberately no absolute floor.
+ *
+ * Neither Vitest nor `bun:test` can interrupt synchronous code, so a regression that makes `run`
+ * quadratic would hang the suite rather than fail it. Keep `largeInput` small enough that a
+ * quadratic `run` still ends in seconds (tens of thousands of characters, not millions): the
+ * helper then fails, instead of waiting, as soon as one large run uses more than `hangMs` of CPU, and a
+ * regression costs at most a few seconds before it is reported.
  *
  * Runner-agnostic (it throws instead of calling `expect`), so Vitest and `bun:test` can both use
- * it. Give the calling test an explicit timeout (20 s is plenty) as a backstop.
+ * it. Give the calling test an explicit timeout (60 s) as a backstop: a passing run takes about two
+ * seconds of CPU, but wall time stretches on a machine that is oversubscribed.
  */
 export function expectLinearScaling<T>(
   smallInput: T,
   largeInput: T,
   run: (input: T) => void,
-  { sampleMs = 60, maxRepeats = 200, minRounds = 3, maxRounds = 12, budgetMs = 4000, maxRatio = 10 }: LinearScalingOptions = {},
+  {
+    scale = 8,
+    maxRatio = 3 * scale,
+    sampleMs = 320,
+    maxRepeats = 2000,
+    minRounds = 3,
+    maxRounds = 12,
+    budgetMs = 4000,
+    hangMs = 5000,
+  }: LinearScalingOptions = {},
 ): void {
-  // Warm up the JIT, and size the sample from the fastest of a few wall-clock runs (wall time can
-  // only overestimate, which just means fewer repetitions).
+  // Warm up the JIT. The first large run is the one that would hang on a quadratic regression.
   run(smallInput);
-  run(largeInput);
-  let once = Infinity;
-  for (let probe = 0; probe < 3; probe += 1) {
-    const started = performance.now();
-    run(smallInput);
-    once = Math.min(once, performance.now() - started);
+  let firstLarge = Infinity;
+  const firstLargeCpu = cpuSpentMs(() => {
+    firstLarge = wallMs(() => run(largeInput));
+  });
+  // CPU time, not wall time: a loaded machine can stretch one run several times over.
+  if (firstLargeCpu > hangMs) {
+    throw new Error(
+      `expected near-linear scaling: one run of the ${String(scale)}x input used ${firstLargeCpu.toFixed(0)} ms of CPU (limit ${String(hangMs)} ms), ` +
+        'which is far beyond linear; the code under test is super-linear',
+    );
   }
-  const repeats = Math.min(maxRepeats, Math.max(1, Math.ceil(sampleMs / Math.max(once, 0.001))));
+
+  // Size the sample from the fastest of a few wall-clock runs of the large input (wall time can
+  // only overestimate, which just means fewer repetitions).
+  const largeOnce = Math.min(firstLarge, wallMs(() => run(largeInput)), wallMs(() => run(largeInput)));
+  const repeats = Math.min(maxRepeats, Math.max(1, Math.ceil(sampleMs / Math.max(largeOnce, 0.001))));
 
   const sample = (input: T): number => {
     const started = cpuMs();
@@ -78,7 +126,7 @@ export function expectLinearScaling<T>(
   }
 
   throw new Error(
-    `expected near-linear scaling: 4x input took ${largeMin.toFixed(2)} ms against ${smallMin.toFixed(2)} ms per run ` +
-      `(ratio ${(largeMin / smallMin).toFixed(1)}, limit ${String(maxRatio)}; linear is about 4, quadratic about 16)`,
+    `expected near-linear scaling: ${String(scale)}x input took ${largeMin.toFixed(2)} ms against ${smallMin.toFixed(2)} ms per run ` +
+      `(ratio ${(largeMin / smallMin).toFixed(1)}, limit ${String(maxRatio)}; linear is about ${String(scale)}, quadratic about ${String(scale ** 2)})`,
   );
 }
