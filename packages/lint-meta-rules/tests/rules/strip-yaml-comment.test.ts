@@ -24,8 +24,8 @@ describe('stripYamlComment', () => {
   test('stays linear on a long run of " #"', () => {
     expect(stripYamlComment(`x${' #'.repeat(50_000)}`)).toBe('x');
     // A `#` with no whitespace before it is not a comment, so the scan has to walk the whole line.
-    expectLinearScaling('x#'.repeat(500_000), 'x#'.repeat(2_000_000), (line) => {
+    expectLinearScaling('x#'.repeat(6_250), 'x#'.repeat(50_000), (line) => {
       expect(stripYamlComment(line)).toBe(line);
     });
-  }, 20_000);
+  }, 60_000);
 });

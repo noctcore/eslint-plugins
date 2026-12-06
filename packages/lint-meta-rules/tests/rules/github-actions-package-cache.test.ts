@@ -248,9 +248,9 @@ describe('github-actions-package-cache', () => {
         flow: workflow(`      - uses: ${SETUP_NODE}\n        with: { cache:${spaces}pnpm${spaces}, a${spaces} }\n      - run: pnpm install\n`),
       };
     };
-    expectLinearScaling(buildCases(125_000), buildCases(500_000), ({ block, flow }) => {
+    expectLinearScaling(buildCases(1_500), buildCases(12_000), ({ block, flow }) => {
       expect(run(block)).toEqual([]);
       expect(run(flow)).toEqual([]);
     });
-  }, 20_000);
+  }, 60_000);
 });

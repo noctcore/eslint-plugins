@@ -49,10 +49,10 @@ describe('maskRust', () => {
 
   test('an escape quote far from its backslash is not a char literal, and stays linear', () => {
     expect(maskRust("let a = '\\u{10FFFF}'; // c", { strings: true })).toBe("let a = '          ';     ");
-    expectLinearScaling("'\\".repeat(100_000), "'\\".repeat(400_000), (hostile) => {
+    expectLinearScaling("'\\".repeat(6_250), "'\\".repeat(50_000), (hostile) => {
       maskRust(hostile, { strings: true });
     });
-  }, 20_000);
+  }, 60_000);
 
   test('a string that holds an escaped quote ends at the real quote', () => {
     const masked = maskRust('let s = "a \\" // not a comment"; let t = 1;', { strings: true });

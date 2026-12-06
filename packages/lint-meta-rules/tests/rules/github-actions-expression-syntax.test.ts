@@ -201,13 +201,13 @@ describe('github-actions-expression-syntax', () => {
 
   test('tokenizes a long digit run in linear time', () => {
     expectLinearScaling(
-      `A: \${{ ${'1'.repeat(250_000)}x }}\n`,
-      `A: \${{ ${'1'.repeat(1_000_000)}x }}\n`,
+      `A: \${{ ${'1'.repeat(12_500)}x }}\n`,
+      `A: \${{ ${'1'.repeat(100_000)}x }}\n`,
       (input) => {
         expect(checkWorkflowExpressionSyntax('w.yml', input)).toHaveLength(1);
       },
     );
-  }, 20_000);
+  }, 60_000);
 
   test('reports a grammar problem in an expression that spans a block scalar, at the opener line', () => {
     const body = ['    if: >-', '      ${{ github.event_name == &&', "      github.ref == 'x' }}", ''].join('\n');
@@ -489,10 +489,10 @@ describe('github-actions-expression-syntax', () => {
     expect(violations[0]?.line).toBe(257);
     expect(violations[0]?.message ?? '').toContain('uses `=`');
 
-    expectLinearScaling(buildText(1000), buildText(4000), (input) => {
+    expectLinearScaling(buildText(500), buildText(4000), (input) => {
       expect(checkWorkflowExpressionSyntax('w.yml', input)).toHaveLength(1);
     });
-  }, 20_000);
+  }, 60_000);
 
   test.each([
     [

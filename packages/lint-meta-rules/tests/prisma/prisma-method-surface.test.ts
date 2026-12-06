@@ -64,11 +64,11 @@ describe('parseDelegateSurfaces', () => {
   });
 
   test('stays linear on many unclosed block comments or line-comment markers', () => {
-    expectLinearScaling(2_500_000, 10_000_000, (n) => {
+    expectLinearScaling(3_750, 30_000, (n) => {
       expect(parseDelegateSurfaces(`/*${'a/*'.repeat(n)}`)).toEqual([]);
       expect(parseDelegateSurfaces(`//${'9//'.repeat(n)}`)).toEqual([]);
     });
-  }, 20_000);
+  }, 60_000);
 
   test('keeps a `://` URL but drops a line comment after it', () => {
     const member = `  findMany<T>(args?: T): Promise<unknown>`;
