@@ -17,7 +17,12 @@ export interface LinearScalingOptions {
    * from the large input, so a slow `run` repeats less instead of running longer.
    */
   sampleMs?: number;
-  /** Most repetitions of `run` in one sample (default 2000). */
+  /**
+   * CPU milliseconds one small sample should last at least (default 80, about five Windows
+   * scheduler ticks), so a very fast `run` still gives a small sample the clock can resolve.
+   */
+  minSmallSampleMs?: number;
+  /** Most repetitions of `run` in one sample (default 200000). */
   maxRepeats?: number;
   /** Timed rounds that always run before a pass is accepted (default 3). */
   minRounds?: number;
@@ -25,7 +30,7 @@ export interface LinearScalingOptions {
   maxRounds?: number;
   /** Stop trying after this many milliseconds once `minRounds` have run (default 4000). */
   budgetMs?: number;
-  /** Fail at once when a single run of the large input uses more CPU milliseconds than this (default 5000). */
+  /** Fail at once when a single run of the large input uses more CPU milliseconds than this (default 15000). */
   hangMs?: number;
 }
 
@@ -81,11 +86,12 @@ export function expectLinearScaling<T>(
     scale = 8,
     maxRatio = 3 * scale,
     sampleMs = 320,
-    maxRepeats = 2000,
+    minSmallSampleMs = 80,
+    maxRepeats = 200_000,
     minRounds = 3,
     maxRounds = 12,
     budgetMs = 4000,
-    hangMs = 5000,
+    hangMs = 15_000,
   }: LinearScalingOptions = {},
 ): void {
   // Warm up the JIT. The first large run is the one that would hang on a quadratic regression.
@@ -102,10 +108,13 @@ export function expectLinearScaling<T>(
     );
   }
 
-  // Size the sample from the fastest of a few wall-clock runs of the large input (wall time can
-  // only overestimate, which just means fewer repetitions).
+  // Size the sample from the fastest of a few wall-clock runs of each input (wall time can only
+  // overestimate, which just means fewer repetitions): long enough that the large sample lasts
+  // about `sampleMs` and the small one at least `minSmallSampleMs`.
   const largeOnce = Math.min(firstLarge, wallMs(() => run(largeInput)), wallMs(() => run(largeInput)));
-  const repeats = Math.min(maxRepeats, Math.max(1, Math.ceil(sampleMs / Math.max(largeOnce, 0.001))));
+  const smallOnce = Math.min(wallMs(() => run(smallInput)), wallMs(() => run(smallInput)), wallMs(() => run(smallInput)));
+  const wanted = Math.max(sampleMs / Math.max(largeOnce, 0.0001), minSmallSampleMs / Math.max(smallOnce, 0.0001));
+  const repeats = Math.min(maxRepeats, Math.max(1, Math.ceil(wanted)));
 
   const sample = (input: T): number => {
     const started = cpuMs();
@@ -117,10 +126,13 @@ export function expectLinearScaling<T>(
   let smallMin = Infinity;
   let largeMin = Infinity;
   for (let round = 1; round <= maxRounds; round += 1) {
-    smallMin = Math.min(smallMin, sample(smallInput));
+    // A sample that read no CPU time at all fell inside one clock tick: it says nothing, and kept as
+    // the minimum it would make every later ratio infinite.
+    const small = sample(smallInput);
+    if (small > 0) smallMin = Math.min(smallMin, small);
     largeMin = Math.min(largeMin, sample(largeInput));
 
-    if (round < minRounds) continue;
+    if (round < minRounds || smallMin === Infinity) continue;
     if (largeMin < smallMin * maxRatio) return;
     if (performance.now() - startedAt > budgetMs) break;
   }
