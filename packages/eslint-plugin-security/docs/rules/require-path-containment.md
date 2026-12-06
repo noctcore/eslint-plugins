@@ -517,7 +517,14 @@ A change to a base's object that the rule does not see as one is not looked for:
 the array a callback gets (`ROOTS.forEach((r, i, all) => all.push('/'))`, the fourth argument of
 `reduce`), a
 method of the object named like a reading array method (`get`, `map`, `join`) that writes it, and a
-write another script makes through the global object. A parameter is treated as a fixed base; a
+write another script makes through the global object. A base that is what a method returns
+(`cfg.getRoot()`) is judged as a call: a change to the object it is called on (`cfg.setRoot(x)`,
+`mutate(cfg)`, `cfg.root = '/'`, a new `cfg.getRoot`) is not looked for, and neither is a patched
+built-in (`path.join = ...`, `Object.assign(path, { join })`). A method called on a held member
+is not that case: `cfg.root.trim()` reads `cfg.root`, and a change to it counts. An object reached
+through more than eight plain aliases in a row (`const a1 = a0; const a2 = a1; ...`) counts as
+handed on, so even a write to another key through the far end of such a chain makes the test not
+count. A parameter is treated as a fixed base; a
 caller that passes a request-derived directory is not followed.
 
 A `readFile` that is not the fs module's (`storage.readFile`, a local function) is not a sink. Flow

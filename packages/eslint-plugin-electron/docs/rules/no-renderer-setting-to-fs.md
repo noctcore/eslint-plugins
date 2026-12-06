@@ -181,7 +181,12 @@ check that comes after the call.
   is not followed.
 - A change to a base's object the rule does not see as one: a write through the array a callback
   gets (`ROOTS.forEach((r, i, all) => all.push('/'))`, `reduce`), and a method of the
-  object named like a reading array method (`get`, `map`, `join`) that writes it.
+  object named like a reading array method (`get`, `map`, `join`) that writes it. A base that is
+  what a method returns (`cfg.getRoot()`) is judged as a call: a change to the object it is called
+  on (`cfg.setRoot(x)`, `mutate(cfg)`, `cfg.root = '/'`) is not looked for. A method called on a
+  held member is not that case: `cfg.root.trim()` reads `cfg.root`. An object reached through more
+  than eight plain aliases in a row counts as handed on, so a write to any key through the far end
+  of such a chain makes the test not count.
 - A store, loader or key that is not configured, and with `keys` set, a key the rule cannot read
   as a string (`store.get(key)`).
 
