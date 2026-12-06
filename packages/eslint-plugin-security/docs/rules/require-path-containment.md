@@ -133,12 +133,21 @@ A base read as a member (`cfg.root`, the elements a `for...of` walks, a key a de
 is not a base when that member can change before the test ends: a write to it, to a member above
 or under it, or under a key that is not fixed (`cfg.root = '/'`, `cfg.root.x = 1`, `cfg[k] = x`,
 `ROOTS[0] = x`, `ROOTS.length = 0`), the same through another name that holds the object
-(`const p = cfg; p.root = '/'`), a method that may write it (`ROOTS.push('/')`, `cfg.reset()`),
-and the object handed to a call, stored or exported (`mutate(cfg)`, `Object.assign(cfg, o)`,
-`Reflect.set(cfg, 'root', '/')`, `registry.cfg = cfg`). A write to another fixed key
-(`cfg.hits++`, `cfg.cache.x = 1`, `ROOTS.label = 'x'`) leaves it as it was, and so does handing
-the member itself on (`log(cfg.root)`) or a call that only reads (`JSON.stringify(cfg)`,
-`ROOTS.join(',')`). The value is read for broadness too: an entry of an object or array literal
+(`const p = cfg; p.root = '/'`), a method that may write it (`ROOTS.push('/')`, `cfg.reset()`,
+also on an import of a local module or a package: `import cfg from './cfg'; cfg.setRoot(x)`),
+and the object handed to a call, a tagged template, stored or exported (`mutate(cfg)`,
+`Object.assign(cfg, o)`, `Reflect.set(cfg, 'root', '/')`, `` tag`${cfg}` ``, `registry.cfg = cfg`).
+A write through an alias of an object made outside the function (at module level or in an outer
+function) counts even after the test: the next call reads the object it left. Any call outside a
+short list of reading calls counts as one that may write the object, a logger included
+(`logger.info(cfg)`, `debug('cfg', cfg)`): pass the member you need (`logger.info(cfg.root)`)
+instead. A write to another fixed key (`cfg.hits++`, `cfg.cache.x = 1`, `ROOTS.label = 'x'`)
+leaves it as it was, and so do handing the member itself on (`log(cfg.root)`), a method of a Node
+built-in module (`os.setPriority(0)`), and the reading calls: `JSON.stringify(cfg)` (with no
+replacer function), `structuredClone(cfg)`, any `console` method, `util.inspect`, `util.format`
+and `util.isDeepStrictEqual` of `node:util`, `Object.keys` and its kin, `Array.from(list)` (not
+with a third argument), and the array methods that only read (`ROOTS.join(',')`, `ROOTS.map(fn)`).
+The value is read for broadness too: an entry of an object or array literal
 (`const o = { c: '/' }` then `path.relative(o.c, full)`), a destructured literal
 (`const [b] = ['/']`), and a destructuring default that may apply, because the value beside it may
 be `undefined` (`const [b = '/'] = [maybe()]`, `const { root = '/' } = opts`), are not bases.
@@ -505,7 +514,8 @@ return path.join(base, safe);
 A `join` or `resolve` imported from any other module (lodash, a DI container) is not a path builder.
 
 A change to a base's object that the rule does not see as one is not looked for: a write through
-the array a callback gets as its third argument (`ROOTS.forEach((r, i, all) => all.push('/'))`), a
+the array a callback gets (`ROOTS.forEach((r, i, all) => all.push('/'))`, the fourth argument of
+`reduce`), a
 method of the object named like a reading array method (`get`, `map`, `join`) that writes it, and a
 write another script makes through the global object. A parameter is treated as a fixed base; a
 caller that passes a request-derived directory is not followed.
