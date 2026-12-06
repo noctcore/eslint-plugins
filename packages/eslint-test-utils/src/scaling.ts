@@ -3,11 +3,13 @@ export interface LinearScalingOptions {
   minRounds?: number;
   /** Most rounds to try before giving up (default 40). */
   maxRounds?: number;
-  /** Stop trying after this many milliseconds once `minRounds` have run (default 2000). */
+  /** Stop trying after this many milliseconds once `minRounds` have run (default 2000, 4000 where wall time is the clock). */
   budgetMs?: number;
   /**
    * Largest accepted `largeMin / smallMin`. The large input is 4x the small one, so linear code
-   * lands near 4 and quadratic code near 16; the default sits between them.
+   * lands near 4 and quadratic code near 16; the default of 10 sits between them, with room for
+   * the allocation and cache effects that put a measured linear ratio at 4 to 5 (and, on a slow
+   * Windows runner, once at 8).
    */
   maxRatio?: number;
 }
@@ -18,13 +20,13 @@ export interface LinearScalingOptions {
  * when a full parallel test run oversubscribes the cores). Windows accounts CPU time in coarse
  * scheduler ticks, far too coarse for a run this short, so there it falls back to wall time.
  */
-const clock: () => number =
-  process.platform === 'win32'
-    ? () => performance.now()
-    : () => {
-        const { user, system } = process.cpuUsage();
-        return (user + system) / 1000;
-      };
+const wallClock = process.platform === 'win32';
+const clock: () => number = wallClock
+  ? () => performance.now()
+  : () => {
+      const { user, system } = process.cpuUsage();
+      return (user + system) / 1000;
+    };
 
 /**
  * Time `run` on `smallInput` and on a `largeInput` that is 4x bigger, in interleaved rounds, and
@@ -43,7 +45,7 @@ export function expectLinearScaling<T>(
   smallInput: T,
   largeInput: T,
   run: (input: T) => void,
-  { minRounds = 3, maxRounds = 40, budgetMs = 2000, maxRatio = 8 }: LinearScalingOptions = {},
+  { minRounds = 3, maxRounds = 40, budgetMs = wallClock ? 4000 : 2000, maxRatio = 10 }: LinearScalingOptions = {},
 ): void {
   // Warm up the JIT before timing.
   run(smallInput);

@@ -19,9 +19,9 @@ describe('no-pr-reference-comments performance', () => {
   ];
 
   it.each([
-    ['commit ', 20_000, 80_000],
-    ['we fix it ', 15_000, 60_000],
-    ['fixed in the release notes, ', 5_000, 20_000],
+    ['commit ', 8_000, 32_000],
+    ['we fix it ', 6_000, 24_000],
+    ['fixed in the release notes, ', 2_000, 8_000],
   ])(
     'commitHashes and issueWords scale linearly (%s)',
     (chunk, smallCount, largeCount) => {
