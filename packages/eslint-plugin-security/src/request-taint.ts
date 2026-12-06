@@ -7,7 +7,7 @@ import {
   isLiteralTableRead,
   isProvenSafeValue,
 } from './guards';
-import { shadowingWiths } from './utils';
+import { shadowingWiths, withMayShadow } from './utils';
 import { ELEMENT_CALLBACKS, flowStep, handlerRole } from './value-flow';
 
 /*
@@ -658,17 +658,19 @@ function carriedByVariable(
   if (variable !== null && walk.seen.has(variable)) {
     return null;
   }
+  // A `with` object may stand in for the binding: it may carry the request
+  // itself, and nothing proven about the binding holds for the read.
+  const fromWith = withObjectSource(node, variable, walk, depth);
+  if (fromWith !== null) {
+    return fromWith;
+  }
   if (
     variable !== null &&
     !walk.reshaped &&
     (isProvenSafeValue(node, walk.sink, walk.options.context, walk.sourceCode) ||
-      (!walk.rebuilt && walk.options.contained?.(node) === true))
+      (!walk.rebuilt && walk.options.contained?.(node) === true && !withMayShadow(node, variable)))
   ) {
     return null;
-  }
-  const fromWith = withObjectSource(node, variable, walk, depth);
-  if (fromWith !== null) {
-    return fromWith;
   }
   if (variable === null) {
     return null;

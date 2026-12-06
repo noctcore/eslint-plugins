@@ -2293,6 +2293,39 @@ ruleTester.run("require-path-containment: a value read inside a with body", requ
   ],
 });
 
+// A path resolved and checked outside a `with` body, then read inside it, may
+// be the `with` object's member instead, so the check does not hold for the
+// read (#431). Guards inside a request `with` body read names the object may
+// hide too (`req`, `path`, the allowlist), so they prove nothing either (#428).
+const RESOLVED = "const path = require('path'); const fs = require('fs'); function h(req, o) { ";
+const CHECKED = "full = path.resolve('/srv', req.query.f); if (!full.startsWith('/srv' + path.sep)) return; ";
+ruleTester.run('require-path-containment: a checked path read inside a with body', requirePathContainmentRule, {
+  valid: [
+    // The same check with no `with`.
+    { code: `${RESOLVED}const ${CHECKED}fs.readFileSync(full); }`, ...WITH_SCRIPT },
+    // A regex guard on a name declared inside the body.
+    { code: "const fs = require('fs'); function h(req) { with (req.query) { const n = req.query.file; if (!/^[a-z0-9_-][a-z0-9_.-]*$/i.test(n)) return; fs.readFileSync('/srv/files/' + n); } }", ...WITH_SCRIPT },
+    // A `with` around the sink only, with the read outside its body.
+    { code: `${RESOLVED}const ${CHECKED}with (o) {} fs.readFileSync(full); }`, ...WITH_SCRIPT },
+  ],
+  invalid: [
+    // A checked `const` read inside a request `with`.
+    { code: `${RESOLVED}const ${CHECKED}with (req.query) { fs.readFileSync(full); } }`, ...WITH_SCRIPT, errors: FS },
+    // A checked `let`.
+    { code: `${RESOLVED}let ${CHECKED}with (req.query) { fs.readFileSync(full); } }`, ...WITH_SCRIPT, errors: FS },
+    // Any `with` object: the check does not hold for the read.
+    { code: `${RESOLVED}const ${CHECKED}with (o) { fs.readFileSync(full); } }`, ...WITH_SCRIPT, errors: FS },
+    // A resolved path read further on keeps no test either.
+    { code: `${RESOLVED}const ${CHECKED}with (req.query) { fs.readFileSync([full][0]); } }`, ...WITH_SCRIPT, errors: FS },
+    // A literal allowlist guard inside a request `with` body.
+    { code: "const fs = require('fs'); function h(req) { with (req.query) { if (!['a.json', 'b.json'].includes(req.query.f)) return; fs.readFileSync('/srv/files/' + req.query.f); } }", ...WITH_SCRIPT, errors: FS },
+    // A regex guard on a name declared outside the body.
+    { code: "const fs = require('fs'); function h(req) { const n = req.query.file; if (!/^[a-z0-9_-][a-z0-9_.-]*$/i.test(n)) return; with (req.query) { fs.readFileSync('/srv/files/' + n); } }", ...WITH_SCRIPT, errors: FS },
+    // A full resolve and check inside the body: `path` is read inside it.
+    { code: "const path = require('path'); const fs = require('fs'); function h(req) { with (req.query) { const full = path.resolve('/srv', req.query.f); if (!full.startsWith('/srv' + path.sep)) return; fs.readFileSync(full); } }", ...WITH_SCRIPT, errors: ERR },
+  ],
+});
+
 describe('require-path-containment: nested with statements stay fast', () => {
   // Every `with` object here is a name the outer `with` objects may hide in
   // turn. Following each again for every inner `with` doubles the work per

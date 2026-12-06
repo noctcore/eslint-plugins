@@ -47,6 +47,17 @@ array literal that holds it, a helper that returns its argument, the value of a 
 - a member of a binding that holds a request value: `const q = req.query` then `q.name`;
 - a member of a spread copy: `const copy = { ...req.params }` then `copy.name`. A key the copy
   sets after the spread (`{ ...req.params, name: 'fixed.txt' }`) is the author's text.
+- a name read inside the body of a `with` whose object is a request object or a member of one,
+  when the name is declared outside that body or not at all: the object may supply it, so
+  `with (req.query) { fs.unlinkSync('/srv/files/' + name) }` reads `req.query.name`.
+
+A containment test does not hold for a read inside a `with` body of a name declared outside that
+body, whatever the `with` object is: in `if (!full.startsWith(ROOT)) return; with (o) {
+fs.readFileSync(full) }` the read may be `o.full`, so the sink is reported. A test written inside a
+`with` body that reads such a name proves nothing either, and inside `with (req.query)` that
+includes `req` and `path` themselves: a literal allowlist test of `req.query.f`, a regex test of a
+name declared before the `with`, and a full `path.resolve` and `startsWith` check all still report.
+Declare what the test and the sink read inside the body, or move the `with` out.
 
 A value that went through any other call (`clean(req.params.file)`, `name.trim()`), a template or a
 `+` is not read at the join; the fs sink check below follows it.

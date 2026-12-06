@@ -33,7 +33,7 @@ import {
 } from '../fs-sinks';
 import { isAllowlistedMember, isGuardedBefore, isProvenSafeValue } from '../guards';
 import { isRequestFieldParameter, requestSourceOf, type TaintOptions } from '../request-taint';
-import { readsShadowedByWith, shadowingWiths } from '../utils';
+import { readShadowedByWith, readsShadowedByWith, shadowingWiths } from '../utils';
 import {
   ELEMENT_CALLBACKS,
   flowStep,
@@ -532,6 +532,11 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
       for (let depth = 0; depth < MAX_DEPTH * 2; depth += 1) {
         const inner = peel(value);
         if (inner.type === AST_NODE_TYPES.Identifier) {
+          // A `with` object may stand in for the binding, so the read may not
+          // hold what the binding was given: no resolved path, no test of it.
+          if (readShadowedByWith(inner, sourceCode)) {
+            return null;
+          }
           // A `let` written once in a callback or a destructured literal holds it too.
           const init = singleInitializer(inner, sourceCode) ?? flowStep(inner, inner, sourceCode)?.node ?? null;
           if (init === null) {
