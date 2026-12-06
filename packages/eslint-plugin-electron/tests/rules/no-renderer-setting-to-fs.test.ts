@@ -1000,3 +1000,14 @@ ruleTester.run('no-renderer-setting-to-fs (holder aliases and module methods #40
     { code: outerRead("import cfg from './cfg';", '  cfg.reset();', '', 'cfg.root'), filename: MAIN, options: STORE, errors: [ERROR] },
   ],
 });
+
+// A method called on a held member still reads that member: `cfg.root.trim()` is refused when `cfg.root` is written.
+ruleTester.run('no-renderer-setting-to-fs (a method called on a held member #404 review)', noRendererSettingToFsRule, {
+  valid: [
+    { code: outerRead('', '  const cfg = { root: BASE, n: 0 };\n  cfg.n = 1;', '', 'cfg.root.trim()'), filename: MAIN, options: STORE },
+  ],
+  invalid: [
+    { code: outerRead('', "  const cfg = { root: BASE };\n  cfg.root = '/';", '', 'cfg.root.trim()'), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: outerRead('const cfg = { root: BASE };', '  const r = cfg;', '  r.root = store.get(\'y\');', 'cfg.root.trim()'), filename: MAIN, options: STORE, errors: [ERROR] },
+  ],
+});

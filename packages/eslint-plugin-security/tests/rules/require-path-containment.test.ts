@@ -2475,3 +2475,20 @@ ruleTester.run('require-path-containment: holder aliases, module methods and han
     { code: loopCase("const ROOTS = [BASE]; Array.from(ROOTS, function () { this.push('/'); }, ROOTS);"), filename: TS, errors: ERR },
   ],
 });
+
+const methodBaseCase = (top: string, setup: string, after = '', base = 'cfg.root.trim()'): string =>
+  `import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); ${top} function h(req) { ${setup} const full = path.resolve(BASE, req.query.f); const rel = path.relative(${base}, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); ${after} }`;
+
+ruleTester.run('require-path-containment: a method called on a held member (#404 review)', requirePathContainmentRule, {
+  valid: [
+    { code: methodBaseCase('', 'const cfg = { root: BASE, n: 0 }; cfg.n = 1;'), filename: TS },
+    // The space argument of `JSON.stringify` is only read.
+    { code: methodBaseCase('const cfg = { root: BASE };', 'const text = JSON.stringify(req.query, null, cfg);'), filename: TS },
+  ],
+  invalid: [
+    { code: methodBaseCase('', "const cfg = { root: BASE }; cfg.root = '/';"), filename: TS, errors: ERR },
+    { code: methodBaseCase('const cfg = { root: BASE };', '', 'Object.assign(cfg, req.body);'), filename: TS, errors: ERR },
+    { code: methodBaseCase('const cfg = { root: BASE };', '', 'const r = cfg; r.root = req.body.r;'), filename: TS, errors: ERR },
+    { code: methodBaseCase('const cfg = { root: BASE };', "const r = cfg; cfg.root = '/';", '', 'r.root.trim()'), filename: TS, errors: ERR },
+  ],
+});
