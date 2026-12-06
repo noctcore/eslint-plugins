@@ -1297,17 +1297,20 @@ describe('no-user-controlled-redirect: runs of runtime pieces stay fast', () => 
   it(
     'scales linearly as a header name gains runtime pieces',
     () => {
+      // The three guarded shapes: a template name, the same inside a cycle, and a `+` chain in a
+      // cycle (kept shorter: a long chain nests the AST and overflows the visitor's stack).
       const sources = (count: number) => [
         `function h(req, res) { const x = req.query.x; res.set(\`${pieces(count)}n\`, x); }`,
         `function h(req, res) { const x = req.query.x; let v = 'ation'; v = \`${pieces(count)}\${v}\`; res.writeHead(302, { [v]: x }); }`,
+        `function h(req, res) { const x = req.query.x; let v = 'Lo'; v = ${'x + '.repeat(count / 32)}v; res.set(v, x); }`,
       ];
-      expectLinearScaling(sources(3000), sources(12_000), (code) => {
+      expectLinearScaling(sources(4000), sources(32_000), (code) => {
         for (const source of code) {
           linter.verify(source, config as never);
         }
       });
     },
-    30_000,
+    60_000,
   );
 });
 
