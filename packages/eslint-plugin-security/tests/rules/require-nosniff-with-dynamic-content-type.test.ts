@@ -138,6 +138,11 @@ ruleTester.run("require-nosniff-with-dynamic-content-type: a value read inside a
   valid: [
     // A const declared inside the body is read as written.
     { code: "function f(req, res) { with (req.query) { const PDF = 'application/pdf'; res.type(PDF); } }", ...WITH_SCRIPT },
+    // Nosniff set outside the body still counts for a type set inside it (#431).
+    { code: "function f(req, res, o, t) { res.set('X-Content-Type-Options', 'nosniff'); with (o) { res.type(t); } }", ...WITH_SCRIPT },
+    // So does a configured member response or helper read outside any body.
+    { code: "function f(ctx, o, t) { ctx.res.set('X-Content-Type-Options', 'nosniff'); with (o) {} ctx.res.type(t); }", ...WITH_SCRIPT, options: [{ responseObjects: ['ctx.res'] }] },
+    { code: "function f(res, o, t) { applySecurityHeaders(res); with (o) {} res.type(t); }", ...WITH_SCRIPT, options: [{ helpers: ['applySecurityHeaders'] }] },
   ],
   invalid: [
     // A const type.
@@ -149,5 +154,8 @@ ruleTester.run("require-nosniff-with-dynamic-content-type: a value read inside a
     // A response alias read inside `with` does not prove nosniff was set (#431).
     { code: "function f(req, res, o, t) { const r = res; with (o) { r.set('X-Content-Type-Options', 'nosniff'); } res.type(t); }", ...WITH_SCRIPT, errors: [{ messageId: 'missingNosniff' }] },
     { code: "function f(req, res, o, t) { with (o) { res.set('X-Content-Type-Options', 'nosniff'); } res.type(t); }", ...WITH_SCRIPT, errors: [{ messageId: 'missingNosniff' }] },
+    // A configured member response or helper read inside `with` does not prove it either.
+    { code: "function f(ctx, o, t) { with (o) { ctx.res.set('X-Content-Type-Options', 'nosniff'); } ctx.res.type(t); }", ...WITH_SCRIPT, options: [{ responseObjects: ['ctx.res'] }], errors: [{ messageId: 'missingNosniff' }] },
+    { code: "function f(res, o, t) { with (o) { applySecurityHeaders(res); } res.type(t); }", ...WITH_SCRIPT, options: [{ helpers: ['applySecurityHeaders'] }], errors: [{ messageId: 'missingNosniff' }] },
   ],
 });

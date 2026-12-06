@@ -2,7 +2,7 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
-import { calleeText, constInitOf, provenConstInitOf, readShadowedByWith, squash, unwrapExpression } from '../utils';
+import { calleeText, constInitOf, provenConstInitOf, rootShadowedByWith, squash, unwrapExpression } from '../utils';
 import { handlerRole } from '../value-flow';
 import { DEFAULT_REPLY_OBJECTS, DEFAULT_RESPONSE_OBJECTS } from './no-unescaped-html-response';
 
@@ -251,10 +251,12 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
         }
         root = target;
       }
+      // With `proof`, for a call that sets nosniff, a response read a `with`
+      // object may hide (`r`, or `ctx` in `ctx.res`) is not known to be it.
+      if (proof && rootShadowedByWith(root, sourceCode)) {
+        return undefined;
+      }
       if (root.type === AST_NODE_TYPES.Identifier) {
-        if (proof && readShadowedByWith(root, sourceCode)) {
-          return undefined;
-        }
         return responseObjects.has(root.name) || handlerRole(root, sourceCode) === 'response' ? root.name : undefined;
       }
       if (root.type !== AST_NODE_TYPES.MemberExpression) {
@@ -315,7 +317,11 @@ export const requireNosniffWithDynamicContentTypeRule = createRule<RuleOptions, 
       const path = calleeText(node.callee, { allowThis: true });
       if (path !== null) {
         const text = path.replace(/^this\./u, '');
-        if (helpers.some((helper) => text === helper || text.endsWith(`.${helper}`))) {
+        // A helper a `with` object may hide is not known to be the configured one.
+        if (
+          helpers.some((helper) => text === helper || text.endsWith(`.${helper}`)) &&
+          !rootShadowedByWith(node.callee, sourceCode)
+        ) {
           return true;
         }
       }
