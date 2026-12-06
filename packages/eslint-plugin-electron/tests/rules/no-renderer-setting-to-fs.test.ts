@@ -985,3 +985,18 @@ ruleTester.run('no-renderer-setting-to-fs (what a base holder holds by the test 
     { code: real(`  const o = { c: '/' };\n  const real = fs.realpathSync(file);\n  const rel = path.relative(o.c, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
   ],
 });
+
+const outerRead = (top: string, setup: string, after: string, base = 'o.c'): string =>
+  `${FS}${top}\nfunction read() {\n${setup}\n  const full = path.resolve(${base}, store.get('x'));\n  const rel = path.relative(${base}, full);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;\n  const data = fs.readFileSync(full);\n${after}\n  return data;\n}`;
+
+// A module-level holder written through a local alias after the test, and a method of a local module.
+ruleTester.run('no-renderer-setting-to-fs (holder aliases and module methods #404 review)', noRendererSettingToFsRule, {
+  valid: [
+    { code: outerRead('', '  const o = { c: BASE };\n  const p = o;', "  p.c = '/';"), filename: MAIN, options: STORE },
+    { code: outerRead("import os from 'node:os';\nconst o = { c: path.join(os.tmpdir(), 'app') };", '  os.setPriority(0);', ''), filename: MAIN, options: STORE },
+  ],
+  invalid: [
+    { code: outerRead('const o = { c: BASE };', '  const p = o;', "  p.c = '/';"), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: outerRead("import cfg from './cfg';", '  cfg.reset();', '', 'cfg.root'), filename: MAIN, options: STORE, errors: [ERROR] },
+  ],
+});

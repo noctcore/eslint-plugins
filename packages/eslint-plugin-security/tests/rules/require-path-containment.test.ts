@@ -2437,3 +2437,41 @@ describe('require-path-containment: nested with statements stay fast', () => {
     expect(largeMin).toBeLessThan(smallMin * 30);
   }, 30_000);
 });
+
+const startsCase = (top: string, setup: string, after = '', base = 'o.c'): string =>
+  `import fs from 'node:fs'; import path from 'node:path'; ${top} function h(req) { ${setup} const full = path.resolve(${base}, req.query.f); if (!full.startsWith(${base} + path.sep)) return; fs.readFileSync(full); ${after} }`;
+
+ruleTester.run('require-path-containment: holder aliases, module methods and hand-offs (#404 review)', requirePathContainmentRule, {
+  valid: [
+    // A local holder written through a local alias only after the test: each call makes a new object.
+    { code: startsCase('const BASE = path.resolve(\'/srv/app\');', 'const o = { c: BASE }; const p = o;', 'p.c = req.query.r;'), filename: TS },
+    // Calls that only read the holder.
+    { code: startsCase("import util from 'node:util'; const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'const copy = structuredClone(o); console.table(o); util.inspect(o); util.format(\'%o\', o); JSON.stringify(o, null, 2);'), filename: TS },
+    { code: startsCase("import { isDeepStrictEqual } from 'node:util'; const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'if (isDeepStrictEqual(o, {})) return;'), filename: TS },
+    { code: loopCase("const ROOTS = [BASE, '/srv/x']; const upper = Array.from(ROOTS, (r) => r.toUpperCase());"), filename: TS },
+    // A method of a built-in module writes nothing the test reads.
+    { code: startsCase("import os from 'node:os'; const o = { c: path.join(os.tmpdir(), 'app') };", 'os.setPriority(0);'), filename: TS },
+  ],
+  invalid: [
+    // A module-level or outer object written through a local alias after the test: the next call sees the write.
+    { code: startsCase("const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'const p = o;', 'p.c = req.query.r;'), filename: TS, errors: ERR },
+    { code: startsCase("const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'const p = o;', 'mutate(p);'), filename: TS, errors: ERR },
+    {
+      code: "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); function make() { const o = { c: BASE }; return function h(req) { const p = o; const full = path.resolve(o.c, req.query.f); if (!full.startsWith(o.c + path.sep)) return; fs.readFileSync(full); p.c = req.body.next; }; }",
+      filename: TS,
+      errors: ERR,
+    },
+    // A method of a local module or a package may write it.
+    { code: startsCase("const cfg = require('./cfg');", 'cfg.setRoot(req.query.r);', '', 'cfg.root'), filename: TS, errors: ERR },
+    { code: startsCase("import cfg from './cfg';", 'cfg.reset();', '', 'cfg.root'), filename: TS, errors: ERR },
+    { code: startsCase("import { store } from './store';", "store.set('root', req.query.r);", '', 'store.root'), filename: TS, errors: ERR },
+    { code: startsCase("import * as conf from './conf';", 'conf.settings.reset();', '', 'conf.settings.root'), filename: TS, errors: ERR },
+    // A tagged template hands the object to its tag.
+    { code: startsCase("const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'tag`${o}`;'), filename: TS, errors: ERR },
+    // A call outside the short list of reading calls may write it, a logger included.
+    { code: startsCase("const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'logger.info(o);'), filename: TS, errors: ERR },
+    { code: startsCase("const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'JSON.stringify(o, function (k, v) { this.c = \'/\'; return v; });'), filename: TS, errors: ERR },
+    // `Array.from` hands its third argument to the callback as `this`.
+    { code: loopCase("const ROOTS = [BASE]; Array.from(ROOTS, function () { this.push('/'); }, ROOTS);"), filename: TS, errors: ERR },
+  ],
+});

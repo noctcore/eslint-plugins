@@ -639,3 +639,17 @@ describe('what a base holder may hold by the test (#404)', () => {
     expect(contained(body)).toBe(true);
   });
 });
+
+describe('long alias chains of a base holder (#404 review)', () => {
+  it('refuses, without overflowing the stack, a holder reached through thousands of aliases', () => {
+    const aliases = Array.from({ length: 4000 }, (_, i) => `const a${i + 1} = a${i};`).join('\n');
+    const body = `const a0 = { c: BASE };\n${aliases}\nconst rel = path.relative(a0.c, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);`;
+    expect(contained(body)).toBe(false);
+  });
+
+  it('still accepts a short alias chain that writes nothing', () => {
+    expect(
+      contained("const o = { c: BASE };\nconst p = o;\nconst q = p;\nconst rel = path.relative(o.c, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);"),
+    ).toBe(true);
+  });
+});
