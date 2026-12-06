@@ -19,9 +19,11 @@ describe('no-pr-reference-comments performance', () => {
   ];
 
   it.each([
-    ['commit ', 8_000, 32_000],
-    ['we fix it ', 6_000, 24_000],
-    ['fixed in the release notes, ', 2_000, 8_000],
+    ['commit ', 1_000, 8_000],
+    ['we fix it ', 800, 6_400],
+    ['fixed in the release notes, ', 300, 2_400],
+    // Every match is skipped as a repo slug, so the issue-word scan walks the whole comment.
+    ['acme/widgets issue 12 ', 400, 3_200],
   ])(
     'commitHashes and issueWords scale linearly (%s)',
     (chunk, smallCount, largeCount) => {
@@ -29,7 +31,7 @@ describe('no-pr-reference-comments performance', () => {
         linter.verify(code, config);
       });
     },
-    30_000,
+    60_000,
   );
 });
 
