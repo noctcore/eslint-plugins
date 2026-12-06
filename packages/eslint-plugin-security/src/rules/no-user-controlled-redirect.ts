@@ -15,7 +15,6 @@
  * (`new URL(url).hostname` checked against an allowlist before the redirect,
  * see `../guards`).
  */
-import { isFunctionNode } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import { findVariable } from '@typescript-eslint/utils/ast-utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
@@ -30,6 +29,7 @@ import {
   isSameOriginUrlPath,
   isSameSitePath,
 } from '../guards';
+import { reachingWrites } from '../reaching-writes';
 import {
   calleeSpecSchema,
   hasFixedOrigin,
@@ -303,103 +303,20 @@ function peelTypeWrappers(node: TSESTree.Node): TSESTree.Node {
   return current;
 }
 
-const BUILDER_LOOPS: ReadonlySet<string> = new Set([
-  AST_NODE_TYPES.ForStatement,
-  AST_NODE_TYPES.ForInStatement,
-  AST_NODE_TYPES.ForOfStatement,
-  AST_NODE_TYPES.WhileStatement,
-  AST_NODE_TYPES.DoWhileStatement,
-]);
-
-/** True when `write` only runs after `read` in the same function, with no shared loop around both. */
-function builderWriteRunsOnlyAfter(
-  write: TSESTree.Node,
-  read: TSESTree.Node,
-): boolean {
-  let earlier: TSESTree.Node = read;
-  let list: TSESTree.BlockStatement | TSESTree.Program | null = null;
-  for (let parent: TSESTree.Node | undefined = read.parent; parent != null; earlier = parent, parent = parent.parent) {
-    if (
-      (parent.type === AST_NODE_TYPES.BlockStatement || parent.type === AST_NODE_TYPES.Program) &&
-      parent.range[0] <= write.range[0] &&
-      parent.range[1] >= write.range[1]
-    ) {
-      list = parent;
-      break;
-    }
-    if (isFunctionNode(parent)) {
-      return false;
-    }
-  }
-  if (list === null) {
-    return false;
-  }
-  const body: readonly TSESTree.Node[] = list.body;
-  const later = body.find((statement) => statement.range[0] <= write.range[0] && statement.range[1] >= write.range[1]);
-  if (later === undefined || later === earlier || body.indexOf(later) <= body.indexOf(earlier)) {
-    return false;
-  }
-  for (let node: TSESTree.Node | undefined = list; node != null && !isFunctionNode(node); node = node.parent) {
-    if (BUILDER_LOOPS.has(node.type)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/** True when `write` is unconditionally overwritten in an enclosing block before `read`. */
-function isOverwrittenBefore(
-  write: TSESTree.Node,
-  read: TSESTree.Node,
-  otherWrites: readonly TSESTree.Node[],
-): boolean {
-  let child: TSESTree.Node = read;
-  for (let parent: TSESTree.Node | undefined = read.parent; parent != null; child = parent, parent = parent.parent) {
-    if (parent.type === AST_NODE_TYPES.BlockStatement || parent.type === AST_NODE_TYPES.Program) {
-      const readIdx = parent.body.indexOf(child as TSESTree.Statement);
-      if (readIdx !== -1) {
-        for (const other of otherWrites) {
-          if (other === write) {
-            continue;
-          }
-          const stmt = parent.body.find(
-            (s) =>
-              s.range[0] <= other.range[0] &&
-              s.range[1] >= other.range[1] &&
-              (s.type === AST_NODE_TYPES.ExpressionStatement || s.type === AST_NODE_TYPES.VariableDeclaration),
-          );
-          if (stmt === undefined) {
-            continue;
-          }
-          const killIdx = parent.body.indexOf(stmt);
-          if (killIdx !== -1 && killIdx < readIdx && write.range[1] <= stmt.range[0]) {
-            return true;
-          }
-        }
-      }
-    }
-    if (isFunctionNode(parent)) {
-      break;
-    }
-  }
-  return false;
-}
-
 /**
- * Every plain `=` expression this binding was given that can reach `name`,
- * when every write is a plain `=` in the same function. A write in a nested
- * function, or a compound write, returns empty: the value is not the builder.
+ * Every plain `=` expression this binding was given that can still hold when
+ * `name` is read (see `../reaching-writes`), when every write is a plain `=`
+ * in the same function. A write in a nested function, or a compound write,
+ * returns empty: the value is not the builder.
  */
 function heldExpressions(
   name: TSESTree.Identifier,
   sourceCode: Readonly<TSESLint.SourceCode>,
-  seen: Set<TSESLint.Scope.Variable>,
 ): TSESTree.Expression[] {
   const variable = findVariable(sourceCode.getScope(name), name);
   const def = variable?.defs[0];
   if (
     variable === null ||
-    seen.has(variable) ||
     variable.defs.length !== 1 ||
     def?.type !== 'Variable' ||
     def.node.id.type !== AST_NODE_TYPES.Identifier
@@ -407,7 +324,7 @@ function heldExpressions(
     return [];
   }
   const home = variable.scope.variableScope;
-  const writes: { readonly id: TSESTree.Identifier; readonly expr: TSESTree.Expression }[] = [];
+  const writes = new Map<TSESTree.Identifier, TSESTree.Expression>();
   for (const reference of variable.references) {
     if (!reference.isWrite()) {
       continue;
@@ -422,13 +339,10 @@ function heldExpressions(
     if (!plain || reference.writeExpr == null || reference.identifier.type !== AST_NODE_TYPES.Identifier) {
       return [];
     }
-    writes.push({ id: reference.identifier, expr: reference.writeExpr as TSESTree.Expression });
+    writes.set(reference.identifier, reference.writeExpr as TSESTree.Expression);
   }
-  seen.add(variable);
-  const allIds = writes.map((w) => w.id);
-  return writes
-    .filter((w) => !builderWriteRunsOnlyAfter(w.id, name) && !isOverwrittenBefore(w.id, name, allIds))
-    .map((w) => w.expr);
+  const reaching = reachingWrites(variable, new Set(writes.keys()), name, sourceCode);
+  return [...reaching].flatMap((write) => writes.get(write) ?? []);
 }
 
 /** `status` / `withQs` / `clearQs` peeled off a builder, up to {@link MAX_NAME_DEPTH}. */
@@ -449,37 +363,56 @@ function peelBuilderChain(node: TSESTree.Node, sourceCode: Readonly<TSESLint.Sou
 
 /**
  * The redirect calls a `toPath` receiver can hold: `response.redirect()`, also
- * `response.redirect(path)`, a binding set to that call (including in a branch
- * or loop), and the same after `status`, `withQs` and `clearQs`.
+ * `response.redirect(path)`, either side of a `? :`, `&&`, `||` or `??`, a
+ * binding any write of which that can reach the read is one of those, and the
+ * same after `status`, `withQs` and `clearQs`. Each expression is looked at
+ * once, so bindings that copy each other through many writes stay linear.
  */
 function builderCalls(
   node: TSESTree.Node,
   sourceCode: Readonly<TSESLint.SourceCode>,
-  depth: number,
-  seen: Set<TSESLint.Scope.Variable>,
 ): TSESTree.CallExpression[] {
-  if (depth > MAX_NAME_DEPTH) {
-    return [];
-  }
-  let current = peelTypeWrappers(node);
-  if (current.type === AST_NODE_TYPES.AwaitExpression) {
-    if (mayAddThen(sourceCode)) {
-      return [];
+  const found: TSESTree.CallExpression[] = [];
+  const seen = new Set<TSESTree.Node>();
+  let frontier: TSESTree.Node[] = [node];
+  for (let depth = 0; depth <= MAX_NAME_DEPTH && frontier.length > 0; depth += 1) {
+    const next: TSESTree.Node[] = [];
+    for (const item of frontier) {
+      if (seen.has(item)) {
+        continue;
+      }
+      seen.add(item);
+      let current = peelTypeWrappers(item);
+      if (current.type === AST_NODE_TYPES.AwaitExpression) {
+        if (!mayAddThen(sourceCode)) {
+          next.push(current.argument);
+        }
+        continue;
+      }
+      const peeled = peelBuilderChain(current, sourceCode);
+      if (
+        peeled !== current &&
+        peeled.type !== AST_NODE_TYPES.Identifier &&
+        peeled.type !== AST_NODE_TYPES.CallExpression
+      ) {
+        // `(await r).status(302)`, `(c ? a : b).withQs()`: look at what the chain hangs off.
+        next.push(peeled);
+        continue;
+      }
+      current = peeled;
+      if (current.type === AST_NODE_TYPES.Identifier) {
+        next.push(...heldExpressions(current, sourceCode));
+      } else if (current.type === AST_NODE_TYPES.ConditionalExpression) {
+        next.push(current.consequent, current.alternate);
+      } else if (current.type === AST_NODE_TYPES.LogicalExpression) {
+        next.push(current.left, current.right);
+      } else if (current.type === AST_NODE_TYPES.CallExpression) {
+        found.push(current);
+      }
     }
-    return builderCalls(current.argument, sourceCode, depth + 1, seen);
+    frontier = next;
   }
-  if (current.type === AST_NODE_TYPES.Identifier) {
-    return heldExpressions(current, sourceCode, seen).flatMap((held) =>
-      builderCalls(held, sourceCode, depth + 1, new Set(seen)),
-    );
-  }
-  current = peelBuilderChain(current, sourceCode);
-  if (current.type === AST_NODE_TYPES.Identifier) {
-    return heldExpressions(current, sourceCode, seen).flatMap((held) =>
-      builderCalls(held, sourceCode, depth + 1, new Set(seen)),
-    );
-  }
-  return current.type === AST_NODE_TYPES.CallExpression ? [current] : [];
+  return found;
 }
 
 /**
@@ -498,7 +431,7 @@ function builderTargets(
   if (callee.type !== AST_NODE_TYPES.MemberExpression || propertyName(callee, sourceCode) !== 'toPath') {
     return [];
   }
-  for (const builder of builderCalls(callee.object, sourceCode, 0, new Set())) {
+  for (const builder of builderCalls(callee.object, sourceCode)) {
     const spec = matchRedirectCallee(builder, specs, sourceCode, responseObjects);
     if (spec?.object !== undefined && responseObjects.has(squash(spec.object))) {
       const [target] = callArguments(node.arguments, sourceCode);
