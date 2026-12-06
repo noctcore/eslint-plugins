@@ -2326,6 +2326,25 @@ ruleTester.run('require-path-containment: a checked path read inside a with body
   ],
 });
 
+// A `with` first reached near the walk's depth limit is cut off there; a
+// shallower read of the same `with` later in the walk still follows it, so
+// the result does not depend on operand order.
+const chain = Array.from({ length: 21 }, (_, index) => `var c${String(index)} = c${String(index + 1)};`).join(' ');
+const DEEP_FIRST = `const fs = require('fs'); function h(req) { var c21, d; with (req.query) { c21 = x; d = y; } ${chain} `;
+const nestedInRequest = (depth: number): string => {
+  const names = Array.from({ length: depth }, (_, index) => `o${String(index)}`);
+  const open = names.map((name) => `with (${name}) { `).join('');
+  return `const fs = require('fs'); function h(req, ${names.join(', ')}) { with (req.query) { ${open}fs.readFileSync(name); ${'} '.repeat(depth)}} }`;
+};
+ruleTester.run('require-path-containment: a with reached near the depth limit', requirePathContainmentRule, {
+  valid: [],
+  invalid: [
+    { code: `${DEEP_FIRST}fs.readFileSync('/srv/' + c0 + d); }`, ...WITH_SCRIPT, errors: FS },
+    { code: `${DEEP_FIRST}fs.readFileSync('/srv/' + d + c0); }`, ...WITH_SCRIPT, errors: FS },
+    { code: nestedInRequest(30), ...WITH_SCRIPT, errors: FS },
+  ],
+});
+
 describe('require-path-containment: nested with statements stay fast', () => {
   // Every `with` object here is a name the outer `with` objects may hide in
   // turn. Following each again for every inner `with` doubles the work per

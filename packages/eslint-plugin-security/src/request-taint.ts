@@ -163,12 +163,13 @@ interface Walk {
   readonly sourceCode: SourceCode;
   readonly seen: Set<Variable>;
   /**
-   * The `with` statements whose object was already followed, or is being
-   * followed, in this walk, by the walk flags (see `withFlags`) it was
-   * followed under. Shared by every copy of the walk, so nested `with`
-   * statements are followed once each, not once per path through them.
+   * For each `with` statement whose object was already followed, or is being
+   * followed, in this walk: the shallowest depth it was followed from, by the
+   * walk flags (see `withFlags`) it was followed under. Shared by every copy
+   * of the walk, so nested `with` statements are followed once per depth
+   * they are first reached shallower at, not once per path through them.
    */
-  readonly withsFollowed: Map<TSESTree.WithStatement, number>;
+  readonly withsFollowed: Map<TSESTree.WithStatement, number[]>;
   /** True below a decoder or a reshaping method: proofs on the text no longer hold. */
   readonly reshaped: boolean;
   /** True once a step built new text around the value or took part of it: the sink gets another value. */
@@ -618,9 +619,11 @@ function withFlags(walk: Walk): number {
 /**
  * The request source the object of a `with` carries, for a read of `node`
  * that object may stand in for (see `shadowingWiths`), else null. Each `with`
- * is followed once per walk and set of flags: its object is often a name that
- * outer `with` objects may hide in turn, and following those again for every
- * inner `with` grows exponentially with the nesting.
+ * is followed again only from a shallower depth than before, per set of walk
+ * flags: its object is often a name that outer `with` objects may hide in
+ * turn, and following those again for every inner `with` grows exponentially
+ * with the nesting. A follow cut off near `MAX_DEPTH` has less room than one
+ * from higher up, so a shallower read still follows it.
  */
 function withObjectSource(
   node: TSESTree.Identifier,
@@ -628,17 +631,18 @@ function withObjectSource(
   walk: Walk,
   depth: number,
 ): TSESTree.Node | null {
-  const flag = 1 << withFlags(walk);
+  const flags = withFlags(walk);
   for (const statement of shadowingWiths(node, variable)) {
-    const followed = walk.withsFollowed.get(statement) ?? 0;
-    if ((followed & flag) !== 0) {
+    const followed = walk.withsFollowed.get(statement) ?? [];
+    if ((followed[flags] ?? Number.POSITIVE_INFINITY) <= depth) {
       continue;
     }
-    walk.withsFollowed.set(statement, followed | flag);
+    followed[flags] = depth;
+    walk.withsFollowed.set(statement, followed);
     const found = carried(statement.object, walk, depth + 1);
     if (found !== null) {
       // A caller may drop a source and go on, so a found one is followed again when asked.
-      walk.withsFollowed.set(statement, (walk.withsFollowed.get(statement) ?? 0) & ~flag);
+      followed[flags] = Number.POSITIVE_INFINITY;
       return found;
     }
   }
