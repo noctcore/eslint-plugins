@@ -510,11 +510,16 @@ report even when the builder cannot actually be there:
 - a read inside a nested function (a callback, a closure called later) counts every write of the
   binding, since the function can run after any of them. The one exception is a callback an array
   literal's method runs on the spot (`[x].forEach((v) => r.toPath(v))`), which sees the binding as
-  it is at that call;
+  it is once the call's other arguments have run;
 - a read in a `catch` or `finally` block, or after a `try` with a `catch`, counts every write inside
   the `try` (`let r = response.redirect(); try { r = urls; } catch {} r.toPath(url)` reports), since
   a throw can come before any of them;
-- a function too large to walk within the rule's step budget counts every write at every read.
+- a `break` or `continue` that leaves a `try` with a `finally` carries every write in that `finally`
+  on top of what held at the jump, so an overwrite there does not hide the builder
+  (`let r = response.redirect(); for (;;) { try { break; } finally { r = urls; } } r.toPath(url)`
+  reports);
+- a binding whose statements are too many to walk within the rule's step budget counts every write
+  at every read.
 
 ## When not to use it
 
