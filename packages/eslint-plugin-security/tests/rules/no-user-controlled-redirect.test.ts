@@ -2112,6 +2112,55 @@ ruleTester.run('no-user-controlled-redirect: builder writes in a finally, a clas
   ],
 });
 
+ruleTester.run('no-user-controlled-redirect: a labeled for head, the order of a class head and of switch tests', noUserControlledRedirectRule, {
+  valid: [
+    { code: builderFlow(`L: for (let r = urls; c; ) { if (k) { continue L; } ${TO_PATH} }`), filename: TS },
+    // A case body matched before a later test runs does not see that test's write.
+    { code: builderFlow(`let r = urls; switch (k) { case 'a': ${TO_PATH} break; case (r = response.redirect()): }`), filename: TS },
+    // A read only reached after a return is dead code: no write reaches it.
+    { code: builderFlow(`let r = urls; return; r = response.redirect(); ${TO_PATH}`), filename: TS },
+  ],
+  invalid: [
+    { code: builderFlow(`L: for (let r = urls; c; ) { if (k) { r = response.redirect(); continue L; } ${TO_PATH} }`), filename: TS, errors: [error] },
+    { code: builderFlow(`A: B: for (let r = urls; c; ) { if (k) { r = response.redirect(); continue B; } ${TO_PATH} }`), filename: TS, errors: [error] },
+    { code: builderFlow(`A: B: for (let r = urls; c; ) { if (k) { r = response.redirect(); continue A; } ${TO_PATH} }`), filename: TS, errors: [error] },
+    // A class decorator can run after the computed keys, and `default` runs after every case test.
+    {
+      code: builderFlow(`let r = urls; @dec(r.toPath(request.input('next'))) class A { [(r = response.redirect(), 'm')]() {} }`),
+      filename: TS,
+      errors: [error],
+    },
+    { code: builderFlow(`let r = urls; switch (k) { default: ${TO_PATH} break; case (r = response.redirect()): }`), filename: TS, errors: [error] },
+    {
+      code: builderFlow(`let r = urls; L: for (;;) { for (;;) { try { break L; } finally { r = response.redirect(); } } } ${TO_PATH}`),
+      filename: TS,
+      errors: [error],
+    },
+    // The read at the top of the body, in the update, and a continue from an inner loop.
+    {
+      code: builderFlow(`L: for (let r = urls; c; ) { ${TO_PATH} if (k) { r = response.redirect(); continue L; } r = urls; }`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: builderFlow(`L: for (let r = urls; c; r.toPath(request.input('next'))) { if (k) { r = response.redirect(); continue L; } r = urls; }`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: builderFlow(`L: for (let r = urls; c; ) { ${TO_PATH} while (k) { r = response.redirect(); continue L; } r = urls; }`),
+      filename: TS,
+      errors: [error],
+    },
+    // The same through a labeled for-of whose head declares another binding.
+    {
+      code: builderFlow(`let r = urls; L: for (const p of ps) { ${TO_PATH} for (;;) { r = response.redirect(); continue L; } }`),
+      filename: TS,
+      errors: [error],
+    },
+  ],
+});
+
 describe('no-user-controlled-redirect: builder bindings stay linear', () => {
   const linter = new Linter({ configType: 'flat' });
   const config = [{ plugins: { s: { rules: { redirect: noUserControlledRedirectRule } } }, rules: { 's/redirect': 'error' } }];

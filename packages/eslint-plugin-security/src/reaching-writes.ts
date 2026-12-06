@@ -334,24 +334,33 @@ class ReachingWalk {
   }
 
   /** The parts of a class that run where it is defined: decorators, `extends`, computed keys. */
+  /**
+   * The parts of a class that run where it is defined: decorators, `extends`,
+   * computed keys. Their order differs between decorator flavors, so a read in
+   * any part sees every write in the head, and the class ends with what the
+   * parts give in source order plus any write in the head.
+   */
   private classHead(node: TSESTree.ClassDeclaration | TSESTree.ClassExpression, state: State): State {
-    let current = state;
-    for (const decorator of node.decorators) {
-      current = this.walk(decorator, current);
+    const parts: TSESTree.Node[] = [...node.decorators];
+    if (node.superClass != null) {
+      parts.push(node.superClass);
     }
-    current = this.walk(node.superClass, current);
     for (const member of node.body.body) {
       if (member.type === AST_NODE_TYPES.StaticBlock || member.type === AST_NODE_TYPES.TSIndexSignature) {
         continue;
       }
-      for (const decorator of member.decorators) {
-        current = this.walk(decorator, current);
-      }
+      parts.push(...member.decorators);
       if (member.computed) {
-        current = this.walk(member.key, current);
+        parts.push(member.key);
       }
     }
-    return current;
+    const anyOrder = this.withWritesIn(node, state);
+    let current = state;
+    for (const part of parts) {
+      this.walk(part, anyOrder);
+      current = this.walk(part, current);
+    }
+    return this.withWritesIn(node, current);
   }
 
   private assignment(node: TSESTree.AssignmentExpression, state: State): State {
@@ -472,23 +481,27 @@ class ReachingWalk {
   }
 
   private switchStatement(node: TSESTree.SwitchStatement, state: State): State {
+    // Every case test before a match runs first; `default` runs only after all of them.
     let tested = this.walk(node.discriminant, state);
+    const matched: State[] = [];
+    for (const switchCase of node.cases) {
+      if (switchCase.test != null) {
+        tested = this.walk(switchCase.test, tested);
+      }
+      matched.push(tested);
+    }
     const target: JumpTarget = { kind: 'switch', labels: [], breakState: null, continueState: null };
     this.frames.push(target);
     let fallthrough: State = null;
     let hasDefault = false;
-    for (const switchCase of node.cases) {
-      if (switchCase.test == null) {
-        hasDefault = true;
-      } else {
-        tested = this.walk(switchCase.test, tested);
-      }
-      let current = union(tested, fallthrough);
+    node.cases.forEach((switchCase, index) => {
+      hasDefault ||= switchCase.test == null;
+      let current = union(switchCase.test == null ? tested : (matched[index] ?? null), fallthrough);
       for (const statement of switchCase.consequent) {
         current = this.walk(statement, current);
       }
       fallthrough = current;
-    }
+    });
     this.frames.pop();
     return union(union(fallthrough, target.breakState), hasDefault ? null : tested);
   }
@@ -704,7 +717,12 @@ function computeReaching(
     } else if (isFunctionNode(block)) {
       walk.walkFunction(block, new Set());
     } else {
-      walk.walk(block, new Set());
+      // A `for` head or a `switch` keeps its labels (`L: for (let r = ...; ...) { continue L; }`).
+      let start: TSESTree.Node = block;
+      while (start.parent?.type === AST_NODE_TYPES.LabeledStatement) {
+        start = start.parent;
+      }
+      walk.walk(start, new Set());
     }
   } catch (error) {
     if (error === OVER_BUDGET) {
