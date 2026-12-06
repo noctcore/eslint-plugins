@@ -7,6 +7,7 @@ import {
   isLiteralTableRead,
   isProvenSafeValue,
 } from './guards';
+import { shadowingWiths, withMayShadow } from './utils';
 import { ELEMENT_CALLBACKS, flowStep, handlerRole } from './value-flow';
 
 /*
@@ -161,6 +162,14 @@ interface Walk {
   readonly sink: TSESTree.Node;
   readonly sourceCode: SourceCode;
   readonly seen: Set<Variable>;
+  /**
+   * For each `with` statement whose object was already followed, or is being
+   * followed, in this walk: the shallowest depth it was followed from, by the
+   * walk flags (see `withFlags`) it was followed under. Shared by every copy
+   * of the walk, so nested `with` statements are followed once per depth
+   * they are first reached shallower at, not once per path through them.
+   */
+  readonly withsFollowed: Map<TSESTree.WithStatement, number[]>;
   /** True below a decoder or a reshaping method: proofs on the text no longer hold. */
   readonly reshaped: boolean;
   /** True once a step built new text around the value or took part of it: the sink gets another value. */
@@ -177,7 +186,7 @@ export function requestSourceOf(
   options: TaintOptions,
   sourceCode: SourceCode,
 ): TSESTree.Node | null {
-  return carried(node, { options, sink, sourceCode, seen: new Set(), reshaped: false, rebuilt: false }, 0);
+  return carried(node, { options, sink, sourceCode, seen: new Set(), withsFollowed: new Map(), reshaped: false, rebuilt: false }, 0);
 }
 
 function squash(text: string): string {
@@ -602,6 +611,44 @@ function carriedByCall(
   return null;
 }
 
+/** The walk flags a `with` object's result depends on, as one bit each. */
+function withFlags(walk: Walk): number {
+  return (walk.reshaped ? 1 : 0) | (walk.rebuilt ? 2 : 0);
+}
+
+/**
+ * The request source the object of a `with` carries, for a read of `node`
+ * that object may stand in for (see `shadowingWiths`), else null. Each `with`
+ * is followed again only from a shallower depth than before, per set of walk
+ * flags: its object is often a name that outer `with` objects may hide in
+ * turn, and following those again for every inner `with` grows exponentially
+ * with the nesting. A follow cut off near `MAX_DEPTH` has less room than one
+ * from higher up, so a shallower read still follows it.
+ */
+function withObjectSource(
+  node: TSESTree.Identifier,
+  variable: Variable | null,
+  walk: Walk,
+  depth: number,
+): TSESTree.Node | null {
+  const flags = withFlags(walk);
+  for (const statement of shadowingWiths(node, variable)) {
+    const followed = walk.withsFollowed.get(statement) ?? [];
+    if ((followed[flags] ?? Number.POSITIVE_INFINITY) <= depth) {
+      continue;
+    }
+    followed[flags] = depth;
+    walk.withsFollowed.set(statement, followed);
+    const found = carried(statement.object, walk, depth + 1);
+    if (found !== null) {
+      // A caller may drop a source and go on, so a found one is followed again when asked.
+      followed[flags] = Number.POSITIVE_INFINITY;
+      return found;
+    }
+  }
+  return null;
+}
+
 function carriedByVariable(
   node: TSESTree.Identifier,
   walk: Walk,
@@ -612,14 +659,24 @@ function carriedByVariable(
     return node;
   }
   const variable = ASTUtils.findVariable(walk.sourceCode.getScope(node), node);
-  if (variable === null || walk.seen.has(variable)) {
+  if (variable !== null && walk.seen.has(variable)) {
     return null;
   }
+  // A `with` object may stand in for the binding: it may carry the request
+  // itself, and nothing proven about the binding holds for the read.
+  const fromWith = withObjectSource(node, variable, walk, depth);
+  if (fromWith !== null) {
+    return fromWith;
+  }
   if (
+    variable !== null &&
     !walk.reshaped &&
     (isProvenSafeValue(node, walk.sink, walk.options.context, walk.sourceCode) ||
-      (!walk.rebuilt && walk.options.contained?.(node) === true))
+      (!walk.rebuilt && walk.options.contained?.(node) === true && !withMayShadow(node, variable)))
   ) {
+    return null;
+  }
+  if (variable === null) {
     return null;
   }
   if (walk.options.sourceVariables?.has(variable) === true || isRequestFieldParameter(variable)) {

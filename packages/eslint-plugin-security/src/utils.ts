@@ -46,23 +46,37 @@ export function withMayShadow(
   node: TSESTree.Node,
   variable: TSESLint.Scope.Variable | null | undefined,
 ): boolean {
+  return shadowingWiths(node, variable).next().done !== true;
+}
+
+/**
+ * The `with` statements whose object may stand in for the binding this read
+ * resolves to (see {@link withMayShadow}), innermost first: each enclosing
+ * `with` whose body the read sits in, up to the first one whose body holds
+ * the binding's declaration. A binding declared inside a body is inside every
+ * outer body too, so the walk stops there.
+ */
+export function* shadowingWiths(
+  node: TSESTree.Node,
+  variable: TSESLint.Scope.Variable | null | undefined,
+): Generator<TSESTree.WithStatement, void, undefined> {
   if (variable != null && !scopeTreeHasWith(variable.scope)) {
-    return false;
+    return;
   }
   let child: TSESTree.Node = node;
   // A program node's parent is null, so the walk stops at the top.
   for (let parent = node.parent; parent != null; child = parent, parent = parent.parent) {
-    if (parent.type === AST_NODE_TYPES.WithStatement && parent.body === child) {
-      if (variable == null || variable.defs.length === 0) {
-        return true;
-      }
-      // The innermost `with` decides: a binding declared inside its body is
-      // inside every outer body too.
-      const block = variable.scope.block;
-      return block.range[0] < child.range[0] || block.range[1] > child.range[1];
+    if (parent.type !== AST_NODE_TYPES.WithStatement || parent.body !== child) {
+      continue;
     }
+    if (variable != null && variable.defs.length > 0) {
+      const block = variable.scope.block;
+      if (block.range[0] >= child.range[0] && block.range[1] <= child.range[1]) {
+        return;
+      }
+    }
+    yield parent;
   }
-  return false;
 }
 
 /** Whether a file's scope tree holds a `with` scope, by its global scope. */
