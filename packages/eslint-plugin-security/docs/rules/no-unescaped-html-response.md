@@ -70,7 +70,14 @@ The report is on that part. The bodies it reads:
   `?:`, `||` or `??`: Koa sends that as text;
 - `new Response(x, init)` and `new NextResponse(x, init)` (from `next/server`) whose `init` sets an
   HTML content type, as in a Next route handler: a literal, or a `const` headers object or
-  `Headers` instance (with its `.set` / `.append` calls);
+  `Headers` instance (with its `.set` / `.append` calls). A call with no `init` (which defaults to
+  `text/plain`) and one whose `init` the rule cannot read (a parameter, a spread such as
+  `{ ...cfg }`, a member such as `cfg.init`) are left alone, so non-HTML helpers do not
+  false-positive. The exception is a name read inside a `with` body and declared outside it, used
+  as the `init` or as the `headers` value of a literal `init`: the `with` object may supply it, so
+  it counts as HTML. That `with` check comes first, so an `init` parameter read inside a `with`
+  body reports (`with (o) { return new Response(x, init); }`), while a spread or member `init`
+  stays silent there too;
 - the return value of a Nest route handler (`@Get`, `@Post`, ... from `@nestjs/common`, also
   `@common.Get()` on a namespace import): the Express platform sends a returned string as `text/html`. A `@Header('Content-Type', ...)` with a
   type that is not HTML, `@Render`, `@Redirect`, `@Sse` or a `@Res()` / `@Next()` parameter

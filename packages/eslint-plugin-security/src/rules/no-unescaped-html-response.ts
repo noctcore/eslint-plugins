@@ -2,6 +2,7 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
+import { withMayShadow } from '../utils';
 import {
   CONTEXT_LABELS,
   contextAt,
@@ -1890,6 +1891,9 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
       }
       let object = unwrap(init);
       if (object.type === AST_NODE_TYPES.Identifier) {
+        if (withMayShadow(object, judge.variableOf(object))) {
+          return 'text/html';
+        }
         object = unwrap(judge.constInit(object, false) ?? object);
       }
       if (object.type !== AST_NODE_TYPES.ObjectExpression) {
@@ -1902,6 +1906,9 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
         let headers = unwrap(property.value);
         const holder = headers.type === AST_NODE_TYPES.Identifier ? headers : null;
         if (holder !== null) {
+          if (withMayShadow(holder, judge.variableOf(holder))) {
+            return 'text/html';
+          }
           headers = unwrap(judge.constInit(holder, false) ?? holder);
         }
         if (headers.type === AST_NODE_TYPES.NewExpression && judge.isGlobal(unwrap(headers.callee), 'Headers', false)) {

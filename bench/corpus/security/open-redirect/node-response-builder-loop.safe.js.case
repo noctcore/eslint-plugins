@@ -1,0 +1,28 @@
+// @bench category=open-redirect cwe=CWE-601 framework=node pair=node-response-builder-loop title="handler reassigns redirect builder in a loop and maps route keys via allowlist"
+// ok
+const http = require('node:http');
+
+const ROUTES = new Map([['home', '/home'], ['fallback', '/fallback']]);
+const urls = { toPath() {} };
+
+function handler(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const next = url.searchParams.get('next') ?? '';
+  const response = {
+    redirect() {
+      return {
+        toPath() {
+          res.end('ok');
+        },
+      };
+    },
+  };
+  let r = urls;
+  for (const p of [next, 'fallback']) {
+    const target = ROUTES.get(p) ?? '/home';
+    r.toPath(target);
+    r = response.redirect();
+  }
+}
+
+http.createServer(handler).listen(3000);

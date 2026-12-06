@@ -87,6 +87,9 @@ declare function loadFile(id: string): Promise<{ mime: string; body: Buffer }>;
   a `Headers` object).
 - **nosniff set on the same response anywhere in the same function**, before or after, in any of
   the forms above and in any case. A runtime value for the header is taken on trust; a literal other than `nosniff` is not.
+  A call inside a `with` body does not count when the `with` object may stand in for what it is
+  called on: a response or helper name read there and declared outside the body (`r` in
+  `const r = res; with (o) { r.set(...) }`, `ctx` in a configured `ctx.res`, a configured helper).
 
 ```ts good
 import type { Response } from 'express';

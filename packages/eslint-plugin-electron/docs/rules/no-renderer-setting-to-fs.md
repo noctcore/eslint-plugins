@@ -146,6 +146,17 @@ check that comes after the call.
   parameter is treated as a fixed base; a caller that passes a setting-derived directory is not
   followed. A `for...of` or `for...in` variable is the collection it walks
   (`for (const root of [BASE, store.get('extraDir')])`, `for (const b of [path.dirname(out)])`).
+  A base read as a member (`cfg.root`, the elements a `for...of` walks) is not a base when that
+  member can change before the test: a write to it, above or under it, or under a key that is
+  not fixed (`cfg.root = '/'`, `cfg[k] = x`), the same through another name for the object
+  (`const p = cfg; p.root = '/'`, which counts even after the test when the object is made
+  outside the function), a method that may write it (`ROOTS.push('/')`, also on an import of a
+  local module: `cfg.reset()`), and the object handed to a call or a tagged template
+  (`mutate(cfg)`, `Object.assign(cfg, o)`, `logger.info(cfg)`). A write to another fixed key
+  (`cfg.hits++`), a method of a Node built-in module, and a reading call (`JSON.stringify`,
+  `structuredClone`, `console`, `util.inspect`) do not count. A broad value read through a literal is not a base either:
+  `const o = { c: '/' }` then `o.c`, `const [b] = ['/']`, a default that may apply
+  (`const [b = '/'] = [maybe()]`), and `const ROOTS = [BASE, '/']` walked by a `for...of`.
 - A `realpath` call whose result is kept in a `const` and tested for containment against a base
   the renderer cannot write (`const real = fs.realpathSync(full); if (!real.startsWith(BASE + path.sep)) throw ...`):
   that call is how a path is checked against symbolic links, not a use of it. The test has to
@@ -168,8 +179,14 @@ check that comes after the call.
   value read in one function and passed to another is not followed. For an ordinary containment
   check, a parameter is treated as a fixed base; a caller that passes a setting-derived directory
   is not followed.
-- A member write (`o.c = '/'`) and a destructured literal (`const [b] = ['/']`) are not seen as a
-  broad base.
+- A change to a base's object the rule does not see as one: a write through the array a callback
+  gets (`ROOTS.forEach((r, i, all) => all.push('/'))`, `reduce`), and a method of the
+  object named like a reading array method (`get`, `map`, `join`) that writes it. A base that is
+  what a method returns (`cfg.getRoot()`) is judged as a call: a change to the object it is called
+  on (`cfg.setRoot(x)`, `mutate(cfg)`, `cfg.root = '/'`) is not looked for. A method called on a
+  held member is not that case: `cfg.root.trim()` reads `cfg.root`. An object reached through more
+  than eight plain aliases in a row counts as handed on, so a write to any key through the far end
+  of such a chain makes the test not count.
 - A store, loader or key that is not configured, and with `keys` set, a key the rule cannot read
   as a string (`store.get(key)`).
 

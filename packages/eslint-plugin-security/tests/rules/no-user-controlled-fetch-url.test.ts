@@ -992,6 +992,8 @@ ruleTester.run("no-user-controlled-fetch-url: a value read inside a with body", 
     { code: "function f(req) { with (req.query) { const e = 'https://api.example.com/ok'; return [1].map(() => fetch(e)); } }", ...WITH_SCRIPT },
     // Declared inside the innermost with, inside every outer one too.
     { code: "function f(req, a) { with (a) { with (req.query) { const e = 'https://api.example.com/ok'; return fetch(e); } } }", ...WITH_SCRIPT },
+    // An options parameter outside any body is not request input.
+    { code: "const https = require('https'); function f(req, opts) { https.get('https://api.example.com/x', opts); }", ...WITH_SCRIPT },
   ],
   invalid: [
     // A single statement body.
@@ -1042,5 +1044,7 @@ ruleTester.run("no-user-controlled-fetch-url: a value read inside a with body", 
     { code: "function f(req) { with (req.query) { return fetch('https://' + Number(x)); } }", ...WITH_SCRIPT, errors: [error] },
     // A const options object.
     { code: "const https = require('https'); function f(req) { const opts = { host: 'api.example.com', path: '/x' }; with (req.query) { https.get(opts); } }", ...WITH_SCRIPT, errors: [error] },
+    // An options name read inside a request `with` may be the request's member (#431).
+    { code: "const https = require('https'); function f(req, opts) { with (req.query) { https.get('https://api.example.com/x', opts); } }", ...WITH_SCRIPT, errors: [{ messageId: 'userControlledRequestOption' }] },
   ],
 });

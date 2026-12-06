@@ -1485,6 +1485,11 @@ ruleTester.run('no-shell-interpolation: exec command flows', noShellInterpolatio
     { code: "const cmd = 'ls -la'; exec(cmd);", filename: TS },
     { code: "const o = { c: 'dig example.com' }; exec(o.c);", filename: TS },
     { code: 'function run(cmd: string) { exec(cmd); }', filename: TS },
+    { code: 'exec(b);', filename: TS },
+    { code: 'exec(buildCommand());', filename: TS },
+    { code: 'function run(cmd: string) { spawn(cmd, { shell: true }); }', filename: TS },
+    { code: 'spawn(cmd, { shell: true });', filename: TS },
+    { code: 'spawn(buildCommand(), { shell: true });', filename: TS },
   ],
   invalid: [
     ...[

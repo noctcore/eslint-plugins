@@ -1808,6 +1808,7 @@ ruleTester.run('no-user-controlled-redirect: a status that is not a number liter
     { code: `function h(ctx) { ctx.response.redirect().toPath('/done'); }`, filename: TS },
     { code: `function h({ response }) { response.redirect('/a').toPath('/done'); }`, filename: TS },
     { code: `function h(req, res) { let r = response.redirect(); r = urls; r.toPath(req.query.next); }`, filename: TS },
+    { code: `function h(req, res) { let r = urls; r.toPath(req.query.next); r = response.redirect(); }`, filename: TS },
     { code: `async function h(req, res) { res.redirect(await '/home'); }`, filename: TS },
     {
       code: raw`function h(req, res) { const STATUS = 302; const next = String(req.query.next); if (!/^\/(?![\/\\])[\x21-\x7e]*$/.test(next)) return; res.redirect(next, STATUS); }`,
@@ -1879,6 +1880,16 @@ ruleTester.run('no-user-controlled-redirect: a status that is not a number liter
     },
     {
       code: `function h({ request, response }) { let r = urls; r = response.redirect(); r.toPath(request.input('next')); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `function h({ request, response }, c) { let r; if (c) { r = response.redirect(); } else { r = urls; } r.toPath(request.input('next')); }`,
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: `function h({ request, response }, ps) { let r = urls; for (const p of ps) { r.toPath(request.input('next')); r = response.redirect(); } }`,
       filename: TS,
       errors: [error],
     },
@@ -1968,4 +1979,266 @@ ruleTester.run("no-user-controlled-redirect: a value read inside a with body", n
     // A const Set allowlist.
     { code: "function h(req, res) { const ALLOWED = new Set(['/home']); with (req.query) { if (ALLOWED.has(next)) res.redirect(next); } }", ...WITH_SCRIPT, errors: [error] },
   ],
+});
+
+/** A handler with a request, a response and a few flags, running `body`. */
+const builderFlow = (body: string): string => `function h({ request, response }, c, k, ps, o, maybe) { ${body} }`;
+/** The builder sink: a request value into `toPath` on `r`. */
+const TO_PATH = `r.toPath(request.input('next'));`;
+
+ruleTester.run('no-user-controlled-redirect: which writes of a builder binding reach the toPath read', noUserControlledRedirectRule, {
+  valid: [
+    // The builder write is on the other side of an if/else from the read.
+    { code: builderFlow(`let r = urls; if (c) { ${TO_PATH} } else { r = response.redirect(); }`), filename: TS },
+    // A `let` declared in the loop body starts each pass with its own value.
+    { code: builderFlow(`for (const p of ps) { let r = urls; ${TO_PATH} r = response.redirect(); }`), filename: TS },
+    { code: builderFlow(`for (const p of ps) { let r; r = urls; ${TO_PATH} r = response.redirect(); }`), filename: TS },
+    // The overwrite runs again on every pass before the read.
+    { code: builderFlow(`let r = urls; while (c) { r = urls; ${TO_PATH} r = response.redirect(); }`), filename: TS },
+    { code: builderFlow(`let r = response.redirect(); do { r = urls; } while (c); ${TO_PATH}`), filename: TS },
+    // An overwrite in the same switch case, in a comma expression, or in a labeled block.
+    { code: builderFlow(`let r = response.redirect(); switch (k) { case 'a': r = urls; ${TO_PATH} break; }`), filename: TS },
+    { code: builderFlow(`let r = response.redirect(); r = urls, ${TO_PATH}`), filename: TS },
+    { code: builderFlow(`let r = response.redirect(); x: { r = urls; } ${TO_PATH}`), filename: TS },
+    // Every path out of the try overwrote the builder.
+    { code: builderFlow(`let r = response.redirect(); try { r = urls; } finally { log(); } ${TO_PATH}`), filename: TS },
+    // A builder write after a return in the same branch never reaches the read.
+    { code: builderFlow(`let r = urls; if (c) { return; r = response.redirect(); } ${TO_PATH}`), filename: TS },
+    // Neither side of the ternary is the builder.
+    { code: builderFlow(`const r = c ? urls : other; ${TO_PATH}`), filename: TS },
+    // A callback an array literal's method runs right away sees the binding as it is there.
+    {
+      code: builderFlow(`for (const p of ps) { let r = urls; [request.input('next')].forEach((v) => { r.toPath(v); }); r = response.redirect(); }`),
+      filename: TS,
+    },
+  ],
+  invalid: [
+    // An overwrite that only runs on one path leaves the builder reaching the read.
+    { code: builderFlow(`let r = response.redirect(); c && (r = urls); ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`let r = response.redirect(); const z = c ? (r = urls) : 0; ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`let r = response.redirect(); o?.f(r = urls); ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`let r = response.redirect(); maybe ??= (r = urls); ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`let r = response.redirect(); x: { if (c) break x; r = urls; } ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`let r = response.redirect(); switch (k) { case 'a': r = urls; break; } ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`let r = response.redirect(); try { r = urls; risky(); } catch { log(); } ${TO_PATH}`), filename: TS, errors: [error] },
+    // A ternary, `&&` or `??` that can hold the builder.
+    { code: builderFlow(`const r = c ? response.redirect() : urls; ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`const r = c ? urls : response.redirect().status(302); ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`const r = c && response.redirect(); ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`const r = maybe ?? response.redirect(); ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`const r = (c ? response.redirect() : urls).withQs(); ${TO_PATH}`), filename: TS, errors: [error] },
+    // The builder reaches the read around the loop, through a fall-through, or through a continue.
+    { code: builderFlow(`let r = urls; while (c) { ${TO_PATH} r = response.redirect(); }`), filename: TS, errors: [error] },
+    { code: builderFlow(`let r = urls; do { ${TO_PATH} r = response.redirect(); } while (c);`), filename: TS, errors: [error] },
+    { code: builderFlow(`let r = urls; for (let i = 0; i < 3; i++) { ${TO_PATH} r = response.redirect(); }`), filename: TS, errors: [error] },
+    {
+      code: builderFlow(`let r = urls; switch (k) { case 'a': r = response.redirect(); case 'b': ${TO_PATH} }`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: builderFlow(`let r = urls; for (const p of ps) { if (c) { r = response.redirect(); continue; } ${TO_PATH} }`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: builderFlow(`let r = urls; outer: for (const p of ps) { for (const q of ps) { r = response.redirect(); continue outer; } } ${TO_PATH}`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: builderFlow(`for (const p of ps) { let r = response.redirect(); [request.input('next')].forEach((v) => { r.toPath(v); }); r = urls; }`),
+      filename: TS,
+      errors: [error],
+    },
+    // A `var` in a loop keeps its value from the pass before.
+    { code: builderFlow(`for (const p of ps) { var r; ${TO_PATH} r = response.redirect(); }`), filename: TS, errors: [error] },
+    // A read in a nested function can run after any write.
+    {
+      code: builderFlow(`let r = urls; Promise.resolve(1).then(() => { ${TO_PATH} }); r = response.redirect();`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: builderFlow(`let r = urls; ps.forEach(() => { ${TO_PATH} }); r = response.redirect();`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: builderFlow(`let r = urls; const go = () => ${TO_PATH} r = response.redirect(); go();`),
+      filename: TS,
+      errors: [error],
+    },
+  ],
+});
+
+ruleTester.run('no-user-controlled-redirect: builder writes in a finally, a class head, a catch parameter or after a callback', noUserControlledRedirectRule, {
+  valid: [
+    // A write after a try the break always leaves never runs.
+    { code: builderFlow(`let r = urls; for (;;) { try { break; } finally { log(); } r = response.redirect(); } ${TO_PATH}`), filename: TS },
+    // A computed key that overwrites the builder runs where the class is defined.
+    { code: builderFlow(`let r = response.redirect(); class A { [r = urls]() {} } ${TO_PATH}`), filename: TS },
+    // An overwrite in a later argument runs before the callback does.
+    {
+      code: builderFlow(`let r = response.redirect(); [request.input('next')].forEach((v) => { r.toPath(v); }, r = urls);`),
+      filename: TS,
+    },
+  ],
+  invalid: [
+    // A break or continue that leaves a try runs its finally on the way out.
+    { code: builderFlow(`let r = urls; for (;;) { try { break; } finally { r = response.redirect(); } } ${TO_PATH}`), filename: TS, errors: [error] },
+    {
+      code: builderFlow(`let r = urls; switch (k) { case 'a': try { break; } finally { r = response.redirect(); } } ${TO_PATH}`),
+      filename: TS,
+      errors: [error],
+    },
+    { code: builderFlow(`let r = urls; x: { try { break x; } finally { r = response.redirect(); } } ${TO_PATH}`), filename: TS, errors: [error] },
+    {
+      code: builderFlow(`let r = urls; for (;;) { try { try { break; } finally { log(); } } finally { r = response.redirect(); } } ${TO_PATH}`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: builderFlow(`let r = urls; for (const p of ps) { ${TO_PATH} try { continue; } finally { r = response.redirect(); } }`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: builderFlow(`let r = urls; for (;;) { try { risky(); } catch { break; } finally { r = response.redirect(); } } ${TO_PATH}`),
+      filename: TS,
+      errors: [error],
+    },
+    // Limit: a jump through a finally keeps what held before it too, so an overwrite there does not hide the builder.
+    { code: builderFlow(`let r = response.redirect(); for (;;) { try { break; } finally { r = urls; } } ${TO_PATH}`), filename: TS, errors: [error] },
+    // Class decorators, member decorators and computed keys run where the class is defined.
+    { code: builderFlow(`let r = urls; class A { [r = response.redirect()]() {} } ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`let r = urls; @dec(r = response.redirect()) class A {} ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`let r = urls; class A { @dec(r = response.redirect()) m() {} } ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`let r = urls; const A = class { static [r = response.redirect()] = 1; }; ${TO_PATH}`), filename: TS, errors: [error] },
+    // A default in a catch parameter.
+    {
+      code: builderFlow(`let r = urls; try { risky(); } catch ({ a = (r = response.redirect()) }) { log(); } ${TO_PATH}`),
+      filename: TS,
+      errors: [error],
+    },
+    // The callback runs after every argument, so a builder written in a later one reaches it.
+    {
+      code: builderFlow(`let r = urls; [1].forEach(() => { r.toPath(request.input(1)); }, r = response.redirect());`),
+      filename: TS,
+      errors: [error],
+    },
+  ],
+});
+
+ruleTester.run('no-user-controlled-redirect: a labeled for head, the order of a class head and of switch tests', noUserControlledRedirectRule, {
+  valid: [
+    { code: builderFlow(`L: for (let r = urls; c; ) { if (k) { continue L; } ${TO_PATH} }`), filename: TS },
+    // A case body matched before a later test runs does not see that test's write.
+    { code: builderFlow(`let r = urls; switch (k) { case 'a': ${TO_PATH} break; case (r = response.redirect()): }`), filename: TS },
+    // A read only reached after a return is dead code: no write reaches it.
+    { code: builderFlow(`let r = urls; return; r = response.redirect(); ${TO_PATH}`), filename: TS },
+  ],
+  invalid: [
+    { code: builderFlow(`L: for (let r = urls; c; ) { if (k) { r = response.redirect(); continue L; } ${TO_PATH} }`), filename: TS, errors: [error] },
+    { code: builderFlow(`A: B: for (let r = urls; c; ) { if (k) { r = response.redirect(); continue B; } ${TO_PATH} }`), filename: TS, errors: [error] },
+    { code: builderFlow(`A: B: for (let r = urls; c; ) { if (k) { r = response.redirect(); continue A; } ${TO_PATH} }`), filename: TS, errors: [error] },
+    // A class decorator can run after the computed keys, and `default` runs after every case test.
+    {
+      code: builderFlow(`let r = urls; @dec(r.toPath(request.input('next'))) class A { [(r = response.redirect(), 'm')]() {} }`),
+      filename: TS,
+      errors: [error],
+    },
+    { code: builderFlow(`let r = urls; switch (k) { default: ${TO_PATH} break; case (r = response.redirect()): }`), filename: TS, errors: [error] },
+    {
+      code: builderFlow(`let r = urls; L: for (;;) { for (;;) { try { break L; } finally { r = response.redirect(); } } } ${TO_PATH}`),
+      filename: TS,
+      errors: [error],
+    },
+    // The read at the top of the body, in the update, and a continue from an inner loop.
+    {
+      code: builderFlow(`L: for (let r = urls; c; ) { ${TO_PATH} if (k) { r = response.redirect(); continue L; } r = urls; }`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: builderFlow(`L: for (let r = urls; c; r.toPath(request.input('next'))) { if (k) { r = response.redirect(); continue L; } r = urls; }`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: builderFlow(`L: for (let r = urls; c; ) { ${TO_PATH} while (k) { r = response.redirect(); continue L; } r = urls; }`),
+      filename: TS,
+      errors: [error],
+    },
+    // The same through a labeled for-of whose head declares another binding.
+    {
+      code: builderFlow(`let r = urls; L: for (const p of ps) { ${TO_PATH} for (;;) { r = response.redirect(); continue L; } }`),
+      filename: TS,
+      errors: [error],
+    },
+  ],
+});
+
+describe('no-user-controlled-redirect: builder bindings stay linear', () => {
+  const linter = new Linter({ configType: 'flat' });
+  const config = [{ plugins: { s: { rules: { redirect: noUserControlledRedirectRule } } }, rules: { 's/redirect': 'error' } }];
+  /**
+   * Times `small` and `large` (each must report `reports(code)` times): one warmup, then interleaved
+   * rounds so load hits both sizes alike, keeping the minimum of each to drop noise.
+   */
+  const minimumTimes = (small: string, large: string, reports: (code: string) => number): [number, number] => {
+    const time = (code: string): number => {
+      const started = performance.now();
+      const messages = linter.verify(code, config as never);
+      const elapsed = performance.now() - started;
+      expect(messages.filter((message) => message.ruleId !== null)).toHaveLength(reports(code));
+      return elapsed;
+    };
+    time(small);
+    let smallMin = Number.POSITIVE_INFINITY;
+    let largeMin = Number.POSITIVE_INFINITY;
+    for (let round = 0; round < 5; round += 1) {
+      smallMin = Math.min(smallMin, time(small));
+      largeMin = Math.min(largeMin, time(large));
+    }
+    return [smallMin, largeMin];
+  };
+
+  /** Eight bindings (the deepest copy the rule follows), each copying the one before through `writes` branch writes. */
+  const chain = (index: number, writes: number): string => {
+    const parts = ['let a0 = response.redirect();'];
+    for (let link = 1; link <= 7; link += 1) {
+      parts.push(`let a${String(link)} = a${String(link - 1)};`);
+      for (let write = 0; write < writes; write += 1) {
+        parts.push(`if (c${String(write)}) { a${String(link)} = a${String(link - 1)}; }`);
+      }
+    }
+    return `function h${String(index)}({ request, response }) { ${parts.join(' ')} a7.toPath(request.input('next')); }`;
+  };
+  /** Forty copies of the chain, so even the small input takes several milliseconds. */
+  const chains = (writes: number): string => Array.from({ length: 40 }, (_, index) => chain(index, writes)).join('\n');
+
+  it('follows every write of a copied binding once', () => {
+    const [smallMin, largeMin] = minimumTimes(chains(3), chains(12), () => 40);
+    // 4x the writes: one pass per binding is about 4x, following each write's copy of the chain
+    // apart is about 4^7x. The explicit timeout only keeps a loaded machine under bun's default.
+    expect(largeMin).toBeLessThan(smallMin * 16);
+  }, 60_000);
+
+  /** One handler with `count` builder bindings, each written twice and read right away. */
+  const bindings = (count: number): string => {
+    const parts: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const name = `r${String(index)}`;
+      parts.push(`let ${name} = urls; ${name} = response.redirect(); ${name}.toPath(request.input('next'));`);
+    }
+    return `function h({ request, response }) { ${parts.join(' ')} }`;
+  };
+
+  it('walks only the span of each binding', () => {
+    const [smallMin, largeMin] = minimumTimes(bindings(250), bindings(2000), (code) => (code.match(/\.toPath/g) ?? []).length);
+    // 8x the bindings: a walk over each binding's own statements is about 8x (a little more from the
+    // rest of the linter), a walk over the whole function per binding about 64x.
+    expect(largeMin).toBeLessThan(smallMin * 32);
+  }, 60_000);
 });

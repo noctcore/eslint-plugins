@@ -47,6 +47,17 @@ array literal that holds it, a helper that returns its argument, the value of a 
 - a member of a binding that holds a request value: `const q = req.query` then `q.name`;
 - a member of a spread copy: `const copy = { ...req.params }` then `copy.name`. A key the copy
   sets after the spread (`{ ...req.params, name: 'fixed.txt' }`) is the author's text.
+- a name read inside the body of a `with` whose object is a request object or a member of one,
+  when the name is declared outside that body or not at all: the object may supply it, so
+  `with (req.query) { fs.unlinkSync('/srv/files/' + name) }` reads `req.query.name`.
+
+A containment test does not hold for a read inside a `with` body of a name declared outside that
+body, whatever the `with` object is: in `if (!full.startsWith(ROOT)) return; with (o) {
+fs.readFileSync(full) }` the read may be `o.full`, so the sink is reported. A test written inside a
+`with` body that reads such a name proves nothing either, and inside `with (req.query)` that
+includes `req` and `path` themselves: a literal allowlist test of `req.query.f`, a regex test of a
+name declared before the `with`, and a full `path.resolve` and `startsWith` check all still report.
+Declare what the test and the sink read inside the body, or move the `with` out.
 
 A value that went through any other call (`clean(req.params.file)`, `name.trim()`), a template or a
 `+` is not read at the join; the fs sink check below follows it.
@@ -116,7 +127,30 @@ A destructuring whose initializer is missing, or whose pattern the walk cannot r
 A `let` or `var` in a function or module that calls `eval` directly, or that has a `with`, is not
 a base either, even when the file shows no assignment to it. A `const` is not affected by that.
 A parameter is treated as a fixed base; a caller that passes a request-derived directory is not followed.
-A `for...of` or `for...in` variable is the collection it walks (`for (const b of [a])`). A `for...of` of an array literal written in the loop head is a base only when every element is, so `for (const root of ['/srv/b', '/'])` is not. A broad literal inside a named array (`const ROOTS = [BASE, '/']; for (const r of ROOTS)`) is not looked for, the same limit as a destructured literal.
+A `for...of` or `for...in` variable is the collection it walks (`for (const b of [a])`). A `for...of` of an array literal (written in the loop head or held in a settled binding, also through another name or a member) is a base only when every element is, so `for (const root of ['/srv/b', '/'])` and `const ROOTS = [BASE, '/']; for (const r of ROOTS)` are not.
+
+A base read as a member (`cfg.root`, the elements a `for...of` walks, a key a destructuring reads)
+is not a base when that member can change before the test ends: a write to it, to a member above
+or under it, or under a key that is not fixed (`cfg.root = '/'`, `cfg.root.x = 1`, `cfg[k] = x`,
+`ROOTS[0] = x`, `ROOTS.length = 0`), the same through another name that holds the object
+(`const p = cfg; p.root = '/'`), a method that may write it (`ROOTS.push('/')`, `cfg.reset()`,
+also on an import of a local module or a package: `import cfg from './cfg'; cfg.setRoot(x)`),
+and the object handed to a call, a tagged template, stored or exported (`mutate(cfg)`,
+`Object.assign(cfg, o)`, `Reflect.set(cfg, 'root', '/')`, `` tag`${cfg}` ``, `registry.cfg = cfg`).
+A write through an alias of an object made outside the function (at module level or in an outer
+function) counts even after the test: the next call reads the object it left. Any call outside a
+short list of reading calls counts as one that may write the object, a logger included
+(`logger.info(cfg)`, `debug('cfg', cfg)`): pass the member you need (`logger.info(cfg.root)`)
+instead. A write to another fixed key (`cfg.hits++`, `cfg.cache.x = 1`, `ROOTS.label = 'x'`)
+leaves it as it was, and so do handing the member itself on (`log(cfg.root)`), a method of a Node
+built-in module (`os.setPriority(0)`), and the reading calls: `JSON.stringify(cfg)` (with no
+replacer function), `structuredClone(cfg)`, any `console` method, `util.inspect`, `util.format`
+and `util.isDeepStrictEqual` of `node:util`, `Object.keys` and its kin, `Array.from(list)` (not
+with a third argument), and the array methods that only read (`ROOTS.join(',')`, `ROOTS.map(fn)`).
+The value is read for broadness too: an entry of an object or array literal
+(`const o = { c: '/' }` then `path.relative(o.c, full)`), a destructured literal
+(`const [b] = ['/']`), and a destructuring default that may apply, because the value beside it may
+be `undefined` (`const [b = '/'] = [maybe()]`, `const { root = '/' } = opts`), are not bases.
 
 The test counts only when its result decides whether the joined value is used: an `if` that
 returns, throws, breaks or continues when the path is outside (all that follows it is checked), an `if`, `?:`, `&&` or
@@ -479,9 +513,19 @@ return path.join(base, safe);
 
 A `join` or `resolve` imported from any other module (lodash, a DI container) is not a path builder.
 
-A member write is not read as a new value of a base (`o.c = '/'`), and a destructured literal is
-not read as a broad base (`const [b] = ['/']`). A parameter is treated as a fixed base; a caller
-that passes a request-derived directory is not followed.
+A change to a base's object that the rule does not see as one is not looked for: a write through
+the array a callback gets (`ROOTS.forEach((r, i, all) => all.push('/'))`, the fourth argument of
+`reduce`), a
+method of the object named like a reading array method (`get`, `map`, `join`) that writes it, and a
+write another script makes through the global object. A base that is what a method returns
+(`cfg.getRoot()`) is judged as a call: a change to the object it is called on (`cfg.setRoot(x)`,
+`mutate(cfg)`, `cfg.root = '/'`, a new `cfg.getRoot`) is not looked for, and neither is a patched
+built-in (`path.join = ...`, `Object.assign(path, { join })`). A method called on a held member
+is not that case: `cfg.root.trim()` reads `cfg.root`, and a change to it counts. An object reached
+through more than eight plain aliases in a row (`const a1 = a0; const a2 = a1; ...`) counts as
+handed on, so even a write to another key through the far end of such a chain makes the test not
+count. A parameter is treated as a fixed base; a
+caller that passes a request-derived directory is not followed.
 
 A `readFile` that is not the fs module's (`storage.readFile`, a local function) is not a sink. Flow
 across functions is followed through local functions of the file (see Helpers), not into another

@@ -1,0 +1,28 @@
+// @bench category=open-redirect cwe=CWE-601 framework=node pair=node-response-builder-branch title="handler calls toPath in the branch that never sets the redirect builder"
+// ok
+const http = require('node:http');
+
+const urls = { toPath() {} };
+
+function handler(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const next = url.searchParams.get('next');
+  const response = {
+    redirect() {
+      return {
+        toPath() {
+          res.end('ok');
+        },
+      };
+    },
+  };
+  let r = urls;
+  if (url.searchParams.has('r')) {
+    r.toPath(next);
+  } else {
+    r = response.redirect();
+    res.end('skipped');
+  }
+}
+
+http.createServer(handler).listen(3000);
