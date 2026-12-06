@@ -7,7 +7,7 @@ import {
   isLiteralTableRead,
   isProvenSafeValue,
 } from './guards';
-import { withMayShadow } from './utils';
+import { shadowingWiths } from './utils';
 import { ELEMENT_CALLBACKS, flowStep, handlerRole } from './value-flow';
 
 /*
@@ -604,9 +604,8 @@ function carriedByCall(
 }
 
 /**
- * When `node` is an identifier read inside a `with (obj) { ... }` whose
- * object can supply it (i.e. `withMayShadow` holds for `variable`), returns the
- * request source carried by `obj`, or null when no shadowing `with` carries it.
+ * The request source the object of a `with` carries, for a read of `node`
+ * that object may stand in for (see `shadowingWiths`), else null.
  */
 function withObjectSource(
   node: TSESTree.Identifier,
@@ -614,23 +613,8 @@ function withObjectSource(
   walk: Walk,
   depth: number,
 ): TSESTree.Node | null {
-  if (!withMayShadow(node, variable)) {
-    return null;
-  }
-  let child: TSESTree.Node = node;
-  for (let parent: TSESTree.Node | undefined = node.parent; parent != null; child = parent, parent = parent.parent) {
-    if (parent.type !== AST_NODE_TYPES.WithStatement || parent.body !== child) {
-      continue;
-    }
-    const shadowed =
-      variable == null ||
-      variable.defs.length === 0 ||
-      variable.scope.block.range[0] < child.range[0] ||
-      variable.scope.block.range[1] > child.range[1];
-    if (!shadowed) {
-      continue;
-    }
-    const found = carried(parent.object, walk, depth + 1);
+  for (const statement of shadowingWiths(node, variable)) {
+    const found = carried(statement.object, walk, depth + 1);
     if (found !== null) {
       return found;
     }

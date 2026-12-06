@@ -33,7 +33,7 @@ import {
 } from '../fs-sinks';
 import { isAllowlistedMember, isGuardedBefore, isProvenSafeValue } from '../guards';
 import { isRequestFieldParameter, requestSourceOf, type TaintOptions } from '../request-taint';
-import { readsShadowedByWith, withMayShadow } from '../utils';
+import { readsShadowedByWith, shadowingWiths } from '../utils';
 import {
   ELEMENT_CALLBACKS,
   flowStep,
@@ -269,31 +269,12 @@ function directSource(
       if (bare && isRequestRoot(inner, requestObjects, sourceCode)) {
         return step.node;
       }
+      // A name a request `with` object may stand in for is that object's member.
       const variable = ASTUtils.findVariable(sourceCode.getScope(inner), inner);
-      if (withMayShadow(inner, variable)) {
-        let child: TSESTree.Node = inner;
-        for (let parent: TSESTree.Node | undefined = inner.parent; parent != null; child = parent, parent = parent.parent) {
-          if (parent.type !== AST_NODE_TYPES.WithStatement || parent.body !== child) {
-            continue;
-          }
-          const shadowed =
-            variable == null ||
-            variable.defs.length === 0 ||
-            variable.scope.block.range[0] < child.range[0] ||
-            variable.scope.block.range[1] > child.range[1];
-          if (!shadowed) {
-            continue;
-          }
-          const obj = peel(parent.object);
-          const root =
-            obj.type === AST_NODE_TYPES.Identifier
-              ? obj
-              : obj.type === AST_NODE_TYPES.MemberExpression
-                ? rootIdentifier(obj)
-                : null;
-          if (root !== null && isRequestRoot(root, requestObjects, sourceCode)) {
-            return parent.object;
-          }
+      for (const statement of shadowingWiths(inner, variable)) {
+        const root = rootIdentifier(statement.object);
+        if (root !== null && isRequestRoot(root, requestObjects, sourceCode)) {
+          return statement.object;
         }
       }
       continue;
