@@ -1,3 +1,5 @@
+import { builtinModules } from 'node:module';
+
 import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { isFunctionNode, walkSome } from './ast';
@@ -337,9 +339,8 @@ function memberKey(member: TSESTree.MemberExpression): string | null {
  * holder hold another part there.
  */
 interface Mutation {
-  /** The reference it happens through, with its binding; null for an exported holder, which other modules can write. */
+  /** The reference it happens through (of the holder or of an alias); null for an exported holder, which other modules can write. */
   readonly reference: TSESLint.Scope.Reference | null;
-  readonly variable: Variable;
   readonly path: readonly (string | null)[];
   readonly kind: 'write' | 'escape';
 }
@@ -390,45 +391,108 @@ const READING_METHODS: ReadonlySet<string> = new Set([
   'with',
 ]);
 
-/** Global functions that read an argument and do not write it, by object (null: the global function itself). */
-const READING_FUNCTIONS: ReadonlyMap<string, ReadonlySet<string> | null> = new Map([
-  ['JSON', new Set(['stringify'])],
-  ['Object', new Set(['keys', 'values', 'entries', 'getOwnPropertyNames', 'isFrozen', 'isSealed'])],
-  ['Array', new Set(['isArray', 'from'])],
-  ['console', new Set(['log', 'info', 'warn', 'error', 'debug'])],
-  ['String', null],
-  ['Number', null],
-  ['Boolean', null],
+/**
+ * Which arguments of a call only read what they are given: `all`, or the
+ * one index that does (`Array.from(list, fn, thisArg)` gives its third
+ * argument to `fn` as `this`).
+ */
+type ReadArguments = 'all' | number;
+
+/** Global functions that read their arguments and write none: by name, or by object and method. */
+const READING_FUNCTIONS: ReadonlyMap<string, ReadonlyMap<string, ReadArguments> | ReadArguments> = new Map<
+  string,
+  ReadonlyMap<string, ReadArguments> | ReadArguments
+>([
+  ['JSON', new Map([['stringify', 0]])],
+  [
+    'Object',
+    new Map<string, ReadArguments>(
+      ['keys', 'values', 'entries', 'getOwnPropertyNames', 'isFrozen', 'isSealed'].map((name) => [name, 'all']),
+    ),
+  ],
+  [
+    'Array',
+    new Map<string, ReadArguments>([
+      ['isArray', 'all'],
+      ['from', 0],
+    ]),
+  ],
+  ['String', 'all'],
+  ['Number', 'all'],
+  ['Boolean', 'all'],
+  ['structuredClone', 0],
 ]);
 
-/** True for a call of a global function that reads its arguments and writes none (`JSON.stringify(o)`). */
-function isReadingCall(call: TSESTree.CallExpression | TSESTree.NewExpression, sourceCode: SourceCode): boolean {
+/** `util` functions (of the built-in module) that read their arguments and write none. */
+const READING_UTIL: ReadonlySet<string> = new Set(['inspect', 'format', 'isDeepStrictEqual']);
+
+/**
+ * True when argument `index` of `call` is only read: a global reading
+ * function (`JSON.stringify(o)`, `structuredClone(o)`, `Array.from(list)`),
+ * any `console` method, and `util.inspect`, `util.format` and
+ * `util.isDeepStrictEqual` of the built-in module. A replacer handed to
+ * `JSON.stringify` is called with the object as `this`, so a function there
+ * (anything but `null` or an array literal) makes it a hand-off.
+ */
+function isReadingCall(
+  call: TSESTree.CallExpression | TSESTree.NewExpression,
+  index: number,
+  sourceCode: SourceCode,
+): boolean {
   if (call.type !== AST_NODE_TYPES.CallExpression) {
     return false;
   }
   const callee = peel(call.callee);
+  let reads: ReadArguments | undefined;
   if (callee.type === AST_NODE_TYPES.Identifier) {
-    return READING_FUNCTIONS.get(callee.name) === null && isGlobalName(callee, callee.name, sourceCode);
+    const entry = READING_FUNCTIONS.get(callee.name);
+    reads = typeof entry === 'object' || !isGlobalName(callee, callee.name, sourceCode) ? undefined : entry;
+  } else if (callee.type === AST_NODE_TYPES.MemberExpression) {
+    const owner = peel(callee.object);
+    const name = memberName(callee) ?? '';
+    if (owner.type === AST_NODE_TYPES.Identifier && isGlobalName(owner, owner.name, sourceCode)) {
+      const entry = READING_FUNCTIONS.get(owner.name);
+      reads = owner.name === 'console' ? 'all' : typeof entry === 'object' ? entry.get(name) : undefined;
+    }
   }
-  if (callee.type !== AST_NODE_TYPES.MemberExpression) {
+  if (reads === undefined) {
+    const bound = moduleExport(callee, sourceCode);
+    reads = bound?.module === 'util' && READING_UTIL.has(bound.path) ? 'all' : undefined;
+  }
+  if (reads === undefined || (reads !== 'all' && reads !== index)) {
     return false;
   }
-  const owner = peel(callee.object);
-  const methods = owner.type === AST_NODE_TYPES.Identifier ? READING_FUNCTIONS.get(owner.name) : undefined;
-  return (
-    methods != null &&
-    methods.has(memberName(callee) ?? '') &&
-    isGlobalName(owner, (owner as TSESTree.Identifier).name, sourceCode)
-  );
+  if (callee.type === AST_NODE_TYPES.MemberExpression && memberName(callee) === 'stringify') {
+    const replacer = call.arguments[1] === undefined ? null : peel(call.arguments[1]);
+    return (
+      replacer === null ||
+      replacer.type === AST_NODE_TYPES.ArrayExpression ||
+      (replacer.type === AST_NODE_TYPES.Literal && replacer.value === null)
+    );
+  }
+  return true;
 }
 
-/** A binding of a module (`import path from 'path'`, `const fs = require('fs')`): calling its functions writes nothing it holds. */
+const BUILTIN_MODULES: ReadonlySet<string> = new Set(builtinModules);
+
+/** True for a Node built-in module name (`fs`, `node:path`, `fs/promises`). */
+function isBuiltinModule(name: string): boolean {
+  return name.startsWith('node:') || BUILTIN_MODULES.has(name);
+}
+
+/**
+ * A binding of a Node built-in module (`import path from 'node:path'`,
+ * `const fs = require('fs')`): calling its functions writes nothing it
+ * holds. A local module (`./cfg`, `./store`) or a package is not one: its
+ * methods may write it (`cfg.setRoot(x)`).
+ */
 function isModuleBinding(variable: Variable, sourceCode: SourceCode): boolean {
   const def = variable.defs[0];
-  return (
-    def?.type === 'ImportBinding' ||
-    (def?.type === 'Variable' && def.node.init != null && requiredModule(def.node.init, sourceCode) !== null)
-  );
+  if (def?.type === 'ImportBinding') {
+    return def.parent.type === AST_NODE_TYPES.ImportDeclaration && isBuiltinModule(def.parent.source.value);
+  }
+  const required = def?.type === 'Variable' && def.node.init != null ? requiredModule(def.node.init, sourceCode) : null;
+  return required !== null && isBuiltinModule(required);
 }
 
 type Use =
@@ -493,7 +557,10 @@ function useOf(
     }
     case AST_NODE_TYPES.CallExpression:
     case AST_NODE_TYPES.NewExpression:
-      return parent.callee !== value && isReadingCall(parent, sourceCode) ? null : { kind: 'escape', path };
+      return parent.callee !== value &&
+        isReadingCall(parent, parent.arguments.indexOf(value as TSESTree.CallExpressionArgument), sourceCode)
+        ? null
+        : { kind: 'escape', path };
     case AST_NODE_TYPES.SpreadElement:
       // A spread copies the parts: only what they hold is handed on.
       return { kind: 'escape', path: [...path, null] };
@@ -503,8 +570,10 @@ function useOf(
       return parent.right === value ? null : { kind: 'escape', path };
     case AST_NODE_TYPES.UnaryExpression:
       return parent.operator === 'delete' ? { kind: 'escape', path } : null;
-    case AST_NODE_TYPES.BinaryExpression:
     case AST_NODE_TYPES.TemplateLiteral:
+      // A tagged template hands its values to the tag, a call.
+      return parent.parent.type === AST_NODE_TYPES.TaggedTemplateExpression ? { kind: 'escape', path } : null;
+    case AST_NODE_TYPES.BinaryExpression:
     case AST_NODE_TYPES.ExpressionStatement:
     case AST_NODE_TYPES.SwitchStatement:
     case AST_NODE_TYPES.SwitchCase:
@@ -531,11 +600,11 @@ function mutationsOf(variable: Variable, sourceCode: SourceCode): Mutations {
   }
   const found: Mutation[] = [];
   const followed = new Set<Variable>([variable]);
-  const visit = (holder: Variable, prefix: readonly (string | null)[]): void => {
+  const visit = (holder: Variable, prefix: readonly (string | null)[], depth: number): void => {
     const def = holder.defs[0];
     // An exported holder can be written by any module that imports it.
     if (def?.type === 'Variable' && def.parent.parent.type === AST_NODE_TYPES.ExportNamedDeclaration) {
-      found.push({ reference: null, variable: holder, path: prefix, kind: 'escape' });
+      found.push({ reference: null, path: prefix, kind: 'escape' });
     }
     const methodsRead = isModuleBinding(holder, sourceCode);
     for (const reference of holder.references) {
@@ -545,16 +614,19 @@ function mutationsOf(variable: Variable, sourceCode: SourceCode): Mutations {
       }
       const use = useOf(reference.identifier, prefix, methodsRead, sourceCode);
       if (use?.kind === 'alias') {
-        if (!followed.has(use.variable)) {
+        if (depth >= MAX_DEPTH) {
+          // Past the cap an alias is not followed: the part is handed on, which may change anything under it.
+          found.push({ reference, path: use.path, kind: 'escape' });
+        } else if (!followed.has(use.variable)) {
           followed.add(use.variable);
-          visit(use.variable, use.path);
+          visit(use.variable, use.path, depth + 1);
         }
       } else if (use != null) {
-        found.push({ reference, variable: holder, path: use.path, kind: use.kind });
+        found.push({ reference, path: use.path, kind: use.kind });
       }
     }
   };
-  visit(variable, []);
+  visit(variable, [], 0);
   const byKey = new Map<string, Mutation[]>();
   for (const mutation of found) {
     // No fixed first key goes under `''`, a bucket every read checks (as does the rare `o['']`).
@@ -601,7 +673,9 @@ function memberChanged(
         return false;
       }
     }
-    return mutation.reference === null || !writeRunsOnlyAfter(mutation.reference, mutation.variable, at, sourceCode);
+    // Run order is judged against the holder's own binding, not an alias: a write through a local alias of a
+    // module-level or outer object after the test still persists into the next call.
+    return mutation.reference === null || !writeRunsOnlyAfter(mutation.reference, variable, at, sourceCode);
   });
 }
 
@@ -609,7 +683,7 @@ function memberChanged(
  * The keys `raw` reads under the binding `identifier` names: the member
  * chain on it (`o.c.d` is `['c', 'd']`), followed by `outer` when that chain
  * is all of `raw` (the keys read under the value of `raw` as a whole). Null
- * when it reads the binding's value as it is.
+ * when it reads the binding's value as it is, or a method it calls.
  */
 function readKeys(
   identifier: TSESTree.Identifier,
@@ -628,6 +702,10 @@ function readKeys(
   }
   if (value === raw && outer !== null) {
     return [...keys, ...outer];
+  }
+  // A method read to be called (`app.getPath(x)`): the base is what the call returns, judged as a call, not a held member.
+  if (value.parent?.type === AST_NODE_TYPES.CallExpression && value.parent.callee === value) {
+    return null;
   }
   return keys.length > 0 ? keys : null;
 }
