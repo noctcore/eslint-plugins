@@ -162,6 +162,13 @@ interface Walk {
   readonly sink: TSESTree.Node;
   readonly sourceCode: SourceCode;
   readonly seen: Set<Variable>;
+  /**
+   * The `with` statements whose object was already followed, or is being
+   * followed, in this walk, by the walk flags (see `withFlags`) it was
+   * followed under. Shared by every copy of the walk, so nested `with`
+   * statements are followed once each, not once per path through them.
+   */
+  readonly withsFollowed: Map<TSESTree.WithStatement, number>;
   /** True below a decoder or a reshaping method: proofs on the text no longer hold. */
   readonly reshaped: boolean;
   /** True once a step built new text around the value or took part of it: the sink gets another value. */
@@ -178,7 +185,7 @@ export function requestSourceOf(
   options: TaintOptions,
   sourceCode: SourceCode,
 ): TSESTree.Node | null {
-  return carried(node, { options, sink, sourceCode, seen: new Set(), reshaped: false, rebuilt: false }, 0);
+  return carried(node, { options, sink, sourceCode, seen: new Set(), withsFollowed: new Map(), reshaped: false, rebuilt: false }, 0);
 }
 
 function squash(text: string): string {
@@ -603,9 +610,17 @@ function carriedByCall(
   return null;
 }
 
+/** The walk flags a `with` object's result depends on, as one bit each. */
+function withFlags(walk: Walk): number {
+  return (walk.reshaped ? 1 : 0) | (walk.rebuilt ? 2 : 0);
+}
+
 /**
  * The request source the object of a `with` carries, for a read of `node`
- * that object may stand in for (see `shadowingWiths`), else null.
+ * that object may stand in for (see `shadowingWiths`), else null. Each `with`
+ * is followed once per walk and set of flags: its object is often a name that
+ * outer `with` objects may hide in turn, and following those again for every
+ * inner `with` grows exponentially with the nesting.
  */
 function withObjectSource(
   node: TSESTree.Identifier,
@@ -613,9 +628,17 @@ function withObjectSource(
   walk: Walk,
   depth: number,
 ): TSESTree.Node | null {
+  const flag = 1 << withFlags(walk);
   for (const statement of shadowingWiths(node, variable)) {
+    const followed = walk.withsFollowed.get(statement) ?? 0;
+    if ((followed & flag) !== 0) {
+      continue;
+    }
+    walk.withsFollowed.set(statement, followed | flag);
     const found = carried(statement.object, walk, depth + 1);
     if (found !== null) {
+      // A caller may drop a source and go on, so a found one is followed again when asked.
+      walk.withsFollowed.set(statement, (walk.withsFollowed.get(statement) ?? 0) & ~flag);
       return found;
     }
   }

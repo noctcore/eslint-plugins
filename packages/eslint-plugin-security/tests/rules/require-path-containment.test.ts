@@ -1,4 +1,6 @@
 import { ruleTester } from '@noctcore/eslint-test-utils';
+import { Linter } from 'eslint';
+import { describe, expect, it } from 'vitest';
 
 import { requirePathContainmentRule } from '../../src/rules/require-path-containment';
 
@@ -2289,4 +2291,43 @@ ruleTester.run("require-path-containment: a value read inside a with body", requ
     { code: "const fs = require('fs'); function h(req) { with (req.query) { fs.unlinkSync('/srv/files/' + name); } }", ...WITH_SCRIPT, errors: [{ messageId: 'unguardedFsPath' }] },
     { code: "const path = require('path'); const fs = require('fs'); function h(req) { with (req.query) { fs.readFileSync(path.join('/srv/files', name)); } }", ...WITH_SCRIPT, errors: ERR },
   ],
+});
+
+describe('require-path-containment: nested with statements stay fast', () => {
+  // Every `with` object here is a name the outer `with` objects may hide in
+  // turn. Following each again for every inner `with` doubles the work per
+  // level, while following each once grows about linearly.
+  const nested = (depth: number): string => {
+    const names = Array.from({ length: depth }, (_, index) => `o${String(index)}`);
+    const open = names.map((name) => `with (${name}) { `).join('');
+    return `const fs = require('fs'); function h(req, ${names.join(', ')}) { ${open}fs.readFileSync(name); ${'} '.repeat(depth)}}`;
+  };
+  it('follows each with object once', () => {
+    const linter = new Linter({ configType: 'flat' });
+    const config = [
+      {
+        files: ['**/*.js'],
+        languageOptions: { sourceType: 'script' },
+        plugins: { s: { rules: { path: requirePathContainmentRule } } },
+        rules: { 's/path': 'error' },
+      },
+    ];
+    const small = nested(6);
+    const large = nested(18);
+    const time = (code: string): number => {
+      const started = performance.now();
+      linter.verify(code, config as never, 'handler.js');
+      return performance.now() - started;
+    };
+    // One warmup, then interleaved pairs so load hits both sizes alike; the minimum of each drops noise.
+    time(small);
+    let smallMin = Number.POSITIVE_INFINITY;
+    let largeMin = Number.POSITIVE_INFINITY;
+    for (let pair = 0; pair < 5; pair += 1) {
+      smallMin = Math.min(smallMin, time(small));
+      largeMin = Math.min(largeMin, time(large));
+    }
+    // 3x the nesting: about 3x to 9x when each with is followed once, about 4000x when doubled per level.
+    expect(largeMin).toBeLessThan(smallMin * 30);
+  }, 30_000);
 });
