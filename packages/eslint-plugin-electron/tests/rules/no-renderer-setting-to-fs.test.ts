@@ -951,3 +951,63 @@ ruleTester.run('no-renderer-setting-to-fs (environment bases, guard branches, im
     { code: `export const cfgx = { root: '/srv/data' };\n${real(`  const real = fs.realpathSync(file);\n  if (!real.startsWith(cfgx.root + path.sep)) throw new Error('x');`)}`, filename: MAIN, options: STORE, errors: [ERROR] },
   ],
 });
+
+ruleTester.run('no-renderer-setting-to-fs (member writes, destructured literals, named loop arrays #404)', noRendererSettingToFsRule, {
+  valid: [
+    { code: real(`  const o = { c: BASE };\n  const real = fs.realpathSync(file);\n  const rel = path.relative(o.c, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`), filename: MAIN, options: STORE },
+  ],
+  invalid: [
+    { code: real(`  const o = { c: BASE };\n  o.c = '/';\n  const real = fs.realpathSync(file);\n  const rel = path.relative(o.c, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const [b] = ['/'];\n  const real = fs.realpathSync(file);\n  const rel = path.relative(b, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: real(`  const ROOTS = [BASE, '/'];\n  const real = fs.realpathSync(file);\n  for (const r of ROOTS) {\n    const rel = path.relative(r, real);\n    if (rel.startsWith('..') || path.isAbsolute(rel)) continue;\n    fs.readFileSync(real);\n    break;\n  }`), filename: MAIN, options: STORE, errors: [ERROR] },
+  ],
+});
+
+const holderRead = (setup: string): string =>
+  `${FS}function read() {\n  const full = path.resolve(BASE, store.get('x'));\n${setup}\n  const rel = path.relative(o.c, full);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;\n  return fs.readFileSync(full);\n}`;
+
+// Only writes that can change the member a base reads unsettle it; a change through an alias or a call does too.
+ruleTester.run('no-renderer-setting-to-fs (what a base holder holds by the test #404)', noRendererSettingToFsRule, {
+  valid: [
+    { code: holderRead('  const o = { c: BASE, n: 0 };\n  o.n = 1;'), filename: MAIN, options: STORE },
+    { code: holderRead('  const o = { c: BASE, cache: {} };\n  o.cache.x = 1;'), filename: MAIN, options: STORE },
+  ],
+  invalid: [
+    { code: holderRead("  const o = { c: BASE };\n  const p = o;\n  p.c = '/';"), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: holderRead('  const o = { c: BASE };\n  mutate(o);'), filename: MAIN, options: STORE, errors: [ERROR] },
+    {
+      code: `${FS}function read() {\n  const full = path.resolve(BASE, store.get('x'));\n  const ROOTS = [BASE];\n  ROOTS.push('/');\n  for (const r of ROOTS) {\n    const rel = path.relative(r, full);\n    if (rel.startsWith('..') || path.isAbsolute(rel)) continue;\n    return fs.readFileSync(full);\n  }\n}`,
+      filename: MAIN,
+      options: STORE,
+      errors: [ERROR],
+    },
+    // A broad entry of an object literal, read through a tested `realpath` result.
+    { code: real(`  const o = { c: '/' };\n  const real = fs.realpathSync(file);\n  const rel = path.relative(o.c, real);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('x');`), filename: MAIN, options: STORE, errors: [ERROR] },
+  ],
+});
+
+const outerRead = (top: string, setup: string, after: string, base = 'o.c'): string =>
+  `${FS}${top}\nfunction read() {\n${setup}\n  const full = path.resolve(${base}, store.get('x'));\n  const rel = path.relative(${base}, full);\n  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;\n  const data = fs.readFileSync(full);\n${after}\n  return data;\n}`;
+
+// A module-level holder written through a local alias after the test, and a method of a local module.
+ruleTester.run('no-renderer-setting-to-fs (holder aliases and module methods #404 review)', noRendererSettingToFsRule, {
+  valid: [
+    { code: outerRead('', '  const o = { c: BASE };\n  const p = o;', "  p.c = '/';"), filename: MAIN, options: STORE },
+    { code: outerRead("import os from 'node:os';\nconst o = { c: path.join(os.tmpdir(), 'app') };", '  os.setPriority(0);', ''), filename: MAIN, options: STORE },
+  ],
+  invalid: [
+    { code: outerRead('const o = { c: BASE };', '  const p = o;', "  p.c = '/';"), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: outerRead("import cfg from './cfg';", '  cfg.reset();', '', 'cfg.root'), filename: MAIN, options: STORE, errors: [ERROR] },
+  ],
+});
+
+// A method called on a held member still reads that member: `cfg.root.trim()` is refused when `cfg.root` is written.
+ruleTester.run('no-renderer-setting-to-fs (a method called on a held member #404 review)', noRendererSettingToFsRule, {
+  valid: [
+    { code: outerRead('', '  const cfg = { root: BASE, n: 0 };\n  cfg.n = 1;', '', 'cfg.root.trim()'), filename: MAIN, options: STORE },
+  ],
+  invalid: [
+    { code: outerRead('', "  const cfg = { root: BASE };\n  cfg.root = '/';", '', 'cfg.root.trim()'), filename: MAIN, options: STORE, errors: [ERROR] },
+    { code: outerRead('const cfg = { root: BASE };', '  const r = cfg;', '  r.root = store.get(\'y\');', 'cfg.root.trim()'), filename: MAIN, options: STORE, errors: [ERROR] },
+  ],
+});

@@ -2293,6 +2293,60 @@ ruleTester.run("require-path-containment: a value read inside a with body", requ
   ],
 });
 
+ruleTester.run('require-path-containment: member writes, destructured literals, and named loop arrays (#404)', requirePathContainmentRule, {
+  valid: [
+    { code: "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); function h(req) { const [b] = [BASE]; const full = path.resolve(b, req.query.f); const rel = path.relative(b, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }", filename: TS },
+    { code: "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); const ROOTS = [BASE, '/srv/other']; function h(req) { const full = path.resolve(BASE, req.query.f); for (const r of ROOTS) { const rel = path.relative(r, full); if (rel.startsWith('..') || path.isAbsolute(rel)) continue; fs.readFileSync(full); } }", filename: TS },
+  ],
+  invalid: [
+    { code: "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); function h(req) { const full = path.resolve(BASE, req.query.f); const o = { c: BASE }; o.c = '/'; const rel = path.relative(o.c, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }", filename: TS, errors: ERR },
+    { code: "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); function h(req) { const [b] = ['/']; const full = path.resolve(BASE, req.query.f); const rel = path.relative(b, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }", filename: TS, errors: ERR },
+    { code: "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); const ROOTS = [BASE, '/']; function h(req) { const full = path.resolve(BASE, req.query.f); for (const r of ROOTS) { const rel = path.relative(r, full); if (rel.startsWith('..') || path.isAbsolute(rel)) continue; fs.readFileSync(full); } }", filename: TS, errors: ERR },
+  ],
+});
+
+const HOLDER_PRE = "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); ";
+const HOLDER_REL = " const rel = path.relative(o.c, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }";
+const holderCase = (setup: string): string =>
+  `${HOLDER_PRE}function h(req) { const full = path.resolve(BASE, req.query.f); ${setup}${HOLDER_REL}`;
+const loopCase = (setup: string): string =>
+  `${HOLDER_PRE}function h(req) { const full = path.resolve(BASE, req.query.f); ${setup} for (const r of ROOTS) { const rel = path.relative(r, full); if (rel.startsWith('..') || path.isAbsolute(rel)) continue; fs.readFileSync(full); } }`;
+
+ruleTester.run('require-path-containment: what a base holder holds by the test (#404)', requirePathContainmentRule, {
+  valid: [
+    // A write to another key of the holder leaves the base as it was.
+    { code: holderCase("const o = { c: BASE, n: 0 }; o.n = 1;"), filename: TS },
+    { code: holderCase("const o = { c: BASE, cache: {} }; o.cache.x = 1;"), filename: TS },
+    { code: `${HOLDER_PRE}const state = { root: BASE, hits: 0 }; function inc() { state.hits++; } function h(req) { const full = path.resolve(BASE, req.query.f); const rel = path.relative(state.root, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }`, filename: TS },
+    { code: `${HOLDER_PRE}function h(req) { const cfg = { root: BASE, cache: {} }; cfg.cache.x = 1; const full = path.resolve(cfg.root, req.query.f); if (!full.startsWith(cfg.root + path.sep)) return; fs.readFileSync(full); }`, filename: TS },
+    { code: loopCase("const ROOTS = [BASE, '/srv/x']; ROOTS.label = 'x';"), filename: TS },
+    // Handing the base itself to a call cannot change what the holder holds.
+    { code: holderCase('const o = { c: BASE }; console.log(o.c, JSON.stringify(o));'), filename: TS },
+    // A change that only runs after the test.
+    { code: `${HOLDER_PRE}function h(req) { const full = path.resolve(BASE, req.query.f); const o = { c: BASE }; const rel = path.relative(o.c, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); mutate(o); }`, filename: TS },
+    { code: holderCase("const [b = '/'] = [BASE + '/x']; const o = { c: b };"), filename: TS },
+  ],
+  invalid: [
+    { code: holderCase("const o = { c: BASE }; const p = o; p.c = '/';"), filename: TS, errors: ERR },
+    { code: holderCase("const o = { c: BASE }; Object.assign(o, { c: '/' });"), filename: TS, errors: ERR },
+    { code: holderCase("const o = { c: BASE }; Reflect.set(o, 'c', '/');"), filename: TS, errors: ERR },
+    { code: holderCase("const o = { c: BASE }; Object.defineProperty(o, 'c', { value: '/' });"), filename: TS, errors: ERR },
+    { code: holderCase('const o = { c: BASE }; mutate(o);'), filename: TS, errors: ERR },
+    { code: holderCase("const o = { c: BASE }; o[k] = '/';"), filename: TS, errors: ERR },
+    { code: loopCase("const ROOTS = [BASE]; ROOTS.push('/');"), filename: TS, errors: ERR },
+    { code: loopCase("const ROOTS = [BASE]; ROOTS.unshift('/');"), filename: TS, errors: ERR },
+    { code: loopCase("const ROOTS = [BASE]; ROOTS.splice(0, 1, '/');"), filename: TS, errors: ERR },
+    { code: loopCase("const ROOTS = [BASE]; ROOTS.fill('/');"), filename: TS, errors: ERR },
+    { code: loopCase('const ROOTS = [BASE]; addRoots(ROOTS);'), filename: TS, errors: ERR },
+    // A broad base read through an object literal, a default, or more than one name.
+    { code: holderCase("const o = { c: '/' };"), filename: TS, errors: ERR },
+    { code: holderCase("const [b = '/'] = [void 0]; const o = { c: b };"), filename: TS, errors: ERR },
+    { code: holderCase("const [b = '/'] = [maybe()]; const o = { c: b };"), filename: TS, errors: ERR },
+    { code: holderCase("const [a] = [['/']]; const [b] = a; const o = { c: b };"), filename: TS, errors: ERR },
+    { code: loopCase("const A = [BASE, '/']; const ROOTS = A;"), filename: TS, errors: ERR },
+  ],
+});
+
 // A path resolved and checked outside a `with` body, then read inside it, may
 // be the `with` object's member instead, so the check does not hold for the
 // read (#431). Guards inside a request `with` body read names the object may
@@ -2382,4 +2436,59 @@ describe('require-path-containment: nested with statements stay fast', () => {
     // 3x the nesting: about 3x to 9x when each with is followed once, about 4000x when doubled per level.
     expect(largeMin).toBeLessThan(smallMin * 30);
   }, 30_000);
+});
+
+const startsCase = (top: string, setup: string, after = '', base = 'o.c'): string =>
+  `import fs from 'node:fs'; import path from 'node:path'; ${top} function h(req) { ${setup} const full = path.resolve(${base}, req.query.f); if (!full.startsWith(${base} + path.sep)) return; fs.readFileSync(full); ${after} }`;
+
+ruleTester.run('require-path-containment: holder aliases, module methods and hand-offs (#404 review)', requirePathContainmentRule, {
+  valid: [
+    // A local holder written through a local alias only after the test: each call makes a new object.
+    { code: startsCase('const BASE = path.resolve(\'/srv/app\');', 'const o = { c: BASE }; const p = o;', 'p.c = req.query.r;'), filename: TS },
+    // Calls that only read the holder.
+    { code: startsCase("import util from 'node:util'; const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'const copy = structuredClone(o); console.table(o); util.inspect(o); util.format(\'%o\', o); JSON.stringify(o, null, 2);'), filename: TS },
+    { code: startsCase("import { isDeepStrictEqual } from 'node:util'; const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'if (isDeepStrictEqual(o, {})) return;'), filename: TS },
+    { code: loopCase("const ROOTS = [BASE, '/srv/x']; const upper = Array.from(ROOTS, (r) => r.toUpperCase());"), filename: TS },
+    // A method of a built-in module writes nothing the test reads.
+    { code: startsCase("import os from 'node:os'; const o = { c: path.join(os.tmpdir(), 'app') };", 'os.setPriority(0);'), filename: TS },
+  ],
+  invalid: [
+    // A module-level or outer object written through a local alias after the test: the next call sees the write.
+    { code: startsCase("const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'const p = o;', 'p.c = req.query.r;'), filename: TS, errors: ERR },
+    { code: startsCase("const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'const p = o;', 'mutate(p);'), filename: TS, errors: ERR },
+    {
+      code: "import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); function make() { const o = { c: BASE }; return function h(req) { const p = o; const full = path.resolve(o.c, req.query.f); if (!full.startsWith(o.c + path.sep)) return; fs.readFileSync(full); p.c = req.body.next; }; }",
+      filename: TS,
+      errors: ERR,
+    },
+    // A method of a local module or a package may write it.
+    { code: startsCase("const cfg = require('./cfg');", 'cfg.setRoot(req.query.r);', '', 'cfg.root'), filename: TS, errors: ERR },
+    { code: startsCase("import cfg from './cfg';", 'cfg.reset();', '', 'cfg.root'), filename: TS, errors: ERR },
+    { code: startsCase("import { store } from './store';", "store.set('root', req.query.r);", '', 'store.root'), filename: TS, errors: ERR },
+    { code: startsCase("import * as conf from './conf';", 'conf.settings.reset();', '', 'conf.settings.root'), filename: TS, errors: ERR },
+    // A tagged template hands the object to its tag.
+    { code: startsCase("const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'tag`${o}`;'), filename: TS, errors: ERR },
+    // A call outside the short list of reading calls may write it, a logger included.
+    { code: startsCase("const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'logger.info(o);'), filename: TS, errors: ERR },
+    { code: startsCase("const BASE = path.resolve('/srv/app'); const o = { c: BASE };", 'JSON.stringify(o, function (k, v) { this.c = \'/\'; return v; });'), filename: TS, errors: ERR },
+    // `Array.from` hands its third argument to the callback as `this`.
+    { code: loopCase("const ROOTS = [BASE]; Array.from(ROOTS, function () { this.push('/'); }, ROOTS);"), filename: TS, errors: ERR },
+  ],
+});
+
+const methodBaseCase = (top: string, setup: string, after = '', base = 'cfg.root.trim()'): string =>
+  `import fs from 'node:fs'; import path from 'node:path'; const BASE = path.resolve('/srv/app'); ${top} function h(req) { ${setup} const full = path.resolve(BASE, req.query.f); const rel = path.relative(${base}, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); ${after} }`;
+
+ruleTester.run('require-path-containment: a method called on a held member (#404 review)', requirePathContainmentRule, {
+  valid: [
+    { code: methodBaseCase('', 'const cfg = { root: BASE, n: 0 }; cfg.n = 1;'), filename: TS },
+    // The space argument of `JSON.stringify` is only read.
+    { code: methodBaseCase('const cfg = { root: BASE };', 'const text = JSON.stringify(req.query, null, cfg);'), filename: TS },
+  ],
+  invalid: [
+    { code: methodBaseCase('', "const cfg = { root: BASE }; cfg.root = '/';"), filename: TS, errors: ERR },
+    { code: methodBaseCase('const cfg = { root: BASE };', '', 'Object.assign(cfg, req.body);'), filename: TS, errors: ERR },
+    { code: methodBaseCase('const cfg = { root: BASE };', '', 'const r = cfg; r.root = req.body.r;'), filename: TS, errors: ERR },
+    { code: methodBaseCase('const cfg = { root: BASE };', "const r = cfg; cfg.root = '/';", '', 'r.root.trim()'), filename: TS, errors: ERR },
+  ],
 });
