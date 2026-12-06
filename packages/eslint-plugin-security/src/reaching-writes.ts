@@ -8,20 +8,27 @@ import { ELEMENT_CALLBACKS, peelTypeWrappers } from './value-flow';
  * forward walk over the function that owns the binding. The walk follows
  * branches (`if`, `? :`, `&&`, `||`, `??`, `?.`, `switch`), loops (run until
  * the set at the loop head stops growing), `break` and `continue` (with
- * labels), and `return` / `throw`. A plain `=` replaces the set with itself;
- * a `let` or `const` declared without a value in a loop resets it.
+ * labels), and `return` / `throw`. A plain `=` replaces the binding's writes
+ * with itself; a `let` or `const` declared without a value in a loop clears
+ * them. The walk covers only the statements of the declaring block from the
+ * first that mentions the binding to the last (see `spanOf`), and a binding
+ * whose only write is its declaration needs no walk at all.
  *
- * Every step leans toward keeping a write, never toward dropping one:
+ * Only bindings whose writes are all plain `=` (or initializers) in the
+ * owning function are followed (see `plainWrites`), so a write in a nested
+ * function never has to be placed. Where the order is not known, the walk
+ * keeps a write rather than drop it:
  *
  *   - a `catch` or `finally` starts from the set before the `try` plus every
- *     write inside it, since a throw can land anywhere;
+ *     write inside it, since a throw can land anywhere, and a `break` or
+ *     `continue` that leaves a `try` with a `finally` also carries every
+ *     write in that `finally`;
  *   - a read the walk does not reach in order (in a nested function, a class
- *     body, or past the step budget) is given every write. The one nested
- *     function walked in place is a callback an array literal's method runs
- *     right away (`[x].forEach((v) => ...)`).
- *
- * The caller only asks about bindings whose writes are all plain `=` in the
- * owning function, so a write in a nested function never has to be placed.
+ *     body) is given every write. The one nested function walked in place is
+ *     a callback an array literal's method runs during the call
+ *     (`[x].forEach((v) => ...)`), walked after the call's other arguments;
+ *   - when the walk runs past its step budget, or ends without having passed
+ *     some write, every read of the binding is given every write.
  */
 
 type Variable = TSESLint.Scope.Variable;
@@ -29,9 +36,11 @@ type VisitorKeys = TSESLint.SourceCode.VisitorKeys;
 type WriteSet = ReadonlySet<TSESTree.Identifier>;
 /** The writes that can hold at a point, or null when no path reaches it. */
 type State = WriteSet | null;
+/** The plain writes of one binding: the written identifier and the value it is given. */
+type PlainWrites = ReadonlyMap<TSESTree.Identifier, TSESTree.Expression>;
 
 /** Node visits allowed per binding before every read is given every write. */
-const STEP_BUDGET = 50_000;
+const STEP_BUDGET = 200_000;
 
 /** Child keys that only hold types, never values. */
 const TYPE_KEYS: ReadonlySet<string> = new Set(['typeAnnotation', 'typeArguments', 'typeParameters', 'returnType']);
@@ -53,6 +62,14 @@ interface JumpTarget {
   breakState: State;
   continueState: State;
 }
+
+/** An open `try` (or its `catch`) whose `finally` runs on the way out of a jump. */
+interface FinallyFrame {
+  readonly kind: 'finally';
+  readonly writes: readonly TSESTree.Identifier[];
+}
+
+type Frame = JumpTarget | FinallyFrame;
 
 function union(a: State, b: State): State {
   if (a === null) {
@@ -90,13 +107,16 @@ function sameState(a: State, b: State): boolean {
  * True for a callback handed to an array method on an array literal
  * (`[x].forEach(cb)`): it runs, synchronously, before the call returns.
  */
-function runsWhereItIsPassed(fn: TSESTree.FunctionExpression | TSESTree.ArrowFunctionExpression): boolean {
-  const call = fn.parent;
+function runsDuringCall(node: TSESTree.Node): node is TSESTree.FunctionExpression | TSESTree.ArrowFunctionExpression {
+  if (node.type !== AST_NODE_TYPES.FunctionExpression && node.type !== AST_NODE_TYPES.ArrowFunctionExpression) {
+    return false;
+  }
+  const call = node.parent;
   if (
-    fn.async ||
-    fn.generator ||
+    node.async ||
+    node.generator ||
     call.type !== AST_NODE_TYPES.CallExpression ||
-    call.arguments[0] !== fn ||
+    call.arguments[0] !== node ||
     call.callee.type !== AST_NODE_TYPES.MemberExpression ||
     call.callee.optional ||
     call.callee.computed ||
@@ -114,15 +134,22 @@ function within(node: TSESTree.Node, outer: TSESTree.Node): boolean {
 
 class ReachingWalk {
   private steps = 0;
-  private readonly targets: JumpTarget[] = [];
+  private readonly frames: Frame[] = [];
   /** One entry per open `?.` chain: the sets that skipped the rest of it. */
   private readonly chains: State[] = [];
+  /** Every write the walk has passed, reachable or not. */
+  readonly passed = new Set<TSESTree.Identifier>();
   readonly atRead = new Map<TSESTree.Identifier, Set<TSESTree.Identifier>>();
 
   constructor(
-    private readonly writes: WriteSet,
-    private readonly reads: ReadonlySet<TSESTree.Identifier>,
-    private readonly declared: TSESTree.Identifier,
+    /** Each followed write, with the binding it writes. */
+    private readonly owner: ReadonlyMap<TSESTree.Identifier, Variable>,
+    /** Each followed binding, with all of its writes. */
+    private readonly writesOf: ReadonlyMap<Variable, readonly TSESTree.Identifier[]>,
+    /** Each read of a followed binding, with the binding. */
+    private readonly readOf: ReadonlyMap<TSESTree.Identifier, Variable>,
+    /** Each followed binding's declared name, with the binding. */
+    private readonly declaredOf: ReadonlyMap<TSESTree.Identifier, Variable>,
     private readonly visitorKeys: VisitorKeys,
   ) {}
 
@@ -136,23 +163,21 @@ class ReachingWalk {
       throw OVER_BUDGET;
     }
     switch (node.type) {
-      case AST_NODE_TYPES.Identifier:
-        if (this.reads.has(node)) {
-          this.record(node, state);
+      case AST_NODE_TYPES.Identifier: {
+        const variable = this.readOf.get(node);
+        if (variable !== undefined) {
+          this.record(node, variable, state);
         }
         return state;
+      }
       case AST_NODE_TYPES.FunctionDeclaration:
-        return state;
       case AST_NODE_TYPES.FunctionExpression:
       case AST_NODE_TYPES.ArrowFunctionExpression:
-        // `[x].forEach((v) => ...)` runs right here; no write of the binding happens inside it.
-        if (runsWhereItIsPassed(node)) {
-          this.walkFunction(node, state);
-        }
+        // A callback run during its call is walked by the call, after the other arguments.
         return state;
       case AST_NODE_TYPES.ClassDeclaration:
       case AST_NODE_TYPES.ClassExpression:
-        return this.walk(node.superClass, state);
+        return this.classHead(node, state);
       case AST_NODE_TYPES.AssignmentExpression:
         return this.assignment(node, state);
       case AST_NODE_TYPES.VariableDeclarator:
@@ -185,14 +210,8 @@ class ReachingWalk {
         return current;
       }
       case AST_NODE_TYPES.CallExpression:
-      case AST_NODE_TYPES.NewExpression: {
-        let current = this.walk(node.callee, state);
-        this.skipRest(node.type === AST_NODE_TYPES.CallExpression && node.optional, current);
-        for (const argument of node.arguments) {
-          current = this.walk(argument, current);
-        }
-        return current;
-      }
+      case AST_NODE_TYPES.NewExpression:
+        return this.call(node, state);
       case AST_NODE_TYPES.WhileStatement:
       case AST_NODE_TYPES.DoWhileStatement:
       case AST_NODE_TYPES.ForStatement:
@@ -203,20 +222,12 @@ class ReachingWalk {
         return this.labeled(node, state);
       case AST_NODE_TYPES.SwitchStatement:
         return this.switchStatement(node, state);
-      case AST_NODE_TYPES.BreakStatement: {
-        const target = this.jumpTarget(node.label, false);
-        if (target !== undefined) {
-          target.breakState = union(target.breakState, state);
-        }
+      case AST_NODE_TYPES.BreakStatement:
+        this.jump(node.label, false, state);
         return null;
-      }
-      case AST_NODE_TYPES.ContinueStatement: {
-        const target = this.jumpTarget(node.label, true);
-        if (target !== undefined) {
-          target.continueState = union(target.continueState, state);
-        }
+      case AST_NODE_TYPES.ContinueStatement:
+        this.jump(node.label, true, state);
         return null;
-      }
       case AST_NODE_TYPES.ReturnStatement:
       case AST_NODE_TYPES.ThrowStatement:
         this.walk(node.argument, state);
@@ -237,15 +248,48 @@ class ReachingWalk {
     this.walk(fn.body, current);
   }
 
-  private record(read: TSESTree.Identifier, state: State): void {
+  private record(read: TSESTree.Identifier, variable: Variable, state: State): void {
     let held = this.atRead.get(read);
     if (held === undefined) {
       held = new Set();
       this.atRead.set(read, held);
     }
-    for (const write of state ?? []) {
-      held.add(write);
+    if (state === null) {
+      return;
     }
+    for (const write of this.writesOf.get(variable) ?? []) {
+      if (state.has(write)) {
+        held.add(write);
+      }
+    }
+  }
+
+  /** `state` with the writes of `variable` replaced by `write` (none when it is undefined). */
+  private replace(state: State, variable: Variable, write: TSESTree.Identifier | undefined): State {
+    if (state === null) {
+      return null;
+    }
+    const next = new Set(state);
+    for (const earlier of this.writesOf.get(variable) ?? []) {
+      next.delete(earlier);
+    }
+    if (write !== undefined) {
+      next.add(write);
+    }
+    return next;
+  }
+
+  /** The state after `target` is written, when it is a followed write; `state` otherwise. */
+  private written(target: TSESTree.Node | undefined, state: State): State | undefined {
+    if (target?.type !== AST_NODE_TYPES.Identifier) {
+      return undefined;
+    }
+    const variable = this.owner.get(target);
+    if (variable === undefined) {
+      return undefined;
+    }
+    this.passed.add(target);
+    return this.replace(state, variable, target);
   }
 
   private skipRest(optional: boolean, state: State): void {
@@ -271,6 +315,45 @@ class ReachingWalk {
     return current;
   }
 
+  private call(node: TSESTree.CallExpression | TSESTree.NewExpression, state: State): State {
+    let current = this.walk(node.callee, state);
+    this.skipRest(node.type === AST_NODE_TYPES.CallExpression && node.optional, current);
+    const callbacks: FunctionNode[] = [];
+    for (const argument of node.arguments) {
+      if (runsDuringCall(argument)) {
+        callbacks.push(argument);
+      } else {
+        current = this.walk(argument, current);
+      }
+    }
+    // The callback runs once every argument is in; no followed write happens inside it.
+    for (const callback of callbacks) {
+      this.walkFunction(callback, current);
+    }
+    return current;
+  }
+
+  /** The parts of a class that run where it is defined: decorators, `extends`, computed keys. */
+  private classHead(node: TSESTree.ClassDeclaration | TSESTree.ClassExpression, state: State): State {
+    let current = state;
+    for (const decorator of node.decorators) {
+      current = this.walk(decorator, current);
+    }
+    current = this.walk(node.superClass, current);
+    for (const member of node.body.body) {
+      if (member.type === AST_NODE_TYPES.StaticBlock || member.type === AST_NODE_TYPES.TSIndexSignature) {
+        continue;
+      }
+      for (const decorator of member.decorators) {
+        current = this.walk(decorator, current);
+      }
+      if (member.computed) {
+        current = this.walk(member.key, current);
+      }
+    }
+    return current;
+  }
+
   private assignment(node: TSESTree.AssignmentExpression, state: State): State {
     if (node.operator === '&&=' || node.operator === '||=' || node.operator === '??=') {
       const left = this.walk(node.left, state);
@@ -278,7 +361,7 @@ class ReachingWalk {
     }
     if (node.operator === '=' && node.left.type === AST_NODE_TYPES.Identifier) {
       const after = this.walk(node.right, state);
-      return this.writes.has(node.left) && after !== null ? new Set([node.left]) : after;
+      return this.written(node.left, after) ?? after;
     }
     if (node.operator === '=' && node.left.type !== AST_NODE_TYPES.MemberExpression) {
       // A destructuring target runs its defaults after the value.
@@ -289,15 +372,14 @@ class ReachingWalk {
 
   private declarator(node: TSESTree.VariableDeclarator, state: State): State {
     const after = this.walk(node.init, state);
-    if (after === null) {
-      return null;
-    }
-    if (node.id.type === AST_NODE_TYPES.Identifier && this.writes.has(node.id)) {
-      return new Set([node.id]);
+    const written = this.written(node.id, after);
+    if (written !== undefined) {
+      return written;
     }
     // `let r;` in a loop starts each pass undefined, so no earlier write survives it.
-    if (node.id === this.declared && node.init == null && node.parent.kind !== 'var') {
-      return new Set();
+    const declared = this.declaredOf.get(node.id as TSESTree.Identifier);
+    if (declared !== undefined && node.init == null && node.parent.kind !== 'var') {
+      return this.replace(after, declared, undefined);
     }
     return node.id.type === AST_NODE_TYPES.Identifier ? after : this.walk(node.id, after);
   }
@@ -307,14 +389,12 @@ class ReachingWalk {
     left: TSESTree.ForInStatement['left'] | TSESTree.ForOfStatement['left'],
     state: State,
   ): State {
-    if (state === null) {
-      return null;
-    }
     const target = left.type === AST_NODE_TYPES.VariableDeclaration ? left.declarations[0]?.id : left;
-    if (target?.type === AST_NODE_TYPES.Identifier) {
-      return this.writes.has(target) ? new Set([target]) : state;
+    const written = this.written(target, state);
+    if (written !== undefined) {
+      return written;
     }
-    return this.walk(target, state);
+    return target?.type === AST_NODE_TYPES.Identifier ? state : this.walk(target, state);
   }
 
   private loop(
@@ -334,7 +414,7 @@ class ReachingWalk {
       entry = this.walk(node.right, state);
     }
     const target: JumpTarget = { kind: 'loop', labels, breakState: null, continueState: null };
-    this.targets.push(target);
+    this.frames.push(target);
     let head = entry;
     let exit: State = null;
     for (;;) {
@@ -370,7 +450,7 @@ class ReachingWalk {
       }
       head = grown;
     }
-    this.targets.pop();
+    this.frames.pop();
     return union(exit, target.breakState);
   }
 
@@ -385,16 +465,16 @@ class ReachingWalk {
       return this.loop(body as Parameters<ReachingWalk['loop']>[0], labels, state);
     }
     const target: JumpTarget = { kind: 'label', labels, breakState: null, continueState: null };
-    this.targets.push(target);
+    this.frames.push(target);
     const done = this.walk(body, state);
-    this.targets.pop();
+    this.frames.pop();
     return union(done, target.breakState);
   }
 
   private switchStatement(node: TSESTree.SwitchStatement, state: State): State {
     let tested = this.walk(node.discriminant, state);
     const target: JumpTarget = { kind: 'switch', labels: [], breakState: null, continueState: null };
-    this.targets.push(target);
+    this.frames.push(target);
     let fallthrough: State = null;
     let hasDefault = false;
     for (const switchCase of node.cases) {
@@ -409,73 +489,222 @@ class ReachingWalk {
       }
       fallthrough = current;
     }
-    this.targets.pop();
+    this.frames.pop();
     return union(union(fallthrough, target.breakState), hasDefault ? null : tested);
   }
 
   private tryStatement(node: TSESTree.TryStatement, state: State): State {
+    const frame: FinallyFrame | null =
+      node.finalizer == null ? null : { kind: 'finally', writes: this.writesIn(node.finalizer) };
+    if (frame !== null) {
+      this.frames.push(frame);
+    }
     const tried = this.walk(node.block, state);
     const thrown = this.withWritesIn(node.block, state);
-    const caught = node.handler == null ? null : this.walk(node.handler.body, thrown);
+    let caught: State = null;
+    if (node.handler != null) {
+      caught = this.walk(node.handler.body, this.walk(node.handler.param, thrown));
+    }
+    if (frame !== null) {
+      this.frames.pop();
+    }
     const done = union(tried, caught);
     if (node.finalizer == null) {
       return done;
     }
-    const anyway = node.handler == null ? thrown : this.withWritesIn(node.handler.body, thrown);
+    const anyway = node.handler == null ? thrown : this.withWritesIn(node.handler, thrown);
     this.walk(node.finalizer, anyway);
     return done === null ? null : this.walk(node.finalizer, done);
   }
 
-  /** `state` plus every write inside `node`: what can hold after `node` stops anywhere. */
-  private withWritesIn(node: TSESTree.Node, state: State): State {
-    if (state === null) {
-      return null;
-    }
-    const inside = [...this.writes].filter((write) => within(write, node));
-    return union(state, new Set(inside));
+  private writesIn(node: TSESTree.Node): TSESTree.Identifier[] {
+    return [...this.owner.keys()].filter((write) => within(write, node));
   }
 
-  private jumpTarget(label: TSESTree.Identifier | null, isContinue: boolean): JumpTarget | undefined {
-    for (let index = this.targets.length - 1; index >= 0; index -= 1) {
-      const target = this.targets[index];
-      if (target === undefined) {
+  /** `state` plus every write inside `node`: what can hold after `node` stops anywhere. */
+  private withWritesIn(node: TSESTree.Node, state: State): State {
+    return state === null ? null : union(state, new Set(this.writesIn(node)));
+  }
+
+  /**
+   * Hands `state` to the loop, `switch` or label a `break` / `continue` leaves
+   * to, plus the writes of every `finally` it runs on the way out.
+   */
+  private jump(label: TSESTree.Identifier | null, isContinue: boolean, state: State): void {
+    let carried = state;
+    for (let index = this.frames.length - 1; index >= 0; index -= 1) {
+      const frame = this.frames[index];
+      if (frame === undefined) {
         continue;
       }
-      if (label !== null ? target.labels.includes(label.name) : target.kind !== 'label') {
-        if (!isContinue || target.kind === 'loop') {
-          return target;
+      if (frame.kind === 'finally') {
+        carried = carried === null ? null : union(carried, new Set(frame.writes));
+        continue;
+      }
+      const matches = label !== null ? frame.labels.includes(label.name) : frame.kind !== 'label';
+      if (matches && (!isContinue || frame.kind === 'loop')) {
+        if (isContinue) {
+          frame.continueState = union(frame.continueState, carried);
+        } else {
+          frame.breakState = union(frame.breakState, carried);
         }
+        return;
       }
     }
-    return undefined;
   }
+}
+
+const plainWritesCache = new WeakMap<Variable, PlainWrites | null>();
+
+/**
+ * Every write of `variable` with the value it is given, when the binding has
+ * one plain declaration and every write is a plain `=` (or an initializer) in
+ * the function that declares it. Null otherwise: a parameter, an import, a
+ * destructuring, a compound write such as `+=`, or a write in a nested
+ * function.
+ */
+function plainWrites(variable: Variable): PlainWrites | null {
+  const cached = plainWritesCache.get(variable);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const writes = collectPlainWrites(variable);
+  plainWritesCache.set(variable, writes);
+  return writes;
+}
+
+function collectPlainWrites(variable: Variable): PlainWrites | null {
+  const def = variable.defs[0];
+  if (variable.defs.length !== 1 || def?.type !== 'Variable' || def.node.id.type !== AST_NODE_TYPES.Identifier) {
+    return null;
+  }
+  const home = variable.scope.variableScope;
+  const writes = new Map<TSESTree.Identifier, TSESTree.Expression>();
+  for (const reference of variable.references) {
+    if (!reference.isWrite()) {
+      continue;
+    }
+    const parent = reference.identifier.parent;
+    const plain =
+      reference.init === true ||
+      (parent?.type === AST_NODE_TYPES.AssignmentExpression && parent.operator === '=');
+    if (
+      reference.from.variableScope !== home ||
+      !plain ||
+      reference.writeExpr == null ||
+      reference.identifier.type !== AST_NODE_TYPES.Identifier
+    ) {
+      return null;
+    }
+    writes.set(reference.identifier, reference.writeExpr as TSESTree.Expression);
+  }
+  return writes;
+}
+
+/**
+ * True when the binding's only write is its own declaration: it then holds at
+ * every read (a read before it is in the dead zone, or `undefined` for a
+ * `var`), so no walk is needed.
+ */
+function onlyDeclarationWrites(variable: Variable, writes: PlainWrites): boolean {
+  return writes.size === 1 && writes.has(variable.defs[0]?.name as TSESTree.Identifier);
 }
 
 /** Per binding: the writes that can reach each read, or null when the walk gave up. */
 const reachingCache = new WeakMap<Variable, ReadonlyMap<TSESTree.Identifier, WriteSet> | null>();
 
-function computeReaching(
-  variable: Variable,
-  writes: WriteSet,
-  visitorKeys: VisitorKeys,
-): ReadonlyMap<TSESTree.Identifier, WriteSet> | null {
-  const declared = variable.defs[0]?.name;
-  if (declared?.type !== AST_NODE_TYPES.Identifier) {
+/**
+ * The statements the walk for `variable` has to cover: those of the block that
+ * declares it, from the first that mentions it to the last. Code before and
+ * after cannot change what a read sees (a `let` or `const` is fresh each time
+ * its block is entered), so the walk stays as long as the binding's own span.
+ * Null when the scope is not a plain statement list (a `for` head, a `switch`,
+ * a `catch`, a parameter default): walk all of it.
+ */
+function spanOf(variable: Variable, mentions: readonly TSESTree.Node[]): readonly TSESTree.Node[] | null {
+  const block = variable.scope.block;
+  let list: readonly TSESTree.Node[] | null = null;
+  if (
+    block.type === AST_NODE_TYPES.Program ||
+    block.type === AST_NODE_TYPES.BlockStatement ||
+    block.type === AST_NODE_TYPES.StaticBlock
+  ) {
+    list = block.body;
+  } else if (
+    isFunctionNode(block) &&
+    block.body.type === AST_NODE_TYPES.BlockStatement &&
+    mentions.every((mention) => within(mention, block.body))
+  ) {
+    list = block.body.body;
+  }
+  if (list === null) {
     return null;
   }
-  const reads = new Set<TSESTree.Identifier>();
-  for (const reference of variable.references) {
-    if (reference.isRead() && reference.identifier.type === AST_NODE_TYPES.Identifier) {
-      reads.add(reference.identifier);
+  let first = list.length;
+  let last = -1;
+  for (const mention of mentions) {
+    const index = statementAt(list, mention.range[0]);
+    if (index !== -1) {
+      first = Math.min(first, index);
+      last = Math.max(last, index);
     }
   }
-  const walk = new ReachingWalk(writes, reads, declared, visitorKeys);
-  const home = variable.scope.variableScope.block;
-  try {
-    if (isFunctionNode(home)) {
-      walk.walkFunction(home, new Set());
+  return last === -1 ? [] : list.slice(first, last + 1);
+}
+
+/** The index of the statement in `list` (in source order) that holds `offset`, or -1. */
+function statementAt(list: readonly TSESTree.Node[], offset: number): number {
+  let low = 0;
+  let high = list.length - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const statement = list[middle] as TSESTree.Node;
+    if (offset < statement.range[0]) {
+      high = middle - 1;
+    } else if (offset >= statement.range[1]) {
+      low = middle + 1;
     } else {
-      walk.walk(home, new Set());
+      return middle;
+    }
+  }
+  return -1;
+}
+
+function computeReaching(
+  variable: Variable,
+  writes: PlainWrites,
+  visitorKeys: VisitorKeys,
+): ReadonlyMap<TSESTree.Identifier, WriteSet> | null {
+  const owner = new Map<TSESTree.Identifier, Variable>();
+  for (const write of writes.keys()) {
+    owner.set(write, variable);
+  }
+  const readOf = new Map<TSESTree.Identifier, Variable>();
+  const mentions: TSESTree.Node[] = [...variable.defs.map((def) => def.name)];
+  for (const reference of variable.references) {
+    mentions.push(reference.identifier);
+    if (reference.isRead() && reference.identifier.type === AST_NODE_TYPES.Identifier) {
+      readOf.set(reference.identifier, variable);
+    }
+  }
+  const declaredOf = new Map<TSESTree.Identifier, Variable>();
+  const declared = variable.defs[0]?.name;
+  if (declared?.type === AST_NODE_TYPES.Identifier) {
+    declaredOf.set(declared, variable);
+  }
+  const walk = new ReachingWalk(owner, new Map([[variable, [...writes.keys()]]]), readOf, declaredOf, visitorKeys);
+  try {
+    const span = spanOf(variable, mentions);
+    const block = variable.scope.block;
+    if (span !== null) {
+      let state: State = new Set();
+      for (const statement of span) {
+        state = walk.walk(statement, state);
+      }
+    } else if (isFunctionNode(block)) {
+      walk.walkFunction(block, new Set());
+    } else {
+      walk.walk(block, new Set());
     }
   } catch (error) {
     if (error === OVER_BUDGET) {
@@ -483,24 +712,35 @@ function computeReaching(
     }
     throw error;
   }
-  return walk.atRead;
+  // A write the walk never passed sits in syntax it does not know: trust none of its sets.
+  return walk.passed.size === owner.size ? walk.atRead : null;
 }
 
 /**
- * The writes of `variable` (from `writes`, all plain `=` or initializers in the
- * function that owns it) that can still hold when `read` runs. A read the walk
- * cannot place is given every write.
+ * The values `variable` can hold when `read` runs: the value of each plain
+ * write that can reach it. Empty when the binding is not followed (see
+ * `plainWrites`). A read the walk cannot place is given every write.
  */
-export function reachingWrites(
+export function reachingValues(
   variable: Variable,
-  writes: WriteSet,
   read: TSESTree.Identifier,
   sourceCode: Readonly<TSESLint.SourceCode>,
-): WriteSet {
+): TSESTree.Expression[] {
+  const writes = plainWrites(variable);
+  if (writes === null) {
+    return [];
+  }
+  if (onlyDeclarationWrites(variable, writes)) {
+    return [...writes.values()];
+  }
   let reaching = reachingCache.get(variable);
   if (reaching === undefined) {
     reaching = computeReaching(variable, writes, sourceCode.visitorKeys);
     reachingCache.set(variable, reaching);
   }
-  return reaching?.get(read) ?? writes;
+  const held = reaching?.get(read);
+  if (held === undefined) {
+    return [...writes.values()];
+  }
+  return [...held].flatMap((write) => writes.get(write) ?? []);
 }

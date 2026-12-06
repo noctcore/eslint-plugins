@@ -29,7 +29,7 @@ import {
   isSameOriginUrlPath,
   isSameSitePath,
 } from '../guards';
-import { reachingWrites } from '../reaching-writes';
+import { reachingValues } from '../reaching-writes';
 import {
   calleeSpecSchema,
   hasFixedOrigin,
@@ -305,44 +305,16 @@ function peelTypeWrappers(node: TSESTree.Node): TSESTree.Node {
 
 /**
  * Every plain `=` expression this binding was given that can still hold when
- * `name` is read (see `../reaching-writes`), when every write is a plain `=`
- * in the same function. A write in a nested function, or a compound write,
- * returns empty: the value is not the builder.
+ * `name` is read (see `../reaching-writes`). A binding with a write in a
+ * nested function, or a compound write, returns empty: the value is not the
+ * builder.
  */
 function heldExpressions(
   name: TSESTree.Identifier,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): TSESTree.Expression[] {
   const variable = findVariable(sourceCode.getScope(name), name);
-  const def = variable?.defs[0];
-  if (
-    variable === null ||
-    variable.defs.length !== 1 ||
-    def?.type !== 'Variable' ||
-    def.node.id.type !== AST_NODE_TYPES.Identifier
-  ) {
-    return [];
-  }
-  const home = variable.scope.variableScope;
-  const writes = new Map<TSESTree.Identifier, TSESTree.Expression>();
-  for (const reference of variable.references) {
-    if (!reference.isWrite()) {
-      continue;
-    }
-    if (reference.from.variableScope !== home) {
-      return [];
-    }
-    const parent = reference.identifier.parent;
-    const plain =
-      reference.init === true ||
-      (parent?.type === AST_NODE_TYPES.AssignmentExpression && parent.operator === '=');
-    if (!plain || reference.writeExpr == null || reference.identifier.type !== AST_NODE_TYPES.Identifier) {
-      return [];
-    }
-    writes.set(reference.identifier, reference.writeExpr as TSESTree.Expression);
-  }
-  const reaching = reachingWrites(variable, new Set(writes.keys()), name, sourceCode);
-  return [...reaching].flatMap((write) => writes.get(write) ?? []);
+  return variable === null ? [] : reachingValues(variable, name, sourceCode);
 }
 
 /** `status` / `withQs` / `clearQs` peeled off a builder, up to {@link MAX_NAME_DEPTH}. */
