@@ -384,16 +384,29 @@ stays reported. This holds for a configured callee with `urlArgument: 'last'` to
 
 The redirect builder is read on a response object only: `X.redirect(...)` where `X.redirect` is a
 redirect callee and `X` is in `responseObjects` (a member named that counts too, as in
-`ctx.response`), then `toPath(url)`. The same call held in a binding is read when the last plain
-`=` before the read is that builder. `back()` and `toRoute(...)` take no URL and are not read, and
-a `toPath` on anything else is not a sink.
+`ctx.response`), then `toPath(url)`. The same call held in a binding is read when a write of the
+binding that can still hold at the `toPath` call is that builder, either side of a `? :`, `&&`, `||`
+or `??` included. The rule follows the function's paths to find those writes: branches, loops
+(a write later in the body reaches the next pass), `switch` cases, labels, `break`, `continue`,
+`return` and `throw`. A plain `=` on every path in between replaces the builder, and so does a
+`let` declared afresh on each loop pass. `back()` and `toRoute(...)` take no URL and are not read,
+and a `toPath` on anything else is not a sink.
 
-```ts bad reports=3
+```ts bad reports=5
 export default class SessionController {
   async store({ request, response }) {
     // the builder
     response.redirect().toPath(request.input('next'));
     response.redirect().status(303).withQs().toPath(request.input('next'));
+    // a binding that holds the builder on one path
+    const r = request.input('stay') ? null : response.redirect();
+    r.toPath(request.input('next'));
+    // a builder written later in the loop reaches the next pass
+    let b = null;
+    for (const step of request.input('steps')) {
+      b.toPath(step);
+      b = response.redirect();
+    }
     // the target first, then the flags
     return response.redirect(request.input('next'), true, 301);
   }
@@ -483,15 +496,25 @@ Checks the rule does not read, so the redirect after them is still reported:
   it as its one parameter (`[1].forEach((v) => { if (!ok) return; ... })`);
 - inside a callback, a check on a `let` that is assigned after its declaration
   (`let u; try { u = new URL(x) } catch { ... }`): bind the checked value to a `const` first.
-- a binding followed into a redirect builder (`const r = response.redirect(); r.toPath(url)`) only
-  when every write is a plain `=` in the same function and at least one write that can reach the
-  read (including in a branch or a loop) is the builder. A write in a nested function, or a
-  compound write (`+=`), means the binding is not read as a builder, so that `toPath` is not a
-  sink.
 - an awaited literal (`res.redirect(await '/home')`) is the literal, unless the file can add `then`
   to a prototype: it names `prototype`, `__proto__`, `defineProperty`, `defineProperties`,
   `setPrototypeOf` or `getPrototypeOf`, or reads a member by a name it does not spell. The await is
   then not the literal and is reported.
+
+A binding is followed into a redirect builder (`const r = response.redirect(); r.toPath(url)`) only
+when every write is a plain `=` in the function that declares it. A write in a nested function, or
+a compound write (`+=`), means the binding is not read as a builder, so that `toPath` is not a sink.
+Where the paths are not clear, the rule counts the builder write as reaching the read, so these
+report even when the builder cannot actually be there:
+
+- a read inside a nested function (a callback, a closure called later) counts every write of the
+  binding, since the function can run after any of them. The one exception is a callback an array
+  literal's method runs on the spot (`[x].forEach((v) => r.toPath(v))`), which sees the binding as
+  it is at that call;
+- a read in a `catch` or `finally` block, or after a `try` with a `catch`, counts every write inside
+  the `try` (`let r = response.redirect(); try { r = urls; } catch {} r.toPath(url)` reports), since
+  a throw can come before any of them;
+- a function too large to walk within the rule's step budget counts every write at every read.
 
 ## When not to use it
 
