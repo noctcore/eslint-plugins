@@ -26,15 +26,22 @@ import { isFunctionNode, walkSome } from './ast';
  *
  * The base must be one the input cannot pick, and not one every path is under:
  * a bare separator, `''`, `'.'`, `process.cwd()`, `path.join()` or anything
- * built only from such parts proves nothing (see `isBroadBase`). A binding
+ * built only from such parts proves nothing, also when read through a
+ * literal entry, a destructuring or its default (see `isBroadBase`). A binding
  * the test reads is that base only when every write that can still run
  * before the test ends is absent: an earlier write, a write in a branch or
  * a closure, or another name that holds the binding (a plain alias or a
- * destructuring), means the test does not count. A `for...of` or `for...in`
- * variable is the collection it walks, and a `for...of` of an array counts
- * only when every element is a base. A `let` or `var` in a function or
- * module that calls `eval` directly, or that has a `with`, is not that base
- * even when no assignment is visible. A parameter stays a base. A write
+ * destructuring), means the test does not count. A member the test reads
+ * under a binding (`cfg.root`, the elements a loop walks) is that base only
+ * when nothing that can run before the test ends may change that member: a
+ * write to it, above it, under it or under a key that is not fixed, also
+ * through an alias of the object, a method that may write it, or the object
+ * handed to other code (`mutate(cfg)`, `Object.assign(cfg, x)`). A write to
+ * another fixed key does not count (see `memberChanged`). A `for...of` or
+ * `for...in` variable is the collection it walks, and a `for...of` of an
+ * array counts only when every element is a base. A `let` or `var` in a
+ * function or module that calls `eval` directly, or that has a `with`, is
+ * not that base even when no assignment is visible. A parameter stays a base. A write
  * that can only run after the test leaves the initializer in place.
  */
 
@@ -240,32 +247,30 @@ function hiddenAssignment(variable: Variable, sourceCode: SourceCode): boolean {
   );
 }
 
-/** True when `reference` writes, updates or deletes a member of what it holds, at any depth. */
-function isMemberWriteReference(reference: TSESLint.Scope.Reference): boolean {
-  let value: TSESTree.Node = reference.identifier;
-  for (let parent: TSESTree.Node | undefined = value.parent; parent != null; value = parent, parent = parent.parent) {
-    if (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === value) {
-      if (isWriteTarget(parent)) {
-        return true;
-      }
-      continue;
-    }
-    if (peelOnce(parent) !== value || parent.type === AST_NODE_TYPES.AwaitExpression) {
-      return false;
-    }
-  }
-  return false;
+/** The writes of a binding other than its declaration, and whether it may be assigned unseen (see `hiddenAssignment`). */
+interface Writes {
+  readonly hidden: boolean;
+  readonly references: readonly TSESLint.Scope.Reference[];
 }
+
+/** Worked out once per binding: a file with many reads of one binding asks about it once per read. */
+const WRITES = new WeakMap<Variable, Writes>();
 
 /** True when some write other than the declaration can reach `at` (every write, when `at` is null). */
 function hasWriteBefore(variable: Variable, at: TSESTree.Node | null, sourceCode: SourceCode): boolean {
-  if (hiddenAssignment(variable, sourceCode)) {
+  let writes = WRITES.get(variable);
+  if (writes === undefined) {
+    writes = {
+      hidden: hiddenAssignment(variable, sourceCode),
+      references: variable.references.filter((reference) => reference.isWrite() && reference.init !== true),
+    };
+    WRITES.set(variable, writes);
+  }
+  if (writes.hidden) {
     return true;
   }
-  return variable.references.some(
-    (reference) =>
-      ((reference.isWrite() && reference.init !== true) || isMemberWriteReference(reference)) &&
-      (at === null || !writeRunsOnlyAfter(reference, variable, at, sourceCode)),
+  return writes.references.some(
+    (reference) => at === null || !writeRunsOnlyAfter(reference, variable, at, sourceCode),
   );
 }
 
@@ -294,111 +299,554 @@ function initializerAt(
   return def.node.init;
 }
 
-/** Resolves the initializer expression for a destructured binding when its pattern and initializer match. */
-function destructuredValue(
-  def: Variable['defs'][number],
+/** Every element of an array: any index, and `length`, which drops elements. */
+const ELEMENTS: unique symbol = Symbol('elements');
+
+/** A member key: fixed text, every element (`ELEMENTS`), or null for a key that is not fixed (`o[k]`), which may be any. */
+type MemberKey = string | null | typeof ELEMENTS;
+
+function isIndexKey(key: MemberKey): boolean {
+  return typeof key === 'string' && /^(?:0|[1-9]\d*)$/u.test(key);
+}
+
+/** True when the keys `a` and `b` may name the same member. */
+function sameMember(a: MemberKey, b: MemberKey): boolean {
+  if (a === null || b === null || a === b) {
+    return true;
+  }
+  const element = (key: MemberKey): boolean => key === ELEMENTS || key === 'length' || isIndexKey(key);
+  return (a === ELEMENTS || b === ELEMENTS || a === 'length' || b === 'length') && element(a) && element(b);
+}
+
+/** The key a member expression names: `o.c`, `o['c']` and `o[0]` are fixed, any other computed key is null. */
+function memberKey(member: TSESTree.MemberExpression): string | null {
+  const name = memberName(member);
+  if (name !== null) {
+    return name;
+  }
+  return member.computed && member.property.type === AST_NODE_TYPES.Literal && typeof member.property.value === 'number'
+    ? String(member.property.value)
+    : null;
+}
+
+/**
+ * A place where what a binding holds may change under it. `write`: the
+ * member at `path` is written, updated or deleted. `escape`: the part at
+ * `path` is handed to other code (a call, a store, a return, an alias that
+ * is not followed), which may write anything under it, but cannot make the
+ * holder hold another part there.
+ */
+interface Mutation {
+  /** The reference it happens through, with its binding; null for an exported holder, which other modules can write. */
+  readonly reference: TSESLint.Scope.Reference | null;
+  readonly variable: Variable;
+  readonly path: readonly (string | null)[];
+  readonly kind: 'write' | 'escape';
+}
+
+/** The mutations of one binding, by the first key of their path (`''`: no fixed first key, or none). */
+type Mutations = ReadonlyMap<string, readonly Mutation[]>;
+
+const MUTATIONS = new WeakMap<Variable, Mutations>();
+
+/**
+ * Methods that read their receiver and do not write it. A callback some of
+ * them take gets the array as its third argument; a write through that is
+ * not looked for.
+ */
+const READING_METHODS: ReadonlySet<string> = new Set([
+  'at',
+  'concat',
+  'entries',
+  'every',
+  'filter',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+  'flat',
+  'flatMap',
+  'forEach',
+  'get',
+  'has',
+  'hasOwnProperty',
+  'includes',
+  'indexOf',
+  'join',
+  'keys',
+  'lastIndexOf',
+  'map',
+  'reduce',
+  'reduceRight',
+  'slice',
+  'some',
+  'toLocaleString',
+  'toReversed',
+  'toSorted',
+  'toSpliced',
+  'toString',
+  'valueOf',
+  'values',
+  'with',
+]);
+
+/** Global functions that read an argument and do not write it, by object (null: the global function itself). */
+const READING_FUNCTIONS: ReadonlyMap<string, ReadonlySet<string> | null> = new Map([
+  ['JSON', new Set(['stringify'])],
+  ['Object', new Set(['keys', 'values', 'entries', 'getOwnPropertyNames', 'isFrozen', 'isSealed'])],
+  ['Array', new Set(['isArray', 'from'])],
+  ['console', new Set(['log', 'info', 'warn', 'error', 'debug'])],
+  ['String', null],
+  ['Number', null],
+  ['Boolean', null],
+]);
+
+/** True for a call of a global function that reads its arguments and writes none (`JSON.stringify(o)`). */
+function isReadingCall(call: TSESTree.CallExpression | TSESTree.NewExpression, sourceCode: SourceCode): boolean {
+  if (call.type !== AST_NODE_TYPES.CallExpression) {
+    return false;
+  }
+  const callee = peel(call.callee);
+  if (callee.type === AST_NODE_TYPES.Identifier) {
+    return READING_FUNCTIONS.get(callee.name) === null && isGlobalName(callee, callee.name, sourceCode);
+  }
+  if (callee.type !== AST_NODE_TYPES.MemberExpression) {
+    return false;
+  }
+  const owner = peel(callee.object);
+  const methods = owner.type === AST_NODE_TYPES.Identifier ? READING_FUNCTIONS.get(owner.name) : undefined;
+  return (
+    methods != null &&
+    methods.has(memberName(callee) ?? '') &&
+    isGlobalName(owner, (owner as TSESTree.Identifier).name, sourceCode)
+  );
+}
+
+/** A binding of a module (`import path from 'path'`, `const fs = require('fs')`): calling its functions writes nothing it holds. */
+function isModuleBinding(variable: Variable, sourceCode: SourceCode): boolean {
+  const def = variable.defs[0];
+  return (
+    def?.type === 'ImportBinding' ||
+    (def?.type === 'Variable' && def.node.init != null && requiredModule(def.node.init, sourceCode) !== null)
+  );
+}
+
+type Use =
+  | { readonly kind: 'write' | 'escape'; readonly path: readonly (string | null)[] }
+  | { readonly kind: 'alias'; readonly variable: Variable; readonly path: readonly (string | null)[] };
+
+/**
+ * What a read of a holder at `identifier` does to it, with `prefix` the keys
+ * from the holder down to it. Null for a read that hands nothing on: a
+ * member read, a method that only reads (see `READING_METHODS`), a test, a
+ * comparison, text, a loop over its keys, a global reading function.
+ */
+function useOf(
+  identifier: TSESTree.Node,
+  prefix: readonly (string | null)[],
+  methodsRead: boolean,
   sourceCode: SourceCode,
-  at: TSESTree.Node | null,
-): TSESTree.Expression | null {
-  if (def.type !== 'Variable' || def.node.init == null || def.node.id.type === AST_NODE_TYPES.Identifier) {
+): Use | null {
+  const path = [...prefix];
+  let value = identifier;
+  for (let parent: TSESTree.Node | undefined = value.parent; parent != null; parent = value.parent) {
+    if (parent.type === AST_NODE_TYPES.MemberExpression) {
+      if (parent.object !== value) {
+        // A computed key is read as text.
+        return null;
+      }
+      const key = memberKey(parent);
+      if (isWriteTarget(parent)) {
+        return { kind: 'write', path: [...path, key] };
+      }
+      if (parent.parent.type === AST_NODE_TYPES.CallExpression && parent.parent.callee === parent) {
+        // A method gets its receiver as `this`.
+        return methodsRead || (key !== null && READING_METHODS.has(key)) ? null : { kind: 'escape', path };
+      }
+      path.push(key);
+      value = parent;
+      continue;
+    }
+    // A wrapper, and an operator whose result may be this value (`(o || p).c = x`), keep it.
+    if (
+      (parent.type !== AST_NODE_TYPES.AwaitExpression && peelOnce(parent) === value) ||
+      parent.type === AST_NODE_TYPES.LogicalExpression ||
+      (parent.type === AST_NODE_TYPES.ConditionalExpression && parent.test !== value) ||
+      (parent.type === AST_NODE_TYPES.SequenceExpression && parent.expressions.at(-1) === value)
+    ) {
+      value = parent;
+      continue;
+    }
+    break;
+  }
+  const parent = value.parent;
+  switch (parent?.type) {
+    case undefined:
+      return null;
+    case AST_NODE_TYPES.VariableDeclarator: {
+      if (parent.init !== value) {
+        return null;
+      }
+      const alias = parent.id.type === AST_NODE_TYPES.Identifier ? sourceCode.getDeclaredVariables(parent)[0] : undefined;
+      // A destructuring hands on the parts it binds.
+      return alias === undefined ? { kind: 'escape', path: [...path, null] } : { kind: 'alias', variable: alias, path };
+    }
+    case AST_NODE_TYPES.CallExpression:
+    case AST_NODE_TYPES.NewExpression:
+      return parent.callee !== value && isReadingCall(parent, sourceCode) ? null : { kind: 'escape', path };
+    case AST_NODE_TYPES.SpreadElement:
+      // A spread copies the parts: only what they hold is handed on.
+      return { kind: 'escape', path: [...path, null] };
+    case AST_NODE_TYPES.ForOfStatement:
+      return parent.right === value ? { kind: 'escape', path: [...path, null] } : { kind: 'escape', path };
+    case AST_NODE_TYPES.ForInStatement:
+      return parent.right === value ? null : { kind: 'escape', path };
+    case AST_NODE_TYPES.UnaryExpression:
+      return parent.operator === 'delete' ? { kind: 'escape', path } : null;
+    case AST_NODE_TYPES.BinaryExpression:
+    case AST_NODE_TYPES.TemplateLiteral:
+    case AST_NODE_TYPES.ExpressionStatement:
+    case AST_NODE_TYPES.SwitchStatement:
+    case AST_NODE_TYPES.SwitchCase:
+    case AST_NODE_TYPES.IfStatement:
+    case AST_NODE_TYPES.WhileStatement:
+    case AST_NODE_TYPES.DoWhileStatement:
+    case AST_NODE_TYPES.ForStatement:
+    case AST_NODE_TYPES.ConditionalExpression:
+      return null;
+    default:
+      return { kind: 'escape', path };
+  }
+}
+
+/**
+ * Every place where what `variable` holds may change under it (see
+ * `Mutation`), through it or through a plain alias of it (`const p = o`,
+ * followed the same way). Worked out once per binding.
+ */
+function mutationsOf(variable: Variable, sourceCode: SourceCode): Mutations {
+  const cached = MUTATIONS.get(variable);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const found: Mutation[] = [];
+  const followed = new Set<Variable>([variable]);
+  const visit = (holder: Variable, prefix: readonly (string | null)[]): void => {
+    const def = holder.defs[0];
+    // An exported holder can be written by any module that imports it.
+    if (def?.type === 'Variable' && def.parent.parent.type === AST_NODE_TYPES.ExportNamedDeclaration) {
+      found.push({ reference: null, variable: holder, path: prefix, kind: 'escape' });
+    }
+    const methodsRead = isModuleBinding(holder, sourceCode);
+    for (const reference of holder.references) {
+      // A write of the binding itself is not a member write: `hasWriteBefore` sees it.
+      if (reference.init === true || reference.isWrite()) {
+        continue;
+      }
+      const use = useOf(reference.identifier, prefix, methodsRead, sourceCode);
+      if (use?.kind === 'alias') {
+        if (!followed.has(use.variable)) {
+          followed.add(use.variable);
+          visit(use.variable, use.path);
+        }
+      } else if (use != null) {
+        found.push({ reference, variable: holder, path: use.path, kind: use.kind });
+      }
+    }
+  };
+  visit(variable, []);
+  const byKey = new Map<string, Mutation[]>();
+  for (const mutation of found) {
+    // No fixed first key goes under `''`, a bucket every read checks (as does the rare `o['']`).
+    const first = mutation.path[0] ?? '';
+    const list = byKey.get(first);
+    if (list === undefined) {
+      byKey.set(first, [mutation]);
+    } else {
+      list.push(mutation);
+    }
+  }
+  MUTATIONS.set(variable, byKey);
+  return byKey;
+}
+
+/**
+ * True when the member at `read` under what `variable` holds may be changed
+ * by code that can run before `at` ends: a write to that member, to one
+ * under it or to one above it (`o.c.x = 1`, `o.c = x`), a write under a key
+ * that is not fixed (`o[k] = x`), or something above it handed to other
+ * code (`mutate(o)`, `Object.assign(o, x)`, `o.push(x)`). A write to
+ * another fixed key (`o.n = 1`) does not change it.
+ */
+function memberChanged(
+  variable: Variable,
+  read: readonly MemberKey[],
+  at: TSESTree.Node,
+  sourceCode: SourceCode,
+): boolean {
+  const byKey = mutationsOf(variable, sourceCode);
+  const first = read[0] ?? null;
+  // Only mutations whose first key may name the first key read: a file that writes many other keys stays cheap.
+  const candidates =
+    first === null
+      ? [...byKey.values()].flat()
+      : [...byKey].flatMap(([key, list]) => (key === '' || sameMember(key, first) ? list : []));
+  return candidates.some((mutation) => {
+    if (mutation.kind === 'escape' && mutation.path.length >= read.length) {
+      return false;
+    }
+    const shared = Math.min(mutation.path.length, read.length);
+    for (let i = 0; i < shared; i += 1) {
+      if (!sameMember(mutation.path[i] ?? null, read[i] ?? null)) {
+        return false;
+      }
+    }
+    return mutation.reference === null || !writeRunsOnlyAfter(mutation.reference, mutation.variable, at, sourceCode);
+  });
+}
+
+/**
+ * The keys `raw` reads under the binding `identifier` names: the member
+ * chain on it (`o.c.d` is `['c', 'd']`), followed by `outer` when that chain
+ * is all of `raw` (the keys read under the value of `raw` as a whole). Null
+ * when it reads the binding's value as it is.
+ */
+function readKeys(
+  identifier: TSESTree.Identifier,
+  raw: TSESTree.Node,
+  outer: readonly MemberKey[] | null,
+): readonly MemberKey[] | null {
+  const keys: MemberKey[] = [];
+  let value: TSESTree.Node = identifier;
+  for (let parent: TSESTree.Node | undefined = value.parent; value !== raw && parent != null; parent = value.parent) {
+    if (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === value) {
+      keys.push(memberKey(parent));
+    } else if (parent.type === AST_NODE_TYPES.AwaitExpression || peelOnce(parent) !== value) {
+      break;
+    }
+    value = parent;
+  }
+  if (value === raw && outer !== null) {
+    return [...keys, ...outer];
+  }
+  return keys.length > 0 ? keys : null;
+}
+
+type PatternStep =
+  | { readonly kind: 'key'; readonly key: string | null }
+  | { readonly kind: 'default'; readonly value: TSESTree.Expression };
+
+/**
+ * The steps from the top of a destructuring declaration down to the name
+ * `def` binds, outermost first: the key at each level (an index as text,
+ * null for a computed key or a rest) and each default on the way. Null when
+ * `def` is not a destructured declaration.
+ */
+function patternSteps(def: Variable['defs'][number]): PatternStep[] | null {
+  if (def.type !== 'Variable' || def.node.id.type === AST_NODE_TYPES.Identifier) {
     return null;
   }
-  type Step =
-    | { readonly kind: 'array'; readonly index: number }
-    | { readonly kind: 'object'; readonly key: string }
-    | { readonly kind: 'default'; readonly right: TSESTree.Expression };
-  const steps: Step[] = [];
-  let child: TSESTree.Node = def.name;
-  for (let parent: TSESTree.Node | undefined = child.parent; parent != null; child = parent, parent = parent.parent) {
+  const steps: PatternStep[] = [];
+  for (let child: TSESTree.Node = def.name; child !== def.node.id; ) {
+    const parent: TSESTree.Node | undefined = child.parent;
+    if (parent === undefined) {
+      return null;
+    }
     if (parent.type === AST_NODE_TYPES.ArrayPattern) {
-      const index = parent.elements.indexOf(child as TSESTree.DestructuringPattern);
-      if (index === -1) {
-        return null;
-      }
-      steps.push({ kind: 'array', index });
-    } else if (parent.type === AST_NODE_TYPES.Property && parent.parent.type === AST_NODE_TYPES.ObjectPattern) {
-      if (parent.value !== child || parent.computed) {
-        return null;
-      }
-      const key =
-        parent.key.type === AST_NODE_TYPES.Identifier
+      steps.push({ kind: 'key', key: String(parent.elements.indexOf(child as TSESTree.DestructuringPattern)) });
+      child = parent;
+    } else if (parent.type === AST_NODE_TYPES.Property) {
+      const key = parent.computed
+        ? null
+        : parent.key.type === AST_NODE_TYPES.Identifier
           ? parent.key.name
           : parent.key.type === AST_NODE_TYPES.Literal
             ? String(parent.key.value)
             : null;
-      if (key === null) {
-        return null;
-      }
-      steps.push({ kind: 'object', key });
-      child = parent;
-      parent = parent.parent;
+      steps.push({ kind: 'key', key });
+      child = parent.parent;
+    } else if (parent.type === AST_NODE_TYPES.RestElement) {
+      steps.push({ kind: 'key', key: null });
+      child = parent.parent;
     } else if (parent.type === AST_NODE_TYPES.AssignmentPattern && parent.left === child) {
-      steps.push({ kind: 'default', right: parent.right });
+      steps.push({ kind: 'default', value: parent.right });
+      child = parent;
     } else {
       return null;
     }
-    if (parent === def.node.id) {
-      break;
-    }
   }
-  let current: TSESTree.Expression | null = def.node.init;
-  for (let i = steps.length - 1; i >= 0; i -= 1) {
-    const step = steps[i];
-    if (step === undefined) {
-      return null;
-    }
-    if (step.kind === 'default') {
-      const isUndefined =
-        current === null ||
-        (peel(current).type === AST_NODE_TYPES.Identifier && (peel(current) as TSESTree.Identifier).name === 'undefined');
-      if (isUndefined) {
-        current = step.right;
-      }
-      continue;
-    }
-    if (current === null) {
-      return null;
-    }
-    let resolved: TSESTree.Node = peel(current);
-    for (let hops = 0; resolved.type === AST_NODE_TYPES.Identifier && hops < MAX_DEPTH; hops += 1) {
-      const next = initializerAt(resolved, sourceCode, at);
-      if (next === null) {
-        break;
-      }
-      resolved = peel(next);
-    }
-    if (step.kind === 'array') {
-      if (
-        resolved.type !== AST_NODE_TYPES.ArrayExpression ||
-        resolved.elements.slice(0, step.index + 1).some((el) => el?.type === AST_NODE_TYPES.SpreadElement)
-      ) {
-        return null;
-      }
-      const elem = resolved.elements[step.index] ?? null;
-      if (elem?.type === AST_NODE_TYPES.SpreadElement) {
-        return null;
-      }
-      current = elem;
-    } else {
-      if (
-        resolved.type !== AST_NODE_TYPES.ObjectExpression ||
-        resolved.properties.some((prop) => plainPropertyKey(prop) === null)
-      ) {
-        return null;
-      }
-      const matching = resolved.properties.filter((prop) => plainPropertyKey(prop) === step.key);
-      const last = matching.at(-1);
-      if (last === undefined) {
-        current = null;
-      } else if (last.type === AST_NODE_TYPES.Property) {
-        current = last.value as TSESTree.Expression;
-      } else {
-        return null;
-      }
-    }
-  }
-  return current;
+  return steps.reverse();
 }
+
+/** The keys a destructured name reads under its initializer (`[null]` when the pattern cannot be read). */
+function patternKeys(def: Variable['defs'][number]): readonly MemberKey[] {
+  const steps = patternSteps(def);
+  return steps === null ? [null] : steps.flatMap((step) => (step.kind === 'key' ? [step.key] : []));
+}
+
+/**
+ * What `container` holds under `key`, read through the literals it resolves
+ * to (see `valuesOf`). Null stands for `undefined` or a value that cannot be
+ * read: a key that is not fixed, a spread before it, a container that is not
+ * a literal.
+ */
+function memberValues(
+  container: TSESTree.Node,
+  key: string | null,
+  context: PathContainmentContext,
+  at: TSESTree.Node | null,
+  depth: number,
+): (TSESTree.Node | null)[] {
+  const holders = resolvedValues(container, context, at, depth + 1);
+  if (key === null || holders.length === 0) {
+    return [null];
+  }
+  return holders.map((holder) => {
+    if (holder.type === AST_NODE_TYPES.ArrayExpression && isIndexKey(key)) {
+      const index = Number(key);
+      if (holder.elements.slice(0, index + 1).some((element) => element?.type === AST_NODE_TYPES.SpreadElement)) {
+        return null;
+      }
+      return holder.elements[index] ?? null;
+    }
+    if (holder.type === AST_NODE_TYPES.ObjectExpression) {
+      if (holder.properties.some((property) => plainPropertyKey(property) === null)) {
+        return null;
+      }
+      const last = holder.properties.filter((property) => plainPropertyKey(property) === key).at(-1);
+      return last?.type === AST_NODE_TYPES.Property ? last.value : null;
+    }
+    return null;
+  });
+}
+
+/** True unless `raw` is known not to be `undefined`, so a default beside it may be what a pattern binds. */
+function mayBeUndefined(
+  raw: TSESTree.Node,
+  context: PathContainmentContext,
+  at: TSESTree.Node | null,
+  depth: number,
+): boolean {
+  if (depth > MAX_DEPTH) {
+    return true;
+  }
+  let node = raw;
+  for (let inner = peelOnce(node); inner !== node; inner = peelOnce(node)) {
+    if (node.type === AST_NODE_TYPES.AwaitExpression) {
+      return true;
+    }
+    node = inner;
+  }
+  switch (node.type) {
+    case AST_NODE_TYPES.Literal:
+    case AST_NODE_TYPES.TemplateLiteral:
+    case AST_NODE_TYPES.ObjectExpression:
+    case AST_NODE_TYPES.ArrayExpression:
+    case AST_NODE_TYPES.ArrowFunctionExpression:
+    case AST_NODE_TYPES.FunctionExpression:
+    case AST_NODE_TYPES.ClassExpression:
+    case AST_NODE_TYPES.NewExpression:
+    case AST_NODE_TYPES.BinaryExpression:
+    case AST_NODE_TYPES.UpdateExpression:
+      return false;
+    case AST_NODE_TYPES.UnaryExpression:
+      return node.operator === 'void';
+    case AST_NODE_TYPES.Identifier:
+    case AST_NODE_TYPES.MemberExpression: {
+      if (node.type === AST_NODE_TYPES.Identifier && isGlobalName(node, 'undefined', context.sourceCode)) {
+        return true;
+      }
+      const values = valuesOf(node, context, at, depth + 1);
+      return values.length === 0 || values.some((value) => mayBeUndefined(value, context, at, depth + 1));
+    }
+    default:
+      return true;
+  }
+}
+
+/**
+ * The values a destructured name may hold, read through the literals its
+ * initializer resolves to: `'/'` for `const [b] = ['/']` and for
+ * `const { b } = { b: '/' }`, and a default too when the value beside it may
+ * be `undefined` (`const [b = '/'] = [maybe()]`). Empty when none can be read.
+ */
+function destructuredValues(
+  def: Variable['defs'][number],
+  context: PathContainmentContext,
+  at: TSESTree.Node | null,
+  depth: number,
+): TSESTree.Node[] {
+  const steps = patternSteps(def);
+  if (steps === null || def.type !== 'Variable' || def.node.init == null) {
+    return [];
+  }
+  let values: (TSESTree.Node | null)[] = [def.node.init];
+  for (const step of steps) {
+    values = values.flatMap((value) => {
+      if (step.kind === 'key') {
+        return value === null ? [null] : memberValues(value, step.key, context, at, depth);
+      }
+      if (value === null) {
+        return [step.value];
+      }
+      return mayBeUndefined(value, context, at, depth) ? [value, step.value] : [value];
+    });
+  }
+  return values.filter((value): value is TSESTree.Node => value !== null);
+}
+
+/**
+ * The values a name or a member under a fixed key may hold when `at` is
+ * evaluated, one step back: the initializer of a settled name (see
+ * `initializerAt`), the values of a destructured name no later write
+ * reaches (see `destructuredValues`), and the entry of an object or array
+ * literal (`o.c` for `const o = { c: '/' }`). Whether that literal is
+ * written before `at` is not asked here: a base read through a written
+ * holder is refused before its value is looked at (see `hasUnsettledWrite`).
+ */
+function valuesOf(
+  node: TSESTree.Identifier | TSESTree.MemberExpression,
+  context: PathContainmentContext,
+  at: TSESTree.Node | null,
+  depth: number,
+): TSESTree.Node[] {
+  if (depth > MAX_DEPTH) {
+    return [];
+  }
+  if (node.type === AST_NODE_TYPES.MemberExpression) {
+    return memberValues(node.object, memberKey(node), context, at, depth).filter(
+      (value): value is TSESTree.Node => value !== null,
+    );
+  }
+  const init = initializerAt(node, context.sourceCode, at);
+  if (init !== null) {
+    return [init];
+  }
+  const variable = ASTUtils.findVariable(context.sourceCode.getScope(node), node);
+  const def = variable?.defs[0];
+  if (variable == null || variable.defs.length !== 1 || def === undefined || hasWriteBefore(variable, at, context.sourceCode)) {
+    return [];
+  }
+  return destructuredValues(def, context, at, depth);
+}
+
+/** What `raw` resolves to through names and literal members (see `valuesOf`): the values that are neither. */
+function resolvedValues(
+  raw: TSESTree.Node,
+  context: PathContainmentContext,
+  at: TSESTree.Node | null,
+  depth: number,
+): TSESTree.Node[] {
+  if (depth > MAX_DEPTH) {
+    return [];
+  }
+  const node = peel(raw);
+  if (node.type !== AST_NODE_TYPES.Identifier && node.type !== AST_NODE_TYPES.MemberExpression) {
+    return [node];
+  }
+  return valuesOf(node, context, at, depth + 1).flatMap((value) => resolvedValues(value, context, at, depth + 1));
+}
+
 /** `process.cwd()`. */
 export function isProcessCwd(raw: TSESTree.Node, sourceCode: SourceCode): boolean {
   const node = peel(raw);
@@ -428,8 +876,13 @@ function isBroadText(text: string): boolean {
  * `+` of them (`` `${process.cwd()}` ``, `process.cwd() + '/'`), or
  * `path.join` / `path.resolve` / `path.normalize` of them (`path.join()` is
  * `'.'`, `path.resolve()` and `path.resolve('.')` are the working directory).
- * With `at`, a name is also read through a `let` whose other writes can only
- * run after `at` (see `initializerAt`).
+ * A name is read through what it holds (see `valuesOf`): a settled
+ * initializer, a destructured literal (`const [b] = ['/']`), a default that
+ * may apply (`const [b = '/'] = [maybe()]`), an entry of an object or array
+ * literal (`o.c` for `const o = { c: '/' }`), and each element of an array a
+ * `for...of` walks, written in the loop head or held in a name. With `at`, a
+ * name is also read through a `let` whose other writes can only run after
+ * `at` (see `initializerAt`).
  */
 export function isBroadBase(
   raw: TSESTree.Node,
@@ -471,30 +924,19 @@ export function isBroadBase(
     const variable = ASTUtils.findVariable(context.sourceCode.getScope(node), node);
     const def = variable?.defs[0];
     const loop = variable != null && variable.defs.length === 1 && def !== undefined ? loopHead(def) : null;
-    // A `for...of` binds each element. One broad element makes the name broad.
+    // A `for...of` binds each element. One broad element of an array it walks makes the name broad.
     if (loop?.type === AST_NODE_TYPES.ForOfStatement) {
-      let list = peel(loop.right);
-      if (list.type === AST_NODE_TYPES.Identifier) {
-        const listInit = initializerAt(list, context.sourceCode, at);
-        if (listInit !== null) {
-          list = peel(listInit);
-        }
-      }
-      if (list.type === AST_NODE_TYPES.ArrayExpression) {
-        return list.elements.some(
-          (element) => element !== null && element.type !== AST_NODE_TYPES.SpreadElement && broad(element),
-        );
-      }
+      return resolvedValues(loop.right, context, at, depth).some(
+        (list) =>
+          list.type === AST_NODE_TYPES.ArrayExpression &&
+          list.elements.some(
+            (element) => element !== null && element.type !== AST_NODE_TYPES.SpreadElement && broad(element),
+          ),
+      );
     }
-    const init =
-      initializerAt(node, context.sourceCode, at) ??
-      (variable != null &&
-      variable.defs.length === 1 &&
-      def !== undefined &&
-      !hasWriteBefore(variable, at, context.sourceCode)
-        ? destructuredValue(def, context.sourceCode, at)
-        : null);
-    return init !== null && broad(init);
+  }
+  if (node.type === AST_NODE_TYPES.Identifier || node.type === AST_NODE_TYPES.MemberExpression) {
+    return valuesOf(node, context, at, depth).some(broad);
   }
   return false;
 }
@@ -675,7 +1117,9 @@ function unsettledDestructure(
   const loop = loopHead(def);
   if (loop !== null) {
     seen.add(variable);
-    return hasUnsettledWrite(loop.right, context, at, seen, depth + 1);
+    // A `for...of` reads every element of what it walks, a `for...in` every key.
+    const keys: readonly MemberKey[] = loop.type === AST_NODE_TYPES.ForOfStatement ? [ELEMENTS] : [null];
+    return hasUnsettledWrite(loop.right, context, at, seen, depth + 1, keys);
   }
   if (def.node.id.type === AST_NODE_TYPES.Identifier) {
     return false;
@@ -687,7 +1131,7 @@ function unsettledDestructure(
   if (def.node.init == null) {
     return true;
   }
-  return hasUnsettledWrite(def.node.init, context, at, seen, depth + 1);
+  return hasUnsettledWrite(def.node.init, context, at, seen, depth + 1, patternKeys(def));
 }
 
 /**
@@ -695,8 +1139,12 @@ function unsettledDestructure(
  * `at` is evaluated, may hold another value by then. A write that can only
  * run after `at` does not count. The initializer lives on the declaration,
  * not inside `raw`, so a name is followed there too (`const b = a` when `a`
- * is written, and a destructured alias of `a`). Past the depth cap the
- * answer is that it may: an unknown base is not a base.
+ * is written, and a destructured alias of `a`). A member read under a name
+ * (`o.c`, an element a loop walks, a key a pattern reads) may also hold
+ * another value when that member can be changed before `at` ends (see
+ * `memberChanged`); `keys` are the keys read under the value of `raw` as a
+ * whole, null when it is read as it is. Past the depth cap the answer is
+ * that it may: an unknown base is not a base.
  */
 function hasUnsettledWrite(
   raw: TSESTree.Node,
@@ -704,6 +1152,7 @@ function hasUnsettledWrite(
   at: TSESTree.Node,
   seen: Set<Variable>,
   depth: number,
+  keys: readonly MemberKey[] | null = null,
 ): boolean {
   if (depth > MAX_DEPTH) {
     return true;
@@ -722,7 +1171,14 @@ function hasUnsettledWrite(
       return true;
     }
     const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
-    if (variable === null || seen.has(variable)) {
+    if (variable === null) {
+      return false;
+    }
+    const read = readKeys(node, raw, keys);
+    if (read !== null && memberChanged(variable, read, at, sourceCode)) {
+      return true;
+    }
+    if (seen.has(variable)) {
       return false;
     }
     const init = initializerAt(node, sourceCode, at);
@@ -730,7 +1186,7 @@ function hasUnsettledWrite(
       return unsettledDestructure(variable, context, at, seen, depth);
     }
     seen.add(variable);
-    return hasUnsettledWrite(init, context, at, seen, depth + 1);
+    return hasUnsettledWrite(init, context, at, seen, depth + 1, read);
   });
 }
 
@@ -1017,7 +1473,21 @@ function requiredModule(raw: TSESTree.Node, sourceCode: SourceCode): string | nu
 
 /** True when some member of what `variable` holds, at any depth, is written, updated or deleted through it. */
 function hasMemberWrite(variable: Variable): boolean {
-  return variable.references.some(isMemberWriteReference);
+  return variable.references.some((reference) => {
+    let value: TSESTree.Node = reference.identifier;
+    for (let parent: TSESTree.Node | undefined = value.parent; parent != null; value = parent, parent = parent.parent) {
+      if (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === value) {
+        if (isWriteTarget(parent)) {
+          return true;
+        }
+        continue;
+      }
+      if (peelOnce(parent) !== value || parent.type === AST_NODE_TYPES.AwaitExpression) {
+        return false;
+      }
+    }
+    return false;
+  });
 }
 
 /**
