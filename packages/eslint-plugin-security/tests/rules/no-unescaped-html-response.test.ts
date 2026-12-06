@@ -1812,6 +1812,11 @@ ruleTester.run("no-unescaped-html-response: a value read inside a with body", no
     { code: "function h(req, init) { return new Response(`<p>${req.query.q}</p>`, init); }", ...WITH_SCRIPT },
     // An init declared inside the `with` body is not shadowed.
     { code: "function h(req) { with (req.query) { const INIT = { headers: { 'content-type': 'text/plain' } }; return new Response(`<p>${req.query.q}</p>`, INIT); } }", ...WITH_SCRIPT },
+    // A spread or member init stays unknown, so it is left alone even inside `with` (#431).
+    { code: "function h(req, cfg) { with (req.query) { return new Response(`<p>${req.query.q}</p>`, { ...cfg }); } }", ...WITH_SCRIPT },
+    { code: "function h(req, cfg) { with (req.query) { return new Response(`<p>${req.query.q}</p>`, cfg.init); } }", ...WITH_SCRIPT },
+    // So is no init at all.
+    { code: "function h(req) { with (req.query) { return new Response(`<p>${req.query.q}</p>`); } }", ...WITH_SCRIPT },
   ],
   invalid: [
     // A const.
@@ -1827,5 +1832,8 @@ ruleTester.run("no-unescaped-html-response: a value read inside a with body", no
     // A Response init or headers object read inside `with` may be shadowed to HTML (#431).
     { code: "function h(req) { const INIT = { headers: { 'content-type': 'text/plain' } }; with (req.query) { return new Response(`<p>${req.query.q}</p>`, INIT); } }", ...WITH_SCRIPT, errors: html },
     { code: "function h(req) { const H = { 'content-type': 'text/plain' }; with (req.query) { return new Response(`<p>${req.query.q}</p>`, { headers: H }); } }", ...WITH_SCRIPT, errors: html },
+    // A `with` decides before the parameter does: an init parameter read inside it may be shadowed too.
+    { code: "function h(req, init) { with (req.query) { return new Response(`<p>${req.query.q}</p>`, init); } }", ...WITH_SCRIPT, errors: html },
+    { code: "function h(req, h2) { with (req.query) { return new Response(`<p>${req.query.q}</p>`, { headers: h2 }); } }", ...WITH_SCRIPT, errors: html },
   ],
 });
