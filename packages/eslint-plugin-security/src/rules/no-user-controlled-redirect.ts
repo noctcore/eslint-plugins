@@ -29,6 +29,7 @@ import {
   isSameOriginUrlPath,
   isSameSitePath,
 } from '../guards';
+import { reachingValues } from '../reaching-writes';
 import {
   calleeSpecSchema,
   hasFixedOrigin,
@@ -303,46 +304,17 @@ function peelTypeWrappers(node: TSESTree.Node): TSESTree.Node {
 }
 
 /**
- * The last plain `=` this binding was given before `name` was read, when every
- * write is a plain `=` in the same function. A write in a nested function, or
- * a compound write, returns null: the value is not the builder.
+ * Every plain `=` expression this binding was given that can still hold when
+ * `name` is read (see `../reaching-writes`). A binding with a write in a
+ * nested function, or a compound write, returns empty: the value is not the
+ * builder.
  */
-function heldExpression(
+function heldExpressions(
   name: TSESTree.Identifier,
   sourceCode: Readonly<TSESLint.SourceCode>,
-): TSESTree.Expression | null {
+): TSESTree.Expression[] {
   const variable = findVariable(sourceCode.getScope(name), name);
-  const def = variable?.defs[0];
-  if (
-    variable === null ||
-    variable.defs.length !== 1 ||
-    def?.type !== 'Variable' ||
-    def.node.id.type !== AST_NODE_TYPES.Identifier
-  ) {
-    return null;
-  }
-  const home = variable.scope.variableScope;
-  let last: { readonly expr: TSESTree.Expression; readonly at: number } | null = null;
-  for (const reference of variable.references) {
-    if (!reference.isWrite()) {
-      continue;
-    }
-    if (reference.from.variableScope !== home) {
-      return null;
-    }
-    const parent = reference.identifier.parent;
-    const plain =
-      reference.init === true ||
-      (parent?.type === AST_NODE_TYPES.AssignmentExpression && parent.operator === '=');
-    if (!plain || reference.writeExpr == null) {
-      return null;
-    }
-    const at = reference.identifier.range[0];
-    if (at < name.range[0] && (last === null || at > last.at)) {
-      last = { expr: reference.writeExpr as TSESTree.Expression, at };
-    }
-  }
-  return last?.expr ?? null;
+  return variable === null ? [] : reachingValues(variable, name, sourceCode);
 }
 
 /** `status` / `withQs` / `clearQs` peeled off a builder, up to {@link MAX_NAME_DEPTH}. */
@@ -362,35 +334,57 @@ function peelBuilderChain(node: TSESTree.Node, sourceCode: Readonly<TSESLint.Sou
 }
 
 /**
- * The redirect call a `toPath` receiver holds: `response.redirect()`, also
- * `response.redirect(path)`, a binding set to that call, and the same after
- * `status`, `withQs` and `clearQs`. Null when it cannot be proven.
+ * The redirect calls a `toPath` receiver can hold: `response.redirect()`, also
+ * `response.redirect(path)`, either side of a `? :`, `&&`, `||` or `??`, a
+ * binding any write of which that can reach the read is one of those, and the
+ * same after `status`, `withQs` and `clearQs`. Each expression is looked at
+ * once, so bindings that copy each other through many writes stay linear.
  */
-function builderCall(
+function builderCalls(
   node: TSESTree.Node,
   sourceCode: Readonly<TSESLint.SourceCode>,
-  depth: number,
-): TSESTree.CallExpression | null {
-  if (depth > MAX_NAME_DEPTH) {
-    return null;
-  }
-  let current = peelTypeWrappers(node);
-  if (current.type === AST_NODE_TYPES.AwaitExpression) {
-    if (mayAddThen(sourceCode)) {
-      return null;
+): TSESTree.CallExpression[] {
+  const found: TSESTree.CallExpression[] = [];
+  const seen = new Set<TSESTree.Node>();
+  let frontier: TSESTree.Node[] = [node];
+  for (let depth = 0; depth <= MAX_NAME_DEPTH && frontier.length > 0; depth += 1) {
+    const next: TSESTree.Node[] = [];
+    for (const item of frontier) {
+      if (seen.has(item)) {
+        continue;
+      }
+      seen.add(item);
+      let current = peelTypeWrappers(item);
+      if (current.type === AST_NODE_TYPES.AwaitExpression) {
+        if (!mayAddThen(sourceCode)) {
+          next.push(current.argument);
+        }
+        continue;
+      }
+      const peeled = peelBuilderChain(current, sourceCode);
+      if (
+        peeled !== current &&
+        peeled.type !== AST_NODE_TYPES.Identifier &&
+        peeled.type !== AST_NODE_TYPES.CallExpression
+      ) {
+        // `(await r).status(302)`, `(c ? a : b).withQs()`: look at what the chain hangs off.
+        next.push(peeled);
+        continue;
+      }
+      current = peeled;
+      if (current.type === AST_NODE_TYPES.Identifier) {
+        next.push(...heldExpressions(current, sourceCode));
+      } else if (current.type === AST_NODE_TYPES.ConditionalExpression) {
+        next.push(current.consequent, current.alternate);
+      } else if (current.type === AST_NODE_TYPES.LogicalExpression) {
+        next.push(current.left, current.right);
+      } else if (current.type === AST_NODE_TYPES.CallExpression) {
+        found.push(current);
+      }
     }
-    return builderCall(current.argument, sourceCode, depth + 1);
+    frontier = next;
   }
-  if (current.type === AST_NODE_TYPES.Identifier) {
-    const held = heldExpression(current, sourceCode);
-    return held === null ? null : builderCall(held, sourceCode, depth + 1);
-  }
-  current = peelBuilderChain(current, sourceCode);
-  if (current.type === AST_NODE_TYPES.Identifier) {
-    const held = heldExpression(current, sourceCode);
-    return held === null ? null : builderCall(held, sourceCode, depth + 1);
-  }
-  return current.type === AST_NODE_TYPES.CallExpression ? current : null;
+  return found;
 }
 
 /**
@@ -409,16 +403,14 @@ function builderTargets(
   if (callee.type !== AST_NODE_TYPES.MemberExpression || propertyName(callee, sourceCode) !== 'toPath') {
     return [];
   }
-  const builder = builderCall(callee.object, sourceCode, 0);
-  if (builder === null) {
-    return [];
+  for (const builder of builderCalls(callee.object, sourceCode)) {
+    const spec = matchRedirectCallee(builder, specs, sourceCode, responseObjects);
+    if (spec?.object !== undefined && responseObjects.has(squash(spec.object))) {
+      const [target] = callArguments(node.arguments, sourceCode);
+      return target === undefined || target.type === AST_NODE_TYPES.SpreadElement ? [] : [target];
+    }
   }
-  const spec = matchRedirectCallee(builder, specs, sourceCode, responseObjects);
-  if (spec?.object === undefined || !responseObjects.has(squash(spec.object))) {
-    return [];
-  }
-  const [target] = callArguments(node.arguments, sourceCode);
-  return target === undefined || target.type === AST_NODE_TYPES.SpreadElement ? [] : [target];
+  return [];
 }
 
 /** True when a call argument is a literal of the given type. */
