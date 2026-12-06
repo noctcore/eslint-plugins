@@ -518,6 +518,8 @@ report even when the builder cannot actually be there:
   on top of what held at the jump, so an overwrite there does not hide the builder
   (`let r = response.redirect(); for (;;) { try { break; } finally { r = urls; } } r.toPath(url)`
   reports);
+- a read in a class decorator, `extends` or computed key counts every write in that class's head,
+  since decorators and keys run in a different order depending on the decorator flavor;
 - a binding whose statements are too many to walk within the rule's step budget counts every write
   at every read.
 
