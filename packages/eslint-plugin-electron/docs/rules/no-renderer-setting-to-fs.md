@@ -146,6 +146,14 @@ check that comes after the call.
   parameter is treated as a fixed base; a caller that passes a setting-derived directory is not
   followed. A `for...of` or `for...in` variable is the collection it walks
   (`for (const root of [BASE, store.get('extraDir')])`, `for (const b of [path.dirname(out)])`).
+  A base read as a member (`cfg.root`, the elements a `for...of` walks) is not a base when that
+  member can change before the test: a write to it, above or under it, or under a key that is
+  not fixed (`cfg.root = '/'`, `cfg[k] = x`), the same through another name for the object
+  (`const p = cfg; p.root = '/'`), a method that may write it (`ROOTS.push('/')`), and the object
+  handed to a call (`mutate(cfg)`, `Object.assign(cfg, o)`). A write to another fixed key
+  (`cfg.hits++`) does not count. A broad value read through a literal is not a base either:
+  `const o = { c: '/' }` then `o.c`, `const [b] = ['/']`, a default that may apply
+  (`const [b = '/'] = [maybe()]`), and `const ROOTS = [BASE, '/']` walked by a `for...of`.
 - A `realpath` call whose result is kept in a `const` and tested for containment against a base
   the renderer cannot write (`const real = fs.realpathSync(full); if (!real.startsWith(BASE + path.sep)) throw ...`):
   that call is how a path is checked against symbolic links, not a use of it. The test has to
@@ -168,6 +176,9 @@ check that comes after the call.
   value read in one function and passed to another is not followed. For an ordinary containment
   check, a parameter is treated as a fixed base; a caller that passes a setting-derived directory
   is not followed.
+- A change to a base's object the rule does not see as one: a write through the array a callback
+  gets as its third argument (`ROOTS.forEach((r, i, all) => all.push('/'))`), and a method of the
+  object named like a reading array method (`get`, `map`, `join`) that writes it.
 - A store, loader or key that is not configured, and with `keys` set, a key the rule cannot read
   as a string (`store.get(key)`).
 

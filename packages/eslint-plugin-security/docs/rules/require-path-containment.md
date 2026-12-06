@@ -116,7 +116,21 @@ A destructuring whose initializer is missing, or whose pattern the walk cannot r
 A `let` or `var` in a function or module that calls `eval` directly, or that has a `with`, is not
 a base either, even when the file shows no assignment to it. A `const` is not affected by that.
 A parameter is treated as a fixed base; a caller that passes a request-derived directory is not followed.
-A `for...of` or `for...in` variable is the collection it walks (`for (const b of [a])`). A `for...of` of an array literal (written in the loop head or held in a settled binding) is a base only when every element is, so `for (const root of ['/srv/b', '/'])` and `const ROOTS = [BASE, '/']; for (const r of ROOTS)` are not.
+A `for...of` or `for...in` variable is the collection it walks (`for (const b of [a])`). A `for...of` of an array literal (written in the loop head or held in a settled binding, also through another name or a member) is a base only when every element is, so `for (const root of ['/srv/b', '/'])` and `const ROOTS = [BASE, '/']; for (const r of ROOTS)` are not.
+
+A base read as a member (`cfg.root`, the elements a `for...of` walks, a key a destructuring reads)
+is not a base when that member can change before the test ends: a write to it, to a member above
+or under it, or under a key that is not fixed (`cfg.root = '/'`, `cfg.root.x = 1`, `cfg[k] = x`,
+`ROOTS[0] = x`, `ROOTS.length = 0`), the same through another name that holds the object
+(`const p = cfg; p.root = '/'`), a method that may write it (`ROOTS.push('/')`, `cfg.reset()`),
+and the object handed to a call, stored or exported (`mutate(cfg)`, `Object.assign(cfg, o)`,
+`Reflect.set(cfg, 'root', '/')`, `registry.cfg = cfg`). A write to another fixed key
+(`cfg.hits++`, `cfg.cache.x = 1`, `ROOTS.label = 'x'`) leaves it as it was, and so does handing
+the member itself on (`log(cfg.root)`) or a call that only reads (`JSON.stringify(cfg)`,
+`ROOTS.join(',')`). The value is read for broadness too: an entry of an object or array literal
+(`const o = { c: '/' }` then `path.relative(o.c, full)`), a destructured literal
+(`const [b] = ['/']`), and a destructuring default that may apply, because the value beside it may
+be `undefined` (`const [b = '/'] = [maybe()]`, `const { root = '/' } = opts`), are not bases.
 
 The test counts only when its result decides whether the joined value is used: an `if` that
 returns, throws, breaks or continues when the path is outside (all that follows it is checked), an `if`, `?:`, `&&` or
@@ -479,8 +493,11 @@ return path.join(base, safe);
 
 A `join` or `resolve` imported from any other module (lodash, a DI container) is not a path builder.
 
-A parameter is treated as a fixed base; a caller
-that passes a request-derived directory is not followed.
+A change to a base's object that the rule does not see as one is not looked for: a write through
+the array a callback gets as its third argument (`ROOTS.forEach((r, i, all) => all.push('/'))`), a
+method of the object named like a reading array method (`get`, `map`, `join`) that writes it, and a
+write another script makes through the global object. A parameter is treated as a fixed base; a
+caller that passes a request-derived directory is not followed.
 
 A `readFile` that is not the fs module's (`storage.readFile`, a local function) is not a sink. Flow
 across functions is followed through local functions of the file (see Helpers), not into another
