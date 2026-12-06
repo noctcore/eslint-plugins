@@ -393,17 +393,18 @@ const READING_METHODS: ReadonlySet<string> = new Set([
 
 /**
  * Which arguments of a call only read what they are given: `all`, or the
- * one index that does (`Array.from(list, fn, thisArg)` gives its third
- * argument to `fn` as `this`).
+ * indexes that do (`Array.from(list, fn, thisArg)` gives its third argument
+ * to `fn` as `this`; `JSON.stringify(value, replacer, space)` calls a
+ * replacer with the value as `this`).
  */
-type ReadArguments = 'all' | number;
+type ReadArguments = 'all' | readonly number[];
 
 /** Global functions that read their arguments and write none: by name, or by object and method. */
 const READING_FUNCTIONS: ReadonlyMap<string, ReadonlyMap<string, ReadArguments> | ReadArguments> = new Map<
   string,
   ReadonlyMap<string, ReadArguments> | ReadArguments
 >([
-  ['JSON', new Map([['stringify', 0]])],
+  ['JSON', new Map<string, ReadArguments>([['stringify', [0, 2]]])],
   [
     'Object',
     new Map<string, ReadArguments>(
@@ -414,14 +415,21 @@ const READING_FUNCTIONS: ReadonlyMap<string, ReadonlyMap<string, ReadArguments> 
     'Array',
     new Map<string, ReadArguments>([
       ['isArray', 'all'],
-      ['from', 0],
+      ['from', [0]],
     ]),
   ],
   ['String', 'all'],
   ['Number', 'all'],
   ['Boolean', 'all'],
-  ['structuredClone', 0],
+  ['structuredClone', [0]],
 ]);
+
+/** True for an entry of `READING_FUNCTIONS` that lists methods of an object. */
+function isMethodTable(
+  entry: ReadonlyMap<string, ReadArguments> | ReadArguments | undefined,
+): entry is ReadonlyMap<string, ReadArguments> {
+  return entry !== undefined && entry !== 'all' && !Array.isArray(entry);
+}
 
 /** `util` functions (of the built-in module) that read their arguments and write none. */
 const READING_UTIL: ReadonlySet<string> = new Set(['inspect', 'format', 'isDeepStrictEqual']);
@@ -446,20 +454,20 @@ function isReadingCall(
   let reads: ReadArguments | undefined;
   if (callee.type === AST_NODE_TYPES.Identifier) {
     const entry = READING_FUNCTIONS.get(callee.name);
-    reads = typeof entry === 'object' || !isGlobalName(callee, callee.name, sourceCode) ? undefined : entry;
+    reads = isMethodTable(entry) || !isGlobalName(callee, callee.name, sourceCode) ? undefined : entry;
   } else if (callee.type === AST_NODE_TYPES.MemberExpression) {
     const owner = peel(callee.object);
     const name = memberName(callee) ?? '';
     if (owner.type === AST_NODE_TYPES.Identifier && isGlobalName(owner, owner.name, sourceCode)) {
       const entry = READING_FUNCTIONS.get(owner.name);
-      reads = owner.name === 'console' ? 'all' : typeof entry === 'object' ? entry.get(name) : undefined;
+      reads = owner.name === 'console' ? 'all' : isMethodTable(entry) ? entry.get(name) : undefined;
     }
   }
   if (reads === undefined) {
     const bound = moduleExport(callee, sourceCode);
     reads = bound?.module === 'util' && READING_UTIL.has(bound.path) ? 'all' : undefined;
   }
-  if (reads === undefined || (reads !== 'all' && reads !== index)) {
+  if (reads === undefined || (reads !== 'all' && !reads.includes(index))) {
     return false;
   }
   if (callee.type === AST_NODE_TYPES.MemberExpression && memberName(callee) === 'stringify') {
@@ -683,7 +691,8 @@ function memberChanged(
  * The keys `raw` reads under the binding `identifier` names: the member
  * chain on it (`o.c.d` is `['c', 'd']`), followed by `outer` when that chain
  * is all of `raw` (the keys read under the value of `raw` as a whole). Null
- * when it reads the binding's value as it is, or a method it calls.
+ * when it reads the binding's value as it is. A method that is called is not
+ * a key read: `cfg.root.trim()` reads `['root']`.
  */
 function readKeys(
   identifier: TSESTree.Identifier,
@@ -703,9 +712,10 @@ function readKeys(
   if (value === raw && outer !== null) {
     return [...keys, ...outer];
   }
-  // A method read to be called (`app.getPath(x)`): the base is what the call returns, judged as a call, not a held member.
+  // A method read to be called (`app.getPath(x)`, `cfg.root.trim()`): the method name is not a held member,
+  // but what it is called on is (`cfg.root`). What the call returns is judged as a call.
   if (value.parent?.type === AST_NODE_TYPES.CallExpression && value.parent.callee === value) {
-    return null;
+    keys.pop();
   }
   return keys.length > 0 ? keys : null;
 }
