@@ -1,6 +1,6 @@
 {
   "name": "@noctcore/eslint-plugin-security",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Security ESLint rules: shell injection, path traversal, SSRF, open redirects, unsanitized HTML (XSS), timing-unsafe comparisons and server actions that bypass their action client.",
   "license": "MIT",
   "type": "module",
@@ -64,7 +64,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@noctcore/eslint-utils": "^0.3.1",
+    "@noctcore/eslint-utils": "^0.3.2",
     "@typescript-eslint/utils": "^8.74.0"
   },
   "peerDependencies": {

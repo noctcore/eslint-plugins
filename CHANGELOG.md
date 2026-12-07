@@ -4,6 +4,48 @@
 
 Each package has its own version. Each section is one publish run, named by its date, with every package and version it published. The same notes are on the [docs site](https://noctcore.github.io/eslint-plugins/changelog/) and in the GitHub release of each run.
 
+## 2026-12-07
+
+Published `@noctcore/eslint-plugin-electron` 0.2.2, `@noctcore/eslint-plugin-security` 1.3.1 and `@noctcore/eslint-utils` 0.3.2.
+
+### Behaviour changes and actions needed
+
+- `@noctcore/eslint-plugin-electron`, `@noctcore/eslint-plugin-security`, `@noctcore/eslint-utils`: A containment check against a member of an object (`cfg.root`, a walked array) no longer counts when that member can change before the test, and a broad base read through a literal is refused. ([#436](https://github.com/noctcore/eslint-plugins/pull/436))
+
+  **Behaviour change:** `require-path-containment` (security) and `no-renderer-setting-to-fs` (electron), both in `recommended`, report again where a containment check relied on one of the shapes below, so a project that spreads `recommended` may see new errors.
+
+  <details><summary>Details</summary>
+
+  A base read as a member is refused when something that can run before the test may change that member: a write to it, to a member above or under it, or under a key that is not fixed (`o.c = '/'`, `o[k] = x`, `ROOTS.length = 0`), the same through another name that holds the object (`const p = o; p.c = '/'`, which counts even after the test when the object is made outside the function), a method that may write it (`ROOTS.push('/')`, also `unshift`, `splice`, `fill`, and any method of an import of a local module or a package, such as `cfg.setRoot(x)`), and the object handed to a call, a tagged template, stored or exported (`mutate(o)`, `Object.assign(o, x)`, `Reflect.set(o, 'c', '/')`, `Object.defineProperty(o, 'c', d)`, `logger.info(o)`). A write to another fixed key (`o.hits++`, `o.cache.x = 1`, `ROOTS.label = 'x'`), handing the member itself on (`log(o.c)`), a method of a Node built-in module, and calls that only read (`JSON.stringify(o)` without a replacer function, `structuredClone(o)`, `console` methods, `util.inspect`, `util.format`, `util.isDeepStrictEqual`, `ROOTS.join(',')`) leave the check as it was. A broad value is now found through an object or array literal entry (`const o = { c: '/' }` then `o.c`), a destructured literal (`const [b] = ['/']`, `const { b } = { b: '/' }`, also through a second destructuring), a destructuring default that may apply because the value beside it may be `undefined` (`const [b = '/'] = [maybe()]`, `const { root = '/' } = opts`), and an array walked by `for...of` through a name, an alias or a member (`const ROOTS = [BASE, '/']`, `const ROOTS = A`, `for (const r of cfg.roots)`). A method called on a held member still reads it (`cfg.root.trim()` is refused when `cfg.root` may change). Not seen, and listed in the rule docs: a write through the array a callback gets, a writing method named like a reading array method, and a change to the object behind a base that is a method's result (`cfg.getRoot()`).
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: A name read inside a `with` body and declared outside it now counts as something the `with` object may supply, in the path, HTML response, nosniff and fetch rules. ([#435](https://github.com/noctcore/eslint-plugins/pull/435))
+
+  **Behaviour change:** in a classic script, `require-path-containment`, `no-unescaped-html-response`, `require-nosniff-with-dynamic-content-type` and `no-user-controlled-fetch-url` can report new errors inside `with` bodies, including in projects that use `recommended` as-is.
+
+  <details><summary>Details</summary>
+
+  In `require-path-containment`, a name read inside `with (req.query) { ... }` (any request object or member of one) and declared outside the body, or not declared at all, is request input: `with (req.query) { fs.unlinkSync('/srv/files/' + name) }` reports. A path resolved and checked for containment before a `with` no longer counts as checked when it is read inside the body, whatever the `with` object is, since the read may be the object's member. A guard written inside a `with (req.query)` body that reads names declared outside it (`req`, `path`, an allowlist) proves nothing either, so an allowlist, regex or `path.resolve` and `startsWith` check there still reports.
+
+  In `no-unescaped-html-response`, a `new Response` or `new NextResponse` whose `init`, or whose literal `init`'s `headers` value, is a name read inside a `with` body and declared outside it counts as HTML. That check comes before the parameter one, so an `init` parameter read inside a `with` body reports. A call with no `init` (it defaults to `text/plain`), an `init` parameter outside any `with`, and a spread (`{ ...cfg }`) or member (`cfg.init`) `init`, inside a `with` or not, stay silent.
+
+  In `require-nosniff-with-dynamic-content-type`, a call inside a `with` body no longer proves nosniff was set when the response it is called on, or the configured helper, is a name the `with` object may supply: a `const` alias of the response, the root of a configured member response such as `ctx.res`, or a configured helper.
+
+  In `no-user-controlled-fetch-url`, a request options name read inside `with (req.query)` and declared outside the body now reports even when it is a parameter: `with (req.query) { https.get('https://api.example.com/x', opts); }`.
+
+  </details>
+
+### Fixes
+
+- `@noctcore/eslint-plugin-security`: Follow redirect builder bindings written in branches or loops in `no-user-controlled-redirect`. ([#437](https://github.com/noctcore/eslint-plugins/pull/437))
+
+  <details><summary>Details</summary>
+
+  `no-user-controlled-redirect` now follows the paths of the function to find every write of a redirect builder binding that can still hold at a `.toPath(...)` call: through branches, loops, `switch` cases, labels, `break` and `continue`, and either side of a `? :`, `&&`, `||` or `??`, rather than taking only the last `=` in source order. An overwrite counts only when it runs on every path before the read. Projects using `recommended` may see new errors when a redirect builder is assigned in a branch, a loop or a ternary. For a binding written more than once, a `toPath` call that only runs after a `return` or `throw` (dead code) is no longer reported, since no write can reach it.
+
+  </details>
+
 ## 2026-12-04
 
 Published `@noctcore/eslint-plugin-architecture` 1.1.3, `@noctcore/eslint-plugin-code-quality` 1.1.0, `@noctcore/eslint-plugin-observability` 1.2.0, `@noctcore/eslint-plugin-prisma` 1.1.0, `@noctcore/eslint-plugin-query` 0.4.0, `@noctcore/eslint-plugin-react` 1.3.0, `@noctcore/eslint-plugin-security` 1.3.0 and `@noctcore/lint-meta-rules` 1.4.0.

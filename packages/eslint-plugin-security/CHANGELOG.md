@@ -1,5 +1,23 @@
 # @noctcore/eslint-plugin-security
 
+## 1.3.1
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-07](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-07).
+
+### Patch Changes
+
+- A containment check against a member of an object (`cfg.root`, a walked array) no longer counts when that member can change before the test, and a broad base read through a literal is refused. ([#436](https://github.com/noctcore/eslint-plugins/pull/436))
+
+  **Behaviour change:** `require-path-containment` (security) and `no-renderer-setting-to-fs` (electron), both in `recommended`, report again where a containment check relied on one of the shapes below, so a project that spreads `recommended` may see new errors.
+
+- Follow redirect builder bindings written in branches or loops in `no-user-controlled-redirect`. ([#437](https://github.com/noctcore/eslint-plugins/pull/437))
+
+- A name read inside a `with` body and declared outside it now counts as something the `with` object may supply, in the path, HTML response, nosniff and fetch rules. ([#435](https://github.com/noctcore/eslint-plugins/pull/435))
+
+  **Behaviour change:** in a classic script, `require-path-containment`, `no-unescaped-html-response`, `require-nosniff-with-dynamic-content-type` and `no-user-controlled-fetch-url` can report new errors inside `with` bodies, including in projects that use `recommended` as-is.
+
+- Updated dependencies: `@noctcore/eslint-utils@0.3.2`
+
 ## 1.3.0
 
 Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-04](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-04).
