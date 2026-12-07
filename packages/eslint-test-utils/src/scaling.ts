@@ -30,7 +30,7 @@ export interface LinearScalingOptions {
   maxRounds?: number;
   /** Stop trying after this many milliseconds once `minRounds` have run (default 4000). */
   budgetMs?: number;
-  /** Fail at once when a single run of the large input uses more CPU milliseconds than this (default 15000). */
+  /** Fail at once when a single run of the large input uses more CPU milliseconds than this (default 8000). */
   hangMs?: number;
 }
 
@@ -91,7 +91,7 @@ export function expectLinearScaling<T>(
     minRounds = 3,
     maxRounds = 12,
     budgetMs = 4000,
-    hangMs = 15_000,
+    hangMs = 8000,
   }: LinearScalingOptions = {},
 ): void {
   // Warm up the JIT. The first large run is the one that would hang on a quadratic regression.
@@ -110,10 +110,13 @@ export function expectLinearScaling<T>(
 
   // Size the sample from the fastest of a few wall-clock runs of each input (wall time can only
   // overestimate, which just means fewer repetitions): long enough that the large sample lasts
-  // about `sampleMs` and the small one at least `minSmallSampleMs`.
-  const largeOnce = Math.min(firstLarge, wallMs(() => run(largeInput)), wallMs(() => run(largeInput)));
-  const smallOnce = Math.min(wallMs(() => run(smallInput)), wallMs(() => run(smallInput)), wallMs(() => run(smallInput)));
-  const wanted = Math.max(sampleMs / Math.max(largeOnce, 0.0001), minSmallSampleMs / Math.max(smallOnce, 0.0001));
+  // about `sampleMs` and the small one at least `minSmallSampleMs`. The large sample is capped at
+  // four times `sampleMs`, so super-linear code (whose small sample would otherwise set a huge
+  // repeat count) still fails within seconds; its small sample then reads fewer ticks, but its
+  // ratio sits far above the limit.
+  const largeOnce = Math.max(Math.min(firstLarge, wallMs(() => run(largeInput)), wallMs(() => run(largeInput))), 0.0001);
+  const smallOnce = Math.max(Math.min(wallMs(() => run(smallInput)), wallMs(() => run(smallInput)), wallMs(() => run(smallInput))), 0.0001);
+  const wanted = Math.min(Math.max(sampleMs / largeOnce, minSmallSampleMs / smallOnce), (4 * sampleMs) / largeOnce);
   const repeats = Math.min(maxRepeats, Math.max(1, Math.ceil(wanted)));
 
   const sample = (input: T): number => {
@@ -132,11 +135,16 @@ export function expectLinearScaling<T>(
     if (small > 0) smallMin = Math.min(smallMin, small);
     largeMin = Math.min(largeMin, sample(largeInput));
 
-    if (round < minRounds || smallMin === Infinity) continue;
-    if (largeMin < smallMin * maxRatio) return;
-    if (performance.now() - startedAt > budgetMs) break;
+    if (round >= minRounds && smallMin !== Infinity && largeMin < smallMin * maxRatio) return;
+    if (round >= minRounds && performance.now() - startedAt > budgetMs) break;
   }
 
+  if (smallMin === Infinity) {
+    throw new Error(
+      `expected near-linear scaling: no sample of the small input registered any CPU time (${String(repeats)} runs per sample); ` +
+        'make the small input larger so one sample lasts a few clock ticks',
+    );
+  }
   throw new Error(
     `expected near-linear scaling: ${String(scale)}x input took ${largeMin.toFixed(2)} ms against ${smallMin.toFixed(2)} ms per run ` +
       `(ratio ${(largeMin / smallMin).toFixed(1)}, limit ${String(maxRatio)}; linear is about ${String(scale)}, quadratic about ${String(scale ** 2)})`,
