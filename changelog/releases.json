@@ -1,6 +1,79 @@
 {
   "runs": [
     {
+      "id": "2026-12-07",
+      "date": "2026-12-07",
+      "packages": [
+        {
+          "name": "@noctcore/eslint-plugin-electron",
+          "version": "0.2.2"
+        },
+        {
+          "name": "@noctcore/eslint-plugin-security",
+          "version": "1.3.1"
+        },
+        {
+          "name": "@noctcore/eslint-utils",
+          "version": "0.3.2"
+        }
+      ],
+      "entries": [
+        {
+          "kind": "behaviour",
+          "packages": [
+            "@noctcore/eslint-plugin-electron",
+            "@noctcore/eslint-plugin-security",
+            "@noctcore/eslint-utils"
+          ],
+          "bump": "patch",
+          "summary": "A containment check against a member of an object (`cfg.root`, a walked array) no longer counts when that member can change before the test, and a broad base read through a literal is refused.",
+          "behaviourChange": "`require-path-containment` (security) and `no-renderer-setting-to-fs` (electron), both in `recommended`, report again where a containment check relied on one of the shapes below, so a project that spreads `recommended` may see new errors.",
+          "actionNeeded": null,
+          "docs": null,
+          "body": "A base read as a member is refused when something that can run before the test may change that member: a write to it, to a member above or under it, or under a key that is not fixed (`o.c = '/'`, `o[k] = x`, `ROOTS.length = 0`), the same through another name that holds the object (`const p = o; p.c = '/'`, which counts even after the test when the object is made outside the function), a method that may write it (`ROOTS.push('/')`, also `unshift`, `splice`, `fill`, and any method of an import of a local module or a package, such as `cfg.setRoot(x)`), and the object handed to a call, a tagged template, stored or exported (`mutate(o)`, `Object.assign(o, x)`, `Reflect.set(o, 'c', '/')`, `Object.defineProperty(o, 'c', d)`, `logger.info(o)`). A write to another fixed key (`o.hits++`, `o.cache.x = 1`, `ROOTS.label = 'x'`), handing the member itself on (`log(o.c)`), a method of a Node built-in module, and calls that only read (`JSON.stringify(o)` without a replacer function, `structuredClone(o)`, `console` methods, `util.inspect`, `util.format`, `util.isDeepStrictEqual`, `ROOTS.join(',')`) leave the check as it was. A broad value is now found through an object or array literal entry (`const o = { c: '/' }` then `o.c`), a destructured literal (`const [b] = ['/']`, `const { b } = { b: '/' }`, also through a second destructuring), a destructuring default that may apply because the value beside it may be `undefined` (`const [b = '/'] = [maybe()]`, `const { root = '/' } = opts`), and an array walked by `for...of` through a name, an alias or a member (`const ROOTS = [BASE, '/']`, `const ROOTS = A`, `for (const r of cfg.roots)`). A method called on a held member still reads it (`cfg.root.trim()` is refused when `cfg.root` may change). Not seen, and listed in the rule docs: a write through the array a callback gets, a writing method named like a reading array method, and a change to the object behind a base that is a method's result (`cfg.getRoot()`).",
+          "pr": 436,
+          "issues": [
+            404
+          ],
+          "commit": "d909e1d5592e0187a982a5249d06a7874c54d45b"
+        },
+        {
+          "kind": "behaviour",
+          "packages": [
+            "@noctcore/eslint-plugin-security"
+          ],
+          "bump": "patch",
+          "summary": "A name read inside a `with` body and declared outside it now counts as something the `with` object may supply, in the path, HTML response, nosniff and fetch rules.",
+          "behaviourChange": "in a classic script, `require-path-containment`, `no-unescaped-html-response`, `require-nosniff-with-dynamic-content-type` and `no-user-controlled-fetch-url` can report new errors inside `with` bodies, including in projects that use `recommended` as-is.",
+          "actionNeeded": null,
+          "docs": null,
+          "body": "In `require-path-containment`, a name read inside `with (req.query) { ... }` (any request object or member of one) and declared outside the body, or not declared at all, is request input: `with (req.query) { fs.unlinkSync('/srv/files/' + name) }` reports. A path resolved and checked for containment before a `with` no longer counts as checked when it is read inside the body, whatever the `with` object is, since the read may be the object's member. A guard written inside a `with (req.query)` body that reads names declared outside it (`req`, `path`, an allowlist) proves nothing either, so an allowlist, regex or `path.resolve` and `startsWith` check there still reports.\n\nIn `no-unescaped-html-response`, a `new Response` or `new NextResponse` whose `init`, or whose literal `init`'s `headers` value, is a name read inside a `with` body and declared outside it counts as HTML. That check comes before the parameter one, so an `init` parameter read inside a `with` body reports. A call with no `init` (it defaults to `text/plain`), an `init` parameter outside any `with`, and a spread (`{ ...cfg }`) or member (`cfg.init`) `init`, inside a `with` or not, stay silent.\n\nIn `require-nosniff-with-dynamic-content-type`, a call inside a `with` body no longer proves nosniff was set when the response it is called on, or the configured helper, is a name the `with` object may supply: a `const` alias of the response, the root of a configured member response such as `ctx.res`, or a configured helper.\n\nIn `no-user-controlled-fetch-url`, a request options name read inside `with (req.query)` and declared outside the body now reports even when it is a parameter: `with (req.query) { https.get('https://api.example.com/x', opts); }`.",
+          "pr": 435,
+          "issues": [
+            431
+          ],
+          "commit": "436efcf186762ecaa2aefa588e53b5b2f5dde4c8"
+        },
+        {
+          "kind": "fix",
+          "packages": [
+            "@noctcore/eslint-plugin-security"
+          ],
+          "bump": "patch",
+          "summary": "Follow redirect builder bindings written in branches or loops in `no-user-controlled-redirect`.",
+          "behaviourChange": null,
+          "actionNeeded": null,
+          "docs": null,
+          "body": "`no-user-controlled-redirect` now follows the paths of the function to find every write of a redirect builder binding that can still hold at a `.toPath(...)` call: through branches, loops, `switch` cases, labels, `break` and `continue`, and either side of a `? :`, `&&`, `||` or `??`, rather than taking only the last `=` in source order. An overwrite counts only when it runs on every path before the read. Projects using `recommended` may see new errors when a redirect builder is assigned in a branch, a loop or a ternary. For a binding written more than once, a `toPath` call that only runs after a `return` or `throw` (dead code) is no longer reported, since no write can reach it.",
+          "pr": 437,
+          "issues": [
+            402
+          ],
+          "commit": "0871f25400309cc2a47fced154fa335c8873a14e"
+        }
+      ]
+    },
+    {
       "id": "2026-12-04",
       "date": "2026-12-04",
       "packages": [

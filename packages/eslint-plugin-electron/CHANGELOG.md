@@ -1,5 +1,17 @@
 # @noctcore/eslint-plugin-electron
 
+## 0.2.2
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-07](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-07).
+
+### Patch Changes
+
+- A containment check against a member of an object (`cfg.root`, a walked array) no longer counts when that member can change before the test, and a broad base read through a literal is refused. ([#436](https://github.com/noctcore/eslint-plugins/pull/436))
+
+  **Behaviour change:** `require-path-containment` (security) and `no-renderer-setting-to-fs` (electron), both in `recommended`, report again where a containment check relied on one of the shapes below, so a project that spreads `recommended` may see new errors.
+
+- Updated dependencies: `@noctcore/eslint-utils@0.3.2`
+
 ## 0.2.1
 
 ### Patch Changes
