@@ -1,4 +1,5 @@
 import { ruleTester } from '@noctcore/eslint-test-utils';
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
 import { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
@@ -1288,12 +1289,29 @@ describe('no-user-controlled-redirect: runs of runtime pieces stay fast', () => 
   const config = [{ plugins: { s: { rules: { redirect: noUserControlledRedirectRule } } }, rules: { 's/redirect': 'error' } }];
   for (const item of pieceRuns) {
     it(item.body, () => {
-      const started = performance.now();
       const messages = linter.verify(`function h(req, res) { const x = req.query.x; ${item.body} }`, config as never);
-      expect(performance.now() - started).toBeLessThan(1000);
       expect(messages.filter((message) => message.ruleId !== null).length > 0).toBe(item.reports);
     });
   }
+
+  it(
+    'scales linearly as a header name gains runtime pieces',
+    () => {
+      // The three guarded shapes: a template name, the same inside a cycle, and a `+` chain in a
+      // cycle (kept shorter: a long chain nests the AST and overflows the visitor's stack).
+      const sources = (count: number) => [
+        `function h(req, res) { const x = req.query.x; res.set(\`${pieces(count)}n\`, x); }`,
+        `function h(req, res) { const x = req.query.x; let v = 'ation'; v = \`${pieces(count)}\${v}\`; res.writeHead(302, { [v]: x }); }`,
+        `function h(req, res) { const x = req.query.x; let v = 'Lo'; v = ${'x + '.repeat(count / 32)}v; res.set(v, x); }`,
+      ];
+      expectLinearScaling(sources(4000), sources(32_000), (code) => {
+        for (const source of code) {
+          linter.verify(source, config as never);
+        }
+      });
+    },
+    60_000,
+  );
 });
 
 /** Declarations shared by the cases below: a local-path regex, allowlists and small helpers. */

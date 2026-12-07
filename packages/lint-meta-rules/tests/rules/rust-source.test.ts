@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
+
 import { countRustCodeLines, lineLocator, maskRust, rustScanText, testModuleRanges } from '../../src/rules/rust-source';
 
 describe('maskRust', () => {
@@ -47,11 +49,10 @@ describe('maskRust', () => {
 
   test('an escape quote far from its backslash is not a char literal, and stays linear', () => {
     expect(maskRust("let a = '\\u{10FFFF}'; // c", { strings: true })).toBe("let a = '          ';     ");
-    const hostile = "'\\".repeat(30_000);
-    const start = performance.now();
-    maskRust(hostile, { strings: true });
-    expect(performance.now() - start).toBeLessThan(1000);
-  });
+    expectLinearScaling("'\\".repeat(6_250), "'\\".repeat(50_000), (hostile) => {
+      maskRust(hostile, { strings: true });
+    });
+  }, 60_000);
 
   test('a string that holds an escaped quote ends at the real quote', () => {
     const masked = maskRust('let s = "a \\" // not a comment"; let t = 1;', { strings: true });

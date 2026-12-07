@@ -1,29 +1,38 @@
 import { ruleTester } from '@noctcore/eslint-test-utils';
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
 import { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
 import { noPrReferenceCommentsRule } from '../../src/rules/no-pr-reference-comments';
 
 describe('no-pr-reference-comments performance', () => {
-  it.each([
-    ['commit '.repeat(15000)],
-    ['we fix it '.repeat(10000)],
-    [`${'fixed in the release notes, '.repeat(4000)}`],
-  ])('commitHashes and issueWords scan a 100 KB comment in well under a second', (body) => {
-    const linter = new Linter({ configType: 'flat' });
-    const started = performance.now();
-    linter.verify(`/* ${body} */`, [
-      {
-        plugins: {
-          'noctcore-code-quality': { rules: { 'no-pr-reference-comments': noPrReferenceCommentsRule } },
-        },
-        rules: {
-          'noctcore-code-quality/no-pr-reference-comments': ['error', { issueWords: true, commitHashes: true }],
-        },
+  const linter = new Linter({ configType: 'flat' });
+  const config = [
+    {
+      plugins: {
+        'noctcore-code-quality': { rules: { 'no-pr-reference-comments': noPrReferenceCommentsRule } },
       },
-    ]);
-    expect(performance.now() - started).toBeLessThan(1000);
-  });
+      rules: {
+        'noctcore-code-quality/no-pr-reference-comments': ['error', { issueWords: true, commitHashes: true }],
+      },
+    },
+  ];
+
+  it.each([
+    ['commit ', 1_000, 8_000],
+    ['we fix it ', 800, 6_400],
+    ['fixed in the release notes, ', 300, 2_400],
+    // Every match is skipped as a repo slug, so the issue-word scan walks the whole comment.
+    ['acme/widgets issue 12 ', 400, 3_200],
+  ])(
+    'commitHashes and issueWords scale linearly (%s)',
+    (chunk, smallCount, largeCount) => {
+      expectLinearScaling(`/* ${chunk.repeat(smallCount)} */`, `/* ${chunk.repeat(largeCount)} */`, (code) => {
+        linter.verify(code, config);
+      });
+    },
+    60_000,
+  );
 });
 
 ruleTester.run('no-pr-reference-comments', noPrReferenceCommentsRule, {

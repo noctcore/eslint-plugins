@@ -2,6 +2,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'bun:test';
 
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
+
 import {
   checkWorkflowExpressionSyntax,
   createGithubActionsExpressionSyntaxRule,
@@ -198,12 +200,14 @@ describe('github-actions-expression-syntax', () => {
   });
 
   test('tokenizes a long digit run in linear time', () => {
-    const started = performance.now();
-    const violations = checkWorkflowExpressionSyntax('w.yml', `A: \${{ ${'1'.repeat(100_000)}x }}\n`);
-
-    expect(violations).toHaveLength(1);
-    expect(performance.now() - started).toBeLessThan(1000);
-  });
+    expectLinearScaling(
+      `A: \${{ ${'1'.repeat(12_500)}x }}\n`,
+      `A: \${{ ${'1'.repeat(100_000)}x }}\n`,
+      (input) => {
+        expect(checkWorkflowExpressionSyntax('w.yml', input)).toHaveLength(1);
+      },
+    );
+  }, 60_000);
 
   test('reports a grammar problem in an expression that spans a block scalar, at the opener line', () => {
     const body = ['    if: >-', '      ${{ github.event_name == &&', "      github.ref == 'x' }}", ''].join('\n');
@@ -476,16 +480,19 @@ describe('github-actions-expression-syntax', () => {
   });
 
   test('repairs a flow list of 250 under-indented lines in one go', () => {
-    const items = Array.from({ length: 250 }, (_, index) => `    b${String(index)},`);
-    const text = ['on:', '  push:', '    branches: [main,', ...items, '    last]', 'jobs:', '  b:', '    if: ${{ a = b }}', ''];
-    const started = performance.now();
-    const violations = checkWorkflowExpressionSyntax('w.yml', text.join('\n'));
-
+    const buildText = (count: number) => {
+      const items = Array.from({ length: count }, (_, index) => `    b${String(index)},`);
+      return ['on:', '  push:', '    branches: [main,', ...items, '    last]', 'jobs:', '  b:', '    if: ${{ a = b }}', ''].join('\n');
+    };
+    const violations = checkWorkflowExpressionSyntax('w.yml', buildText(250));
     expect(violations).toHaveLength(1);
     expect(violations[0]?.line).toBe(257);
     expect(violations[0]?.message ?? '').toContain('uses `=`');
-    expect(performance.now() - started).toBeLessThan(1000);
-  });
+
+    expectLinearScaling(buildText(500), buildText(4000), (input) => {
+      expect(checkWorkflowExpressionSyntax('w.yml', input)).toHaveLength(1);
+    });
+  }, 60_000);
 
   test.each([
     [

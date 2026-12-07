@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { stripYamlComment } from '../../src/rules/shared';
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
 
 describe('stripYamlComment', () => {
   test('strips a comment that starts the line or follows whitespace', () => {
@@ -21,10 +22,10 @@ describe('stripYamlComment', () => {
   });
 
   test('stays linear on a long run of " #"', () => {
-    const line = `x${' #'.repeat(50_000)}`;
-    const start = performance.now();
-
-    expect(stripYamlComment(line)).toBe('x');
-    expect(performance.now() - start).toBeLessThan(200);
-  });
+    expect(stripYamlComment(`x${' #'.repeat(50_000)}`)).toBe('x');
+    // A `#` with no whitespace before it is not a comment, so the scan has to walk the whole line.
+    expectLinearScaling('x#'.repeat(6_250), 'x#'.repeat(50_000), (line) => {
+      expect(stripYamlComment(line)).toBe(line);
+    });
+  }, 60_000);
 });

@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./eslint9": "./eslint9.mjs",
+    "./scaling": "./src/scaling.ts",
     "./vitest": "./vitest.shared.mjs"
   },
   "scripts": {

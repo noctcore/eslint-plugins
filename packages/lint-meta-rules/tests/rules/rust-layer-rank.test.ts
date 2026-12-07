@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
+
 import {
   cargoDependencies,
   crateModuleReferences,
@@ -126,12 +128,11 @@ describe('rust-layer-rank, module mode', () => {
     expect(crateModuleReferences('use crate::{a, b;\nfn f() { other::{c, d} }').map((ref) => ref.name)).toEqual(['a', 'b']);
     expect(crateModuleReferences(`use crate::{a, ${' '.repeat(5000)}b}`).map((ref) => ref.name)).toEqual(['a']);
 
-    const hostile = 'use crate::{'.repeat(20_000);
-    const start = performance.now();
-    run({ 'src/storage/x.rs': hostile }, { ranks });
-    crateModuleReferences(hostile);
-    expect(performance.now() - start).toBeLessThan(1000);
-  });
+    expectLinearScaling('use crate::{'.repeat(1_000), 'use crate::{'.repeat(8_000), (hostile) => {
+      run({ 'src/storage/x.rs': hostile }, { ranks });
+      crateModuleReferences(hostile);
+    });
+  }, 60_000);
 
   test('reads facades as own keys only', () => {
     const files = { 'src/types.rs': 'use crate::constructor::X;\nuse crate::__proto__::Y;\n' };

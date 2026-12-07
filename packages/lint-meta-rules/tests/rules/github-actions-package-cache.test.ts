@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
+
 import { createGithubActionsPackageCacheRule, installsIn } from '../../src/rules/github-actions-package-cache';
 import { createFakeCtx } from '../test-utils/createFakeCtx';
 
@@ -239,13 +241,16 @@ describe('github-actions-package-cache', () => {
   });
 
   test('stays linear on long runs of spaces in step keys and with: inputs', () => {
-    const spaces = ' '.repeat(100_000);
-    const block = workflow(`${setupNode(`          cache:${spaces}pnpm${spaces}\n          x${spaces}\n`)}      - run:${spaces}pnpm install${spaces}\n`);
-    const flow = workflow(`      - uses: ${SETUP_NODE}\n        with: { cache:${spaces}pnpm${spaces}, a${spaces} }\n      - run: pnpm install\n`);
-    const start = performance.now();
-
-    expect(run(block)).toEqual([]);
-    expect(run(flow)).toEqual([]);
-    expect(performance.now() - start).toBeLessThan(500);
-  });
+    const buildCases = (count: number) => {
+      const spaces = ' '.repeat(count);
+      return {
+        block: workflow(`${setupNode(`          cache:${spaces}pnpm${spaces}\n          x${spaces}\n`)}      - run:${spaces}pnpm install${spaces}\n`),
+        flow: workflow(`      - uses: ${SETUP_NODE}\n        with: { cache:${spaces}pnpm${spaces}, a${spaces} }\n      - run: pnpm install\n`),
+      };
+    };
+    expectLinearScaling(buildCases(1_500), buildCases(12_000), ({ block, flow }) => {
+      expect(run(block)).toEqual([]);
+      expect(run(flow)).toEqual([]);
+    });
+  }, 60_000);
 });
