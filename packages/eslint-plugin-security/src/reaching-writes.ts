@@ -587,8 +587,10 @@ function plainWrites(variable: Variable): PlainWrites | null {
 }
 
 function collectPlainWrites(variable: Variable): PlainWrites | null {
-  const def = variable.defs[0];
-  if (variable.defs.length !== 1 || def?.type !== 'Variable' || def.node.id.type !== AST_NODE_TYPES.Identifier) {
+  if (
+    variable.defs.length === 0 ||
+    !variable.defs.every((def) => def.type === 'Variable' && def.node.id.type === AST_NODE_TYPES.Identifier)
+  ) {
     return null;
   }
   const home = variable.scope.variableScope;
@@ -620,7 +622,7 @@ function collectPlainWrites(variable: Variable): PlainWrites | null {
  * `var`), so no walk is needed.
  */
 function onlyDeclarationWrites(variable: Variable, writes: PlainWrites): boolean {
-  return writes.size === 1 && writes.has(variable.defs[0]?.name as TSESTree.Identifier);
+  return writes.size === 1 && variable.defs.some((def) => writes.has(def.name as TSESTree.Identifier));
 }
 
 /** Per binding: the writes that can reach each read, or null when the walk gave up. */
@@ -701,9 +703,10 @@ function computeReaching(
     }
   }
   const declaredOf = new Map<TSESTree.Identifier, Variable>();
-  const declared = variable.defs[0]?.name;
-  if (declared?.type === AST_NODE_TYPES.Identifier) {
-    declaredOf.set(declared, variable);
+  for (const def of variable.defs) {
+    if (def.name.type === AST_NODE_TYPES.Identifier) {
+      declaredOf.set(def.name, variable);
+    }
   }
   const walk = new ReachingWalk(owner, new Map([[variable, [...writes.keys()]]]), readOf, declaredOf, visitorKeys);
   try {
