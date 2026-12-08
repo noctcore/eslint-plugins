@@ -2241,4 +2241,29 @@ describe('no-user-controlled-redirect: builder bindings stay linear', () => {
     // rest of the linter), a walk over the whole function per binding about 64x.
     expect(largeMin).toBeLessThan(smallMin * 32);
   }, 60_000);
+
+  /** One handler with `count` builder bindings declared at the top and read at the bottom. */
+  const spanningBindings = (count: number): string => {
+    const decls: string[] = [];
+    const writes: string[] = [];
+    const reads: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const name = `r${String(index)}`;
+      decls.push(`let ${name} = urls;`);
+      writes.push(`${name} = response.redirect();`);
+      reads.push(`${name}.toPath(request.input('next'));`);
+    }
+    return `function h({ request, response }) { ${decls.join(' ')} ${writes.join(' ')} ${reads.join(' ')} }`;
+  };
+
+  it('shares one walk across bindings that span a large function', () => {
+    const [smallMin, largeMin] = minimumTimes(
+      spanningBindings(250),
+      spanningBindings(2000),
+      (code) => (code.match(/\.toPath/g) ?? []).length,
+    );
+    // 8x the bindings spanning the whole function: one shared walk is about 8x, walking per
+    // binding about 64x.
+    expect(largeMin).toBeLessThan(smallMin * 32);
+  }, 60_000);
 });
