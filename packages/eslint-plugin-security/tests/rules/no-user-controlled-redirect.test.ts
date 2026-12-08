@@ -2011,6 +2011,13 @@ ruleTester.run('no-user-controlled-redirect: which writes of a builder binding r
       code: builderFlow(`for (const p of ps) { let r = urls; [request.input('next')].forEach((v) => { r.toPath(v); }); r = response.redirect(); }`),
       filename: TS,
     },
+    // Redeclared `var` overwritten with a non-builder on every path before the read.
+    { code: builderFlow(`var r = response.redirect(); var r = urls; ${TO_PATH}`), filename: TS },
+    {
+      code: builderFlow(`var r = response.redirect(); if (c) { var r = urls; } else { var r = other; } ${TO_PATH}`),
+      filename: TS,
+    },
+    { code: builderFlow(`var r = urls; if (c) { var r = response.redirect(); } var r = other; ${TO_PATH}`), filename: TS },
   ],
   invalid: [
     // An overwrite that only runs on one path leaves the builder reaching the read.
@@ -2053,6 +2060,10 @@ ruleTester.run('no-user-controlled-redirect: which writes of a builder binding r
     },
     // A `var` in a loop keeps its value from the pass before.
     { code: builderFlow(`for (const p of ps) { var r; ${TO_PATH} r = response.redirect(); }`), filename: TS, errors: [error] },
+    // Redeclared `var` where a builder write reaches the read.
+    { code: builderFlow(`var r = urls; if (c) { var r = response.redirect(); } ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`var r = urls; var r = response.redirect(); ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`var r = response.redirect(); var r; ${TO_PATH}`), filename: TS, errors: [error] },
     // A read in a nested function can run after any write.
     {
       code: builderFlow(`let r = urls; Promise.resolve(1).then(() => { ${TO_PATH} }); r = response.redirect();`),

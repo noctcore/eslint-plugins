@@ -502,10 +502,11 @@ Checks the rule does not read, so the redirect after them is still reported:
   then not the literal and is reported.
 
 A binding is followed into a redirect builder (`const r = response.redirect(); r.toPath(url)`) only
-when every write is a plain `=` in the function that declares it. A write in a nested function, or
-a compound write (`+=`), means the binding is not read as a builder, so that `toPath` is not a sink.
-Where the paths are not clear, the rule counts the builder write as reaching the read, so these
-report even when the builder cannot actually be there:
+when every declaration is a plain identifier and every write is a plain `=` in the function that
+declares it. A write in a nested function, a compound write (`+=`), or a parameter or destructured
+binding (even if redeclared with `var`) means the binding is not read as a builder, so that `toPath`
+is not a sink. Where the paths are not clear, the rule counts the builder write as reaching the read,
+so these report even when the builder cannot actually be there:
 
 - a read inside a nested function (a callback, a closure called later) counts every write of the
   binding, since the function can run after any of them. The one exception is a callback an array
