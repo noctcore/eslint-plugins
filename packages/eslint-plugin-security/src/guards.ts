@@ -3465,8 +3465,20 @@ export function isSameSitePath(
   return init !== null && init !== node && isSameSitePath(init, takenAt(init, sink, sourceCode), sourceCode);
 }
 
+const READ_ONLY_TABLE_CACHE = new WeakMap<Variable, boolean>();
+
 /** True when every use of a `const` table only reads it: `T[k]`, `T.k`, `T.get(k)`, `k in T`, `Object.hasOwn(T, k)`. */
 function isReadOnlyTable(variable: Variable): boolean {
+  const cached = READ_ONLY_TABLE_CACHE.get(variable);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const result = computeIsReadOnlyTable(variable);
+  READ_ONLY_TABLE_CACHE.set(variable, result);
+  return result;
+}
+
+function computeIsReadOnlyTable(variable: Variable): boolean {
   const def = variable.defs[0];
   if (def?.type !== 'Variable' || isReachableElsewhere(variable)) {
     return false;

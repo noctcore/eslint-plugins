@@ -1,4 +1,5 @@
 import { ruleTester } from '@noctcore/eslint-test-utils';
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
 import { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
@@ -2491,4 +2492,47 @@ ruleTester.run('require-path-containment: a method called on a held member (#404
     { code: methodBaseCase('const cfg = { root: BASE };', '', 'const r = cfg; r.root = req.body.r;'), filename: TS, errors: ERR },
     { code: methodBaseCase('const cfg = { root: BASE };', "const r = cfg; cfg.root = '/';", '', 'r.root.trim()'), filename: TS, errors: ERR },
   ],
+});
+
+describe('require-path-containment: shared module-level binding stays linear', () => {
+  const linter = new Linter({ configType: 'flat' });
+  const config = [
+    {
+      plugins: { s: { rules: { 'require-path-containment': requirePathContainmentRule } } },
+      rules: { 's/require-path-containment': 'error' },
+    },
+  ];
+  const makeHandlers = (count: number, cfgInit: string): string => {
+    const fns: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      fns.push(
+        `export function h${String(index)}(req) { const full = path.resolve(cfg.root, req.query.f); const rel = path.relative(cfg.root, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }`,
+      );
+    }
+    return `const cfg = ${cfgInit};\n${fns.join('\n')}`;
+  };
+
+  it('scales near-linearly when many handlers share a literal config binding', () => {
+    expectLinearScaling(
+      makeHandlers(200, "{ root: '/app' }"),
+      makeHandlers(800, "{ root: '/app' }"),
+      (code) => {
+        const messages = linter.verify(code, config as never);
+        expect(messages.filter((message) => message.ruleId !== null)).toHaveLength(0);
+      },
+      { scale: 4, maxRatio: 12 },
+    );
+  }, 60_000);
+
+  it('scales near-linearly when many handlers share an opaque config binding', () => {
+    expectLinearScaling(
+      makeHandlers(200, 'loadConfig()'),
+      makeHandlers(800, 'loadConfig()'),
+      (code) => {
+        const messages = linter.verify(code, config as never);
+        expect(messages.filter((message) => message.ruleId !== null)).toHaveLength(0);
+      },
+      { scale: 4, maxRatio: 12 },
+    );
+  }, 60_000);
 });

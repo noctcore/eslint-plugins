@@ -649,6 +649,55 @@ function withObjectSource(
   return null;
 }
 
+interface VariableWrites {
+  readonly rebuilt: boolean;
+  readonly writes: readonly TSESTree.Node[];
+  readonly mutatingArgs: readonly TSESTree.Node[];
+}
+
+const VARIABLE_WRITES_CACHE = new WeakMap<Variable, VariableWrites>();
+
+function variableWrites(variable: Variable): VariableWrites {
+  const cached = VARIABLE_WRITES_CACHE.get(variable);
+  if (cached !== undefined) {
+    return cached;
+  }
+  let rebuilt = false;
+  const writes: TSESTree.Node[] = [];
+  const mutatingArgs: TSESTree.Node[] = [];
+  for (const reference of variable.references) {
+    if (reference.isWrite()) {
+      if (reference.init !== true) {
+        rebuilt = true;
+      }
+      if (reference.writeExpr != null) {
+        writes.push(reference.writeExpr);
+      }
+      continue;
+    }
+    // `arr.push(x)`, `arr[i] = x`: a write into the array the binding holds.
+    const parent = reference.identifier.parent;
+    if (parent?.type !== AST_NODE_TYPES.MemberExpression || parent.object !== reference.identifier) {
+      continue;
+    }
+    const grand = parent.parent;
+    if (
+      grand?.type === AST_NODE_TYPES.CallExpression &&
+      grand.callee === parent &&
+      !parent.computed &&
+      parent.property.type === AST_NODE_TYPES.Identifier &&
+      ARRAY_WRITERS.has(parent.property.name)
+    ) {
+      mutatingArgs.push(...grand.arguments);
+    } else if (grand?.type === AST_NODE_TYPES.AssignmentExpression && grand.left === parent) {
+      mutatingArgs.push(grand.right);
+    }
+  }
+  const result: VariableWrites = { rebuilt, writes, mutatingArgs };
+  VARIABLE_WRITES_CACHE.set(variable, result);
+  return result;
+}
+
 function carriedByVariable(
   node: TSESTree.Identifier,
   walk: Walk,
@@ -735,47 +784,23 @@ function carriedByVariable(
     (walk.options.segmentSanitizers?.size ?? 0) > 0 &&
     isDotSegmentRefused(node, walk.sink, walk.sourceCode, walk.options.refuseEmptySegment === true);
   // A binding written after its declaration (`p += '/..'`, `p = join(p, '..')`) may hold a value built from a read.
-  const writesWalk =
-    !walk.rebuilt && variable.references.some((reference) => reference.isWrite() && reference.init !== true)
-      ? { ...walk, rebuilt: true }
-      : walk;
+  const { rebuilt, writes, mutatingArgs } = variableWrites(variable);
+  const writesWalk = !walk.rebuilt && rebuilt ? { ...walk, rebuilt: true } : walk;
   walk.seen.add(variable);
   try {
-    for (const reference of variable.references) {
-      if (reference.isWrite() && reference.writeExpr != null) {
-        if (segmentChecked && isSegmentSanitizerCall(reference.writeExpr, walk)) {
-          continue;
-        }
-        const found = carried(reference.writeExpr, writesWalk, depth + 1);
-        if (found !== null) {
-          return found;
-        }
+    for (const writeExpr of writes) {
+      if (segmentChecked && isSegmentSanitizerCall(writeExpr, walk)) {
         continue;
       }
-      // `arr.push(x)`, `arr[i] = x`: a write into the array the binding holds.
-      const parent = reference.identifier.parent;
-      if (
-        parent?.type !== AST_NODE_TYPES.MemberExpression ||
-        parent.object !== reference.identifier
-      ) {
-        continue;
+      const found = carried(writeExpr, writesWalk, depth + 1);
+      if (found !== null) {
+        return found;
       }
-      const grand = parent.parent;
-      if (
-        grand?.type === AST_NODE_TYPES.CallExpression &&
-        grand.callee === parent &&
-        !parent.computed &&
-        parent.property.type === AST_NODE_TYPES.Identifier &&
-        ARRAY_WRITERS.has(parent.property.name)
-      ) {
-        for (const arg of grand.arguments) {
-          const found = carried(arg, { ...walk, rebuilt: true }, depth + 1);
-          if (found !== null) {
-            return found;
-          }
-        }
-      } else if (grand?.type === AST_NODE_TYPES.AssignmentExpression && grand.left === parent) {
-        const found = carried(grand.right, { ...walk, rebuilt: true }, depth + 1);
+    }
+    if (mutatingArgs.length > 0) {
+      const mutatingWalk = walk.rebuilt ? walk : { ...walk, rebuilt: true };
+      for (const arg of mutatingArgs) {
+        const found = carried(arg, mutatingWalk, depth + 1);
         if (found !== null) {
           return found;
         }
