@@ -162,9 +162,17 @@ function readsArguments(fn: TSESTree.Node, sourceCode: SourceCode): boolean {
   return args !== undefined && args.references.length > 0;
 }
 
+const NEVER_REASSIGNED = new WeakMap<Variable, boolean>();
+
 /** True when nothing assigns the variable after its declaration. */
 function neverReassigned(variable: Variable): boolean {
-  return variable.references.every((reference) => !reference.isWrite() || reference.init === true);
+  const cached = NEVER_REASSIGNED.get(variable);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const result = variable.references.every((reference) => !reference.isWrite() || reference.init === true);
+  NEVER_REASSIGNED.set(variable, result);
+  return result;
 }
 
 type Scope = TSESLint.Scope.Scope;
@@ -766,18 +774,33 @@ function referencesReadOnly(
   });
 }
 
+const TRUSTED_LITERAL_CACHE = new WeakMap<Variable, ContainerLiteral | null>();
+const LOOSELY_READ_BY_KEY_CACHE = new WeakMap<Variable, boolean>();
+
 /** The literal a `const` holds when a proof may rely on it (see `referencesReadOnly`). */
 function trustedLiteral(
   variable: Variable,
   sourceCode: SourceCode,
   render: TSESTree.JSXExpressionContainer | null = null,
 ): ContainerLiteral | null {
-  const declarator = constDeclarator(variable);
-  if (declarator?.id.type !== AST_NODE_TYPES.Identifier) {
-    return null;
+  if (render === null) {
+    const cached = TRUSTED_LITERAL_CACHE.get(variable);
+    if (cached !== undefined) {
+      return cached;
+    }
   }
-  const init = peelTypeWrappers(declarator.init as TSESTree.Node);
-  return isContainer(init) && referencesReadOnly(variable, init, sourceCode, 0, render) ? init : null;
+  const declarator = constDeclarator(variable);
+  let result: ContainerLiteral | null = null;
+  if (declarator?.id.type === AST_NODE_TYPES.Identifier) {
+    const init = peelTypeWrappers(declarator.init as TSESTree.Node);
+    if (isContainer(init) && referencesReadOnly(variable, init, sourceCode, 0, render)) {
+      result = init;
+    }
+  }
+  if (render === null) {
+    TRUSTED_LITERAL_CACHE.set(variable, result);
+  }
+  return result;
 }
 
 /**
@@ -811,7 +834,15 @@ function containerLiteral(
     return null;
   }
   const init = peelTypeWrappers(declarator.init as TSESTree.Node);
-  return isContainer(init) && looselyReadByKey(variable, init) ? init : null;
+  if (!isContainer(init)) {
+    return null;
+  }
+  let readOnly = LOOSELY_READ_BY_KEY_CACHE.get(variable);
+  if (readOnly === undefined) {
+    readOnly = looselyReadByKey(variable, init);
+    LOOSELY_READ_BY_KEY_CACHE.set(variable, readOnly);
+  }
+  return readOnly ? init : null;
 }
 
 /**

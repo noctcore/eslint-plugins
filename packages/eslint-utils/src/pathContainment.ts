@@ -665,6 +665,9 @@ function memberChanged(
   sourceCode: SourceCode,
 ): boolean {
   const byKey = mutationsOf(variable, sourceCode);
+  if (byKey.size === 0) {
+    return false;
+  }
   const first = read[0] ?? null;
   // Only mutations whose first key may name the first key read: a file that writes many other keys stays cheap.
   const candidates =
@@ -1490,6 +1493,23 @@ function isWrittenOnGlobalObject(name: string, sourceCode: SourceCode): boolean 
   return writes.all || writes.names.has(name);
 }
 
+const THROUGH_WRITES = new WeakMap<TSESLint.Scope.Scope, ReadonlySet<string>>();
+
+function throughWriteNames(scope: TSESLint.Scope.Scope): ReadonlySet<string> {
+  const cached = THROUGH_WRITES.get(scope);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const names = new Set<string>();
+  for (const reference of scope.through) {
+    if (reference.isWrite()) {
+      names.add(reference.identifier.name);
+    }
+  }
+  THROUGH_WRITES.set(scope, names);
+  return names;
+}
+
 /**
  * True for a name that may hold another value from one read to the next
  * while `at` is evaluated: a binding written after its declaration (also
@@ -1505,7 +1525,8 @@ function isWrittenName(node: TSESTree.Identifier, sourceCode: SourceCode, at: TS
       scope = scope.upper;
     }
     return (
-      (scope?.through.some((reference) => reference.identifier.name === node.name && reference.isWrite()) ?? true) ||
+      scope === null ||
+      throughWriteNames(scope).has(node.name) ||
       isWrittenOnGlobalObject(node.name, sourceCode)
     );
   }
