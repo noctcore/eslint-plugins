@@ -12,18 +12,18 @@
     "test": "bun test scripts"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.43.1",
+    "@astrojs/starlight": "^0.43.2",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource-variable/martian-mono": "^5.3.0",
     "@fontsource-variable/schibsted-grotesk": "^5.3.0",
-    "astro": "^7.4.13",
+    "astro": "^7.4.14",
     "satteri": "^0.11.7"
   },
   "devDependencies": {
     "@noctcore/harness": "^0.10.0",
     "@types/bun": "^1.4.4",
     "@typescript-eslint/parser": "^8.74.0",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "typescript": "^5.6.0"
   }
 }
