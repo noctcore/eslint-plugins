@@ -2246,27 +2246,8 @@ ruleTester.run('no-user-controlled-redirect: a labeled for head, the order of a 
 describe('no-user-controlled-redirect: builder bindings stay linear', () => {
   const linter = new Linter({ configType: 'flat' });
   const config = [{ plugins: { s: { rules: { redirect: noUserControlledRedirectRule } } }, rules: { 's/redirect': 'error' } }];
-  /**
-   * Times `small` and `large` (each must report `reports(code)` times): one warmup, then interleaved
-   * rounds so load hits both sizes alike, keeping the minimum of each to drop noise.
-   */
-  const minimumTimes = (small: string, large: string, reports: (code: string) => number): [number, number] => {
-    const time = (code: string): number => {
-      const started = performance.now();
-      const messages = linter.verify(code, config as never);
-      const elapsed = performance.now() - started;
-      expect(messages.filter((message) => message.ruleId !== null)).toHaveLength(reports(code));
-      return elapsed;
-    };
-    time(small);
-    let smallMin = Number.POSITIVE_INFINITY;
-    let largeMin = Number.POSITIVE_INFINITY;
-    for (let round = 0; round < 5; round += 1) {
-      smallMin = Math.min(smallMin, time(small));
-      largeMin = Math.min(largeMin, time(large));
-    }
-    return [smallMin, largeMin];
-  };
+  const reports = (code: string): number =>
+    linter.verify(code, config as never).filter((message) => message.ruleId !== null).length;
 
   /** Eight bindings (the deepest copy the rule follows), each copying the one before through `writes` branch writes. */
   const chain = (index: number, writes: number): string => {
@@ -2283,10 +2264,14 @@ describe('no-user-controlled-redirect: builder bindings stay linear', () => {
   const chains = (writes: number): string => Array.from({ length: 40 }, (_, index) => chain(index, writes)).join('\n');
 
   it('follows every write of a copied binding once', () => {
-    const [smallMin, largeMin] = minimumTimes(chains(3), chains(12), () => 40);
-    // 4x the writes: one pass per binding is about 4x, following each write's copy of the chain
-    // apart is about 4^7x. The explicit timeout only keeps a loaded machine under bun's default.
-    expect(largeMin).toBeLessThan(smallMin * 16);
+    const small = chains(2);
+    const large = chains(16);
+    for (const code of [small, large]) expect(reports(code)).toBe(40);
+    // 8x the writes: one pass per binding is about 8x, following each write's copy of the chain
+    // apart is about 8^7x. The explicit timeout only keeps a loaded machine under bun's default.
+    expectLinearScaling(small, large, (code) => {
+      linter.verify(code, config as never);
+    });
   }, 60_000);
 
   /** One handler with `count` builder bindings, each written twice and read right away. */
@@ -2300,10 +2285,14 @@ describe('no-user-controlled-redirect: builder bindings stay linear', () => {
   };
 
   it('walks only the span of each binding', () => {
-    const [smallMin, largeMin] = minimumTimes(bindings(250), bindings(2000), (code) => (code.match(/\.toPath/g) ?? []).length);
+    const small = bindings(100);
+    const large = bindings(800);
+    for (const code of [small, large]) expect(reports(code)).toBe((code.match(/\.toPath/g) ?? []).length);
     // 8x the bindings: a walk over each binding's own statements is about 8x (a little more from the
     // rest of the linter), a walk over the whole function per binding about 64x.
-    expect(largeMin).toBeLessThan(smallMin * 32);
+    expectLinearScaling(small, large, (code) => {
+      linter.verify(code, config as never);
+    });
   }, 60_000);
 
   /** One handler with `count` builder bindings declared at the top and read at the bottom. */
