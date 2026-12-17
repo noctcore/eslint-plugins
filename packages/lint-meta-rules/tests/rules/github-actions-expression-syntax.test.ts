@@ -539,22 +539,8 @@ describe('github-actions-expression-syntax', () => {
       lines.push('    if: ${{ a = b }}', '');
       return lines.join('\n');
     };
-    const small = buildWorkflow(13, 125_000);
-    const large = buildWorkflow(100, 1_000_000);
-    const time = (text: string) => {
-      const started = performance.now();
-      checkWorkflowExpressionSyntax('w.yml', text);
-      return performance.now() - started;
-    };
-    // One warmup, then interleaved pairs so load hits both sizes alike; the minimum of each drops noise.
-    time(small);
-    let smallMin = Number.POSITIVE_INFINITY;
-    let largeMin = Number.POSITIVE_INFINITY;
-    for (let pair = 0; pair < 5; pair += 1) {
-      smallMin = Math.min(smallMin, time(small));
-      largeMin = Math.min(largeMin, time(large));
-    }
-
+    const small = buildWorkflow(12, 125_000);
+    const large = buildWorkflow(96, 1_000_000);
     for (const text of [small, large]) {
       const violations = checkWorkflowExpressionSyntax('w.yml', text);
       expect(violations).toHaveLength(1);
@@ -562,8 +548,10 @@ describe('github-actions-expression-syntax', () => {
     }
     // 8x the input and 8x the comments: linear is about 8x, quadratic about 64x. The explicit timeout
     // keeps a loaded machine from tripping bun's 5 s default, which is not what this test measures.
-    expect(largeMin).toBeLessThan(smallMin * 24);
-  }, 30_000);
+    expectLinearScaling(small, large, (text) => {
+      checkWorkflowExpressionSyntax('w.yml', text);
+    });
+  }, 60_000);
 
   test('still checks expressions in a workflow whose flow or quoted indentation only yaml rejects', () => {
     const quoted = checkWorkflowExpressionSyntax('w.yml', 'jobs:\n  b:\n    run: "echo\n  ${{ a = b }}"\n');

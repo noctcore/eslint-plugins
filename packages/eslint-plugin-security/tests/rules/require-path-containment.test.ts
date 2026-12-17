@@ -2419,24 +2419,17 @@ describe('require-path-containment: nested with statements stay fast', () => {
         rules: { 's/path': 'error' },
       },
     ];
-    const small = nested(6);
-    const large = nested(18);
-    const time = (code: string): number => {
-      const started = performance.now();
-      linter.verify(code, config as never, 'handler.js');
-      return performance.now() - started;
-    };
-    // One warmup, then interleaved pairs so load hits both sizes alike; the minimum of each drops noise.
-    time(small);
-    let smallMin = Number.POSITIVE_INFINITY;
-    let largeMin = Number.POSITIVE_INFINITY;
-    for (let pair = 0; pair < 5; pair += 1) {
-      smallMin = Math.min(smallMin, time(small));
-      largeMin = Math.min(largeMin, time(large));
+    const small = nested(2);
+    const large = nested(16);
+    for (const code of [small, large]) {
+      // No parse error: a fatal message has no rule id, and a source that does not parse times nothing.
+      expect(linter.verify(code, config as never, 'handler.js').filter((message) => message.fatal === true)).toHaveLength(0);
     }
-    // 3x the nesting: about 3x to 9x when each with is followed once, about 4000x when doubled per level.
-    expect(largeMin).toBeLessThan(smallMin * 30);
-  }, 30_000);
+    // 8x the nesting: about 8x to 64x when each with is followed once, about 2^14 (16000x) when doubled per level.
+    expectLinearScaling(small, large, (code) => {
+      linter.verify(code, config as never, 'handler.js');
+    });
+  }, 60_000);
 });
 
 const startsCase = (top: string, setup: string, after = '', base = 'o.c'): string =>
