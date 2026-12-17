@@ -1,5 +1,5 @@
-import { FS_MODULE_SPECIFIERS, FS_PROMISES_MEMBER } from '@noctcore/eslint-utils';
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { FS_MODULE_SPECIFIERS, FS_PROMISES_MEMBER, variableOf } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 /*
  * Where LLM output comes from, and how far it can be followed without types.
@@ -216,18 +216,14 @@ export interface Analysis {
 export function createAnalysis(sourceCode: Readonly<TSESLint.SourceCode>): Analysis {
   const bindingFlows = new Map<TSESTree.Identifier, Flow | null>();
 
-  function variableOf(node: TSESTree.Identifier): TSESLint.Scope.Variable | null {
-    return ASTUtils.findVariable(sourceCode.getScope(node), node) ?? null;
-  }
-
   function isGlobal(node: TSESTree.Identifier): boolean {
-    const variable = variableOf(node);
+    const variable = variableOf(node, sourceCode);
     return variable === null || variable.defs.length === 0;
   }
 
   /** The single `const` definition of an identifier, or null for anything reassignable. */
   function constDefinition(node: TSESTree.Identifier): TSESLint.Scope.Definition | null {
-    const variable = variableOf(node);
+    const variable = variableOf(node, sourceCode);
     const def = variable?.defs[0];
     if (
       variable === null ||
@@ -273,7 +269,7 @@ export function createAnalysis(sourceCode: Readonly<TSESLint.SourceCode>): Analy
     if (node.type !== AST_NODE_TYPES.Identifier) {
       return null;
     }
-    const variable = variableOf(node);
+    const variable = variableOf(node, sourceCode);
     const def = variable?.defs[0];
     if (variable === null || variable.defs.length !== 1 || def === undefined) {
       return null;
