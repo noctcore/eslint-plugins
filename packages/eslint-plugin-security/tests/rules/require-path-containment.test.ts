@@ -2494,6 +2494,18 @@ ruleTester.run('require-path-containment: a method called on a held member (#404
   ],
 });
 
+// #438 review: a binding's writes are followed in source order, so the first one that carries a read names the source.
+ruleTester.run('require-path-containment: the first write that carries a read names the source', requirePathContainmentRule, {
+  valid: [],
+  invalid: [
+    {
+      code: `function h(req) { let parts = [base]; parts.push(req.query.a); parts = parts.concat(req.query.b); return fs.readFileSync(path.join(...parts)); }`,
+      filename: TS,
+      errors: [{ messageId: 'unguardedFsPath', data: { source: 'req.query.a', method: 'readFileSync' } }],
+    },
+  ],
+});
+
 describe('require-path-containment: shared module-level binding stays linear', () => {
   const linter = new Linter({ configType: 'flat' });
   const config = [
@@ -2514,25 +2526,23 @@ describe('require-path-containment: shared module-level binding stays linear', (
 
   it('scales near-linearly when many handlers share a literal config binding', () => {
     expectLinearScaling(
-      makeHandlers(200, "{ root: '/app' }"),
+      makeHandlers(100, "{ root: '/app' }"),
       makeHandlers(800, "{ root: '/app' }"),
       (code) => {
         const messages = linter.verify(code, config as never);
         expect(messages.filter((message) => message.ruleId !== null)).toHaveLength(0);
       },
-      { scale: 4, maxRatio: 12 },
     );
   }, 60_000);
 
   it('scales near-linearly when many handlers share an opaque config binding', () => {
     expectLinearScaling(
-      makeHandlers(200, 'loadConfig()'),
+      makeHandlers(100, 'loadConfig()'),
       makeHandlers(800, 'loadConfig()'),
       (code) => {
         const messages = linter.verify(code, config as never);
         expect(messages.filter((message) => message.ruleId !== null)).toHaveLength(0);
       },
-      { scale: 4, maxRatio: 12 },
     );
   }, 60_000);
 });
