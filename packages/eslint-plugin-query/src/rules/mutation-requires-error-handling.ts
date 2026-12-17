@@ -1,4 +1,5 @@
-import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { createRule } from '../createRule';
 import { calleeName, staticName } from '../utils/ast';
@@ -76,7 +77,7 @@ function readDefinition(
     return readDefinition(argument.arguments[0], scope, handledBy, depth + 1);
   }
   if (argument.type === AST_NODE_TYPES.Identifier && depth < 3) {
-    const def = ASTUtils.findVariable(scope, argument)?.defs[0];
+    const def = findVariable(scope, argument)?.defs[0];
     if (
       def?.type === 'Variable' &&
       def.parent.kind === 'const' &&
