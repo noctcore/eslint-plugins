@@ -11,6 +11,8 @@ import { ELEMENT_CALLBACKS, peelTypeWrappers } from './value-flow';
  * labels), and `return` / `throw`. A plain `=` replaces the binding's writes
  * with itself; a `let` or `const` declared without a value in a loop clears
  * them. A binding whose only write is its declaration needs no walk at all.
+ * A parameter or function declaration that a `var` redeclares is a write at
+ * the function's entry whose value is not known.
  *
  * One walk serves every followed binding of a function that has more than
  * one write (see `computeReachingForScope`), with a persistent tree of
@@ -52,8 +54,12 @@ type WriteSet = ReadonlySet<TSESTree.Identifier>;
 type TreeNode = readonly (WriteSet | TreeNode | undefined)[];
 /** The writes that can hold at a point, or null when no path reaches it. */
 type State = TreeNode | null;
-/** The plain writes of one binding: the written identifier and the value it is given. */
-type PlainWrites = ReadonlyMap<TSESTree.Identifier, TSESTree.Expression>;
+/**
+ * The plain writes of one binding: the written identifier and the values it can
+ * be given. A parameter or function declaration a `var` redeclares is a write at
+ * the function's entry whose value is not known (a parameter keeps its defaults).
+ */
+type PlainWrites = ReadonlyMap<TSESTree.Identifier, readonly TSESTree.Expression[]>;
 /** Per binding: the writes that can reach each read, or null when the walk gave up. */
 type Reaching = ReadonlyMap<TSESTree.Identifier, WriteSet> | null;
 
@@ -820,11 +826,13 @@ class ReachingWalk {
 const plainWritesCache = new WeakMap<Variable, PlainWrites | null>();
 
 /**
- * Every write of `variable` with the value it is given, when the binding has
- * one plain declaration and every write is a plain `=` (or an initializer) in
- * the function that declares it. Null otherwise: a parameter, an import, a
- * destructuring, a compound write such as `+=`, or a write in a nested
- * function.
+ * Every write of `variable` with the values it is given, when the binding is
+ * declared by plain-name `var`s (or one `let` / `const`) and every write is a
+ * plain `=` (or an initializer) in the function that declares it. A parameter
+ * or function declaration the `var` redeclares is a write at the function's
+ * entry (see `entryWrites`). Null otherwise: a parameter or function on its
+ * own, an import, a destructuring, a compound write such as `+=`, or a write in
+ * a nested function.
  */
 function plainWrites(variable: Variable): PlainWrites | null {
   const cached = plainWritesCache.get(variable);
@@ -836,13 +844,34 @@ function plainWrites(variable: Variable): PlainWrites | null {
   return writes;
 }
 
+/**
+ * The declarations of `variable` that hold a value from the function's entry:
+ * a parameter or a function declaration that a `var` of the same function
+ * redeclares.
+ */
+function entryWrites(variable: Variable): TSESTree.Identifier[] {
+  return variable.defs
+    .filter((def) => def.type === 'Parameter' || def.type === 'FunctionName')
+    .map((def) => def.name as TSESTree.Identifier);
+}
+
 function collectPlainWrites(variable: Variable): PlainWrites | null {
-  const def = variable.defs[0];
-  if (variable.defs.length !== 1 || def?.type !== 'Variable' || def.node.id.type !== AST_NODE_TYPES.Identifier) {
+  if (
+    !variable.defs.some((def) => def.type === 'Variable') ||
+    !variable.defs.every(
+      (def) =>
+        def.type === 'Parameter' ||
+        def.type === 'FunctionName' ||
+        (def.type === 'Variable' && def.node.id.type === AST_NODE_TYPES.Identifier),
+    )
+  ) {
     return null;
   }
   const home = variable.scope.variableScope;
-  const writes = new Map<TSESTree.Identifier, TSESTree.Expression>();
+  const writes = new Map<TSESTree.Identifier, TSESTree.Expression[]>();
+  for (const entry of entryWrites(variable)) {
+    writes.set(entry, []);
+  }
   for (const reference of variable.references) {
     if (!reference.isWrite()) {
       continue;
@@ -859,7 +888,21 @@ function collectPlainWrites(variable: Variable): PlainWrites | null {
     ) {
       return null;
     }
-    writes.set(reference.identifier, reference.writeExpr as TSESTree.Expression);
+    const value = reference.writeExpr as TSESTree.Expression;
+    // A parameter's own default (`r = x`, `{ r = x }`) is one more value of its entry write.
+    // A default of an enclosing pattern (`{ r } = x`, and `{ r = y } = x` for its `x`) holds
+    // a part of `x`, not `x`: scope analysis gives each enclosing default its own write
+    // reference on `r`, so only the reference whose value is `r`'s own default counts.
+    const values = writes.get(reference.identifier);
+    if (values === undefined) {
+      writes.set(reference.identifier, [value]);
+    } else if (
+      reference.identifier.parent?.type === AST_NODE_TYPES.AssignmentPattern &&
+      reference.identifier.parent.left === reference.identifier &&
+      reference.writeExpr === reference.identifier.parent.right
+    ) {
+      values.push(value);
+    }
   }
   return writes;
 }
@@ -870,7 +913,7 @@ function collectPlainWrites(variable: Variable): PlainWrites | null {
  * `var`), so no walk is needed.
  */
 function onlyDeclarationWrites(variable: Variable, writes: PlainWrites): boolean {
-  return writes.size === 1 && writes.has(variable.defs[0]?.name as TSESTree.Identifier);
+  return writes.size === 1 && variable.defs.some((def) => writes.has(def.name as TSESTree.Identifier));
 }
 
 /**
@@ -984,12 +1027,21 @@ function walkBatch(
   const declaredOf = new Map<TSESTree.Identifier, number>();
   const mentions: TSESTree.Node[] = [];
   const writeCounts = new Array<number>(batch.length).fill(0);
+  const depth = treeDepth(batch.length);
+  // A parameter or function declaration holds from the function's entry, before any statement runs.
+  const entries: TSESTree.Identifier[] = [];
+  let entryState: TreeNode = EMPTY_TREE;
 
   for (let varId = 0; varId < batch.length; varId += 1) {
     const { variable, writes } = batch[varId] as BatchedBinding;
     writeCounts[varId] = writes.size;
     for (const write of writes.keys()) {
       owner.set(write, varId);
+    }
+    const entry = entryWrites(variable);
+    if (entry.length > 0) {
+      entries.push(...entry);
+      entryState = treeSet(entryState, depth, varId, new Set(entry));
     }
     for (const def of variable.defs) {
       mentions.push(def.name);
@@ -1005,23 +1057,26 @@ function walkBatch(
     }
   }
 
-  const walk = new ReachingWalk(owner, readOf, declaredOf, treeDepth(batch.length), stepBudget, visitorKeys);
+  const walk = new ReachingWalk(owner, readOf, declaredOf, depth, stepBudget, visitorKeys);
+  for (const write of entries) {
+    walk.passed.add(write);
+  }
   try {
     const span = spanOf(block, mentions);
     if (span !== null) {
-      let state: State = EMPTY_TREE;
+      let state: State = entryState;
       for (const statement of span) {
         state = walk.walk(statement, state);
       }
     } else if (isFunctionNode(block)) {
-      walk.walkFunction(block, EMPTY_TREE);
+      walk.walkFunction(block, entryState);
     } else {
       // A `for` head or a `switch` keeps its labels (`L: for (let r = ...; ...) { continue L; }`).
       let start: TSESTree.Node = block;
       while (start.parent?.type === AST_NODE_TYPES.LabeledStatement) {
         start = start.parent;
       }
-      walk.walk(start, EMPTY_TREE);
+      walk.walk(start, entryState);
     }
   } catch (error) {
     if (error === OVER_BUDGET) {
@@ -1109,7 +1164,7 @@ export function reachingValues(
     return [];
   }
   if (onlyDeclarationWrites(variable, writes)) {
-    return [...writes.values()];
+    return [...writes.values()].flat();
   }
   if (!reachingCache.has(variable)) {
     computeReachingForScope(variable.scope.variableScope, sourceCode.visitorKeys);
@@ -1121,7 +1176,7 @@ export function reachingValues(
   }
   const held = reaching?.get(read);
   if (held === undefined) {
-    return [...writes.values()];
+    return [...writes.values()].flat();
   }
   return [...held].flatMap((write) => writes.get(write) ?? []);
 }
