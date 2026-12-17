@@ -1,6 +1,7 @@
 import {
   AST_NODE_TYPES,
   enclosingFunction,
+  findVariable,
   forEachDescendant,
   isFunctionNode,
   type FunctionNode,
@@ -127,7 +128,7 @@ function handleUse(
     parent.right === top &&
     parent.left.type === AST_NODE_TYPES.Identifier
   ) {
-    const variable = ASTUtils.findVariable(sourceCode.getScope(parent), parent.left);
+    const variable = findVariable(sourceCode.getScope(parent), parent.left);
     return variable === null ? { kind: 'opaque' } : { kind: 'variable', variable };
   }
   return { kind: 'opaque' };
@@ -183,7 +184,7 @@ function isGlobalTimer(call: TSESTree.CallExpression, sourceCode: Readonly<TSESL
   if (root === null) {
     return false;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(call), root);
+  const variable = findVariable(sourceCode.getScope(call), root);
   return variable === null || variable.defs.length === 0;
 }
 
