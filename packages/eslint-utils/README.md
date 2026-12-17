@@ -113,6 +113,14 @@ Filesystem sinks:
   `original-fs`, `fs/promises`, `node:fs/promises`) with the namespace each one is, and
   `FS_PROMISES_MEMBER` for `fs.promises`.
 
+Scope lookups:
+
+- `findVariable(scope, nameOrNode)` and `getInnermostScope(scope, node)`: drop-ins for the
+  `ASTUtils` functions of the same name, with the same arguments and the same result for every
+  input. They index each scope's child scopes once (cached per scope, so nothing outlives the
+  file), so looking up a module-level name in a file with thousands of functions does not scan
+  every function each time. `variableOf(node, sourceCode)` is `findVariable(sourceCode.getScope(node), node)`.
+
 Logger calls:
 
 - `loggerCallMatcher(options)` and `loggerCallMethod(call, matcher)`: structural detection of

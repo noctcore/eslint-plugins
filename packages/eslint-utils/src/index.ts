@@ -64,6 +64,7 @@ export {
   singleInitializer,
   type PathContainmentContext,
 } from './pathContainment';
+export { findVariable, getInnermostScope, variableOf } from './scope';
 export {
   DEFAULT_LOGGERS,
   DEFAULT_LOG_METHODS,
