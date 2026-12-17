@@ -1,5 +1,4 @@
-import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@noctcore/eslint-utils';
-import { ASTUtils } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, findVariable, type TSESLint, type TSESTree } from '@noctcore/eslint-utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -93,7 +92,7 @@ function bcryptModuleBinding(
   scope: TSESLint.Scope.Scope,
   modules: ReadonlySet<string>,
 ): boolean {
-  const def = ASTUtils.findVariable(scope, identifier)?.defs[0];
+  const def = findVariable(scope, identifier)?.defs[0];
   if (def === undefined) return false;
   if (def.type === 'ImportBinding') {
     return (
@@ -116,7 +115,7 @@ function bcryptExportBinding(
   scope: TSESLint.Scope.Scope,
   modules: ReadonlySet<string>,
 ): string | null {
-  const def = ASTUtils.findVariable(scope, identifier)?.defs[0];
+  const def = findVariable(scope, identifier)?.defs[0];
   if (def === undefined) return null;
   let name: string | null = null;
   if (def.type === 'ImportBinding') {

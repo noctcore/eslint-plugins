@@ -3,7 +3,8 @@
  * reads it: later keys win, a spread copies the keys of what it spreads, and a
  * spread or computed key the rule cannot see may set any key at all.
  */
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { withMayShadow } from './utils';
 import { holdsAlongFlow, isReachableElsewhere } from './value-flow';
@@ -15,7 +16,7 @@ type SourceCode = Readonly<TSESLint.SourceCode>;
  * (see `withMayShadow`): what the binding was given says nothing about the read.
  */
 function variableOf(node: TSESTree.Identifier, sourceCode: SourceCode): TSESLint.Scope.Variable | null {
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const variable = findVariable(sourceCode.getScope(node), node);
   return variable === null || withMayShadow(node, variable) ? null : variable;
 }
 
@@ -201,7 +202,7 @@ export function isChangedConstObject(
   if (inner?.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(inner), inner);
+  const variable = findVariable(sourceCode.getScope(inner), inner);
   const def = variable?.defs[0];
   return (
     variable !== null &&

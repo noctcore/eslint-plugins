@@ -15,8 +15,8 @@
  * (`new URL(url).hostname` checked against an allowlist before the redirect,
  * see `../guards`).
  */
+import { findVariable } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
-import { findVariable } from '@typescript-eslint/utils/ast-utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';

@@ -3,6 +3,7 @@ import {
   containmentGuard,
   enclosingFunction,
   failsOutside,
+  findVariable,
   holdsInside,
   isAssertedBefore,
   isExitGuard,
@@ -14,7 +15,6 @@ import {
   type TSESLint,
   type TSESTree,
 } from '@noctcore/eslint-utils';
-import { ASTUtils } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -270,7 +270,7 @@ function directSource(
         return step.node;
       }
       // A name a request `with` object may stand in for is that object's member.
-      const variable = ASTUtils.findVariable(sourceCode.getScope(inner), inner);
+      const variable = findVariable(sourceCode.getScope(inner), inner);
       for (const statement of shadowingWiths(inner, variable)) {
         const root = rootIdentifier(statement.object);
         if (root !== null && isRequestRoot(root, requestObjects, sourceCode)) {
@@ -326,6 +326,22 @@ function patternAssignment(identifier: TSESTree.Node): TSESTree.AssignmentExpres
  * declaration.
  */
 function filledFrom(variable: Variable): TSESTree.Expression | null {
+  let filled = FILLED_FROM.get(variable);
+  if (filled === undefined) {
+    filled = readFilledFrom(variable);
+    FILLED_FROM.set(variable, filled);
+  }
+  return filled;
+}
+
+/**
+ * `filledFrom` per binding. It reads every reference of the binding, and a module-level binding
+ * read by every handler is asked again for each read, so without this a file costs the square of
+ * its reads. A binding's definitions and references are fixed once the file is analyzed.
+ */
+const FILLED_FROM = new WeakMap<Variable, TSESTree.Expression | null>();
+
+function readFilledFrom(variable: Variable): TSESTree.Expression | null {
   const def = variable.defs[0];
   if (variable.defs.length !== 1 || def?.type !== 'Variable') {
     return null;
@@ -373,7 +389,7 @@ function looseSource(
   ) {
     return 'safe';
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(root), root);
+  const variable = findVariable(sourceCode.getScope(root), root);
   const filled = variable == null ? null : filledFrom(variable);
   if (filled === null) {
     return null;
@@ -588,7 +604,7 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
       ) {
         return undefined;
       }
-      const variable = ASTUtils.findVariable(sourceCode.getScope(parent.left), parent.left);
+      const variable = findVariable(sourceCode.getScope(parent.left), parent.left);
       return variable !== null && flowStep(parent.left, parent.left, sourceCode)?.node === child
         ? variable
         : undefined;
@@ -935,7 +951,7 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
         }
         case AST_NODE_TYPES.Identifier: {
           if (node.name === 'undefined') {
-            const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+            const variable = findVariable(sourceCode.getScope(node), node);
             if (variable === null || variable.defs.length === 0) {
               return true;
             }
@@ -968,7 +984,7 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
       if (root.type !== AST_NODE_TYPES.Identifier || root.name !== 'process') {
         return false;
       }
-      const variable = ASTUtils.findVariable(sourceCode.getScope(root), root);
+      const variable = findVariable(sourceCode.getScope(root), root);
       return variable === null || variable.defs.length === 0;
     };
 
@@ -1133,7 +1149,7 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
           const source = uncheckedSource(pathArgument, sink, method, current, new Set([variable]));
           if (
             source?.type !== AST_NODE_TYPES.Identifier ||
-            ASTUtils.findVariable(sourceCode.getScope(source), source) !== variable
+            findVariable(sourceCode.getScope(source), source) !== variable
           ) {
             continue;
           }
@@ -1249,7 +1265,7 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
 
     /** The class a name is bound to, by a declaration or a `const`, else null. */
     const classOf = (node: TSESTree.Identifier): TSESTree.ClassBody | null => {
-      const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+      const variable = findVariable(sourceCode.getScope(node), node);
       const def = variable?.defs[0];
       if (variable == null || variable.defs.length !== 1 || def === undefined) {
         return null;
@@ -1331,7 +1347,7 @@ export const requirePathContainmentRule = createRule<RuleOptions, MessageIds>({
       if (node.type !== AST_NODE_TYPES.Identifier) {
         return null;
       }
-      const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+      const variable = findVariable(sourceCode.getScope(node), node);
       const def = variable?.defs[0];
       // A chain of names is followed to its end, however long; a name met twice ends it.
       if (variable == null || variable.defs.length !== 1 || def === undefined || seen.has(variable)) {

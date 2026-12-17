@@ -1,5 +1,5 @@
-import { fileMatchesAnyGlob, resolveAllowIn } from '@noctcore/eslint-utils';
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { fileMatchesAnyGlob, findVariable, resolveAllowIn } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -131,7 +131,7 @@ function isMathRandom(node: TSESTree.CallExpression, sourceCode: Readonly<TSESLi
   if (callee.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(callee), callee);
+  const variable = findVariable(sourceCode.getScope(callee), callee);
   const def = variable?.defs[0];
   if (variable == null || variable.defs.length !== 1 || def?.type !== 'Variable' || def.parent.kind !== 'const' || def.node.init === null) {
     return false;

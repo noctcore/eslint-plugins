@@ -1,4 +1,5 @@
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import {
   type GuardContext,
@@ -462,7 +463,7 @@ function keepsArgumentText(
     return node.arguments.length === 1;
   }
   if (callee.type === AST_NODE_TYPES.Identifier) {
-    const variable = ASTUtils.findVariable(walk.sourceCode.getScope(callee), callee);
+    const variable = findVariable(walk.sourceCode.getScope(callee), callee);
     if (variable === null || variable.defs.length === 0) {
       return TEXT_KEEPING_GLOBALS.has(callee.name);
     }
@@ -484,7 +485,7 @@ function isIdentityCall(
   if (node.type !== AST_NODE_TYPES.CallExpression || callee.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
-  const variable = ASTUtils.findVariable(walk.sourceCode.getScope(callee), callee);
+  const variable = findVariable(walk.sourceCode.getScope(callee), callee);
   return variable !== null && variable.defs.length > 0 && returnsItsParameter(variable);
 }
 
@@ -601,7 +602,7 @@ function carriedByCall(
     return carried(callee.object, receiverWalk, depth + 1);
   }
   if (callee.type === AST_NODE_TYPES.Identifier) {
-    const variable = ASTUtils.findVariable(walk.sourceCode.getScope(callee), callee);
+    const variable = findVariable(walk.sourceCode.getScope(callee), callee);
     const def = variable?.defs[0];
     // A local function value built from the request: `const read = capture(input); read()`.
     if (def?.type === 'Variable') {
@@ -718,7 +719,7 @@ function carriedByVariable(
     // The request object itself, reached through `const { query } = req`.
     return node;
   }
-  const variable = ASTUtils.findVariable(walk.sourceCode.getScope(node), node);
+  const variable = findVariable(walk.sourceCode.getScope(node), node);
   if (variable !== null && walk.seen.has(variable)) {
     return null;
   }

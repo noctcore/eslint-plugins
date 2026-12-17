@@ -2,11 +2,11 @@ import { posix, win32 } from 'node:path';
 
 import {
   AST_NODE_TYPES,
+  findVariable,
   unwrapTypeWrappers,
   type TSESLint,
   type TSESTree,
 } from '@noctcore/eslint-utils';
-import { ASTUtils } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -229,7 +229,7 @@ const PATH_MODULE = /^(?:node:)?path$/u;
 
 /** True when every use of a module binding reads one of its members by a fixed name. */
 function onlyMembersRead(identifier: TSESTree.Identifier, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
-  const variable = ASTUtils.findVariable(sourceCode.getScope(identifier), identifier);
+  const variable = findVariable(sourceCode.getScope(identifier), identifier);
   return (
     variable !== null &&
     variable.references.every((reference) => {
@@ -367,7 +367,7 @@ function constStringInit(
   if (inner.type !== AST_NODE_TYPES.Identifier) {
     return null;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(inner), inner);
+  const variable = findVariable(sourceCode.getScope(inner), inner);
   const def = variable?.defs[0];
   if (
     variable?.defs.length !== 1 ||
@@ -668,7 +668,7 @@ function isGlobalName(
   if (node.type !== AST_NODE_TYPES.Identifier || node.name !== name) {
     return false;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const variable = findVariable(sourceCode.getScope(node), node);
   return (variable === null || variable.defs.length === 0) && !(proof && withMayShadow(node, variable));
 }
 
@@ -1125,7 +1125,7 @@ function argsUnderKeys(
   let changed = false;
   if (value.type === AST_NODE_TYPES.Identifier) {
     const holder = value;
-    const variable = ASTUtils.findVariable(sourceCode.getScope(holder), holder);
+    const variable = findVariable(sourceCode.getScope(holder), holder);
     const def = variable?.defs[0];
     if (
       variable === null ||
@@ -1188,7 +1188,7 @@ function chainPath(node: TSESTree.Node): string[] | null {
 
 /** True when a binding is a `const` whose initializer is an object literal. */
 function holdsObjectLiteral(identifier: TSESTree.Identifier, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
-  const def = ASTUtils.findVariable(sourceCode.getScope(identifier), identifier)?.defs[0];
+  const def = findVariable(sourceCode.getScope(identifier), identifier)?.defs[0];
   return (
     def?.type === 'Variable' &&
     def.parent.kind === 'const' &&
@@ -1246,7 +1246,7 @@ function argsArrays(
         .map((held) => (uncertain ? { ...held, changed: true } : held));
     }
     const root = chainRoot(step.node);
-    const variable = root === null ? null : ASTUtils.findVariable(sourceCode.getScope(root), root);
+    const variable = root === null ? null : findVariable(sourceCode.getScope(root), root);
     if (root !== null && variable === null) {
       changed = true;
     }
@@ -1276,7 +1276,7 @@ function argsArrays(
   // there is the list as far as the program goes, with unknown elements.
   const last = steps.at(-1)?.node;
   const root = last === undefined ? null : chainRoot(last);
-  const variable = root === null ? null : ASTUtils.findVariable(sourceCode.getScope(root), root);
+  const variable = root === null ? null : findVariable(sourceCode.getScope(root), root);
   const path = last === undefined ? null : chainPath(last);
   if (root !== null && path !== null && path.length > 1) {
     const under = argsUnderKeys(root, path, sourceCode, 0);
@@ -1740,7 +1740,7 @@ function resolvedThenValue(
 ): { readonly value: TSESTree.Node; readonly exact: boolean } | null {
   const inner = unwrapTypeWrappers(node);
   const variable =
-    inner.type === AST_NODE_TYPES.Identifier ? ASTUtils.findVariable(sourceCode.getScope(inner), inner) : null;
+    inner.type === AST_NODE_TYPES.Identifier ? findVariable(sourceCode.getScope(inner), inner) : null;
   const def = variable?.defs[0];
   if (variable === null || variable.defs.length !== 1 || def?.type !== 'Parameter') {
     return null;
@@ -1865,7 +1865,7 @@ function commandBuilds(
     }
     const last = unwrapTypeWrappers((loose.at(-1) as { node: TSESTree.Node }).node);
     const variable =
-      last.type === AST_NODE_TYPES.Identifier ? ASTUtils.findVariable(sourceCode.getScope(last), last) : null;
+      last.type === AST_NODE_TYPES.Identifier ? findVariable(sourceCode.getScope(last), last) : null;
     const def = variable?.defs[0];
     if (
       variable === null ||
@@ -1923,7 +1923,7 @@ function promisifiedRunner(
   callee: TSESTree.Identifier,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): string | null {
-  const variable = ASTUtils.findVariable(sourceCode.getScope(callee), callee);
+  const variable = findVariable(sourceCode.getScope(callee), callee);
   const definition = variable?.defs[0];
   if (definition?.node.type !== AST_NODE_TYPES.VariableDeclarator) {
     return null;
@@ -1994,7 +1994,7 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
           build.target !== null &&
           typeof segment !== 'string' &&
           segment.type === AST_NODE_TYPES.Identifier &&
-          ASTUtils.findVariable(sourceCode.getScope(segment), segment) === build.target
+          findVariable(sourceCode.getScope(segment), segment) === build.target
         ) {
           before.add(segment);
         }
@@ -2153,7 +2153,7 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
         for (const step of flowSteps(peelStringWrappers(value, sourceCode), sink, sourceCode)) {
           const inner = unwrapTypeWrappers(peelStringWrappers(step.node, sourceCode));
           const variable =
-            inner.type === AST_NODE_TYPES.Identifier ? ASTUtils.findVariable(sourceCode.getScope(inner), inner) : null;
+            inner.type === AST_NODE_TYPES.Identifier ? findVariable(sourceCode.getScope(inner), inner) : null;
           const index = variable === null ? undefined : positions.get(variable);
           if (index !== undefined && !provenAt(inner, 'command', sink)) {
             found.add(index);

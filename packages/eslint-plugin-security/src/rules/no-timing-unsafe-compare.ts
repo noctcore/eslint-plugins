@@ -1,4 +1,5 @@
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { variableOf } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -274,13 +275,9 @@ const MAX_KEY_DEPTH = 8;
 
 type Variable = TSESLint.Scope.Variable;
 
-function variableOf(node: TSESTree.Identifier, ctx: SecretContext): Variable | null {
-  return ASTUtils.findVariable(ctx.sourceCode.getScope(node), node);
-}
-
 /** True when a name is not declared in this file: unresolved, or a library global with no definition (`globalThis`). */
 function isGlobalName(node: TSESTree.Identifier, ctx: SecretContext): boolean {
-  const variable = variableOf(node, ctx);
+  const variable = variableOf(node, ctx.sourceCode);
   return variable === null || variable.defs.length === 0;
 }
 
@@ -644,7 +641,7 @@ function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boole
       if (isRequestIdentifier(node, ctx)) {
         return false;
       }
-      const variable = variableOf(node, ctx);
+      const variable = variableOf(node, ctx.sourceCode);
       // A `with` object may hold another value under the name.
       if (withMayShadow(node, variable)) {
         return false;
@@ -696,7 +693,7 @@ function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boole
         }
         // The receiver is part of the value: `clientKey.trim()` is as fixed as
         // `clientKey`. A module import (`crypto.randomBytes`) is a receiver, not data.
-        const receiver = root.type === AST_NODE_TYPES.Identifier ? variableOf(root, ctx) : null;
+        const receiver = root.type === AST_NODE_TYPES.Identifier ? variableOf(root, ctx.sourceCode) : null;
         const moduleReceiver = receiver?.defs[0]?.type === 'ImportBinding' && !withMayShadow(root, receiver);
         if (!moduleReceiver && !isServerFixed(callee.object, ctx, true, depth + 1)) {
           return false;
@@ -704,7 +701,7 @@ function isServerFixed(raw: TSESTree.Node, ctx: SecretContext, allowCalls: boole
       } else if (callee.type === AST_NODE_TYPES.Identifier) {
         // A global or imported function; a function of this file (or a
         // parameter, or a binding holding a function) is not analysed, so refused.
-        const variable = variableOf(callee, ctx);
+        const variable = variableOf(callee, ctx.sourceCode);
         if ((variable !== null && variable.defs[0]?.type !== 'ImportBinding') || withMayShadow(callee, variable)) {
           return false;
         }
@@ -755,7 +752,7 @@ function keyIdentity(raw: TSESTree.Node, ctx: SecretContext): string | undefined
   const parts: string[] = [];
   const visit = (current: TSESTree.Node): void => {
     if (current.type === AST_NODE_TYPES.Identifier) {
-      const variable = variableOf(current, ctx);
+      const variable = variableOf(current, ctx.sourceCode);
       parts.push(variable === null ? current.name : `@${variable.defs[0]?.name.range[0] ?? -1}`);
       return;
     }

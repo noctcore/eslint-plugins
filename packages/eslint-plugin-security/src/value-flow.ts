@@ -1,4 +1,5 @@
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable, variableOf } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { closesRuntimeKey, withMayShadow } from './utils';
 
@@ -112,10 +113,6 @@ export function peelTypeWrappers(node: TSESTree.Node): TSESTree.Node {
     current = current.expression;
   }
   return current;
-}
-
-function variableOf(node: TSESTree.Identifier, sourceCode: SourceCode): Variable | null {
-  return ASTUtils.findVariable(sourceCode.getScope(node), node);
 }
 
 /**
@@ -1916,7 +1913,7 @@ function isRegisteredHandler(
     return false;
   }
   const variable = fn.type === AST_NODE_TYPES.FunctionDeclaration
-    ? ASTUtils.findVariable(sourceCode.getScope(fn), name)
+    ? findVariable(sourceCode.getScope(fn), name)
     : variableOf(name, sourceCode);
   return variable !== null && neverReassigned(variable) && variable.references.some((reference) => handedTo(reference.identifier));
 }
