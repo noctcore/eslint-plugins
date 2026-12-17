@@ -10,9 +10,19 @@ import { ELEMENT_CALLBACKS, peelTypeWrappers } from './value-flow';
  * the set at the loop head stops growing), `break` and `continue` (with
  * labels), and `return` / `throw`. A plain `=` replaces the binding's writes
  * with itself; a `let` or `const` declared without a value in a loop clears
- * them. The walk covers only the statements of the declaring block from the
- * first that mentions the binding to the last (see `spanOf`), and a binding
- * whose only write is its declaration needs no walk at all.
+ * them. A binding whose only write is its declaration needs no walk at all.
+ *
+ * One walk serves every followed binding of a function that has more than
+ * one write (see `computeReachingForScope`), with a persistent tree of
+ * per-binding sets as its state so a write costs a path copy rather than a
+ * copy of every set. It covers only the statements of the owning function (or
+ * program) from the first that mentions any of those bindings to the last
+ * (see `spanOf`), within a budget of {@link BASE_STEP_BUDGET} node visits or
+ * {@link STEPS_PER_BINDING} per binding, whichever is more. A function with
+ * one such binding walks only the statements of its declaring block that
+ * span it. When the shared walk runs past its budget, each binding a rule
+ * asks about is walked again on its own: over its own span, within
+ * {@link BASE_STEP_BUDGET}.
  *
  * Only bindings whose writes are all plain `=` (or initializers) in the
  * owning function are followed (see `plainWrites`), so a write in a nested
@@ -27,8 +37,9 @@ import { ELEMENT_CALLBACKS, peelTypeWrappers } from './value-flow';
  *     body) is given every write. The one nested function walked in place is
  *     a callback an array literal's method runs during the call
  *     (`[x].forEach((v) => ...)`), walked after the call's other arguments;
- *   - when the walk runs past its step budget, or ends without having passed
- *     some write, every read of the binding is given every write.
+ *   - when the walk of a binding on its own runs past its budget, or a walk
+ *     ends without having passed some write of a binding, every read of that
+ *     binding is given every write.
  */
 
 type Variable = TSESLint.Scope.Variable;
@@ -41,9 +52,16 @@ type TreeNode = readonly (WriteSet | TreeNode | undefined)[];
 type State = TreeNode | null;
 /** The plain writes of one binding: the written identifier and the value it is given. */
 type PlainWrites = ReadonlyMap<TSESTree.Identifier, TSESTree.Expression>;
+/** Per binding: the writes that can reach each read, or null when the walk gave up. */
+type Reaching = ReadonlyMap<TSESTree.Identifier, WriteSet> | null;
 
-/** Base node visits allowed before every read is given every write. */
+/**
+ * Node visits allowed for the walk of one binding alone, and the least a
+ * shared walk gets, before the walk gives up.
+ */
 const BASE_STEP_BUDGET = 200_000;
+/** Extra node visits a shared walk gets per binding it serves, past {@link BASE_STEP_BUDGET}. */
+const STEPS_PER_BINDING = 50;
 const TREE_WIDTH = 32;
 const TREE_SHIFT = 5;
 const TREE_MASK = TREE_WIDTH - 1;
@@ -60,8 +78,10 @@ const LOOPS: ReadonlySet<string> = new Set([
   AST_NODE_TYPES.DoWhileStatement,
 ]);
 
-/** Thrown when the walk runs past {@link STEP_BUDGET}. */
+/** Thrown when the walk runs past its step budget (see {@link BASE_STEP_BUDGET}). */
 const OVER_BUDGET = Symbol('over budget');
+/** Cached for a binding whose function's shared walk ran past its budget: walk it alone when asked. */
+const WALK_ALONE = Symbol('walk alone');
 
 interface JumpTarget {
   readonly kind: 'loop' | 'switch' | 'label';
@@ -504,7 +524,6 @@ class ReachingWalk {
     return current;
   }
 
-  /** The parts of a class that run where it is defined: decorators, `extends`, computed keys. */
   /**
    * The parts of a class that run where it is defined: decorators, `extends`,
    * computed keys. Their order differs between decorator flavors, so a read in
@@ -847,8 +866,11 @@ function onlyDeclarationWrites(variable: Variable, writes: PlainWrites): boolean
   return writes.size === 1 && writes.has(variable.defs[0]?.name as TSESTree.Identifier);
 }
 
-/** Per binding: the writes that can reach each read, or null when the walk gave up. */
-const reachingCache = new WeakMap<Variable, ReadonlyMap<TSESTree.Identifier, WriteSet> | null>();
+/**
+ * Per binding: the writes that can reach each read, null when the walk gave
+ * up, or WALK_ALONE when the shared walk of its function ran past its budget.
+ */
+const reachingCache = new WeakMap<Variable, Reaching | typeof WALK_ALONE>();
 
 /**
  * The statements the walk for `block` has to cover: those of `block`, from the
@@ -937,14 +959,17 @@ function collectScopeBindings(home: Scope): BatchedBinding[] {
   return bindings;
 }
 
-function computeReachingForScope(
-  home: Scope,
+/**
+ * Walks `block` (only the span `spanOf` gives, when it can) for every binding
+ * in `batch` at once, within `stepBudget` node visits. Gives each binding's
+ * result in batch order, or OVER_BUDGET when the walk ran past the budget.
+ */
+function walkBatch(
+  batch: readonly BatchedBinding[],
+  block: TSESTree.Node,
+  stepBudget: number,
   visitorKeys: VisitorKeys,
-): void {
-  const batch = collectScopeBindings(home);
-  if (batch.length === 0) {
-    return;
-  }
+): Reaching[] | typeof OVER_BUDGET {
   const owner = new Map<TSESTree.Identifier, number>();
   const readOf = new Map<TSESTree.Identifier, number>();
   const declaredOf = new Map<TSESTree.Identifier, number>();
@@ -971,9 +996,7 @@ function computeReachingForScope(
     }
   }
 
-  const stepBudget = Math.max(BASE_STEP_BUDGET, batch.length * 50);
   const walk = new ReachingWalk(owner, readOf, declaredOf, treeDepth(batch.length), stepBudget, visitorKeys);
-  const block = batch.length === 1 ? (batch[0] as BatchedBinding).variable.scope.block : home.block;
   try {
     const span = spanOf(block, mentions);
     if (span !== null) {
@@ -993,10 +1016,7 @@ function computeReachingForScope(
     }
   } catch (error) {
     if (error === OVER_BUDGET) {
-      for (const { variable } of batch) {
-        reachingCache.set(variable, null);
-      }
-      return;
+      return OVER_BUDGET;
     }
     throw error;
   }
@@ -1009,10 +1029,38 @@ function computeReachingForScope(
     }
   }
   // A write the walk never passed sits in syntax it does not know: trust none of that binding's sets.
-  for (let varId = 0; varId < batch.length; varId += 1) {
-    const { variable } = batch[varId] as BatchedBinding;
-    reachingCache.set(variable, passedCounts[varId] === writeCounts[varId] ? walk.atRead : null);
+  return batch.map((_, varId) => (passedCounts[varId] === writeCounts[varId] ? walk.atRead : null));
+}
+
+/** The walk of `binding` alone, over its own span and within the base budget. */
+function walkAlone(binding: BatchedBinding, visitorKeys: VisitorKeys): Reaching {
+  const result = walkBatch([binding], binding.variable.scope.block, BASE_STEP_BUDGET, visitorKeys);
+  return result === OVER_BUDGET ? null : (result[0] ?? null);
+}
+
+/**
+ * Fills `reachingCache` for every binding `collectScopeBindings` finds in
+ * `home`, from one shared walk. When that walk runs past its budget (some
+ * long-lived local stretches the span over a large function), each binding
+ * is marked WALK_ALONE instead, and `reachingValues` walks it over its own
+ * span the first time a read of it is asked for.
+ */
+function computeReachingForScope(home: Scope, visitorKeys: VisitorKeys): void {
+  const batch = collectScopeBindings(home);
+  const only = batch.length === 1 ? batch[0] : undefined;
+  if (only !== undefined) {
+    // A batch of one is already the walk alone.
+    reachingCache.set(only.variable, walkAlone(only, visitorKeys));
+    return;
   }
+  if (batch.length === 0) {
+    return;
+  }
+  const stepBudget = Math.max(BASE_STEP_BUDGET, batch.length * STEPS_PER_BINDING);
+  const result = walkBatch(batch, home.block, stepBudget, visitorKeys);
+  batch.forEach(({ variable }, varId) => {
+    reachingCache.set(variable, result === OVER_BUDGET ? WALK_ALONE : (result[varId] ?? null));
+  });
 }
 
 /**
@@ -1035,7 +1083,11 @@ export function reachingValues(
   if (!reachingCache.has(variable)) {
     computeReachingForScope(variable.scope.variableScope, sourceCode.visitorKeys);
   }
-  const reaching = reachingCache.get(variable);
+  let reaching = reachingCache.get(variable);
+  if (reaching === WALK_ALONE) {
+    reaching = walkAlone({ variable, writes }, sourceCode.visitorKeys);
+    reachingCache.set(variable, reaching);
+  }
   const held = reaching?.get(read);
   if (held === undefined) {
     return [...writes.values()];

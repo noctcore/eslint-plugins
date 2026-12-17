@@ -2267,3 +2267,40 @@ describe('no-user-controlled-redirect: builder bindings stay linear', () => {
     expect(largeMin).toBeLessThan(smallMin * 32);
   }, 60_000);
 });
+
+describe('no-user-controlled-redirect: a builder binding next to a local whose span runs past the budget', () => {
+  const linter = new Linter({ configType: 'flat' });
+  const config = [{ plugins: { s: { rules: { redirect: noUserControlledRedirectRule } } }, rules: { 's/redirect': 'error' } }];
+  const reports = (code: string): number =>
+    linter.verify(code, config as never).filter((message) => message.ruleId !== null).length;
+  /**
+   * `try {} finally { ... }` nested 16 deep. The walk runs each `finally` twice (once for a throw,
+   * once for the normal path), so its visits double per level and a walk that spans this runs
+   * past the step budget while the source stays short.
+   */
+  const DEEP = `${'try {} finally { '.repeat(16)}x();${' }'.repeat(16)}`;
+  const handler = (body: string): string => `function h({ request, response }) { ${body} r.toPath(request.input('next')); }`;
+  // Each case runs at least one walk to the end of its budget; the timeouts only cover a loaded machine.
+
+  it('walks a short-span builder on its own when a counter stretches the shared walk past the budget', () => {
+    // The counters `n` and `m` stretch the shared walk over the deep `try`; `r` is then walked over
+    // its own statements, so the overwrite with `urls` still hides the builder.
+    expect(reports(handler(`let n = 0; ${DEEP} n = 1; let r = response.redirect(); r = urls;`))).toBe(0);
+    expect(reports(handler(`let n = 0; let m = 0; ${DEEP} n = 1; m = 1; let r = response.redirect(); r = urls;`))).toBe(0);
+    expect(reports(handler(`let n = 0; ${DEEP} n = 1; let r = urls; r = response.redirect();`))).toBe(1);
+  }, 60_000);
+
+  it('gives every write to a builder whose own span runs past the budget', () => {
+    // The builder's own span holds the deep `try`, so its own walk gives up too: every write reaches
+    // the read, the builder among them.
+    expect(reports(handler(`let n = 0; let r = response.redirect(); ${DEEP} n = 1; r = urls;`))).toBe(1);
+    expect(reports(handler(`let r = response.redirect(); ${DEEP} r = urls;`))).toBe(1);
+  }, 60_000);
+
+  it('walks the same builder precisely when its span stays within the budget', () => {
+    // The same shapes with a shallow `try`: the shared walk finishes and the overwrite hides the builder.
+    const shallow = `${'try {} finally { '.repeat(4)}x();${' }'.repeat(4)}`;
+    expect(reports(handler(`let n = 0; let r = response.redirect(); ${shallow} n = 1; r = urls;`))).toBe(0);
+    expect(reports(handler(`let r = response.redirect(); ${shallow} r = urls;`))).toBe(0);
+  }, 60_000);
+});
