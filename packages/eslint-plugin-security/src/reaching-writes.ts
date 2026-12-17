@@ -890,14 +890,16 @@ function collectPlainWrites(variable: Variable): PlainWrites | null {
     }
     const value = reference.writeExpr as TSESTree.Expression;
     // A parameter's own default (`r = x`, `{ r = x }`) is one more value of its entry write.
-    // A default of an enclosing pattern (`{ r } = x`) holds a part of `x`, not `x`: the
-    // entry stays unknown, as for a plain parameter.
+    // A default of an enclosing pattern (`{ r } = x`, and `{ r = y } = x` for its `x`) holds
+    // a part of `x`, not `x`: scope analysis gives each enclosing default its own write
+    // reference on `r`, so only the reference whose value is `r`'s own default counts.
     const values = writes.get(reference.identifier);
     if (values === undefined) {
       writes.set(reference.identifier, [value]);
     } else if (
       reference.identifier.parent?.type === AST_NODE_TYPES.AssignmentPattern &&
-      reference.identifier.parent.left === reference.identifier
+      reference.identifier.parent.left === reference.identifier &&
+      reference.writeExpr === reference.identifier.parent.right
     ) {
       values.push(value);
     }

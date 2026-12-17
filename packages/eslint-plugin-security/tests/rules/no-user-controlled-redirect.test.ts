@@ -2038,6 +2038,10 @@ ruleTester.run('no-user-controlled-redirect: which writes of a builder binding r
     { code: paramFlow('[r] = response.redirect()', `var r; ${TO_PATH}`), filename: TS },
     { code: paramFlow('{ r } = response.redirect()', `${TO_PATH} var r = urls;`), filename: TS },
     { code: paramFlow('[r] = response.redirect()', `${TO_PATH} var r = urls;`), filename: TS },
+    { code: paramFlow('{ r = urls } = response.redirect()', `var r; ${TO_PATH}`), filename: TS },
+    { code: paramFlow('[r = urls] = response.redirect()', `var r; ${TO_PATH}`), filename: TS },
+    { code: paramFlow('[{ r = urls }] = response.redirect()', `var r; ${TO_PATH}`), filename: TS },
+    { code: paramFlow('{ a: { r = urls } } = response.redirect()', `var r; ${TO_PATH}`), filename: TS },
     // A function declaration redeclared with `var` holds the function until the builder is written.
     { code: builderFlow(`function r() {} ${TO_PATH} var r = response.redirect();`), filename: TS },
     { code: builderFlow(`var r = response.redirect(); function r() {} var r = urls; ${TO_PATH}`), filename: TS },
@@ -2105,6 +2109,8 @@ ruleTester.run('no-user-controlled-redirect: which writes of a builder binding r
     // A parameter default that can be the builder counts as a value of the parameter.
     { code: paramFlow('r = response.redirect()', `var r; ${TO_PATH}`), filename: TS, errors: [error] },
     { code: paramFlow('{ r = response.redirect() }', `var r; ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: paramFlow('{ r = response.redirect() } = urls', `var r; ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: paramFlow('[{ r = response.redirect() }] = urls', `var r; ${TO_PATH}`), filename: TS, errors: [error] },
     // A read before the first `var` write sees the default, also when another binding shares the walk.
     { code: paramFlow('r = response.redirect()', `${TO_PATH} var r = urls;`), filename: TS, errors: [error] },
     { code: paramFlow('r = response.redirect()', `let n = 0; n = 1; ${TO_PATH} var r = urls;`), filename: TS, errors: [error] },
