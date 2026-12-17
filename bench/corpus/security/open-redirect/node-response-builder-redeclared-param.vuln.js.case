@@ -1,0 +1,22 @@
+// @bench category=open-redirect cwe=CWE-601 framework=node pair=node-response-builder-redeclared-param title="handler redeclares a parameter as the redirect builder and sends query input to toPath"
+const http = require('node:http');
+
+const urls = { toPath() {} };
+
+function handler(req, res, r) {
+  const url = new URL(req.url, 'http://localhost');
+  const next = url.searchParams.get('next');
+  const response = {
+    redirect() {
+      return {
+        toPath() {
+          res.end('ok');
+        },
+      };
+    },
+  };
+  var r = response.redirect();
+  r.toPath(next); // expect: security/no-user-controlled-redirect
+}
+
+http.createServer((req, res) => handler(req, res, urls)).listen(3000);
