@@ -1,6 +1,7 @@
 import path from 'node:path';
 
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { type GuardContext, isProvenSafeValue } from './guards';
 import { type HtmlContext, isUrlAttribute } from './html-context';
@@ -605,7 +606,7 @@ export class HtmlSafety {
   ) {}
 
   variableOf(node: TSESTree.Identifier): Variable | null {
-    return ASTUtils.findVariable(this.sourceCode.getScope(node), node);
+    return findVariable(this.sourceCode.getScope(node), node);
   }
 
   /*
@@ -2269,7 +2270,7 @@ export class HtmlSafety {
           name = name.object;
         }
         if (name.type === AST_NODE_TYPES.JSXIdentifier) {
-          follow(ASTUtils.findVariable(this.sourceCode.getScope(node), name.name));
+          follow(findVariable(this.sourceCode.getScope(node), name.name));
         }
       } else if (node.type === AST_NODE_TYPES.Identifier) {
         follow(this.variableOf(node));

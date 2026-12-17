@@ -1,4 +1,5 @@
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { publicSuffixLabels } from './public-suffixes';
 import { withMayShadow } from './utils';
@@ -732,7 +733,7 @@ export function peelStringWrappers(node: TSESTree.Node, sourceCode?: SourceCode)
 
 /** The binding a name reads, as far as a scope lookup can tell. */
 function lookUp(node: TSESTree.Identifier, sourceCode: SourceCode): Variable | null {
-  return ASTUtils.findVariable(sourceCode.getScope(node), node);
+  return findVariable(sourceCode.getScope(node), node);
 }
 
 /**
@@ -1051,7 +1052,7 @@ function readsUrlStrings(reference: Reference): boolean {
       if (value?.type !== AST_NODE_TYPES.NewExpression || value.callee.type !== AST_NODE_TYPES.Identifier) {
         return false;
       }
-      const callee = ASTUtils.findVariable(write.from, value.callee);
+      const callee = findVariable(write.from, value.callee);
       return (
         value.callee.name === 'URL' &&
         (callee === null || callee.defs.length === 0) &&
@@ -1111,7 +1112,7 @@ function contentChanges(reference: Reference, depth = 0): Reference[] | null {
         ? parent.left
         : null;
   if (aliasId !== null && aliasId.type === AST_NODE_TYPES.Identifier) {
-    const alias = ASTUtils.findVariable(reference.from, aliasId);
+    const alias = findVariable(reference.from, aliasId);
     if (alias === null) {
       return null;
     }

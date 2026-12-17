@@ -1,4 +1,5 @@
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { variableOf } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { flowSteps, importedBinding, peelTypeWrappers, readsByRuntimeName } from './value-flow';
 
@@ -103,10 +104,6 @@ const HARMLESS_PIPE_OPTIONS: ReadonlySet<string> = new Set([
 ]);
 /** Field decorators that only add a check. */
 const NARROWING_DECORATORS: ReadonlySet<string> = new Set(['IsString', 'IsNotEmpty', 'IsDefined']);
-
-function variableOf(node: TSESTree.Identifier, sourceCode: SourceCode): TSESLint.Scope.Variable | null {
-  return ASTUtils.findVariable(sourceCode.getScope(node), node);
-}
 
 /** A fixed property name: `a.b`, `a['b']`, `{ b: 1 }`; else null. */
 function fixedKey(key: TSESTree.Node, computed: boolean): string | null {

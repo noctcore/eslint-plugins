@@ -10,7 +10,8 @@
  * `proxy`), a target check for `net` / `tls` sockets, and host-pinned URLs
  * (`new URL(url).hostname` checked against an allowlist first, see `../guards`).
  */
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -236,7 +237,7 @@ function isObjectAssign(node: TSESTree.Node, sourceCode: Readonly<TSESLint.Sourc
   ) {
     return false;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node.callee.object), node.callee.object);
+  const variable = findVariable(sourceCode.getScope(node.callee.object), node.callee.object);
   return variable === null || variable.defs.length === 0;
 }
 
@@ -264,7 +265,7 @@ function requestInput(
 ): TSESTree.Expression | null {
   let current = peelTypes(node);
   if (current.type === AST_NODE_TYPES.Identifier) {
-    const variable = ASTUtils.findVariable(sourceCode.getScope(current), current);
+    const variable = findVariable(sourceCode.getScope(current), current);
     const def = variable?.defs[0];
     if (
       variable?.defs.length !== 1 ||
@@ -285,7 +286,7 @@ function requestInput(
   ) {
     return null;
   }
-  const global = ASTUtils.findVariable(sourceCode.getScope(current), current.callee);
+  const global = findVariable(sourceCode.getScope(current), current.callee);
   const [input] = current.arguments;
   return (global === null || global.defs.length === 0) &&
     input !== undefined &&

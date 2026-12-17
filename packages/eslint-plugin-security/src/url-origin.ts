@@ -7,12 +7,13 @@
  */
 import {
   fetchCalleeEntrySchema,
+  findVariable,
   matchFetchCallee,
   normalizeFetchCallees,
   type FetchCalleeEntry,
   type FetchCalleeSpec,
 } from '@noctcore/eslint-utils';
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { readShadowedByWith, rootShadowedByWith, withMayShadow } from './utils';
@@ -619,7 +620,7 @@ function isSettledSource(
   if (root.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(root), root);
+  const variable = findVariable(sourceCode.getScope(root), root);
   if (withMayShadow(root, variable)) {
     return false;
   }
@@ -953,7 +954,7 @@ function valueLetsGo(node: TSESTree.Node, walk: SourceWalk): boolean {
 /** Follows every local binding a copy lands in (`const c = config`, `const { a, ...rest } = config`). */
 function copyLetsGo(target: TSESTree.Node, walk: SourceWalk): boolean {
   if (target.type === AST_NODE_TYPES.Identifier) {
-    const variable = ASTUtils.findVariable(walk.sourceCode.getScope(target), target);
+    const variable = findVariable(walk.sourceCode.getScope(target), target);
     return variable === null || variable.defs.length === 0 || aliasLetsGo(variable, walk);
   }
   if (target.type !== AST_NODE_TYPES.VariableDeclarator && target.type !== AST_NODE_TYPES.VariableDeclaration) {
@@ -1044,7 +1045,7 @@ function returnsParts(call: TSESTree.CallExpression | TSESTree.NewExpression, wa
 }
 
 function isUnshadowedGlobal(identifier: TSESTree.Identifier, walk: SourceWalk): boolean {
-  const variable = ASTUtils.findVariable(walk.sourceCode.getScope(identifier), identifier);
+  const variable = findVariable(walk.sourceCode.getScope(identifier), identifier);
   return variable === null || variable.defs.length === 0;
 }
 function unwrapChain(node: TSESTree.Node): TSESTree.Node {
@@ -1072,7 +1073,7 @@ function isGlobal(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>
   if (node.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const variable = findVariable(sourceCode.getScope(node), node);
   return (variable === null || variable.defs.length === 0) && !withMayShadow(node, variable);
 }
 

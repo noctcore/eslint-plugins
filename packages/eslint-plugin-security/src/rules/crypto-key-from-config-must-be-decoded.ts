@@ -1,4 +1,5 @@
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -110,7 +111,7 @@ function isProcessEnvText(node: TSESTree.Node, sourceCode: Readonly<TSESLint.Sou
 
 /** The `const` binding an identifier resolves to: its declarator, when it is the only definition. */
 function constDeclarator(node: TSESTree.Identifier, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.VariableDeclarator | undefined {
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const variable = findVariable(sourceCode.getScope(node), node);
   const def = variable?.defs[0];
   if (variable == null || variable.defs.length !== 1 || def?.type !== 'Variable' || def.parent.kind !== 'const' || def.node.init === null) {
     return undefined;
