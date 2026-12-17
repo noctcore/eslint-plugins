@@ -2257,14 +2257,18 @@ describe('no-user-controlled-redirect: builder bindings stay linear', () => {
   };
 
   it('shares one walk across bindings that span a large function', () => {
-    const [smallMin, largeMin] = minimumTimes(
-      spanningBindings(250),
-      spanningBindings(2000),
-      (code) => (code.match(/\.toPath/g) ?? []).length,
-    );
+    const small = spanningBindings(250);
+    const large = spanningBindings(2000);
+    for (const code of [small, large]) {
+      expect(linter.verify(code, config as never).filter((message) => message.ruleId !== null)).toHaveLength(
+        (code.match(/\.toPath/g) ?? []).length,
+      );
+    }
     // 8x the bindings spanning the whole function: one shared walk is about 8x, walking per
     // binding about 64x.
-    expect(largeMin).toBeLessThan(smallMin * 32);
+    expectLinearScaling(small, large, (code) => {
+      linter.verify(code, config as never);
+    });
   }, 60_000);
 });
 
