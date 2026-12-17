@@ -1,4 +1,5 @@
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -290,7 +291,7 @@ export const prismaContainsRequiresEscapedInputRule = createRule<RuleOptions, Me
       if (value.type !== AST_NODE_TYPES.Identifier) {
         return false;
       }
-      const variable = ASTUtils.findVariable(scopeOf(value), value);
+      const variable = findVariable(scopeOf(value), value);
       return (
         variable !== null &&
         variable.defs.length === 1 &&
@@ -326,7 +327,7 @@ export const prismaContainsRequiresEscapedInputRule = createRule<RuleOptions, Me
      * onto it, and what is assigned to one of its properties.
      */
     function bindingValues(identifier: TSESTree.Identifier): TSESTree.Node[] {
-      const variable = ASTUtils.findVariable(scopeOf(identifier), identifier);
+      const variable = findVariable(scopeOf(identifier), identifier);
       if (variable === null) {
         return [];
       }

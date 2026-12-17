@@ -1,4 +1,5 @@
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 /**
  * Reading a Prisma call's argument object and its `where` without type
@@ -34,7 +35,7 @@ export function resolveObjectLiteral(
   if (node.type !== AST_NODE_TYPES.Identifier) {
     return null;
   }
-  const variable = ASTUtils.findVariable(scope, node);
+  const variable = findVariable(scope, node);
   if (variable === null) {
     return null;
   }
