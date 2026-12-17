@@ -2308,3 +2308,31 @@ describe('no-user-controlled-redirect: a builder binding next to a local whose s
     expect(reports(handler(`let r = response.redirect(); ${shallow} r = urls;`))).toBe(0);
   }, 60_000);
 });
+
+describe('no-user-controlled-redirect: a builder binding after a jump that ends another binding', () => {
+  const linter = new Linter({ configType: 'flat' });
+  const config = [{ plugins: { s: { rules: { redirect: noUserControlledRedirectRule } } }, rules: { 's/redirect': 'error' } }];
+  const reports = (code: string): number =>
+    linter.verify(code, config as never).filter((message) => message.ruleId !== null).length;
+  // The counter `n` starts the shared walk before the jump; `r` is then walked over its own statements.
+  const handler = (jump: string, builder: string): string =>
+    `function h({ request, response }) { let n = 0; n = 1; ${jump} ${builder} r.toPath(request.input('next')); }`;
+  const reaches = 'let r = urls; r = response.redirect();';
+  const hidden = 'let r = response.redirect(); r = urls;';
+
+  it('reports a builder after a return, a throw, an endless loop or a labeled break', () => {
+    expect(reports(handler('return;', reaches))).toBe(1);
+    expect(reports(handler('for (;;) { x(); }', reaches))).toBe(1);
+    expect(reports(handler('{ throw e; }', reaches))).toBe(1);
+    expect(
+      reports(
+        `function h({ request, response }) { L: { let n = 0; n = 1; break L; ${reaches} r.toPath(request.input('next')); } }`,
+      ),
+    ).toBe(1);
+  });
+
+  it('stays quiet when an overwrite after the jump hides the builder', () => {
+    expect(reports(handler('return;', hidden))).toBe(0);
+    expect(reports(handler('for (;;) { x(); }', hidden))).toBe(0);
+  });
+});

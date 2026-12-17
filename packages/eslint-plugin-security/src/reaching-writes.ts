@@ -22,7 +22,9 @@ import { ELEMENT_CALLBACKS, peelTypeWrappers } from './value-flow';
  * one such binding walks only the statements of its declaring block that
  * span it. When the shared walk runs past its budget, each binding a rule
  * asks about is walked again on its own: over its own span, within
- * {@link BASE_STEP_BUDGET}.
+ * {@link BASE_STEP_BUDGET}. So is a binding with a read the shared walk found
+ * no path to, since a `return` before its own statements leaves them
+ * unreached only because the shared span started earlier.
  *
  * Only bindings whose writes are all plain `=` (or initializers) in the
  * owning function are followed (see `plainWrites`), so a write in a nested
@@ -300,6 +302,8 @@ class ReachingWalk {
   private readonly singletons = new Map<TSESTree.Identifier, WriteSet>();
   /** Every write the walk has passed, reachable or not. */
   readonly passed = new Set<TSESTree.Identifier>();
+  /** Every read the walk reached with no path to it (after a `return`, `throw`, `break` or endless loop). */
+  readonly unreached = new Set<TSESTree.Identifier>();
   readonly atRead = new Map<TSESTree.Identifier, Set<TSESTree.Identifier>>();
 
   constructor(
@@ -441,6 +445,9 @@ class ReachingWalk {
   }
 
   private record(read: TSESTree.Identifier, varId: number, state: State): void {
+    if (state === null) {
+      this.unreached.add(read);
+    }
     const held = state === null ? undefined : treeGet(state, this.depth, varId);
     if (held === undefined || held.size === 0) {
       if (!this.atRead.has(read)) {
@@ -868,7 +875,7 @@ function onlyDeclarationWrites(variable: Variable, writes: PlainWrites): boolean
 
 /**
  * Per binding: the writes that can reach each read, null when the walk gave
- * up, or WALK_ALONE when the shared walk of its function ran past its budget.
+ * up, or WALK_ALONE when it is to be walked on its own (see `computeReachingForScope`).
  */
 const reachingCache = new WeakMap<Variable, Reaching | typeof WALK_ALONE>();
 
@@ -962,14 +969,16 @@ function collectScopeBindings(home: Scope): BatchedBinding[] {
 /**
  * Walks `block` (only the span `spanOf` gives, when it can) for every binding
  * in `batch` at once, within `stepBudget` node visits. Gives each binding's
- * result in batch order, or OVER_BUDGET when the walk ran past the budget.
+ * result in batch order (WALK_ALONE for a binding the shared walk could not
+ * reach but its walk alone might), or OVER_BUDGET when the walk ran past the
+ * budget.
  */
 function walkBatch(
   batch: readonly BatchedBinding[],
   block: TSESTree.Node,
   stepBudget: number,
   visitorKeys: VisitorKeys,
-): Reaching[] | typeof OVER_BUDGET {
+): (Reaching | typeof WALK_ALONE)[] | typeof OVER_BUDGET {
   const owner = new Map<TSESTree.Identifier, number>();
   const readOf = new Map<TSESTree.Identifier, number>();
   const declaredOf = new Map<TSESTree.Identifier, number>();
@@ -1028,14 +1037,35 @@ function walkBatch(
       passedCounts[varId] = (passedCounts[varId] ?? 0) + 1;
     }
   }
+  // A shared walk starts at the first statement that mentions any binding, so a jump there (a
+  // `return`, or a `for (;;)` with no `break`) can leave a later binding's own statements with no
+  // path to them, where its walk alone would have started after the jump. A read with no path and
+  // no writes sends its binding to that walk alone; a walk of one binding already starts at its own
+  // first mention.
+  const walkAloneIds = new Set<number>();
+  if (batch.length > 1) {
+    for (const read of walk.unreached) {
+      const varId = readOf.get(read);
+      if (varId !== undefined && walk.atRead.get(read)?.size === 0) {
+        walkAloneIds.add(varId);
+      }
+    }
+  }
   // A write the walk never passed sits in syntax it does not know: trust none of that binding's sets.
-  return batch.map((_, varId) => (passedCounts[varId] === writeCounts[varId] ? walk.atRead : null));
+  return batch.map((_, varId) => {
+    if (passedCounts[varId] !== writeCounts[varId]) {
+      return null;
+    }
+    return walkAloneIds.has(varId) ? WALK_ALONE : walk.atRead;
+  });
 }
 
 /** The walk of `binding` alone, over its own span and within the base budget. */
 function walkAlone(binding: BatchedBinding, visitorKeys: VisitorKeys): Reaching {
   const result = walkBatch([binding], binding.variable.scope.block, BASE_STEP_BUDGET, visitorKeys);
-  return result === OVER_BUDGET ? null : (result[0] ?? null);
+  const reaching = result === OVER_BUDGET ? null : (result[0] ?? null);
+  // A batch of one never asks to be walked alone.
+  return reaching === WALK_ALONE ? null : reaching;
 }
 
 /**
@@ -1043,7 +1073,8 @@ function walkAlone(binding: BatchedBinding, visitorKeys: VisitorKeys): Reaching 
  * `home`, from one shared walk. When that walk runs past its budget (some
  * long-lived local stretches the span over a large function), each binding
  * is marked WALK_ALONE instead, and `reachingValues` walks it over its own
- * span the first time a read of it is asked for.
+ * span the first time a read of it is asked for. So is a binding with a read
+ * the shared walk found no path to (see `walkBatch`).
  */
 function computeReachingForScope(home: Scope, visitorKeys: VisitorKeys): void {
   const batch = collectScopeBindings(home);
