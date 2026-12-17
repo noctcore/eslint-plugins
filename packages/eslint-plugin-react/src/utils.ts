@@ -1,6 +1,7 @@
 import path from 'node:path';
 
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 /*
  * Layout-independent helpers specific to this package's rules: a basename
@@ -62,7 +63,7 @@ export function stateSetterSource(
   identifier: TSESTree.Identifier,
   scope: TSESLint.Scope.Scope,
 ): TSESTree.CallExpression | null {
-  const variable = ASTUtils.findVariable(scope, identifier);
+  const variable = findVariable(scope, identifier);
   const def = variable?.defs.length === 1 ? variable.defs[0] : undefined;
   if (
     def?.node.type !== AST_NODE_TYPES.VariableDeclarator ||
