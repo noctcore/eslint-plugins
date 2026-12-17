@@ -526,7 +526,10 @@ reaching the read, so these report even when the builder cannot actually be ther
 - a read in a class decorator, `extends` or computed key counts every write in that class's head,
   since decorators and keys run in a different order depending on the decorator flavor;
 - a binding whose statements are too many to walk within the rule's step budget counts every write
-  at every read.
+  at every read. One walk serves every binding with more than one write in a function, within a
+  budget that grows with how many bindings it serves; when a long-lived local stretches that walk
+  past its budget, the builder binding is walked again over its own statements, so only a binding
+  whose own statements are too many falls back to every write.
 
 ## When not to use it
 
