@@ -1,7 +1,7 @@
 import path from 'node:path';
 
-import { createFileCache, findRepoRoot } from '@noctcore/eslint-utils';
-import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { createFileCache, findRepoRoot, findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import {
   BULLMQ_MODULE,
@@ -43,7 +43,7 @@ export interface ImportRef {
  * anything that is not an import.
  */
 export function importRef(identifier: TSESTree.Identifier, scope: TSESLint.Scope.Scope): ImportRef | null {
-  const def = ASTUtils.findVariable(scope, identifier)?.defs[0];
+  const def = findVariable(scope, identifier)?.defs[0];
   if (def?.type !== 'ImportBinding' || def.node.type !== AST_NODE_TYPES.ImportSpecifier) return null;
   const declaration = def.parent;
   if (declaration.type !== AST_NODE_TYPES.ImportDeclaration) return null;
@@ -283,7 +283,7 @@ function variableKind(
   identifier: TSESTree.Identifier,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): ReceiverKind | null {
-  const def = ASTUtils.findVariable(sourceCode.getScope(identifier), identifier)?.defs[0];
+  const def = findVariable(sourceCode.getScope(identifier), identifier)?.defs[0];
   if (def?.type === 'Parameter') {
     // `@InjectQueue(q) private readonly queue = fallback`: the decorators sit on
     // the parameter property, the annotation on the identifier inside it.
