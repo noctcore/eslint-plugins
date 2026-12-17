@@ -889,11 +889,16 @@ function collectPlainWrites(variable: Variable): PlainWrites | null {
       return null;
     }
     const value = reference.writeExpr as TSESTree.Expression;
-    // A parameter's defaults (`r = x`, `{ r } = x`) are more values of its entry write.
+    // A parameter's own default (`r = x`, `{ r = x }`) is one more value of its entry write.
+    // A default of an enclosing pattern (`{ r } = x`) holds a part of `x`, not `x`: the
+    // entry stays unknown, as for a plain parameter.
     const values = writes.get(reference.identifier);
     if (values === undefined) {
       writes.set(reference.identifier, [value]);
-    } else {
+    } else if (
+      reference.identifier.parent?.type === AST_NODE_TYPES.AssignmentPattern &&
+      reference.identifier.parent.left === reference.identifier
+    ) {
       values.push(value);
     }
   }

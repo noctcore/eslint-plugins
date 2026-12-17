@@ -2033,6 +2033,11 @@ ruleTester.run('no-user-controlled-redirect: which writes of a builder binding r
     // A parameter default the `var` overwrites before the read.
     { code: paramFlow('r = response.redirect()', `var r = urls; ${TO_PATH}`), filename: TS },
     { code: paramFlow('r = response.redirect()', `let n = 0; n = 1; var r = urls; ${TO_PATH}`), filename: TS },
+    // A default of an enclosing pattern holds a part of its value, not the builder itself.
+    { code: paramFlow('{ r } = response.redirect()', `var r; ${TO_PATH}`), filename: TS },
+    { code: paramFlow('[r] = response.redirect()', `var r; ${TO_PATH}`), filename: TS },
+    { code: paramFlow('{ r } = response.redirect()', `${TO_PATH} var r = urls;`), filename: TS },
+    { code: paramFlow('[r] = response.redirect()', `${TO_PATH} var r = urls;`), filename: TS },
     // A function declaration redeclared with `var` holds the function until the builder is written.
     { code: builderFlow(`function r() {} ${TO_PATH} var r = response.redirect();`), filename: TS },
     { code: builderFlow(`var r = response.redirect(); function r() {} var r = urls; ${TO_PATH}`), filename: TS },
