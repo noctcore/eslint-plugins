@@ -94,19 +94,24 @@ export function expectLinearScaling<T>(
     hangMs = 8000,
   }: LinearScalingOptions = {},
 ): void {
+  const measureLargeOnce = (): number => {
+    let elapsed = Infinity;
+    const cpu = cpuSpentMs(() => {
+      elapsed = wallMs(() => run(largeInput));
+    });
+    // CPU time, not wall time: a loaded machine can stretch one run several times over.
+    if (cpu > hangMs) {
+      throw new Error(
+        `expected near-linear scaling: one run of the ${String(scale)}x input used ${cpu.toFixed(0)} ms of CPU (limit ${String(hangMs)} ms), ` +
+          'which is far beyond linear; the code under test is super-linear',
+      );
+    }
+    return elapsed;
+  };
+
   // Warm up the JIT. The first large run is the one that would hang on a quadratic regression.
   run(smallInput);
-  let firstLarge = Infinity;
-  const firstLargeCpu = cpuSpentMs(() => {
-    firstLarge = wallMs(() => run(largeInput));
-  });
-  // CPU time, not wall time: a loaded machine can stretch one run several times over.
-  if (firstLargeCpu > hangMs) {
-    throw new Error(
-      `expected near-linear scaling: one run of the ${String(scale)}x input used ${firstLargeCpu.toFixed(0)} ms of CPU (limit ${String(hangMs)} ms), ` +
-        'which is far beyond linear; the code under test is super-linear',
-    );
-  }
+  const firstLarge = measureLargeOnce();
 
   // Size the sample from the fastest of a few wall-clock runs of each input (wall time can only
   // overestimate, which just means fewer repetitions): long enough that the large sample lasts
@@ -114,9 +119,12 @@ export function expectLinearScaling<T>(
   // four times `sampleMs`, so super-linear code (whose small sample would otherwise set a huge
   // repeat count) still fails within seconds; its small sample then reads fewer ticks, but its
   // ratio sits far above the limit.
-  const largeOnce = Math.max(Math.min(firstLarge, wallMs(() => run(largeInput)), wallMs(() => run(largeInput))), 0.0001);
+  const largeOnce = Math.max(Math.min(firstLarge, measureLargeOnce(), measureLargeOnce()), 0.0001);
   const smallOnce = Math.max(Math.min(wallMs(() => run(smallInput)), wallMs(() => run(smallInput)), wallMs(() => run(smallInput))), 0.0001);
-  const wanted = Math.min(Math.max(sampleMs / largeOnce, minSmallSampleMs / smallOnce), (4 * sampleMs) / largeOnce);
+  const uncappedWanted = Math.max(sampleMs / largeOnce, minSmallSampleMs / smallOnce);
+  const cappedWanted = (4 * sampleMs) / largeOnce;
+  const largeSampleCapped = cappedWanted < uncappedWanted && Math.ceil(cappedWanted) <= maxRepeats;
+  const wanted = Math.min(uncappedWanted, cappedWanted);
   const repeats = Math.min(maxRepeats, Math.max(1, Math.ceil(wanted)));
 
   const sample = (input: T): number => {
@@ -140,6 +148,12 @@ export function expectLinearScaling<T>(
   }
 
   if (smallMin === Infinity) {
+    if (largeSampleCapped) {
+      throw new Error(
+        `expected near-linear scaling: ${String(scale)}x input took ${largeMin.toFixed(2)} ms per run while the ` +
+          `capped small sample (${String(repeats)} runs per sample) registered no CPU time; the code under test is super-linear`,
+      );
+    }
     throw new Error(
       `expected near-linear scaling: no sample of the small input registered any CPU time (${String(repeats)} runs per sample); ` +
         'make the small input larger so one sample lasts a few clock ticks',
