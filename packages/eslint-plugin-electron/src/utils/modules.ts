@@ -1,5 +1,5 @@
-import { FS_MODULE_SPECIFIERS, FS_PROMISES_MEMBER } from '@noctcore/eslint-utils';
-import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable, FS_MODULE_SPECIFIERS, FS_PROMISES_MEMBER } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 /** A module a value came from, and the member path inside it (`fs` + `['promises', 'readFile']`). */
 export interface ModuleMember {
@@ -115,7 +115,7 @@ export function moduleMemberOf(
     return specifier === null ? null : normalizeModule(specifier);
   }
   if (node.type !== AST_NODE_TYPES.Identifier) return null;
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const variable = findVariable(sourceCode.getScope(node), node);
   const def = variable?.defs[0];
   if (variable == null || variable.defs.length !== 1 || def === undefined) return null;
   if (def.type === 'ImportBinding') {

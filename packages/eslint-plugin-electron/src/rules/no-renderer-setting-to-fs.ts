@@ -10,9 +10,10 @@ import {
   isFixedValue,
   resolveAllowIn,
   singleInitializer,
+  variableOf,
   walkSome,
 } from '@noctcore/eslint-utils';
-import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -274,10 +275,6 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
     const sanitizers = new Set(options.sanitizers ?? []);
     const { sourceCode } = context;
 
-    function variableOf(node: TSESTree.Identifier): TSESLint.Scope.Variable | null {
-      return ASTUtils.findVariable(sourceCode.getScope(node), node) ?? null;
-    }
-
     function isPathMember(callee: TSESTree.Node, names: ReadonlySet<string>): string | null {
       const member = moduleMemberOf(callee, sourceCode);
       if (member?.module !== 'path') return null;
@@ -388,7 +385,7 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
 
     /** A `const` binding defined in the same function as its use, followed to its initializer. */
     function bindingFlows(node: TSESTree.Identifier, walk: Walk): Flow[] {
-      const variable = variableOf(node);
+      const variable = variableOf(node, sourceCode);
       const def = variable?.defs[0];
       if (
         variable == null ||
@@ -428,7 +425,7 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
       if (callee.type === AST_NODE_TYPES.Identifier) {
         // `String(value)` is the value.
         if (callee.name !== 'String' || first === undefined) return [];
-        const variable = variableOf(callee);
+        const variable = variableOf(callee, sourceCode);
         if (variable !== null && variable.defs.length > 0) return [];
         return values(flows(first, deeper(walk)));
       }
@@ -476,7 +473,7 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
     function holds(node: TSESTree.Node, variables: ReadonlySet<TSESLint.Scope.Variable>): boolean {
       const value = unwrap(node);
       if (value.type !== AST_NODE_TYPES.Identifier) return false;
-      const variable = variableOf(value);
+      const variable = variableOf(value, sourceCode);
       return variable !== null && variables.has(variable);
     }
 
@@ -538,7 +535,7 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
       seen: Set<TSESLint.Scope.Variable>,
       next: (child: TSESTree.Node) => boolean,
     ): boolean {
-      const variable = variableOf(node);
+      const variable = variableOf(node, sourceCode);
       if (variable === null || variable.defs.length === 0 || seen.has(variable)) return false;
       if (variable.defs.length !== 1) return true;
       const def = variable.defs[0];
@@ -580,7 +577,7 @@ export const noRendererSettingToFsRule = createRule<RuleOptions, MessageIds>({
         ) {
           return false;
         }
-        const variable = variableOf(child);
+        const variable = variableOf(child, sourceCode);
         if (variable === null || variable.defs.length === 0) return true;
         return next(child);
       });
