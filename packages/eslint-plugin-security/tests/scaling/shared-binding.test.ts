@@ -11,6 +11,12 @@ import { requirePathContainmentRule } from '../../src/rules/require-path-contain
  * and, at sizes a test can afford, large enough to hide that, so each sample lints a file that is
  * already parsed: the samples time the rule, not the parser.
  *
+ * Reusing a parsed file also reuses its scope manager, so a cache keyed by binding is warm after the
+ * first run and the timed samples measure warm runs. The test therefore guards that the work is
+ * cached per binding (it fails with the cache removed), not that one cold lint is linear: a cache
+ * keyed per read would pass it. Parsing inside each sample instead does not catch the uncached
+ * code either, because parsing hides the quadratic term at these sizes.
+ *
  * The module-scope name lookups (`findVariable`) on the same path are guarded at the unit level in
  * `@noctcore/eslint-utils` (tests/scope.test.ts): at sizes a rule-level test can afford, the rule's
  * own linear work hides their quadratic term.
