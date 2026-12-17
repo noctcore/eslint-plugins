@@ -76,9 +76,10 @@ export default [
       'no-restricted-imports': [
         'error',
         {
+          // Whole packages, so a namespace import (`import * as U`) is caught too; no source file
+          // needs anything else from them. Destructuring `ASTUtils` is caught by the rule above.
           paths: ['@typescript-eslint/utils/ast-utils', '@eslint-community/eslint-utils'].map((name) => ({
             name,
-            importNames: ['findVariable', 'getInnermostScope'],
             message:
               'Use findVariable from @noctcore/eslint-utils: it returns the same result without scanning every child scope.',
           })),
