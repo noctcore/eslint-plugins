@@ -101,6 +101,19 @@ function memberName(member: TSESTree.MemberExpression): string | null {
     : null;
 }
 
+/** `isReassigned` by binding: a binding read all over a file is asked about once per read. */
+const REASSIGNED = new WeakMap<Variable, boolean>();
+
+/** True when `variable` is written after its declaration. */
+function isReassigned(variable: Variable): boolean {
+  let reassigned = REASSIGNED.get(variable);
+  if (reassigned === undefined) {
+    reassigned = variable.references.some((reference) => reference.isWrite() && reference.init !== true);
+    REASSIGNED.set(variable, reassigned);
+  }
+  return reassigned;
+}
+
 /** The initializer of a `const`, or of a `let` written only by its declaration, else null. */
 export function singleInitializer(node: TSESTree.Identifier, sourceCode: SourceCode): TSESTree.Expression | null {
   const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
@@ -111,7 +124,7 @@ export function singleInitializer(node: TSESTree.Identifier, sourceCode: SourceC
     def?.type !== 'Variable' ||
     def.node.id.type !== AST_NODE_TYPES.Identifier ||
     def.node.init == null ||
-    variable.references.some((reference) => reference.isWrite() && reference.init !== true)
+    isReassigned(variable)
   ) {
     return null;
   }
@@ -345,7 +358,12 @@ interface Mutation {
   readonly kind: 'write' | 'escape';
 }
 
-/** The mutations of one binding, by the first key of their path (`''`: no fixed first key, or none). */
+/**
+ * The mutations of one binding, by the first key of their path (`''`: no
+ * fixed first key, or none). Each list holds its writes first, then its
+ * escapes by path length, shortest first, so a read stops at the first
+ * escape too long to reach it (see `memberChanged`).
+ */
 type Mutations = ReadonlyMap<string, readonly Mutation[]>;
 
 const MUTATIONS = new WeakMap<Variable, Mutations>();
@@ -646,6 +664,10 @@ function mutationsOf(variable: Variable, sourceCode: SourceCode): Mutations {
       list.push(mutation);
     }
   }
+  const rank = (mutation: Mutation): number => (mutation.kind === 'write' ? -1 : mutation.path.length);
+  for (const list of byKey.values()) {
+    list.sort((a, b) => rank(a) - rank(b));
+  }
   MUTATIONS.set(variable, byKey);
   return byKey;
 }
@@ -670,24 +692,38 @@ function memberChanged(
   }
   const first = read[0] ?? null;
   // Only mutations whose first key may name the first key read: a file that writes many other keys stays cheap.
-  const candidates =
-    first === null
-      ? [...byKey.values()].flat()
-      : [...byKey].flatMap(([key, list]) => (key === '' || sameMember(key, first) ? list : []));
-  return candidates.some((mutation) => {
-    if (mutation.kind === 'escape' && mutation.path.length >= read.length) {
-      return false;
+  for (const [key, list] of byKey) {
+    if (first !== null && key !== '' && !sameMember(key, first)) {
+      continue;
     }
-    const shared = Math.min(mutation.path.length, read.length);
-    for (let i = 0; i < shared; i += 1) {
-      if (!sameMember(mutation.path[i] ?? null, read[i] ?? null)) {
-        return false;
+    for (const mutation of list) {
+      // An escape cannot make the holder hold another part at or above its own path. The list puts these
+      // last, so none after it can change the read either: a file that hands one member to many calls stays linear.
+      if (mutation.kind === 'escape' && mutation.path.length >= read.length) {
+        break;
+      }
+      // Run order is judged against the holder's own binding, not an alias: a write through a local alias of a
+      // module-level or outer object after the test still persists into the next call.
+      if (
+        mutationReaches(mutation, read) &&
+        (mutation.reference === null || !writeRunsOnlyAfter(mutation.reference, variable, at, sourceCode))
+      ) {
+        return true;
       }
     }
-    // Run order is judged against the holder's own binding, not an alias: a write through a local alias of a
-    // module-level or outer object after the test still persists into the next call.
-    return mutation.reference === null || !writeRunsOnlyAfter(mutation.reference, variable, at, sourceCode);
-  });
+  }
+  return false;
+}
+
+/** True when `mutation` is at, under or above the member at `read` (see `memberChanged`). */
+function mutationReaches(mutation: Mutation, read: readonly MemberKey[]): boolean {
+  const shared = Math.min(mutation.path.length, read.length);
+  for (let i = 0; i < shared; i += 1) {
+    if (!sameMember(mutation.path[i] ?? null, read[i] ?? null)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -1580,8 +1616,21 @@ function requiredModule(raw: TSESTree.Node, sourceCode: SourceCode): string | nu
     : null;
 }
 
+/** `hasMemberWrite` by binding: a module binding is asked once per call through it, and it is read all over a file. */
+const MEMBER_WRITES = new WeakMap<Variable, boolean>();
+
 /** True when some member of what `variable` holds, at any depth, is written, updated or deleted through it. */
 function hasMemberWrite(variable: Variable): boolean {
+  const cached = MEMBER_WRITES.get(variable);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const found = scanMemberWrites(variable);
+  MEMBER_WRITES.set(variable, found);
+  return found;
+}
+
+function scanMemberWrites(variable: Variable): boolean {
   return variable.references.some((reference) => {
     let value: TSESTree.Node = reference.identifier;
     for (let parent: TSESTree.Node | undefined = value.parent; parent != null; value = parent, parent = parent.parent) {
@@ -1649,7 +1698,7 @@ function moduleExport(raw: TSESTree.Node, sourceCode: SourceCode, depth = 0): { 
   if (
     def.type !== 'Variable' ||
     def.node.init == null ||
-    variable.references.some((reference) => reference.isWrite() && reference.init !== true)
+    isReassigned(variable)
   ) {
     return null;
   }
