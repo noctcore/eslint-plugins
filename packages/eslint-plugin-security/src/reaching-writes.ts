@@ -202,12 +202,23 @@ function treeUnion(a: TreeNode | undefined, b: TreeNode | undefined, depth: numb
   return out ?? arrA;
 }
 
+/** True when no binding under `node` holds a write (a cleared slot leaves an allocated but empty subtree). */
+function treeEmpty(node: TreeNode | WriteSet | undefined, depth: number): boolean {
+  if (node === undefined) {
+    return true;
+  }
+  if (depth < 0) {
+    return (node as WriteSet).size === 0;
+  }
+  return (node as TreeNode).every((child) => treeEmpty(child, depth - 1));
+}
+
 function treeSame(a: TreeNode | undefined, b: TreeNode | undefined, depth: number): boolean {
   if (a === b) {
     return true;
   }
   if (a === undefined || b === undefined) {
-    return false;
+    return treeEmpty(a ?? b, depth);
   }
   if (depth === 0) {
     const arrA = a as readonly (WriteSet | undefined)[];
