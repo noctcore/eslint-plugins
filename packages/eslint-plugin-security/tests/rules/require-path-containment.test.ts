@@ -2518,7 +2518,7 @@ describe('require-path-containment: shared module-level binding stays linear', (
     const fns: string[] = [];
     for (let index = 0; index < count; index += 1) {
       fns.push(
-        `export function h${String(index)}(req) { const full = path.resolve(cfg.root, req.query.f); const rel = path.relative(cfg.root, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }`,
+        `export function h${String(index)}(req) { const full = path.resolve(cfg.root, req.query.f); const tmp = path.join(cfg.root, cfg.tmp, cfg.logs, cfg.cache, cfg.data, cfg.uploads, cfg.public, cfg.views, cfg.static); const rel = path.relative(cfg.root, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }`,
       );
     }
     return `const cfg = ${cfgInit};\n${fns.join('\n')}`;
