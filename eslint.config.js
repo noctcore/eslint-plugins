@@ -61,6 +61,40 @@ export default [
     },
   },
   {
+    // The scan-per-lookup originals are quadratic on modules with many top-level
+    // scopes; every call site goes through the indexed copies in eslint-utils.
+    files: SOURCE,
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        ...['findVariable', 'getInnermostScope'].map((property) => ({
+          object: 'ASTUtils',
+          property,
+          message: `Use ${property} from @noctcore/eslint-utils: it returns the same result without scanning every child scope.`,
+        })),
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: ['@typescript-eslint/utils/ast-utils', '@eslint-community/eslint-utils'].map((name) => ({
+            name,
+            importNames: ['findVariable', 'getInnermostScope'],
+            message:
+              'Use findVariable from @noctcore/eslint-utils: it returns the same result without scanning every child scope.',
+          })),
+        },
+      ],
+    },
+  },
+  {
+    // The shared helper names the originals in its docs.
+    files: ['packages/eslint-utils/src/scope.ts'],
+    rules: {
+      'no-restricted-properties': 'off',
+      'no-restricted-imports': 'off',
+    },
+  },
+  {
     // Package entry points build the plugin object (or the rule catalog) and
     // also re-export helpers for consumers' tooling; that mix is deliberate.
     files: ['packages/*/src/index.ts', 'packages/lint-meta-rules/src/rules/index.ts'],
