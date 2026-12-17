@@ -894,6 +894,13 @@ function readOnlyHere(node: TSESTree.Node, sourceCode: SourceCode): boolean {
 }
 
 /**
+ * Per global scope: the references named `eval`, in the order `directEvalCalls`
+ * filters them. The scope manager is final before any rule runs, so `through`
+ * and `set` no longer change, and the list is only ever read.
+ */
+const EVAL_NAMED = new WeakMap<Scope, readonly Reference[]>();
+
+/**
  * The direct `eval(...)` calls inside the function (or program) that declares
  * `variable`, nested functions included: the global `eval` called by name,
  * which runs in the caller's scope and can assign its bindings, even in
@@ -905,12 +912,18 @@ function directEvalCalls(variable: Variable): Reference[] {
     global = global.upper;
   }
   const [start, end] = variable.scope.variableScope.block.range;
-  return [...global.through, ...(global.set.get('eval')?.references ?? [])].filter(
+  let named = EVAL_NAMED.get(global);
+  if (named === undefined) {
+    named = [...global.through, ...(global.set.get('eval')?.references ?? [])].filter(
+      (reference) =>
+        reference.identifier.type === AST_NODE_TYPES.Identifier &&
+        reference.identifier.name === 'eval',
+    );
+    EVAL_NAMED.set(global, named);
+  }
+  return named.filter(
     (reference) => {
       const id = reference.identifier;
-      if (id.type !== AST_NODE_TYPES.Identifier || id.name !== 'eval') {
-        return false;
-      }
       // `eval!(s)`, `(eval as any)(s)`, `(eval satisfies F)(s)` and
       // `(<any>eval)(s)` still call `eval` directly: the wrappers are types only.
       let callee: TSESTree.Node = id;
