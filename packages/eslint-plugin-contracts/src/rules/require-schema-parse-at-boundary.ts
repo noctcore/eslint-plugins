@@ -1,4 +1,5 @@
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { variableOf } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -162,7 +163,7 @@ class BoundaryMatcher {
     if (node.type !== AST_NODE_TYPES.Identifier) {
       return false;
     }
-    const variable = this.resolve(node);
+    const variable = variableOf(node, this.sourceCode);
     if (variable === null || seen.has(variable)) {
       return false;
     }
@@ -173,10 +174,6 @@ class BoundaryMatcher {
       this.untouchedBefore(variable, node, cast) &&
       this.isBoundary(init, init, seen)
     );
-  }
-
-  private resolve(identifier: TSESTree.Identifier): Variable | null {
-    return ASTUtils.findVariable(this.sourceCode.getScope(identifier), identifier) ?? null;
   }
 
   /** The initializer of a single `const name = <init>` declaration, or null. */
@@ -263,7 +260,7 @@ class BoundaryMatcher {
     if (node.name === 'searchParams') {
       return true;
     }
-    const variable = this.resolve(node);
+    const variable = variableOf(node, this.sourceCode);
     if (variable === null || seen.has(variable)) {
       return false;
     }
@@ -290,7 +287,7 @@ class BoundaryMatcher {
     } else {
       return false;
     }
-    const variable = this.resolve(identifier);
+    const variable = variableOf(identifier, this.sourceCode);
     const param = variable === null ? null : parameterOf(variable);
     if (param === null) {
       return false;
@@ -335,7 +332,7 @@ class BoundaryMatcher {
     if (block.type !== AST_NODE_TYPES.Identifier) {
       return false;
     }
-    const variable = this.resolve(block);
+    const variable = variableOf(block, this.sourceCode);
     if (variable === null) {
       return false;
     }
