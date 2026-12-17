@@ -326,6 +326,22 @@ function patternAssignment(identifier: TSESTree.Node): TSESTree.AssignmentExpres
  * declaration.
  */
 function filledFrom(variable: Variable): TSESTree.Expression | null {
+  let filled = FILLED_FROM.get(variable);
+  if (filled === undefined) {
+    filled = readFilledFrom(variable);
+    FILLED_FROM.set(variable, filled);
+  }
+  return filled;
+}
+
+/**
+ * `filledFrom` per binding. It reads every reference of the binding, and a module-level binding
+ * read by every handler is asked again for each read, so without this a file costs the square of
+ * its reads. A binding's definitions and references are fixed once the file is analyzed.
+ */
+const FILLED_FROM = new WeakMap<Variable, TSESTree.Expression | null>();
+
+function readFilledFrom(variable: Variable): TSESTree.Expression | null {
   const def = variable.defs[0];
   if (variable.defs.length !== 1 || def?.type !== 'Variable') {
     return null;
