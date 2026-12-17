@@ -27,12 +27,29 @@ interface ChildIndex {
 /** Keyed by scope, so an index lives exactly as long as the file's scope manager. */
 const CHILD_INDEX = new WeakMap<Scope, ChildIndex>();
 
-function childIndex(scope: Scope): ChildIndex {
+function hasNumericRange(child: Scope): boolean {
+  const range = child.block.range as readonly unknown[] | undefined;
+  return Array.isArray(range) && typeof range[0] === 'number' && typeof range[1] === 'number';
+}
+
+/** A front-to-back scan, the same search `ASTUtils.getInnermostScope` makes. */
+function scanChildAt(children: readonly Scope[], location: number): Scope | null {
+  for (const child of children) {
+    const range = child.block.range;
+    if (range[0] <= location && location < range[1]) return child;
+  }
+  return null;
+}
+
+function childIndex(scope: Scope): ChildIndex | null {
   const children = scope.childScopes;
   const cached = CHILD_INDEX.get(scope);
   // The scope tree is fixed once analysis ends; the identity and length check only guards
   // against a tool that swapped or grew the array afterwards.
   if (cached !== undefined && cached.children === children && cached.length === children.length) return cached;
+  // Parsers always give blocks numeric ranges. Anything else is left to the plain scan, which
+  // reads ranges one child at a time and so fails, or not, exactly where the original would.
+  if (!children.every(hasNumericRange)) return null;
 
   const order = children.map((_, position) => position);
   order.sort((a, b) => children[a]!.block.range[0] - children[b]!.block.range[0] || a - b);
@@ -57,11 +74,7 @@ function childIndex(scope: Scope): ChildIndex {
 function childAt(scope: Scope, location: number): Scope | null {
   const children = scope.childScopes;
   if (children.length >= LINEAR_CHILD_LIMIT) return indexedChildAt(scope, location);
-  for (const child of children) {
-    const range = child.block.range;
-    if (range[0] <= location && location < range[1]) return child;
-  }
-  return null;
+  return scanChildAt(children, location);
 }
 
 /**
@@ -74,7 +87,9 @@ function childAt(scope: Scope, location: number): Scope | null {
  * walk stops after at most two steps.
  */
 export function indexedChildAt(scope: Scope, location: number): Scope | null {
-  const { children, order, starts, ends, reach } = childIndex(scope);
+  const index = childIndex(scope);
+  if (index === null) return scanChildAt(scope.childScopes, location);
+  const { children, order, starts, ends, reach } = index;
   let low = 0;
   let high = starts.length - 1;
   let last = -1;
