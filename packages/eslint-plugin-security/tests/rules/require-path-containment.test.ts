@@ -1,4 +1,5 @@
 import { ruleTester } from '@noctcore/eslint-test-utils';
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
 import { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
@@ -2491,4 +2492,57 @@ ruleTester.run('require-path-containment: a method called on a held member (#404
     { code: methodBaseCase('const cfg = { root: BASE };', '', 'const r = cfg; r.root = req.body.r;'), filename: TS, errors: ERR },
     { code: methodBaseCase('const cfg = { root: BASE };', "const r = cfg; cfg.root = '/';", '', 'r.root.trim()'), filename: TS, errors: ERR },
   ],
+});
+
+// #438 review: a binding's writes are followed in source order, so the first one that carries a read names the source.
+ruleTester.run('require-path-containment: the first write that carries a read names the source', requirePathContainmentRule, {
+  valid: [],
+  invalid: [
+    {
+      code: `function h(req) { let parts = [base]; parts.push(req.query.a); parts = parts.concat(req.query.b); return fs.readFileSync(path.join(...parts)); }`,
+      filename: TS,
+      errors: [{ messageId: 'unguardedFsPath', data: { source: 'req.query.a', method: 'readFileSync' } }],
+    },
+  ],
+});
+
+describe('require-path-containment: shared module-level binding stays linear', () => {
+  const linter = new Linter({ configType: 'flat' });
+  const config = [
+    {
+      plugins: { s: { rules: { 'require-path-containment': requirePathContainmentRule } } },
+      rules: { 's/require-path-containment': 'error' },
+    },
+  ];
+  const makeHandlers = (count: number, cfgInit: string): string => {
+    const fns: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      fns.push(
+        `export function h${String(index)}(req) { const full = path.resolve(cfg.root, req.query.f); const tmp = path.join(cfg.root, cfg.tmp, cfg.logs, cfg.cache, cfg.data, cfg.uploads, cfg.public, cfg.views, cfg.static); const rel = path.relative(cfg.root, full); if (rel.startsWith('..') || path.isAbsolute(rel)) return; fs.readFileSync(full); }`,
+      );
+    }
+    return `const cfg = ${cfgInit};\n${fns.join('\n')}`;
+  };
+
+  it('scales near-linearly when many handlers share a literal config binding', () => {
+    expectLinearScaling(
+      makeHandlers(100, "{ root: '/app' }"),
+      makeHandlers(800, "{ root: '/app' }"),
+      (code) => {
+        const messages = linter.verify(code, config as never);
+        expect(messages.filter((message) => message.ruleId !== null)).toHaveLength(0);
+      },
+    );
+  }, 60_000);
+
+  it('scales near-linearly when many handlers share an opaque config binding', () => {
+    expectLinearScaling(
+      makeHandlers(100, 'loadConfig()'),
+      makeHandlers(800, 'loadConfig()'),
+      (code) => {
+        const messages = linter.verify(code, config as never);
+        expect(messages.filter((message) => message.ruleId !== null)).toHaveLength(0);
+      },
+    );
+  }, 60_000);
 });

@@ -649,6 +649,66 @@ function withObjectSource(
   return null;
 }
 
+/**
+ * A value a binding may take after its declaration, in reference order:
+ * `write` is the right side of a declaration or assignment, `element` is
+ * written into the array the binding holds (`arr.push(x)`, `arr[i] = x`).
+ */
+interface VariableWrite {
+  readonly node: TSESTree.Node;
+  readonly kind: 'write' | 'element';
+}
+
+interface VariableWrites {
+  /** True when the binding is assigned after its declaration. */
+  readonly rebuilt: boolean;
+  readonly entries: readonly VariableWrite[];
+}
+
+const VARIABLE_WRITES_CACHE = new WeakMap<Variable, VariableWrites>();
+
+/** The writes of a binding (see `VariableWrite`), scanned once per binding. */
+function variableWrites(variable: Variable): VariableWrites {
+  const cached = VARIABLE_WRITES_CACHE.get(variable);
+  if (cached !== undefined) {
+    return cached;
+  }
+  let rebuilt = false;
+  const entries: VariableWrite[] = [];
+  for (const reference of variable.references) {
+    if (reference.isWrite()) {
+      if (reference.init !== true) {
+        rebuilt = true;
+      }
+      if (reference.writeExpr != null) {
+        entries.push({ node: reference.writeExpr, kind: 'write' });
+        continue;
+      }
+    }
+    const parent = reference.identifier.parent;
+    if (parent?.type !== AST_NODE_TYPES.MemberExpression || parent.object !== reference.identifier) {
+      continue;
+    }
+    const grand = parent.parent;
+    if (
+      grand?.type === AST_NODE_TYPES.CallExpression &&
+      grand.callee === parent &&
+      !parent.computed &&
+      parent.property.type === AST_NODE_TYPES.Identifier &&
+      ARRAY_WRITERS.has(parent.property.name)
+    ) {
+      for (const arg of grand.arguments) {
+        entries.push({ node: arg, kind: 'element' });
+      }
+    } else if (grand?.type === AST_NODE_TYPES.AssignmentExpression && grand.left === parent) {
+      entries.push({ node: grand.right, kind: 'element' });
+    }
+  }
+  const result: VariableWrites = { rebuilt, entries };
+  VARIABLE_WRITES_CACHE.set(variable, result);
+  return result;
+}
+
 function carriedByVariable(
   node: TSESTree.Identifier,
   walk: Walk,
@@ -735,50 +795,18 @@ function carriedByVariable(
     (walk.options.segmentSanitizers?.size ?? 0) > 0 &&
     isDotSegmentRefused(node, walk.sink, walk.sourceCode, walk.options.refuseEmptySegment === true);
   // A binding written after its declaration (`p += '/..'`, `p = join(p, '..')`) may hold a value built from a read.
-  const writesWalk =
-    !walk.rebuilt && variable.references.some((reference) => reference.isWrite() && reference.init !== true)
-      ? { ...walk, rebuilt: true }
-      : walk;
+  const { rebuilt, entries } = variableWrites(variable);
+  const writesWalk = !walk.rebuilt && rebuilt ? { ...walk, rebuilt: true } : walk;
+  const elementWalk = walk.rebuilt ? walk : { ...walk, rebuilt: true };
   walk.seen.add(variable);
   try {
-    for (const reference of variable.references) {
-      if (reference.isWrite() && reference.writeExpr != null) {
-        if (segmentChecked && isSegmentSanitizerCall(reference.writeExpr, walk)) {
-          continue;
-        }
-        const found = carried(reference.writeExpr, writesWalk, depth + 1);
-        if (found !== null) {
-          return found;
-        }
+    for (const entry of entries) {
+      if (entry.kind === 'write' && segmentChecked && isSegmentSanitizerCall(entry.node, walk)) {
         continue;
       }
-      // `arr.push(x)`, `arr[i] = x`: a write into the array the binding holds.
-      const parent = reference.identifier.parent;
-      if (
-        parent?.type !== AST_NODE_TYPES.MemberExpression ||
-        parent.object !== reference.identifier
-      ) {
-        continue;
-      }
-      const grand = parent.parent;
-      if (
-        grand?.type === AST_NODE_TYPES.CallExpression &&
-        grand.callee === parent &&
-        !parent.computed &&
-        parent.property.type === AST_NODE_TYPES.Identifier &&
-        ARRAY_WRITERS.has(parent.property.name)
-      ) {
-        for (const arg of grand.arguments) {
-          const found = carried(arg, { ...walk, rebuilt: true }, depth + 1);
-          if (found !== null) {
-            return found;
-          }
-        }
-      } else if (grand?.type === AST_NODE_TYPES.AssignmentExpression && grand.left === parent) {
-        const found = carried(grand.right, { ...walk, rebuilt: true }, depth + 1);
-        if (found !== null) {
-          return found;
-        }
+      const found = carried(entry.node, entry.kind === 'write' ? writesWalk : elementWalk, depth + 1);
+      if (found !== null) {
+        return found;
       }
     }
     return null;

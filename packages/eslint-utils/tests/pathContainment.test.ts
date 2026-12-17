@@ -653,3 +653,23 @@ describe('long alias chains of a base holder (#404 review)', () => {
     ).toBe(true);
   });
 });
+
+describe('member changes with writes and escapes under one key (#438)', () => {
+  const REL = "const rel = path.relative(o.c, full);\nif (rel.startsWith('..') || path.isAbsolute(rel)) return;\nsink(full);";
+
+  it('finds a write that follows, in source, an escape longer than the read path', () => {
+    expect(contained(`const o = { c: BASE };\nmutate(o.c.d);\no.c = '/';\n${REL}`)).toBe(false);
+  });
+
+  it('finds a write that follows several escapes of every length', () => {
+    expect(contained(`const o = { c: BASE };\nmutate(o.c.d.e);\nmutate(o.c.d);\nmutate(o.c);\no.c = '/';\n${REL}`)).toBe(false);
+  });
+
+  it('accepts a read that only escapes below it', () => {
+    expect(contained(`const o = { c: BASE };\nmutate(o.c.d);\nmutate(o.c.d.e);\n${REL}`)).toBe(true);
+  });
+
+  it('refuses a read whose parent object escapes, whatever follows in source', () => {
+    expect(contained(`const o = { c: BASE };\nmutate(o.c.d);\nmutate(o);\n${REL}`)).toBe(false);
+  });
+});
