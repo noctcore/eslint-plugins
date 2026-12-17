@@ -220,6 +220,17 @@ describe('findVariable and getInnermostScope', () => {
       }
     });
   });
+  it('scans like ASTUtils when a child block has no numeric range', () => {
+    const child = (range: unknown): Scope => ({ block: { range }, childScopes: [] }) as unknown as Scope;
+    const children = [child([0, 10]), ...Array.from({ length: LINEAR_CHILD_LIMIT }, () => child(undefined))];
+    const root = { block: { range: [0, 100] }, childScopes: children } as unknown as Scope;
+    const node = { range: [5, 6] } as TSESTree.Node;
+    expect(ASTUtils.getInnermostScope(root, node)).toBe(children[0]);
+    expect(getInnermostScope(root, node)).toBe(children[0]);
+    const late = { range: [50, 51] } as TSESTree.Node;
+    expect(() => ASTUtils.getInnermostScope(root, late)).toThrow(TypeError);
+    expect(() => getInnermostScope(root, late)).toThrow(TypeError);
+  });
 });
 
 describe('findVariable performance', () => {
