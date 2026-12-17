@@ -1,4 +1,5 @@
-import { AST_NODE_TYPES, ASTUtils, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -324,7 +325,7 @@ export const noMessageOnlyThrowAssertionRule = createRule<RuleOptions, MessageId
      */
     function constantInit(identifier: TSESTree.Identifier): TSESTree.Expression | null {
       const scope = context.sourceCode.getScope(identifier);
-      const variable = ASTUtils.findVariable(scope, identifier);
+      const variable = findVariable(scope, identifier);
       if (variable?.defs.length !== 1) {
         return null;
       }

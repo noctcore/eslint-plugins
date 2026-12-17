@@ -1,4 +1,5 @@
-import { AST_NODE_TYPES, ASTUtils, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { RuleContext } from '@typescript-eslint/utils/ts-eslint';
 
 import { calleePath, unwrapTypeWrappers, walkSome } from './ast';
@@ -62,7 +63,7 @@ export function createMockObjectDetector(
     ) {
       return false;
     }
-    const variable = ASTUtils.findVariable(context.sourceCode.getScope(node), node);
+    const variable = findVariable(context.sourceCode.getScope(node), node);
     return (
       variable?.references.some(
         (reference) => reference.isWrite() && isMockWrite(reference.identifier),
