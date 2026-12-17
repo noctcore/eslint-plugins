@@ -647,6 +647,17 @@ ruleTester.run('no-shell-interpolation', noShellInterpolationRule, {
       filename: TS,
       errors: [{ messageId: 'shellInterpolation' }],
     },
+    // Each function in a file is judged by its own `eval` calls, whichever is checked first.
+    {
+      code: 'function a(x: string) { if (!/^[a-z]+$/.test(x)) return; exec(`ls ${x}`); }\nfunction b(x: string, s: string) { if (!/^[a-z]+$/.test(x)) return; eval(s); exec(`ls ${x}`); }',
+      filename: TS,
+      errors: [{ messageId: 'shellInterpolation', line: 2 }],
+    },
+    {
+      code: 'function b(x: string, s: string) { if (!/^[a-z]+$/.test(x)) return; eval(s); exec(`ls ${x}`); }\nfunction a(x: string) { if (!/^[a-z]+$/.test(x)) return; exec(`ls ${x}`); }',
+      filename: TS,
+      errors: [{ messageId: 'shellInterpolation', line: 1 }],
+    },
     // A schema changed after its declaration, through a property, `Object.assign`, `delete`, a helper, or at the zod root.
     {
       code: "import { z } from 'zod'; const S = z.string().regex(/^[a-z]+$/); S.parse = (v: string) => v; function run(x: string) { exec(`ls ${S.parse(x)}`); }",
