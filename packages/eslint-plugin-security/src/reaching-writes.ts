@@ -12,7 +12,9 @@ import { ELEMENT_CALLBACKS, peelTypeWrappers } from './value-flow';
  * with itself; a `let` or `const` declared without a value in a loop clears
  * them. The walk covers only the statements of the declaring block from the
  * first that mentions the binding to the last (see `spanOf`), and a binding
- * whose only write is its declaration needs no walk at all.
+ * whose only write is its declaration needs no walk at all. A parameter or
+ * function declaration that a `var` redeclares is a write at the function's
+ * entry whose value is not known.
  *
  * Only bindings whose writes are all plain `=` (or initializers) in the
  * owning function are followed (see `plainWrites`), so a write in a nested
@@ -36,8 +38,12 @@ type VisitorKeys = TSESLint.SourceCode.VisitorKeys;
 type WriteSet = ReadonlySet<TSESTree.Identifier>;
 /** The writes that can hold at a point, or null when no path reaches it. */
 type State = WriteSet | null;
-/** The plain writes of one binding: the written identifier and the value it is given. */
-type PlainWrites = ReadonlyMap<TSESTree.Identifier, TSESTree.Expression>;
+/**
+ * The plain writes of one binding: the written identifier and the values it can
+ * be given. A parameter or function declaration a `var` redeclares is a write at
+ * the function's entry whose value is not known (a parameter keeps its defaults).
+ */
+type PlainWrites = ReadonlyMap<TSESTree.Identifier, readonly TSESTree.Expression[]>;
 
 /** Node visits allowed per binding before every read is given every write. */
 const STEP_BUDGET = 200_000;
@@ -570,11 +576,13 @@ class ReachingWalk {
 const plainWritesCache = new WeakMap<Variable, PlainWrites | null>();
 
 /**
- * Every write of `variable` with the value it is given, when the binding has
- * one plain declaration and every write is a plain `=` (or an initializer) in
- * the function that declares it. Null otherwise: a parameter, an import, a
- * destructuring, a compound write such as `+=`, or a write in a nested
- * function.
+ * Every write of `variable` with the values it is given, when the binding is
+ * declared by plain-name `var`s (or one `let` / `const`) and every write is a
+ * plain `=` (or an initializer) in the function that declares it. A parameter
+ * or function declaration the `var` redeclares is a write at the function's
+ * entry (see `entryWrites`). Null otherwise: a parameter or function on its
+ * own, an import, a destructuring, a compound write such as `+=`, or a write in
+ * a nested function.
  */
 function plainWrites(variable: Variable): PlainWrites | null {
   const cached = plainWritesCache.get(variable);
@@ -586,15 +594,34 @@ function plainWrites(variable: Variable): PlainWrites | null {
   return writes;
 }
 
+/**
+ * The declarations of `variable` that hold a value from the function's entry:
+ * a parameter or a function declaration that a `var` of the same function
+ * redeclares.
+ */
+function entryWrites(variable: Variable): TSESTree.Identifier[] {
+  return variable.defs
+    .filter((def) => def.type === 'Parameter' || def.type === 'FunctionName')
+    .map((def) => def.name as TSESTree.Identifier);
+}
+
 function collectPlainWrites(variable: Variable): PlainWrites | null {
   if (
-    variable.defs.length === 0 ||
-    !variable.defs.every((def) => def.type === 'Variable' && def.node.id.type === AST_NODE_TYPES.Identifier)
+    !variable.defs.some((def) => def.type === 'Variable') ||
+    !variable.defs.every(
+      (def) =>
+        def.type === 'Parameter' ||
+        def.type === 'FunctionName' ||
+        (def.type === 'Variable' && def.node.id.type === AST_NODE_TYPES.Identifier),
+    )
   ) {
     return null;
   }
   const home = variable.scope.variableScope;
-  const writes = new Map<TSESTree.Identifier, TSESTree.Expression>();
+  const writes = new Map<TSESTree.Identifier, TSESTree.Expression[]>();
+  for (const entry of entryWrites(variable)) {
+    writes.set(entry, []);
+  }
   for (const reference of variable.references) {
     if (!reference.isWrite()) {
       continue;
@@ -611,7 +638,14 @@ function collectPlainWrites(variable: Variable): PlainWrites | null {
     ) {
       return null;
     }
-    writes.set(reference.identifier, reference.writeExpr as TSESTree.Expression);
+    const value = reference.writeExpr as TSESTree.Expression;
+    // A parameter's defaults (`r = x`, `{ r } = x`) are more values of its entry write.
+    const values = writes.get(reference.identifier);
+    if (values === undefined) {
+      writes.set(reference.identifier, [value]);
+    } else {
+      values.push(value);
+    }
   }
   return writes;
 }
@@ -709,23 +743,28 @@ function computeReaching(
     }
   }
   const walk = new ReachingWalk(owner, new Map([[variable, [...writes.keys()]]]), readOf, declaredOf, visitorKeys);
+  // A parameter or function declaration holds from the function's entry, before any statement runs.
+  const entry = entryWrites(variable);
+  for (const write of entry) {
+    walk.passed.add(write);
+  }
   try {
     const span = spanOf(variable, mentions);
     const block = variable.scope.block;
     if (span !== null) {
-      let state: State = new Set();
+      let state: State = new Set(entry);
       for (const statement of span) {
         state = walk.walk(statement, state);
       }
     } else if (isFunctionNode(block)) {
-      walk.walkFunction(block, new Set());
+      walk.walkFunction(block, new Set(entry));
     } else {
       // A `for` head or a `switch` keeps its labels (`L: for (let r = ...; ...) { continue L; }`).
       let start: TSESTree.Node = block;
       while (start.parent?.type === AST_NODE_TYPES.LabeledStatement) {
         start = start.parent;
       }
-      walk.walk(start, new Set());
+      walk.walk(start, new Set(entry));
     }
   } catch (error) {
     if (error === OVER_BUDGET) {
@@ -752,7 +791,7 @@ export function reachingValues(
     return [];
   }
   if (onlyDeclarationWrites(variable, writes)) {
-    return [...writes.values()];
+    return [...writes.values()].flat();
   }
   let reaching = reachingCache.get(variable);
   if (reaching === undefined) {
@@ -761,7 +800,7 @@ export function reachingValues(
   }
   const held = reaching?.get(read);
   if (held === undefined) {
-    return [...writes.values()];
+    return [...writes.values()].flat();
   }
   return [...held].flatMap((write) => writes.get(write) ?? []);
 }

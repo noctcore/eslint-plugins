@@ -1985,6 +1985,8 @@ ruleTester.run("no-user-controlled-redirect: a value read inside a with body", n
 const builderFlow = (body: string): string => `function h({ request, response }, c, k, ps, o, maybe) { ${body} }`;
 /** The builder sink: a request value into `toPath` on `r`. */
 const TO_PATH = `r.toPath(request.input('next'));`;
+/** A handler whose last parameter `r` (any pattern) the body can redeclare with `var`. */
+const paramFlow = (param: string, body: string): string => `function h({ request, response }, c, ps, ${param}) { ${body} }`;
 
 ruleTester.run('no-user-controlled-redirect: which writes of a builder binding reach the toPath read', noUserControlledRedirectRule, {
   valid: [
@@ -2018,6 +2020,19 @@ ruleTester.run('no-user-controlled-redirect: which writes of a builder binding r
       filename: TS,
     },
     { code: builderFlow(`var r = urls; if (c) { var r = response.redirect(); } var r = other; ${TO_PATH}`), filename: TS },
+    // Redeclared `var` in a loop whose last write before the next pass is not the builder.
+    { code: builderFlow(`for (const p of ps) { ${TO_PATH} var r = response.redirect(); var r = urls; }`), filename: TS },
+    // A read before any value is given sees `undefined`.
+    { code: builderFlow(`${TO_PATH} var r = urls; var r = response.redirect();`), filename: TS },
+    // A `for` head redeclaration that is not the builder replaces the one before it.
+    { code: builderFlow(`var r = response.redirect(); for (var r = urls; c; ) { ${TO_PATH} }`), filename: TS },
+    // A parameter redeclared with `var`: a read that only sees the parameter is not followed.
+    { code: paramFlow('r', `${TO_PATH} var r = response.redirect();`), filename: TS },
+    { code: paramFlow('r', `var r = response.redirect(); var r = urls; ${TO_PATH}`), filename: TS },
+    { code: paramFlow('{ r }', `${TO_PATH} var r = response.redirect();`), filename: TS },
+    // A function declaration redeclared with `var` holds the function until the builder is written.
+    { code: builderFlow(`function r() {} ${TO_PATH} var r = response.redirect();`), filename: TS },
+    { code: builderFlow(`var r = response.redirect(); function r() {} var r = urls; ${TO_PATH}`), filename: TS },
   ],
   invalid: [
     // An overwrite that only runs on one path leaves the builder reaching the read.
@@ -2064,6 +2079,27 @@ ruleTester.run('no-user-controlled-redirect: which writes of a builder binding r
     { code: builderFlow(`var r = urls; if (c) { var r = response.redirect(); } ${TO_PATH}`), filename: TS, errors: [error] },
     { code: builderFlow(`var r = urls; var r = response.redirect(); ${TO_PATH}`), filename: TS, errors: [error] },
     { code: builderFlow(`var r = response.redirect(); var r; ${TO_PATH}`), filename: TS, errors: [error] },
+    // Redeclared `var` in a loop: the builder from the pass before reaches the read.
+    {
+      code: builderFlow(`for (const p of ps) { ${TO_PATH} var r = urls; var r = response.redirect(); }`),
+      filename: TS,
+      errors: [error],
+    },
+    // The read after the first value is given.
+    { code: builderFlow(`var r = urls; var r = response.redirect(); ${TO_PATH} var r = other;`), filename: TS, errors: [error] },
+    // A `for` head redeclaration that is the builder.
+    { code: builderFlow(`var r = urls; for (var r = response.redirect(); c; ) { ${TO_PATH} }`), filename: TS, errors: [error] },
+    // A parameter redeclared with `var` as the builder.
+    { code: paramFlow('r', `var r = response.redirect(); ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: paramFlow('r', `var r = urls; if (c) { var r = response.redirect(); } ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: paramFlow('r', `for (const p of ps) { ${TO_PATH} var r = response.redirect(); }`), filename: TS, errors: [error] },
+    { code: paramFlow('{ r }', `var r = response.redirect(); ${TO_PATH}`), filename: TS, errors: [error] },
+    // A parameter default that can be the builder counts as a value of the parameter.
+    { code: paramFlow('r = response.redirect()', `var r; ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: paramFlow('{ r = response.redirect() }', `var r; ${TO_PATH}`), filename: TS, errors: [error] },
+    // A function declaration redeclared with `var` as the builder.
+    { code: builderFlow(`function r() {} var r = response.redirect(); ${TO_PATH}`), filename: TS, errors: [error] },
+    { code: builderFlow(`var r = response.redirect(); function r() {} ${TO_PATH}`), filename: TS, errors: [error] },
     // A read in a nested function can run after any write.
     {
       code: builderFlow(`let r = urls; Promise.resolve(1).then(() => { ${TO_PATH} }); r = response.redirect();`),
