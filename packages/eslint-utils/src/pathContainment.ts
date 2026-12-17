@@ -1,8 +1,9 @@
 import { builtinModules } from 'node:module';
 
-import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { isFunctionNode, walkSome } from './ast';
+import { findVariable } from './scope';
 
 /*
  * Path containment tests, shared by the rules that accept a checked path:
@@ -116,7 +117,7 @@ function isReassigned(variable: Variable): boolean {
 
 /** The initializer of a `const`, or of a `let` written only by its declaration, else null. */
 export function singleInitializer(node: TSESTree.Identifier, sourceCode: SourceCode): TSESTree.Expression | null {
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const variable = findVariable(sourceCode.getScope(node), node);
   const def = variable?.defs[0];
   if (
     variable == null ||
@@ -136,7 +137,7 @@ function isGlobalName(node: TSESTree.Node, name: string, sourceCode: SourceCode)
   if (node.type !== AST_NODE_TYPES.Identifier || node.name !== name) {
     return false;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const variable = findVariable(sourceCode.getScope(node), node);
   return variable === null || variable.defs.length === 0;
 }
 
@@ -299,7 +300,7 @@ function initializerAt(
   sourceCode: SourceCode,
   at: TSESTree.Node | null,
 ): TSESTree.Expression | null {
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const variable = findVariable(sourceCode.getScope(node), node);
   const def = variable?.defs[0];
   if (
     variable == null ||
@@ -949,7 +950,7 @@ function valuesOf(
   if (init !== null) {
     return [init];
   }
-  const variable = ASTUtils.findVariable(context.sourceCode.getScope(node), node);
+  const variable = findVariable(context.sourceCode.getScope(node), node);
   const def = variable?.defs[0];
   if (variable == null || variable.defs.length !== 1 || def === undefined || hasWriteBefore(variable, at, context.sourceCode)) {
     return [];
@@ -1048,7 +1049,7 @@ export function isBroadBase(
     );
   }
   if (node.type === AST_NODE_TYPES.Identifier) {
-    const variable = ASTUtils.findVariable(context.sourceCode.getScope(node), node);
+    const variable = findVariable(context.sourceCode.getScope(node), node);
     const def = variable?.defs[0];
     const loop = variable != null && variable.defs.length === 1 && def !== undefined ? loopHead(def) : null;
     // A `for...of` binds each element. One broad element of an array it walks makes the name broad.
@@ -1297,7 +1298,7 @@ function hasUnsettledWrite(
     if (isWrittenName(node, sourceCode, at)) {
       return true;
     }
-    const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+    const variable = findVariable(sourceCode.getScope(node), node);
     if (variable === null) {
       return false;
     }
@@ -1554,7 +1555,7 @@ function throughWriteNames(scope: TSESLint.Scope.Scope): ReadonlySet<string> {
  * or through the global object (`globalThis.NAME = x`).
  */
 function isWrittenName(node: TSESTree.Identifier, sourceCode: SourceCode, at: TSESTree.Node): boolean {
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const variable = findVariable(sourceCode.getScope(node), node);
   if (variable === null) {
     let scope: TSESLint.Scope.Scope | null = sourceCode.getScope(node);
     while (scope?.upper != null) {
@@ -1676,7 +1677,7 @@ function moduleExport(raw: TSESTree.Node, sourceCode: SourceCode, depth = 0): { 
   if (node.type !== AST_NODE_TYPES.Identifier) {
     return null;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const variable = findVariable(sourceCode.getScope(node), node);
   const def = variable?.defs[0];
   // A module the file patches (`os.tmpdir = () => x`) is not the real one any more.
   if (variable == null || variable.defs.length !== 1 || def === undefined || hasMemberWrite(variable)) {
@@ -1791,7 +1792,7 @@ function isPrimitiveValued(raw: TSESTree.Node, context: PathContainmentContext, 
         (node.object.type === AST_NODE_TYPES.MetaProperty && META_STRINGS.has(memberName(node) ?? ''))
       );
     case AST_NODE_TYPES.Identifier: {
-      const variable = ASTUtils.findVariable(context.sourceCode.getScope(node), node);
+      const variable = findVariable(context.sourceCode.getScope(node), node);
       if (variable === null || variable.defs.length === 0) {
         return MODULE_STRINGS.has(node.name) || node.name === 'undefined';
       }
@@ -1930,7 +1931,7 @@ function relativeOf(raw: TSESTree.Node, context: PathContainmentContext): Relati
   }
   const init = singleInitializer(node, context.sourceCode);
   return init !== null && isRelative(init)
-    ? (ASTUtils.findVariable(context.sourceCode.getScope(node), node) ?? null)
+    ? (findVariable(context.sourceCode.getScope(node), node) ?? null)
     : null;
 }
 
@@ -2120,7 +2121,7 @@ function expandTest(
     if (test.type !== AST_NODE_TYPES.Identifier) {
       break;
     }
-    const variable = ASTUtils.findVariable(sourceCode.getScope(test), test);
+    const variable = findVariable(sourceCode.getScope(test), test);
     const def = variable?.defs[0];
     if (
       variable == null ||
@@ -2332,7 +2333,7 @@ export function isContainmentTestedResult(
       const inner = peel(node);
       return (
         inner.type === AST_NODE_TYPES.Identifier &&
-        ASTUtils.findVariable(sourceCode.getScope(inner), inner) === variable
+        findVariable(sourceCode.getScope(inner), inner) === variable
       );
     },
   };
@@ -2520,7 +2521,7 @@ function plainPropertyKey(property: TSESTree.ObjectLiteralElement): string | nul
  * for anything else.
  */
 function holderEntry(holder: TSESTree.Identifier, key: string, sourceCode: SourceCode): TSESTree.Node | null {
-  const variable = ASTUtils.findVariable(sourceCode.getScope(holder), holder);
+  const variable = findVariable(sourceCode.getScope(holder), holder);
   const def = variable?.defs[0];
   if (
     variable == null ||
@@ -2658,7 +2659,7 @@ export function isFixedValue(
       return entry !== null && fixed(entry);
     }
     case AST_NODE_TYPES.Identifier: {
-      const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+      const variable = findVariable(sourceCode.getScope(node), node);
       if (variable === null || variable.defs.length === 0) {
         return MODULE_STRINGS.has(node.name);
       }
