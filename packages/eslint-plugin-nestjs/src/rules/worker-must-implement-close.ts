@@ -1,5 +1,5 @@
-import { forEachDescendant } from '@noctcore/eslint-utils';
-import { ASTUtils, AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable, forEachDescendant } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 
 import { createRule } from '../createRule';
 import {
@@ -191,7 +191,7 @@ export const workerMustImplementCloseRule = createRule<RuleOptions, MessageIds>(
      * `const { w } = this`, `this` or a `const self = this` alias.
      */
     function aliasedField(identifier: TSESTree.Identifier): string | null {
-      const def = ASTUtils.findVariable(sourceCode.getScope(identifier), identifier)?.defs[0];
+      const def = findVariable(sourceCode.getScope(identifier), identifier)?.defs[0];
       if (def?.type !== 'Variable' || def.node.init === null) return null;
       const { id, init } = def.node;
       if (id.type === AST_NODE_TYPES.Identifier) return memberField(init, isThis);

@@ -1,4 +1,5 @@
-import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 /** The name of a non-computed property key (`a:` or `'a':`), else null. */
 export function propertyName(property: TSESTree.Property): string | null {
@@ -26,7 +27,7 @@ export function isRequireElectron(node: TSESTree.Node | null | undefined): boole
  * namespace import, or `const electron = require('electron')`.
  */
 export function isElectronModule(identifier: TSESTree.Identifier, scope: TSESLint.Scope.Scope): boolean {
-  const def = ASTUtils.findVariable(scope, identifier)?.defs[0];
+  const def = findVariable(scope, identifier)?.defs[0];
   if (def === undefined) return false;
   if (def.type === 'ImportBinding') {
     return (
@@ -53,7 +54,7 @@ export function isElectronExport(
   name: string,
   scope: TSESLint.Scope.Scope,
 ): boolean {
-  const def = ASTUtils.findVariable(scope, identifier)?.defs[0];
+  const def = findVariable(scope, identifier)?.defs[0];
   if (def === undefined) return false;
   if (def.type === 'ImportBinding') {
     if (def.node.type !== AST_NODE_TYPES.ImportSpecifier) return false;

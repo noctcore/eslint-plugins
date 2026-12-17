@@ -1,3 +1,4 @@
+import { findVariable } from '@noctcore/eslint-utils';
 import { ASTUtils, AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { directProperty, isUndefined } from './queue';
@@ -29,7 +30,7 @@ export function bullmqImportName(
   identifier: TSESTree.Identifier,
   scope: TSESLint.Scope.Scope,
 ): string | null {
-  const def = ASTUtils.findVariable(scope, identifier)?.defs[0];
+  const def = findVariable(scope, identifier)?.defs[0];
   if (def?.type !== 'ImportBinding' || def.node.type !== AST_NODE_TYPES.ImportSpecifier) return null;
   const declaration = def.parent;
   if (
@@ -149,7 +150,7 @@ export function isThisLike(node: TSESTree.Node, sourceCode: Readonly<TSESLint.So
   const inner = stripTypeWrappers(node);
   if (inner.type === AST_NODE_TYPES.ThisExpression) return true;
   if (inner.type !== AST_NODE_TYPES.Identifier) return false;
-  return thisAlias(ASTUtils.findVariable(sourceCode.getScope(inner), inner)) !== null;
+  return thisAlias(findVariable(sourceCode.getScope(inner), inner)) !== null;
 }
 
 /**
@@ -161,7 +162,7 @@ function declaredClass(node: TSESTree.Expression, sourceCode: Readonly<TSESLint.
   const inner = stripTypeWrappers(node);
   if (inner.type === AST_NODE_TYPES.ClassExpression) return inner;
   if (inner.type !== AST_NODE_TYPES.Identifier) return null;
-  const def = ASTUtils.findVariable(sourceCode.getScope(inner), inner)?.defs[0];
+  const def = findVariable(sourceCode.getScope(inner), inner)?.defs[0];
   if (def?.type === 'ClassName') return def.node.type === AST_NODE_TYPES.ClassDeclaration && def.node.declare ? null : def.node;
   if (def?.type === 'Variable' && def.node.init !== null) {
     const init = stripTypeWrappers(def.node.init);
@@ -329,7 +330,7 @@ export function createBindingResolver(sourceCode: Readonly<TSESLint.SourceCode>)
     const inner = stripTypeWrappers(node);
     switch (inner.type) {
       case AST_NODE_TYPES.Identifier: {
-        const variable = ASTUtils.findVariable(sourceCode.getScope(inner), inner);
+        const variable = findVariable(sourceCode.getScope(inner), inner);
         const self = thisAlias(variable);
         if (self !== null) return ref(self);
         return {

@@ -1,11 +1,12 @@
 import {
+  findVariable,
   isFunctionNode,
   loggerCallMatcher,
   loggerCallMethod,
   type LoggerCallMatcher,
   type LoggerCallOptions,
 } from '@noctcore/eslint-utils';
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -161,7 +162,7 @@ export const noErrorStringifyRule = createRule<RuleOptions, MessageIds>({
       if (errorNames.has(node.name)) {
         return true;
       }
-      const variable = ASTUtils.findVariable(context.sourceCode.getScope(node), node);
+      const variable = findVariable(context.sourceCode.getScope(node), node);
       return variable !== null && isCaughtBinding(variable);
     }
 

@@ -1,4 +1,5 @@
-import { ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { createRule } from '../createRule';
 
@@ -33,7 +34,7 @@ function fromNavigation(declaration: TSESTree.Node): boolean {
  */
 function importedNavigationName(callee: TSESTree.Node, scope: Scope): string | null {
   if (callee.type === 'Identifier') {
-    const def = ASTUtils.findVariable(scope, callee)?.defs[0];
+    const def = findVariable(scope, callee)?.defs[0];
     if (
       def?.type !== 'ImportBinding' ||
       def.node.type !== 'ImportSpecifier' ||
@@ -50,7 +51,7 @@ function importedNavigationName(callee: TSESTree.Node, scope: Scope): string | n
     callee.object.type === 'Identifier' &&
     callee.property.type === 'Identifier'
   ) {
-    const def = ASTUtils.findVariable(scope, callee.object)?.defs[0];
+    const def = findVariable(scope, callee.object)?.defs[0];
     if (
       def?.type === 'ImportBinding' &&
       def.node.type === 'ImportNamespaceSpecifier' &&

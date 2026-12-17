@@ -1,4 +1,5 @@
-import { AST_NODE_TYPES, ASTUtils, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { findVariable } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -158,7 +159,7 @@ function constDeclaratorOf(
   identifier: TSESTree.Identifier,
   scope: TSESLint.Scope.Scope,
 ): TSESTree.VariableDeclarator | null {
-  const variable = ASTUtils.findVariable(scope, identifier);
+  const variable = findVariable(scope, identifier);
   if (variable === null || variable.defs.length !== 1) {
     return null;
   }
@@ -256,7 +257,7 @@ export const noRequestBodyInWriteRule = createRule<RuleOptions, MessageIds>({
         return false;
       }
       seen.add(node);
-      const variable = ASTUtils.findVariable(scope, node);
+      const variable = findVariable(scope, node);
       const def = variable?.defs[0];
       if (def?.type === 'Parameter' && def.name.type === AST_NODE_TYPES.Identifier) {
         const annotation = def.name.typeAnnotation?.typeAnnotation;

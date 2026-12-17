@@ -1,10 +1,5 @@
-import { unwrapTypeWrappers } from '@noctcore/eslint-utils';
-import {
-  AST_NODE_TYPES,
-  ASTUtils,
-  type TSESLint,
-  type TSESTree,
-} from '@typescript-eslint/utils';
+import { findVariable, unwrapTypeWrappers } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { ROUTE_METHODS, routeCall, type RouteCall } from './router';
 
@@ -71,7 +66,7 @@ function resolve(
   if (node.type !== AST_NODE_TYPES.Identifier) {
     return null;
   }
-  const variable = ASTUtils.findVariable(sourceCode.getScope(node), node);
+  const variable = findVariable(sourceCode.getScope(node), node);
   if (routerNames.has(node.name)) {
     return variable ?? node.name;
   }
