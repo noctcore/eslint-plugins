@@ -14,6 +14,24 @@ ruleTester.run('require-fetch-timeout', requireFetchTimeoutRule, {
     { code: `fetch(url, { signal });` },
     // A `timeout` option counts for a configured wrapper.
     { code: `got(url, { timeout: 5000 });`, options: [{ callees: ['got'] }] },
+    // A locally built options object that already carries a signal.
+    {
+      code: `const init = { method: 'POST', body, signal: AbortSignal.timeout(5000) }; await fetch(url, init);`,
+    },
+    // A spread inside the local object keeps the skip: the base may set a signal.
+    { code: `const init = { ...base }; await fetch(url, init);` },
+    { code: `const init = { method: 'POST', ...base }; await fetch(url, init);` },
+    // Not a `const` object literal: the binding can change, or comes from elsewhere.
+    { code: `let init = { method: 'POST' }; await fetch(url, init);` },
+    { code: `function send(url, init) { return fetch(url, init); }` },
+    { code: `const init = build(); await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; init.signal = signal; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; Object.assign(init, { signal }); await fetch(url, init);` },
+    // A wrapper's local options bag with a timeout.
+    {
+      code: `const config = { timeout: 5000 }; got(url, config);`,
+      options: [{ callees: ['got'] }],
+    },
     // Opaque options bag (identifier) — may already set a signal → not our call to make.
     { code: `fetch(url, opts);` },
     // Spread argument — opaque.
@@ -39,6 +57,50 @@ ruleTester.run('require-fetch-timeout', requireFetchTimeoutRule, {
     },
   ],
   invalid: [
+    {
+      code: `const init = { method: 'POST', body }; await fetch(url, init);`,
+      errors: [
+        {
+          messageId: 'missingTimeout',
+          suggestions: [
+            {
+              messageId: 'addTimeout',
+              output: `const init = { signal: AbortSignal.timeout(10000), method: 'POST', body }; await fetch(url, init);`,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      // Resolved through an enclosing scope.
+      code: `const init = {}; function send() { return fetch(url, init); }`,
+      errors: [
+        {
+          messageId: 'missingTimeout',
+          suggestions: [
+            {
+              messageId: 'addTimeout',
+              output: `const init = { signal: AbortSignal.timeout(10000) }; function send() { return fetch(url, init); }`,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      code: `const config = { headers }; got(url, config);`,
+      options: [{ callees: ['got'] }],
+      errors: [
+        {
+          messageId: 'missingTimeout',
+          suggestions: [
+            {
+              messageId: 'addTimeout',
+              output: `const config = { signal: AbortSignal.timeout(10000), headers }; got(url, config);`,
+            },
+          ],
+        },
+      ],
+    },
     {
       code: `http.fetchWithCsrfRetry('/api/users');`,
       options: [{ fetchCallees: FETCH_CALLEES }],

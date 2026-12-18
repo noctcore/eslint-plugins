@@ -20,7 +20,7 @@ A call to global `fetch` whose options carry no `signal`, or a call to a wrapper
 `fetch` option, so it only counts for wrappers.
 
 It reports only when the arguments are plainly signal-free: a visible options object literal without the key,
-or no options at all. The first argument of `fetch` is always the resource, so `fetch(url)` is reported whatever
+an identifier bound to such a literal (see below), or no options at all. The first argument of `fetch` is always the resource, so `fetch(url)` is reported whatever
 `url` is. A wrapper's lone argument may be its config bag (`axios(config)`), so for wrappers only a
 string/template URL with no options is reported.
 
@@ -37,6 +37,22 @@ await fetch('https://api.example.com/data', { signal: AbortSignal.timeout(10000)
 await fetch(url, { method: 'POST', signal: controller.signal });
 ```
 
+### An options object built beforehand
+
+An options slot that is an identifier is followed to its declaration when that is a `const` initialised with an
+object literal that has no `...spread`, and judged like a literal written in the call. The suggestion inserts the
+signal into that declaration.
+
+```ts bad
+const init = { method: 'POST', body };
+await fetch(url, init);
+```
+
+```ts good
+const init = { method: 'POST', body, signal: AbortSignal.timeout(5000) };
+await fetch(url, init);
+```
+
 ### Suggestion
 
 Reports offer an editor suggestion (not an autofix) that inserts `signal: AbortSignal.timeout(<defaultTimeoutMs>)`
@@ -47,7 +63,10 @@ into the options object, creating one if needed.
 The rule is purely syntactic and stays silent whenever it cannot see the arguments:
 
 - a spread argument (`fetch(url, ...opts)`) or a `...spread` inside the options object — opaque, skipped;
-- an options slot that is an identifier/call/member (`fetch(url, opts)`) — that bag may already set a signal, skipped;
+- an options slot that is a call, a member, or an identifier the rule cannot resolve (`fetch(url, opts)` with `opts` a
+  parameter, an import, a `let`, a call result, or an object literal containing a `...spread`) — that bag may already
+  set a signal, skipped. A `const` object literal that is later written through (`init.signal = ...`,
+  `Object.assign(init, ...)`) is skipped too;
 - a `Request` built in view (`fetch(new Request(url, { signal }))`, or a `const` initialised with
   `new Request(...)`): it can carry its own signal, skipped;
 - a wrapper named in `fetchCallees` called with one non-string argument (`axios(config)`): that may be the config bag, skipped.

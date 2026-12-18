@@ -38,7 +38,10 @@ type MessageIds = 'missingTimeout' | 'addTimeout';
  * the arguments:
  *   - any spread argument (`fetch(url, ...opts)`) → skipped;
  *   - the options slot is an identifier/call/member (`fetch(url, opts)`) → skipped,
- *     because that bag may already set a signal;
+ *     because that bag may already set a signal. The exception is an identifier
+ *     bound by a `const` object literal with no spread, which is judged like a
+ *     literal (`const init = { method: 'POST' }; fetch(url, init)`), unless the
+ *     object is later written through (`init.signal = ...`, `Object.assign(init, ...)`);
  *   - an options object literal with a `...spread` property → skipped;
  *   - the global `fetch` called with a `Request` built in view
  *     (`fetch(new Request(...))`, or a `const` initialised that way) → skipped,
@@ -114,6 +117,62 @@ function isRequestObject(node: TSESTree.Node, scope: TSESLint.Scope.Scope): bool
   return false;
 }
 
+function findVariable(name: string, scope: TSESLint.Scope.Scope): TSESLint.Scope.Variable | undefined {
+  for (let current: TSESLint.Scope.Scope | null = scope; current; current = current.upper) {
+    const variable = current.set.get(name);
+    if (variable) {
+      return variable;
+    }
+  }
+  return undefined;
+}
+
+/** Whether a reference mutates the object it names (`x.a = 1`, `delete x.a`, `Object.assign(x, ...)`). */
+function mutatesObject(identifier: TSESTree.Node): boolean {
+  const parent = identifier.parent;
+  if (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === identifier) {
+    const outer = parent.parent;
+    return (
+      (outer.type === AST_NODE_TYPES.AssignmentExpression && outer.left === parent) ||
+      (outer.type === AST_NODE_TYPES.UpdateExpression && outer.argument === parent) ||
+      (outer.type === AST_NODE_TYPES.UnaryExpression && outer.operator === 'delete' && outer.argument === parent)
+    );
+  }
+  if (parent.type === AST_NODE_TYPES.CallExpression && parent.arguments[0] === identifier) {
+    const callee = parent.callee;
+    return (
+      callee.type === AST_NODE_TYPES.MemberExpression &&
+      callee.object.type === AST_NODE_TYPES.Identifier &&
+      callee.object.name === 'Object' &&
+      callee.property.type === AST_NODE_TYPES.Identifier &&
+      callee.property.name === 'assign'
+    );
+  }
+  return false;
+}
+
+/**
+ * The object literal an identifier is bound to, when it is a `const` declared
+ * with an object literal and never written through. Anything else (`let`, a
+ * parameter, an import, a call result) is unresolvable and stays opaque.
+ */
+function resolveConstObject(identifier: TSESTree.Identifier, scope: TSESLint.Scope.Scope): TSESTree.ObjectExpression | null {
+  const variable = findVariable(identifier.name, scope);
+  const def = variable?.defs.length === 1 ? variable.defs[0] : undefined;
+  if (
+    variable === undefined ||
+    def === undefined ||
+    def.node.type !== AST_NODE_TYPES.VariableDeclarator ||
+    def.node.id.type !== AST_NODE_TYPES.Identifier ||
+    def.node.parent.kind !== 'const' ||
+    def.node.init?.type !== AST_NODE_TYPES.ObjectExpression
+  ) {
+    return null;
+  }
+  const written = variable.references.some((reference) => mutatesObject(reference.identifier));
+  return written ? null : def.node.init;
+}
+
 interface ObjectProbe {
   readonly satisfied: boolean; // has `signal` or `timeout`
   readonly opaque: boolean; // has a spread — cannot verify
@@ -175,9 +234,18 @@ export const requireFetchTimeoutRule = createRule<RuleOptions, MessageIds>({
 
         const isGlobalFetch = name === 'fetch';
         const signalKeys = isGlobalFetch ? FETCH_SIGNAL_KEYS : WRAPPER_SIGNAL_KEYS;
-        const objectArgs = args.filter(
-          (arg): arg is TSESTree.ObjectExpression => arg.type === AST_NODE_TYPES.ObjectExpression,
-        );
+        const scope = sourceCode.getScope(node);
+        // The first argument of the global `fetch` is the resource, never its options.
+        const objectArgs = args.flatMap((arg, index): TSESTree.ObjectExpression[] => {
+          if (arg.type === AST_NODE_TYPES.ObjectExpression) {
+            return [arg];
+          }
+          if (arg.type === AST_NODE_TYPES.Identifier && (!isGlobalFetch || index > 0)) {
+            const resolved = resolveConstObject(arg, scope);
+            return resolved === null ? [] : [resolved];
+          }
+          return [];
+        });
 
         if (objectArgs.length > 0) {
           const probes = objectArgs.map((arg) => probeOptionsObject(arg, signalKeys));
@@ -217,7 +285,7 @@ export const requireFetchTimeoutRule = createRule<RuleOptions, MessageIds>({
           return;
         }
         const plainlyUnbounded = isGlobalFetch
-          ? args.length === 1 && args[0] !== undefined && !isRequestObject(args[0], context.sourceCode.getScope(node))
+          ? args.length === 1 && args[0] !== undefined && !isRequestObject(args[0], scope)
           : args.every(isUrlLike);
         if (!plainlyUnbounded) {
           return;
