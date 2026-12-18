@@ -19,14 +19,14 @@ A call to an `fs` or `fs/promises` function that changes the disk (`writeFile`, 
 `rm`, `rmdir`, `unlink`, `copyFile`, `cp`, `rename`, each with its `Sync` form), in a test file, whose path
 visibly starts at one of:
 
-- `process.cwd()`;
+- `process.cwd()` (also `cwd()` imported from `process` or `node:process`);
 - `import.meta.dirname`, `import.meta.dir`, `import.meta.filename` or `import.meta.url`, including
   `fileURLToPath(new URL('./x', import.meta.url))`;
 - `__dirname` or `__filename`;
 - a function named in `repoRootHelpers`.
 
 The path can be passed through `join`, `resolve`, `normalize`, `dirname`, a template literal, `+`, or a
-`const` in the same file. For `copyFile` and `cp` only the destination counts (copying out of the tree is
+`const` visible where the name is used (an inner `const` or a parameter shadows an outer one). For `copyFile` and `cp` only the destination counts (copying out of the tree is
 how a fixture is built); for `rename` both ends do.
 
 ```ts
@@ -42,7 +42,8 @@ writeFileSync(join(dir, 'generated.ts'), out);
 
 ## What it does not flag
 
-- A path from `os.tmpdir()`, `mkdtemp` or `mkdtempSync`, or `TMPDIR`.
+- A path from `os.tmpdir()`, a `mkdtemp` made under it, or `TMPDIR`. A `mkdtemp` made under `process.cwd()` is inside the tree and is reported.
+- `process.cwd()` in a file that calls `chdir`, since what it names changes at run time (`__dirname` and `import.meta` paths are still read).
 - A path the rule cannot resolve: a parameter, a `let`, a property (`fixture.path`), a call it does not
   know, or a relative literal. A missed write costs less than a wrong report.
 - A function that merely shares a name with an `fs` function: the name must be imported from `fs`,

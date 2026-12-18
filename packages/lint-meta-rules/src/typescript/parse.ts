@@ -208,3 +208,127 @@ function resolveObject(
   }
   return null;
 }
+
+/** What an identifier refers to at its use site. */
+export type Binding =
+  | { readonly kind: 'const'; readonly initializer: ts.Expression }
+  /** A parameter, `let`, `var`, import, function, class or destructured name: not followed. */
+  | { readonly kind: 'other' };
+
+function bindingNameIncludes(name: ts.BindingName, text: string): boolean {
+  if (ts.isIdentifier(name)) return name.text === text;
+  return name.elements.some((element) => !ts.isOmittedExpression(element) && bindingNameIncludes(element.name, text));
+}
+
+/** The binding a statement list declares for `text`, or null. */
+function declaredIn(statements: readonly ts.Statement[], text: string): Binding | null {
+  for (const statement of statements) {
+    if (ts.isVariableStatement(statement)) {
+      const isConst = (statement.declarationList.flags & ts.NodeFlags.Const) !== 0;
+      for (const declaration of statement.declarationList.declarations) {
+        if (!bindingNameIncludes(declaration.name, text)) continue;
+        return isConst && ts.isIdentifier(declaration.name) && declaration.initializer !== undefined
+          ? { kind: 'const', initializer: declaration.initializer }
+          : { kind: 'other' };
+      }
+    } else if (
+      (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) &&
+      statement.name?.text === text
+    ) {
+      return { kind: 'other' };
+    } else if (ts.isImportDeclaration(statement) && importBinds(statement, text)) {
+      return { kind: 'other' };
+    }
+  }
+  return null;
+}
+
+function importBinds(statement: ts.ImportDeclaration, text: string): boolean {
+  const clause = statement.importClause;
+  if (clause === undefined) return false;
+  if (clause.name?.text === text) return true;
+  const bindings = clause.namedBindings;
+  if (bindings === undefined) return false;
+  return ts.isNamespaceImport(bindings)
+    ? bindings.name.text === text
+    : bindings.elements.some((element) => element.name.text === text);
+}
+
+/**
+ * What `identifier` refers to where it is written: the innermost enclosing block,
+ * function, loop or catch clause that declares the name wins, as in the language,
+ * so two functions that each declare `const dir` never see each other's. Returns
+ * null for a name nothing in the file declares (a global).
+ */
+export function lookupBinding(identifier: ts.Identifier): Binding | null {
+  const text = identifier.text;
+  for (let node: ts.Node | undefined = identifier.parent; node !== undefined; node = node.parent) {
+    if (ts.isSourceFile(node) || ts.isBlock(node) || ts.isModuleBlock(node)) {
+      const found = declaredIn(node.statements, text);
+      if (found !== null) return found;
+    } else if (ts.isCaseClause(node) || ts.isDefaultClause(node)) {
+      const found = declaredIn(node.statements, text);
+      if (found !== null) return found;
+    } else if (ts.isFunctionLike(node)) {
+      if (node.parameters.some((parameter) => bindingNameIncludes(parameter.name, text))) return { kind: 'other' };
+    } else if (ts.isForStatement(node) || ts.isForOfStatement(node) || ts.isForInStatement(node)) {
+      const initializer = node.initializer;
+      if (
+        initializer !== undefined &&
+        ts.isVariableDeclarationList(initializer) &&
+        initializer.declarations.some((declaration) => bindingNameIncludes(declaration.name, text))
+      ) {
+        return { kind: 'other' };
+      }
+    } else if (ts.isCatchClause(node)) {
+      const variable = node.variableDeclaration;
+      if (variable !== undefined && bindingNameIncludes(variable.name, text)) return { kind: 'other' };
+    }
+  }
+  return null;
+}
+
+/** Local names a file binds to a module's exports. */
+export interface ModuleBindings {
+  /** Local name to the export it was imported as (`import { spawn as run }` gives `run` to `spawn`). */
+  readonly functions: Map<string, string>;
+  /** Local names that hold the whole module (`import cp`, `import * as cp`, `const cp = require(...)`). */
+  readonly namespaces: Set<string>;
+}
+
+/** The imports and top-level requires of the modules `isModule` accepts. */
+export function collectModuleBindings(sourceFile: ts.SourceFile, isModule: (name: string) => boolean): ModuleBindings {
+  const functions = new Map<string, string>();
+  const namespaces = new Set<string>();
+  const bindNamed = (names: ts.NamedImports | ts.ObjectBindingPattern): void => {
+    for (const element of names.elements) {
+      const local = element.name;
+      const imported = element.propertyName ?? element.name;
+      if (ts.isIdentifier(local) && ts.isIdentifier(imported)) functions.set(local.text, imported.text);
+    }
+  };
+  for (const statement of sourceFile.statements) {
+    if (ts.isImportDeclaration(statement)) {
+      const from = ts.isStringLiteralLike(statement.moduleSpecifier) ? statement.moduleSpecifier.text : null;
+      const clause = statement.importClause;
+      if (from === null || clause === undefined || !isModule(from)) continue;
+      if (clause.name !== undefined) namespaces.add(clause.name.text);
+      const bindings = clause.namedBindings;
+      if (bindings === undefined) continue;
+      if (ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+      else bindNamed(bindings);
+      continue;
+    }
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      const init = declaration.initializer === undefined ? undefined : unwrap(declaration.initializer);
+      if (init === undefined || !ts.isCallExpression(init)) continue;
+      const callee = init.expression;
+      const argument = ts.isIdentifier(callee) && callee.text === 'require' ? init.arguments[0] : undefined;
+      if (argument === undefined || !ts.isStringLiteralLike(argument) || !isModule(argument.text)) continue;
+      if (ts.isIdentifier(declaration.name)) namespaces.add(declaration.name.text);
+      else if (ts.isObjectBindingPattern(declaration.name)) bindNamed(declaration.name);
+    }
+  }
+  return { functions, namespaces };
+}

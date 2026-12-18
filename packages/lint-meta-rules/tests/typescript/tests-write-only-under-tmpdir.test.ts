@@ -97,4 +97,60 @@ describe('tests-write-only-under-tmpdir', () => {
     expect(run(files, { allowedFiles: ['a.test.ts'] }).map((v) => v.file)).toEqual(['b.test.ts']);
     expect(run(files, { allowedPaths: ['snapshots'] }).map((v) => v.file)).toEqual(['a.test.ts']);
   });
+
+  test('resolves a name through the scope that is visible where it is used', () => {
+    const violations = run({
+      'a.test.ts': `${IMPORTS}it('a', () => {\n  const dir = mkdtempSync(join(tmpdir(), 'x-'));\n  writeFileSync(join(dir, 'f'), '');\n});\nit('b', () => {\n  const dir = process.cwd();\n  writeFileSync(join(dir, 'f'), '');\n});\n`,
+    });
+    expect(violations.map((v) => v.line)).toEqual([10]);
+  });
+
+  test('a parameter that shadows a repo-rooted const is not followed', () => {
+    expect(
+      run({ 'a.test.ts': `${IMPORTS}const dir = process.cwd();\nfunction write(dir) { writeFileSync(join(dir, 'f'), ''); }\n` }),
+    ).toEqual([]);
+  });
+
+  test('a mkdtemp under the working tree is not a temp root', () => {
+    const violations = run({
+      'a.test.ts': `${IMPORTS}const dir = mkdtempSync(join(process.cwd(), '.tmp-'));\nwriteFileSync(join(dir, 'f'), '');\n`,
+    });
+    expect(violations).toHaveLength(1);
+    expect(run({ 'b.test.ts': `${IMPORTS}const dir = mkdtempSync('x-');\nwriteFileSync(join(dir, 'f'), '');\n` })).toEqual([]);
+  });
+
+  test('reads cwd() imported from process as a root', () => {
+    const violations = run({
+      'a.test.ts': `${IMPORTS}import { cwd } from 'node:process';\nwriteFileSync(join(cwd(), 'f'), '');\n`,
+      'b.test.ts': `${IMPORTS}import proc from 'process';\nwriteFileSync(join(proc.cwd(), 'f'), '');\n`,
+    });
+    expect(violations).toHaveLength(2);
+  });
+
+  test('skips process.cwd() once the file calls chdir, but not __dirname', () => {
+    const files = {
+      'a.test.ts': `${IMPORTS}process.chdir(dir);\nwriteFileSync(join(process.cwd(), 'f'), '');\nwriteFileSync(join(__dirname, 'g'), '');\n`,
+    };
+    expect(run(files).map((v) => v.line)).toEqual([6]);
+  });
+
+  test('reads a large file in linear time (chained consts reused across many tests)', () => {
+    const build = (count: number): Record<string, string> => {
+      let body = IMPORTS;
+      for (let i = 0; i < count; i += 1) {
+        body += `it('case ${String(i)}', () => {\n  const dir = mkdtempSync(join(tmpdir(), 'x-'));\n  const file = join(dir, 'a');\n  const out = join(file, 'b.ts');\n  writeFileSync(out, '');\n});\n`;
+      }
+      return { 'a.test.ts': body };
+    };
+    const time = (files: Record<string, string>): number => {
+      const fixture = createFixture(files);
+      const started = performance.now();
+      runSync(createTestsWriteOnlyUnderTmpdirRule(), fixture.context());
+      return performance.now() - started;
+    };
+    const small = time(build(8));
+    const large = time(build(64));
+    // 8x the input: linear is about 8x; quadratic or worse is far past this bound.
+    expect(large).toBeLessThan(Math.max(small * 30, 1500));
+  }, 30000);
 });

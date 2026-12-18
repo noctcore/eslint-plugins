@@ -3,7 +3,7 @@ import ts from 'typescript';
 
 import { matchesAnyGlob } from '../rules/glob-match';
 import { DEFAULT_SKIP_DIRS, globFiles, readSourceText } from '../rules/shared';
-import { parseSource, unwrap } from './parse';
+import { collectModuleBindings, lookupBinding, parseSource, unwrap } from './parse';
 
 /** Options for {@link createTestsWriteOnlyUnderTmpdirRule}. */
 export interface TestsWriteOnlyUnderTmpdirOptions {
@@ -58,72 +58,47 @@ const PATH_ARGS: Readonly<Record<string, readonly number[]>> = {
 
 type Root = 'repo' | 'temp' | 'unknown';
 
-/** What the file binds to the `fs` modules. */
-interface FsBindings {
+/** What the file binds to the `fs` modules and to `process`. */
+interface FileBindings {
   /** Local name to the `fs` function it was imported as. */
   readonly functions: ReadonlyMap<string, string>;
   /** Local names of a whole `fs` module (`import fs`, `import * as fs`, `promises`). */
   readonly namespaces: ReadonlySet<string>;
+  /** Local names that are `process.cwd` imported from `process`. */
+  readonly cwdNames: ReadonlySet<string>;
+  /** Local names that hold the whole `process` module. */
+  readonly processNames: ReadonlySet<string>;
 }
 
-function moduleText(node: ts.Node): string | null {
-  return ts.isStringLiteralLike(node) ? node.text : null;
-}
+const PROCESS_MODULES: ReadonlySet<string> = new Set(['process', 'node:process']);
 
-function collectBindings(sourceFile: ts.SourceFile): FsBindings {
+function collectBindings(sourceFile: ts.SourceFile): FileBindings {
+  const fsBindings = collectModuleBindings(sourceFile, (name) => FS_MODULES.has(name));
   const functions = new Map<string, string>();
-  const namespaces = new Set<string>();
-  const bindNamed = (names: ts.NamedImports | ts.ObjectBindingPattern, isFs: boolean): void => {
-    for (const element of names.elements) {
-      const local = element.name;
-      const imported = element.propertyName ?? element.name;
-      if (!ts.isIdentifier(local) || !ts.isIdentifier(imported)) continue;
-      if (isFs && imported.text === 'promises') namespaces.add(local.text);
-      else if (isFs) functions.set(local.text, imported.text);
-    }
-  };
-  for (const statement of sourceFile.statements) {
-    if (ts.isImportDeclaration(statement)) {
-      const from = moduleText(statement.moduleSpecifier);
-      const clause = statement.importClause;
-      if (from === null || clause === undefined) continue;
-      const isFs = FS_MODULES.has(from);
-      if (isFs && clause.name !== undefined) namespaces.add(clause.name.text);
-      const bindings = clause.namedBindings;
-      if (bindings === undefined) continue;
-      if (ts.isNamespaceImport(bindings)) {
-        if (isFs) namespaces.add(bindings.name.text);
-      } else bindNamed(bindings, isFs);
-      continue;
-    }
-    if (!ts.isVariableStatement(statement)) continue;
-    for (const declaration of statement.declarationList.declarations) {
-      const init = declaration.initializer === undefined ? undefined : unwrap(declaration.initializer);
-      if (init === undefined || !ts.isCallExpression(init)) continue;
-      const callee = init.expression;
-      const from = ts.isIdentifier(callee) && callee.text === 'require' ? init.arguments[0] : undefined;
-      const text = from === undefined ? null : moduleText(from);
-      if (text === null || !FS_MODULES.has(text)) continue;
-      if (ts.isIdentifier(declaration.name)) namespaces.add(declaration.name.text);
-      else if (ts.isObjectBindingPattern(declaration.name)) bindNamed(declaration.name, true);
-    }
+  const namespaces = new Set(fsBindings.namespaces);
+  for (const [local, imported] of fsBindings.functions) {
+    if (imported === 'promises') namespaces.add(local);
+    else functions.set(local, imported);
   }
-  return { functions, namespaces };
+  const processBindings = collectModuleBindings(sourceFile, (name) => PROCESS_MODULES.has(name));
+  const cwdNames = new Set<string>();
+  for (const [local, imported] of processBindings.functions) if (imported === 'cwd') cwdNames.add(local);
+  return { functions, namespaces, cwdNames, processNames: new Set(['process', ...processBindings.namespaces]) };
 }
 
 /** The `fs` function a call is, or null: a bare imported name, or a member of an `fs` import. */
-function fsFunctionOf(call: ts.CallExpression, fsNames: FsBindings): string | null {
+function fsFunctionOf(call: ts.CallExpression, bindings: FileBindings): string | null {
   const callee = call.expression;
-  if (ts.isIdentifier(callee)) return fsNames.functions.get(callee.text) ?? null;
+  if (ts.isIdentifier(callee)) return bindings.functions.get(callee.text) ?? null;
   if (!ts.isPropertyAccessExpression(callee)) return null;
   const receiver = callee.expression;
-  const viaNamespace = ts.isIdentifier(receiver) && fsNames.namespaces.has(receiver.text);
+  const viaNamespace = ts.isIdentifier(receiver) && bindings.namespaces.has(receiver.text);
   // `fs.promises.rm`
   const viaPromises =
     ts.isPropertyAccessExpression(receiver) &&
     receiver.name.text === 'promises' &&
     ts.isIdentifier(receiver.expression) &&
-    fsNames.namespaces.has(receiver.expression.text);
+    bindings.namespaces.has(receiver.expression.text);
   return viaNamespace || viaPromises ? callee.name.text : null;
 }
 
@@ -133,59 +108,59 @@ const TEMP_MAKERS: ReadonlySet<string> = new Set(['mkdtemp', 'mkdtempSync']);
 /**
  * Which tree a path expression starts in: `repo` when it is visibly `process.cwd()`,
  * `import.meta.dirname`, `__dirname` or a configured repo-root helper, `temp` when it
- * comes from `tmpdir()` or `mkdtemp`, and `unknown` for everything else (a parameter,
- * a property, a relative literal, a `let`).
+ * comes from `tmpdir()` or a `mkdtemp` under it, and `unknown` for everything else (a
+ * parameter, a property, a relative literal, a `let`).
+ *
+ * An identifier is resolved through the binding visible where it is used, and each
+ * `const` is read once, so a file with many tests that reuse the same names is read in
+ * linear time.
  */
 class RootReader {
-  private readonly consts = new Map<string, ts.Expression[]>();
+  private readonly memo = new Map<ts.Node, Root>();
+  private readonly active = new Set<ts.Node>();
 
   constructor(
-    sourceFile: ts.SourceFile,
     private readonly repoHelpers: ReadonlySet<string>,
-  ) {
-    const visit = (node: ts.Node): void => {
-      if (
-        ts.isVariableDeclaration(node) &&
-        ts.isIdentifier(node.name) &&
-        node.initializer !== undefined &&
-        ts.isVariableDeclarationList(node.parent) &&
-        (node.parent.flags & ts.NodeFlags.Const) !== 0
-      ) {
-        this.consts.set(node.name.text, [...(this.consts.get(node.name.text) ?? []), node.initializer]);
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(sourceFile);
-  }
+    private readonly bindings: FileBindings,
+    /** `process.chdir` is called in the file, so what `process.cwd()` names changes at run time. */
+    private readonly cwdMoves: boolean,
+  ) {}
 
-  read(expression: ts.Expression, seen: ReadonlySet<string> = new Set()): Root {
+  read(expression: ts.Expression): Root {
     const node = unwrap(expression);
-    if (ts.isAwaitExpression(node)) return this.read(node.expression, seen);
-    if (ts.isIdentifier(node)) return this.readIdentifier(node.text, seen);
+    if (ts.isAwaitExpression(node)) return this.read(node.expression);
+    if (ts.isIdentifier(node)) return this.readIdentifier(node);
     if (ts.isTemplateExpression(node)) {
       const first = node.templateSpans[0];
-      return node.head.text === '' && first !== undefined ? this.read(first.expression, seen) : 'unknown';
+      return node.head.text === '' && first !== undefined ? this.read(first.expression) : 'unknown';
     }
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-      return this.read(node.left, seen);
+      return this.read(node.left);
     }
     if (ts.isNewExpression(node)) {
       // `new URL('./x', import.meta.url)`: the base decides.
       const base = node.arguments?.[1];
-      return base === undefined ? 'unknown' : this.read(base, seen);
+      return base === undefined ? 'unknown' : this.read(base);
     }
     if (ts.isPropertyAccessExpression(node)) return this.readProperty(node);
-    if (ts.isCallExpression(node)) return this.readCall(node, seen);
+    if (ts.isCallExpression(node)) return this.readCall(node);
     return 'unknown';
   }
 
-  private readIdentifier(name: string, seen: ReadonlySet<string>): Root {
-    if (name === '__dirname' || name === '__filename') return 'repo';
-    if (this.repoHelpers.has(name)) return 'repo';
-    if (seen.has(name)) return 'unknown';
-    const roots = (this.consts.get(name) ?? []).map((init) => this.read(init, new Set([...seen, name])));
-    const first = roots[0];
-    return first !== undefined && roots.every((root) => root === first) ? first : 'unknown';
+  private readIdentifier(node: ts.Identifier): Root {
+    const name = node.text;
+    if (name === '__dirname' || name === '__filename' || this.repoHelpers.has(name)) return 'repo';
+    const binding = lookupBinding(node);
+    if (binding?.kind !== 'const') return 'unknown';
+    const declaration = binding.initializer;
+    const known = this.memo.get(declaration);
+    if (known !== undefined) return known;
+    if (this.active.has(declaration)) return 'unknown';
+    this.active.add(declaration);
+    const root = this.read(declaration);
+    this.active.delete(declaration);
+    this.memo.set(declaration, root);
+    return root;
   }
 
   private readProperty(node: ts.PropertyAccessExpression): Root {
@@ -195,22 +170,37 @@ class RootReader {
     return 'unknown';
   }
 
-  private readCall(node: ts.CallExpression, seen: ReadonlySet<string>): Root {
+  private isProcessCwd(callee: ts.Expression): boolean {
+    if (ts.isIdentifier(callee)) return this.bindings.cwdNames.has(callee.text);
+    return (
+      ts.isPropertyAccessExpression(callee) &&
+      callee.name.text === 'cwd' &&
+      ts.isIdentifier(callee.expression) &&
+      this.bindings.processNames.has(callee.expression.text)
+    );
+  }
+
+  private readCall(node: ts.CallExpression): Root {
     const callee = node.expression;
     const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : null;
     if (name === null) return 'unknown';
     if (this.repoHelpers.has(name)) return 'repo';
-    if (name === 'tmpdir' || TEMP_MAKERS.has(name)) return 'temp';
-    if (name === 'cwd' && ts.isPropertyAccessExpression(callee) && callee.expression.getText() === 'process') return 'repo';
+    if (this.isProcessCwd(callee)) return this.cwdMoves ? 'unknown' : 'repo';
+    if (name === 'tmpdir') return 'temp';
+    if (TEMP_MAKERS.has(name)) {
+      // Only a folder made under the temp directory is one: `mkdtemp(join(process.cwd(), '.tmp-'))` is inside the tree.
+      const [prefix] = node.arguments;
+      return prefix === undefined ? 'unknown' : this.read(prefix);
+    }
     if (name === 'dirname' || name === 'fileURLToPath' || name === 'realpathSync' || name === 'realpath') {
       const [first] = node.arguments;
-      return first === undefined ? 'unknown' : this.read(first, seen);
+      return first === undefined ? 'unknown' : this.read(first);
     }
     if (PATH_BUILDERS.has(name)) {
       // `resolve` lets the last absolute segment win, `join` starts from the first.
       const args = name === 'resolve' ? [...node.arguments].reverse() : [...node.arguments];
       for (const argument of args) {
-        const root = this.read(argument, seen);
+        const root = this.read(argument);
         if (root !== 'unknown') return root;
       }
     }
@@ -255,7 +245,7 @@ export function createTestsWriteOnlyUnderTmpdirRule(options: TestsWriteOnlyUnder
         if (source === null) continue;
         const sourceFile = parseSource(file, source);
         const bindings = collectBindings(sourceFile);
-        const roots = new RootReader(sourceFile, repoHelpers);
+        const roots = new RootReader(repoHelpers, bindings, /\bchdir\s*\(/u.test(source));
         const visit = (node: ts.Node): void => {
           if (ts.isCallExpression(node)) {
             const fsName = fsFunctionOf(node, bindings);
