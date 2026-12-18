@@ -38,9 +38,10 @@ Three shapes by default, and a fourth through `checks`:
 - **`localAccessor`**: `getFullYear`, `getMonth`, `getDate`, `getDay`, `getHours`, `getMinutes`
   and their setters (`setFullYear` to `setMinutes`), on any receiver, including `d?.getDate()` and
   `d['getDate']()`.
-- **`dateOnlyParse`**: `new Date('2026-03-31')` and `Date.parse('2026-03-31')`. A date-only
-  string parses as midnight UTC, so a local accessor or formatter reads it as 30 March anywhere
-  west of UTC.
+- **`dateOnlyParse`**: `new Date('2026-03-31')` and `Date.parse('2026-03-31')`, with the string
+  written as a template literal without expressions (``new Date(`2026-03-31`)``) or held in a
+  `const` of the same file (`const DUE = '2026-03-31'; new Date(DUE)`). A date-only string parses
+  as midnight UTC, so a local accessor or formatter reads it as 30 March anywhere west of UTC.
 - **`isoDaySlice`**: `toISOString().slice(0, 10)`, `.substring(0, 10)`, `.substr(0, 10)` and
   `.split('T')[0]`. That is the UTC day of the instant, so "today" is yesterday in Warsaw just
   after midnight.
@@ -51,6 +52,12 @@ Three shapes by default, and a fourth through `checks`:
 ```ts bad filename=src/leave/today.ts options={"allowIn":["**/src/lib/calendar.ts"]} reports=2
 export const today = new Date().toISOString().slice(0, 10);
 export const firstDay = new Date('2026-01-01');
+```
+
+```ts bad filename=src/leave/dates.ts reports=2
+const FIRST_DAY = '2026-01-01';
+export const a = new Date(FIRST_DAY);
+export const b = Date.parse(`2026-01-02`);
 ```
 
 ```ts bad filename=src/tasks/overdue.ts options={"checks":["instantVsNow"]}
@@ -64,6 +71,9 @@ export const isOverdue = (task: { dueAt: Date }) => task.dueAt.getTime() < Date.
   [`calendar-math-via-shared`](./calendar-math-via-shared.md) covers.
 - A full timestamp with its zone (`new Date('2026-03-31T08:00:00Z')`), the year, month and day
   constructor, and `toISOString()` kept whole or cut somewhere else.
+- A template literal with an expression (``new Date(`${year}-03-31`)``) or a time part, and a
+  constant that is imported, a `let`, a parameter, or defined from another constant: the rule has
+  no types and reads one same-file `const` only.
 - `getTime()` against `Date.now()` unless `instantVsNow` is on, and with it, equality and
   arithmetic (`Date.now() - start.getTime()`).
 

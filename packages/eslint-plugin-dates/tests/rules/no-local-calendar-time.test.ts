@@ -26,6 +26,13 @@ ruleTester.run('no-local-calendar-time', noLocalCalendarTimeRule, {
     // A full timestamp names its zone; a date-time string is not a date-only one.
     { code: "const at = new Date('2026-03-31T08:00:00Z');", filename: API },
     { code: "const at = Date.parse('2026-03-31T00:00:00+02:00');", filename: API },
+    // A template with an expression, or with a time part or a zone, is not a date-only string.
+    { code: 'const d = new Date(`${year}-03-31`); const e = Date.parse(`2026-03-31T08:00:00Z`);', filename: API },
+    // A constant that is not a date-only string, a `let`, a parameter and an import are not followed.
+    {
+      code: "import { DUE } from './due'; const AT = '2026-03-31T08:00:00Z'; let LATE = '2026-03-31'; const a = new Date(AT); const b = new Date(DUE); const c = new Date(LATE); const f = (DUE: string) => new Date(DUE);",
+      filename: API,
+    },
     // A date-only string that is not parsed.
     { code: "const label = '2026-03-31';", filename: WEB },
     // Year, month and day parts: the local constructor is a different shape.
@@ -91,6 +98,22 @@ ruleTester.run('no-local-calendar-time', noLocalCalendarTimeRule, {
       code: "const due = new Date('2026-03-31');",
       filename: WEB,
       errors: [{ messageId: 'dateOnlyParse', data: { hint: HINT, text: "new Date('2026-03-31')" } }],
+    },
+    {
+      // A template literal without expressions is the same string.
+      code: 'const due = new Date(`2026-03-31`);',
+      filename: WEB,
+      errors: [{ messageId: 'dateOnlyParse', data: { hint: HINT, text: 'new Date(`2026-03-31`)' } }],
+    },
+    {
+      // A same-file constant holding a date-only string, through a cast too.
+      code: "const DUE = '2026-03-31'; const TPL = `2026-04-01`; const a = new Date(DUE); const b = Date.parse(TPL as string); const c = new Date(DUE!);",
+      filename: WEB,
+      errors: [
+        { messageId: 'dateOnlyParse', data: { hint: HINT, text: 'new Date(DUE)' } },
+        { messageId: 'dateOnlyParse', data: { hint: HINT, text: 'Date.parse(TPL as string)' } },
+        { messageId: 'dateOnlyParse', data: { hint: HINT, text: 'new Date(DUE!)' } },
+      ],
     },
     {
       code: 'const ms = Date.parse(`2026-03-31`);',
