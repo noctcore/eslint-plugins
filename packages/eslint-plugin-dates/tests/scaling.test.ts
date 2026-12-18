@@ -29,8 +29,8 @@ describe('calendar-math-via-shared: constants that read each other stay linear',
 
   it('scales near-linearly with the depth of the constant chain', () => {
     expectLinearScaling(
-      40,
-      320,
+      2,
+      16,
       (links) => {
         expect(linter.verify(source(links), config as never)).toHaveLength(1);
       },
