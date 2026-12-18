@@ -215,6 +215,20 @@ ruleTester.run('calendar-math-via-shared', calendarMathViaSharedRule, {
       errors: [{ messageId: 'msPerDay', data: { hint: HINT, text: 'CACHE_TTL_S * 1000' } }],
     },
     {
+      // A product with a day literal among its factors is reported twice, as it always was: once
+      // on the product (the literals multiply to a day) and once on the literal.
+      code: 'const a = 86_400_000 * 1;\nconst b = 0.5 * 2 * 86_400_000;\nconst c = ms / (86_400_000 * 1);',
+      filename: WEB,
+      errors: [
+        { messageId: 'msPerDay', line: 1, column: 11, data: { hint: HINT, text: '86_400_000 * 1' } },
+        { messageId: 'msPerDay', line: 1, column: 11, data: { hint: HINT, text: '86_400_000' } },
+        { messageId: 'msPerDay', line: 2, column: 11, data: { hint: HINT, text: '0.5 * 2 * 86_400_000' } },
+        { messageId: 'msPerDay', line: 2, column: 21, data: { hint: HINT, text: '86_400_000' } },
+        { messageId: 'msPerDay', line: 3, column: 17, data: { hint: HINT, text: '86_400_000 * 1' } },
+        { messageId: 'msPerDay', line: 3, column: 17, data: { hint: HINT, text: '86_400_000' } },
+      ],
+    },
+    {
       // allowIn exempts only the paths it names.
       code: 'const d = key.getUTCDate();',
       filename: WEB,

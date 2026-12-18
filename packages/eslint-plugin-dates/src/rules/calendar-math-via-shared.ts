@@ -7,8 +7,8 @@ import {
   calendarModuleSchema,
   calledMethod,
   constInitializer,
-  numberValue,
   isDateStaticCall,
+  numberValue,
   unwrap,
 } from '../utils/dates';
 
@@ -240,13 +240,15 @@ export const calendarMathViaSharedRule = createRule<RuleOptions, MessageIds>({
           // Only the outermost multiplication of a chain speaks for it.
           if (isBinary(parentBeyondCasts(node), '*')) return;
           const factors = factorsOf(node);
-          // A factor that is a day by itself is reported on its own.
-          if (factors.some((factor) => isDays(literalValue(factor)))) return;
           // The number literals alone make a day, whatever the other factors are.
           const numbers = factors.map(numberValue).filter((value) => value !== null);
-          const literalsMakeADay =
-            numbers.length >= 2 && productOf(numbers) === MS_PER_DAY;
-          if (literalsMakeADay || isDays(productOf(factors.map(operandValue)))) reportMsPerDay(node);
+          const literalsMakeADay = numbers.length >= 2 && productOf(numbers) === MS_PER_DAY;
+          // A factor that is a day by itself is reported on its own too, so the
+          // value-based reading adds nothing beside it.
+          const hasDayFactor = factors.some((factor) => isDays(literalValue(factor)));
+          if (literalsMakeADay || (!hasDayFactor && isDays(productOf(factors.map(operandValue))))) {
+            reportMsPerDay(node);
+          }
           return;
         }
         if (node.operator === '/') {
