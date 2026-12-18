@@ -41,7 +41,22 @@ Outside the files in `allowIn`, four shapes, each one a `checks` entry:
 - **`msPerDay`**: a day written in milliseconds, as `86400000` (`86_400_000`, `864e5`) or as a
   product whose number factors multiply to it in any order (`24 * 60 * 60 * 1000`,
   `days * 86_400 * 1000`). It assumes every day is 24 hours long, which is false twice a year
-  wherever clocks change.
+  wherever clocks change. It reads values, so it also sees through:
+  - a chain of divisions that adds up to a day (`ms / 1000 / 60 / 60 / 24`);
+  - a factor that is a `const` of the same file with a known value (`const MINUTE_MS = 60 * 1000;`
+    then `24 * 60 * MINUTE_MS`), however many constants deep;
+  - BigInt literals (`86_400_000n`, `24n * 60n * 60n * 1000n`) and a cast, `satisfies` or `!`
+    around a factor (`(24 as number) * 3_600_000`).
+
+  A same-file constant that is a day by itself is reported where it is defined, once, and not
+  again at each use (`7 * DAY_MS`, `ms / DAY_MS`).
+
+```ts bad filename=src/leave/offsets.ts options={"allowIn":["**/src/lib/calendar.ts"]} reports=3
+const MINUTE_MS = 60 * 1000;
+export const TTL_MS = 24 * 60 * MINUTE_MS;
+export const days = (ms: number) => ms / 1000 / 60 / 60 / 24;
+export const DAY = 24n * 60n * 60n * 1000n;
+```
 
 ```ts bad filename=src/leave/days.ts options={"allowIn":["**/src/lib/calendar.ts"]} reports=2
 export const daysBetween = (from: Date, to: Date) =>
@@ -55,7 +70,15 @@ export const monthKey = (day: Date) => `${day.getUTCFullYear()}`;
 - Any file matched by `allowIn`.
 - Reading an instant: `getTime()`, `toISOString()`, `Date.now()`.
 - A `UTC` method on anything but the global `Date` (`moment.utc()`).
-- Durations that are not a day (`60 * 60 * 1000`, `30 * 1000`).
+- Durations that are not a day (`60 * 60 * 1000`, `30 * 1000`), and a whole number of days
+  (`7 * 24 * 60 * 60 * 1000`, `604_800_000`) unless `multiplesOfDay` is on.
+- Seconds per day (`24 * 60 * 60`, `86_400`), which is what a cookie or a Redis key lifetime is
+  written in. It is left alone only while it stays seconds: `const TTL_S = 60 * 60 * 24;` is
+  fine, but `TTL_S * 1000` is a day in milliseconds and is reported.
+- A factor the rule cannot read: one imported from another module, a `let`, a parameter or a
+  property (`24 * limits.HOUR_MS`). It has no types and follows no imports. A constant that is
+  only a fraction of a day, times literals that make a day (`const HALF = 0.5;` then
+  `HALF * 24 * 60 * 60 * 1000`), is still reported, because the literals alone make a day.
 
 ```ts good filename=src/lib/calendar.ts options={"allowIn":["**/src/lib/calendar.ts"]} relocation
 export function addMonths(day: Date, months: number): Date {
@@ -73,6 +96,7 @@ export function addMonths(day: Date, months: number): Date {
 | `allowIn` | `string[]` (globs) | `[]` | Files exempt from the rule (the calendar module and its tests), matched against the absolute path and the path relative to the working directory or workspace root, so `src/calendar/**` and `**/calendar/**` both work. |
 | `checks` | `string[]` | all four | The shapes to report: `utcAccessor`, `dateUtc`, `setMonth`, `msPerDay`. |
 | `calendarModule` | `string` | none | Import path of your calendar module, named in the message. |
+| `multiplesOfDay` | `boolean` | `false` | Also report a whole number of days in milliseconds (a week, `604_800_000`), not only exactly one day. Applies to `msPerDay`. |
 
 ```js
 'noctcore-dates/calendar-math-via-shared': ['error', {

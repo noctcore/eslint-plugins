@@ -2,6 +2,8 @@ import {
   AST_NODE_TYPES,
   calleeName,
   unwrapTypeWrappers,
+  variableOf,
+  type TSESLint,
   type TSESTree,
 } from '@noctcore/eslint-utils';
 
@@ -77,4 +79,27 @@ export function staticString(node: TSESTree.Node): string | null {
 /** The value of a number literal, else null. */
 export function numberValue(node: TSESTree.Node): number | null {
   return node.type === AST_NODE_TYPES.Literal && typeof node.value === 'number' ? node.value : null;
+}
+
+/**
+ * What a same-file `const` named by `identifier` is initialised with, or null for
+ * anything else: an import, a `let`, a parameter, a destructured binding, or a name
+ * that is declared more than once. The rule has no types and follows no imports.
+ */
+export function constInitializer(
+  identifier: TSESTree.Identifier,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): TSESTree.Expression | null {
+  const variable = variableOf(identifier, sourceCode);
+  const [definition] = variable?.defs ?? [];
+  if (variable?.defs.length !== 1 || definition === undefined) return null;
+  if (String(definition.type) !== 'Variable') return null;
+  const declarator = definition.node as TSESTree.Node;
+  if (declarator.type !== AST_NODE_TYPES.VariableDeclarator || declarator.id.type !== AST_NODE_TYPES.Identifier) {
+    return null;
+  }
+  const declaration = declarator.parent;
+  return declaration.type === AST_NODE_TYPES.VariableDeclaration && declaration.kind === 'const'
+    ? declarator.init
+    : null;
 }
