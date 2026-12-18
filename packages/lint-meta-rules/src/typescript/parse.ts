@@ -241,6 +241,8 @@ function declaredIn(statements: readonly ts.Statement[], text: string): Binding 
       return { kind: 'other' };
     } else if (ts.isImportDeclaration(statement) && importBinds(statement, text)) {
       return { kind: 'other', node: statement };
+    } else if (ts.isImportEqualsDeclaration(statement) && statement.name.text === text) {
+      return { kind: 'other', node: statement };
     }
   }
   return null;
@@ -257,6 +259,24 @@ function importBinds(statement: ts.ImportDeclaration, text: string): boolean {
     : bindings.elements.some((element) => element.name.text === text);
 }
 
+/** A `var` named `text` anywhere in `body`, outside nested functions: it belongs to the function scope. */
+function hoistedVar(body: ts.Node, text: string): Binding | null {
+  let found: Binding | null = null;
+  const visit = (node: ts.Node): void => {
+    if (found !== null || (node !== body && ts.isFunctionLike(node))) return;
+    if (ts.isVariableDeclarationList(node) && (node.flags & (ts.NodeFlags.Let | ts.NodeFlags.Const)) === 0) {
+      const declaration = node.declarations.find((candidate) => bindingNameIncludes(candidate.name, text));
+      if (declaration !== undefined) {
+        found = { kind: 'other', node: declaration };
+        return;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(body);
+  return found;
+}
+
 /**
  * What `identifier` refers to where it is written: the innermost enclosing block,
  * function, loop or catch clause that declares the name wins, as in the language,
@@ -269,11 +289,18 @@ export function lookupBinding(identifier: ts.Identifier): Binding | null {
     if (ts.isSourceFile(node) || ts.isBlock(node) || ts.isModuleBlock(node)) {
       const found = declaredIn(node.statements, text);
       if (found !== null) return found;
+      if (ts.isSourceFile(node)) {
+        const hoisted = hoistedVar(node, text);
+        if (hoisted !== null) return hoisted;
+      }
     } else if (ts.isCaseClause(node) || ts.isDefaultClause(node)) {
       const found = declaredIn(node.statements, text);
       if (found !== null) return found;
     } else if (ts.isFunctionLike(node)) {
       if (node.parameters.some((parameter) => bindingNameIncludes(parameter.name, text))) return { kind: 'other' };
+      const body = (node as ts.FunctionLikeDeclaration).body;
+      const hoisted = body === undefined ? null : hoistedVar(body, text);
+      if (hoisted !== null) return hoisted;
     } else if (ts.isForStatement(node) || ts.isForOfStatement(node) || ts.isForInStatement(node)) {
       const initializer = node.initializer;
       if (
@@ -335,7 +362,7 @@ export function collectModuleBindings(sourceFile: ts.SourceFile, isModule: (name
       }
     }
   };
-  const promisified: ts.VariableDeclaration[] = [];
+  const later: ts.VariableDeclaration[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node)) {
       const from = ts.isStringLiteralLike(node.moduleSpecifier) ? node.moduleSpecifier.text : null;
@@ -351,20 +378,39 @@ export function collectModuleBindings(sourceFile: ts.SourceFile, isModule: (name
       }
       return;
     }
+    if (ts.isImportEqualsDeclaration(node)) {
+      const reference = node.moduleReference;
+      if (
+        ts.isExternalModuleReference(reference) &&
+        ts.isStringLiteralLike(reference.expression) &&
+        isModule(reference.expression.text)
+      ) {
+        namespaces.add(node.name.text);
+        declarations.add(node);
+      }
+      return;
+    }
     if (ts.isVariableDeclaration(node) && node.initializer !== undefined) {
       const from = loadedModule(node.initializer);
       if (from !== null && isModule(from)) {
         declarations.add(node);
         if (ts.isIdentifier(node.name)) namespaces.add(node.name.text);
         else if (ts.isObjectBindingPattern(node.name)) bindNamed(node.name, node);
-      } else if (ts.isIdentifier(node.name)) {
-        promisified.push(node);
+      } else {
+        later.push(node);
       }
     }
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  for (const declaration of promisified) {
+  // `const { execFile } = cp`: a destructuring of a namespace binding binds the same exports.
+  for (const declaration of later) {
+    const source = declaration.initializer === undefined ? undefined : unwrap(declaration.initializer);
+    if (source !== undefined && ts.isIdentifier(source) && namespaces.has(source.text) && ts.isObjectBindingPattern(declaration.name)) {
+      bindNamed(declaration.name, declaration);
+    }
+  }
+  for (const declaration of later) {
     const call = declaration.initializer === undefined ? undefined : unwrap(declaration.initializer);
     if (call === undefined || !ts.isCallExpression(call) || !ts.isIdentifier(declaration.name)) continue;
     const callee = call.expression;

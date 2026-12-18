@@ -260,5 +260,25 @@ describe('spawn-cmd-shim-safe', () => {
         bare({ 'd.ts': "import { spawn } from 'node:child_process';\nfunction go() {\n  spawn('pnpm', []);\n}" }),
       ).toHaveLength(1);
     });
+
+    test('follows a var in a nested block to its function scope, the import = require form, and a destructured namespace', () => {
+      const violations = bare({
+        'a.cjs': "if (flag) {\n  var cp = require('child_process');\n}\ncp.spawn('pnpm', []);",
+        'b.cjs': "function go() {\n  if (flag) { var spawn = require('node:child_process').spawn; }\n  spawn('pnpm', []);\n}",
+        'c.ts': "import cp = require('node:child_process');\ncp.spawnSync('pnpm', []);",
+        'd.ts': "import * as cp from 'node:child_process';\nimport * as util from 'node:util';\nconst { execFile } = cp;\nconst run = util.promisify(execFile);\nawait run('pnpm', ['i']);",
+        'e.ts': "import * as cp from 'node:child_process';\nconst { spawn: launch } = cp;\nlaunch('pnpm', []);",
+      });
+      // b.cjs binds `spawn` from a property of a require, which is not a binding form this reads.
+      expect(violations.map((v) => v.file)).toEqual(['a.cjs', 'c.ts', 'd.ts', 'e.ts']);
+    });
+
+    test('a var in a nested function does not leak out as the import', () => {
+      expect(
+        bare({
+          'a.cjs': "const cp = require('child_process');\nfunction go() {\n  var cp = other();\n  cp.spawn('pnpm', []);\n}",
+        }),
+      ).toEqual([]);
+    });
   });
 });
