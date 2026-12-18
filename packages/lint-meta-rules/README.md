@@ -150,7 +150,9 @@ create one instance per area, each with its own `id`.
 | [`idempotency-key-parity`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/idempotency-key-parity/) | Procedures carrying the idempotency middleware must have a client caller that sends an idempotency key, or no client caller at all. | `createIdempotencyKeyParityRule` | `@noctcore/lint-meta-rules/trpc` | `source-text` | yes |
 | [`no-inline-lint-disable`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/no-inline-lint-disable/) | Hand-written source must not carry inline eslint-disable directives; a deliberate exception belongs in a scoped config override. | `createNoInlineLintDisableRule` | `@noctcore/lint-meta-rules/typescript` | `source-text` | yes |
 | [`no-ts-ignore`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/no-ts-ignore/) | Hand-written source must not suppress TypeScript errors with @ts-ignore (or @ts-expect-error unless allowed). | `createNoTsIgnoreRule` | `@noctcore/lint-meta-rules/typescript` | `source-text` | yes |
+| [`spawn-cmd-shim-safe`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/spawn-cmd-shim-safe/) | No JS or TS file spawns a package manager or node_modules/.bin CLI by name (a .cmd shim on Windows): use a spawn-plan helper, process.execPath with the JS entry, or an explicit shell option. | `createSpawnCmdShimSafeRule` | `@noctcore/lint-meta-rules/typescript` | `source-text` | yes |
 | [`test-file-matches-runner-include`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/test-file-matches-runner-include/) | Every test file must match the include patterns of a test runner that covers its directory, so a test that never runs cannot pass as coverage. | `createTestFileMatchesRunnerIncludeRule` | `@noctcore/lint-meta-rules/typescript` | `testing` | yes |
+| [`tests-write-only-under-tmpdir`](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/tests-write-only-under-tmpdir/) | Tests write, remove and create files only under the temp directory: a path rooted at process.cwd(), import.meta.dirname or the repo root leaves state in the tree. | `createTestsWriteOnlyUnderTmpdirRule` | `@noctcore/lint-meta-rules/typescript` | `testing` | yes |
 <!-- end generated rules -->
 
 Every factory is callable with no arguments (all options default), so `createAllRules()` and
@@ -213,6 +215,7 @@ Cross-tree checks between tRPC routers and the clients that call them. The decor
 
 Checks that read JS and TS through the TypeScript parser: the inline `eslint-disable` and
 `@ts-ignore` bans, which must tell a real comment from the same text in a string, a template, a
-regex or JSX, and the test-runner include check, which reads Vitest, Jest and Playwright configs.
+regex or JSX, the test-runner include check, which reads Vitest, Jest and Playwright configs, the
+Windows `.cmd` shim spawn check, and the check that tests write only under the temp directory.
 They need the optional peer `typescript`, which the main entry never loads, so they are not in
 `RULE_FACTORIES`. Unlike the other sub-entries they work with no options.

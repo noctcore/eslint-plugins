@@ -19,3 +19,11 @@ export {
 } from './typescript/test-file-matches-runner-include';
 export type { DirectiveScanOptions } from './typescript/directives';
 export type { RunnerName } from './typescript/runners';
+export {
+  createSpawnCmdShimSafeRule,
+  type SpawnCmdShimSafeOptions,
+} from './typescript/spawn-cmd-shim-safe';
+export {
+  createTestsWriteOnlyUnderTmpdirRule,
+  type TestsWriteOnlyUnderTmpdirOptions,
+} from './typescript/tests-write-only-under-tmpdir';

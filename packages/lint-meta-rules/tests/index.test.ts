@@ -265,6 +265,8 @@ describe('sub-path entry points', () => {
       'createNoInlineLintDisableRule',
       'createNoTsIgnoreRule',
       'createTestFileMatchesRunnerIncludeRule',
+      'createSpawnCmdShimSafeRule',
+      'createTestsWriteOnlyUnderTmpdirRule',
     ]) {
       expect(typeof (typescript as Record<string, unknown>)[name]).toBe('function');
       expect((pkg as Record<string, unknown>)[name]).toBeUndefined();
