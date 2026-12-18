@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import { createTestsWriteOnlyUnderTmpdirRule } from '../../src/typescript';
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
+
+import { createFakeCtx } from '../test-utils/createFakeCtx';
 import { createFixture, runSync } from '../test-utils/diskFixture';
 
 const run = (files: Record<string, string>, options = {}) =>
@@ -142,15 +145,13 @@ describe('tests-write-only-under-tmpdir', () => {
       }
       return { 'a.test.ts': body };
     };
-    const time = (files: Record<string, string>): number => {
-      const fixture = createFixture(files);
-      const started = performance.now();
-      runSync(createTestsWriteOnlyUnderTmpdirRule(), fixture.context());
-      return performance.now() - started;
-    };
-    const small = time(build(8));
-    const large = time(build(64));
-    // 8x the input: linear is about 8x; quadratic or worse is far past this bound.
-    expect(large).toBeLessThan(Math.max(small * 30, 1500));
-  }, 30000);
+    // The in-memory ctx globs without braces, so name the test files plainly; a bad write proves the file is read.
+    const rule = createTestsWriteOnlyUnderTmpdirRule({ testGlobs: ['**/*.test.ts'] });
+    const probe = { 'a.test.ts': `${IMPORTS}writeFileSync(join(process.cwd(), 'x'), '');` };
+    expect(rule.run?.(createFakeCtx({ files: probe }))).toHaveLength(1);
+    // 8x the input: a linear scan stays near 8x the CPU time, a quadratic or worse one is far past the limit.
+    expectLinearScaling(build(8), build(64), (files) => {
+      expect(rule.run?.(createFakeCtx({ files }))).toEqual([]);
+    });
+  }, 60_000);
 });
