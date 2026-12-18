@@ -2,9 +2,11 @@ import { describeAuthMatchesMiddlewareRule } from './describe-auth-matches-middl
 import { envVarSchemaParityRule } from './env-var-schema-parity';
 import { fetchMustCheckOkRule } from './fetch-must-check-ok';
 import { moneyMustBeDecimalRule } from './money-must-be-decimal';
+import { noChecksumWeightsOutsideModuleRule } from './no-checksum-weights-outside-module';
 import { noDirectProcessEnvRule } from './no-direct-process-env';
 import { noErrorStringifyRule } from './no-error-stringify';
 import { requireErrorCauseRule } from './require-error-cause';
+import { requireExplicitLocaleRule } from './require-explicit-locale';
 import { requireRegisteredKeysRule } from './require-registered-keys';
 import { requireSchemaParseAtBoundaryRule } from './require-schema-parse-at-boundary';
 import { restrictThrowToTaxonomyRule } from './restrict-throw-to-taxonomy';
@@ -35,4 +37,6 @@ export const rules = {
   'route-handler-order': routeHandlerOrderRule,
   'describe-auth-matches-middleware': describeAuthMatchesMiddlewareRule,
   'route-params-validated': routeParamsValidatedRule,
+  'require-explicit-locale': requireExplicitLocaleRule,
+  'no-checksum-weights-outside-module': noChecksumWeightsOutsideModuleRule,
 };

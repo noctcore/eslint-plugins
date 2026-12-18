@@ -70,12 +70,14 @@ export default [
 
 ## Opt-in rules
 
-Nine rules are not on in `recommended`: `require-registered-keys`, `env-var-schema-parity`,
+Eleven rules are not on in `recommended`: `require-registered-keys`, `env-var-schema-parity`,
 `translation-key-exists`, `route-handler-order` and `describe-auth-matches-middleware` do nothing
 until their `sinks` / `schema` / `catalogs` / `groups` / `map` options are set, `restrict-throw-to-taxonomy` reports every framework
 exception and built-in until `allow` names your error classes, `require-schema-parse-at-boundary` is a
-conservative syntactic slice of a type-aware concern, `route-params-validated` recognises routers and param validators by name, and `zod-field-describe` is a documentation convention that reports every
-undescribed field of the schemas it is scoped to.
+conservative syntactic slice of a type-aware concern, `route-params-validated` recognises routers and param validators by name, `zod-field-describe` is a documentation convention that reports every
+undescribed field of the schemas it is scoped to, and `require-explicit-locale` and
+`no-checksum-weights-outside-module` are new and would add errors to a project that formats without a
+locale or keeps a checksum vector in several files.
 
 ```js
 // eslint.config.js
@@ -106,6 +108,10 @@ export default [
         map: { session: ['requireSession'], apiKey: ['requireApiKey'], public: [] },
       }],
       'noctcore-contracts/route-params-validated': 'error',
+      'noctcore-contracts/require-explicit-locale': 'error',
+      'noctcore-contracts/no-checksum-weights-outside-module': ['error', {
+        allowIn: ['**/shared/src/constants/validators.ts', '**/*.test.ts'],
+      }],
       'noctcore-contracts/require-schema-parse-at-boundary': 'error',
     },
   },
@@ -132,9 +138,11 @@ export default [
 | [`env-var-schema-parity`](https://noctcore.github.io/eslint-plugins/rules/contracts/env-var-schema-parity/) | Require every `process.env.FOO` / `import.meta.env.FOO` key to be declared in a schema file (`.env.example` or a zod-env module), so config access and config declaration cannot drift apart. | 🔘 | ⚙️ |  |  |  |
 | [`fetch-must-check-ok`](https://noctcore.github.io/eslint-plugins/rules/contracts/fetch-must-check-ok/) | Require a fetch response to be checked with `.ok` or a status comparison before `.json()` parses its body. | ✅ |  |  |  |  |
 | [`money-must-be-decimal`](https://noctcore.github.io/eslint-plugins/rules/contracts/money-must-be-decimal/) | Disallow monetary values typed as the JS primitive `number`. Money-named fields explicitly typed `: number` lose precision to float rounding; use a Decimal money type instead. | ✅ |  |  |  |  |
+| [`no-checksum-weights-outside-module`](https://noctcore.github.io/eslint-plugins/rules/contracts/no-checksum-weights-outside-module/) | Report an array literal equal to an identifier checksum weight vector (PESEL, NIP, REGON by default) outside the module that owns the validators. | 🔘 |  |  |  |  |
 | [`no-direct-process-env`](https://noctcore.github.io/eslint-plugins/rules/contracts/no-direct-process-env/) | Disallow direct `process.env` access. Force every consumer through a typed, validated config accessor so a missing variable fails at boot, not at use. | ✅ |  |  |  |  |
 | [`no-error-stringify`](https://noctcore.github.io/eslint-plugins/rules/contracts/no-error-stringify/) | Disallow stringifying an error with bare `${error}` interpolation, `error.toString()`, or `error + ""`. These give "Error: &lt;message&gt;" or "[object Object]". Use `error instanceof Error ? error.message : String(error)` instead. | ✅ |  |  | 💡 |  |
 | [`require-error-cause`](https://noctcore.github.io/eslint-plugins/rules/contracts/require-error-cause/) | Require re-thrown errors inside a `catch` to forward the caught error as `{ cause }`. A `throw new SomeError(...)` that omits the cause severs the chain to the original failure. | ✅ |  | 🔧 | 💡 |  |
+| [`require-explicit-locale`](https://noctcore.github.io/eslint-plugins/rules/contracts/require-explicit-locale/) | Require a locale argument on `toLocale*String`, `Intl` constructors and `localeCompare`, so formatting and sorting do not follow the runtime default. | 🔘 |  |  |  |  |
 | [`require-registered-keys`](https://noctcore.github.io/eslint-plugins/rules/contracts/require-registered-keys/) | Require the key/name argument of configured sink APIs (storage, event channels, cache keys) to be an imported constant from a registry module, not a raw string literal. | 🔘 | ⚙️ |  |  |  |
 | [`require-schema-parse-at-boundary`](https://noctcore.github.io/eslint-plugins/rules/contracts/require-schema-parse-at-boundary/) | Disallow asserting external boundary data with `as T` instead of parsing it at runtime. Flags casts of `JSON.parse`, `res.json()`, web storage, URL search params, message-event data and LLM tool input, directly or through a `const`; use a zod/valibot parse. | 🔘 |  |  |  |  |
 | [`restrict-throw-to-taxonomy`](https://noctcore.github.io/eslint-plugins/rules/contracts/restrict-throw-to-taxonomy/) | Restrict `throw` to an approved error taxonomy. Flags throwing a non-allowlisted error class and throwing a non-Error value (string, object, number, ...). | 🔘 | ⚙️ |  |  |  |
