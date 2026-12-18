@@ -129,9 +129,15 @@ function findVariable(name: string, scope: TSESLint.Scope.Scope): TSESLint.Scope
 
 /** Whether a reference mutates the object it names (`x.a = 1`, `delete x.a`, `Object.assign(x, ...)`). */
 function mutatesObject(identifier: TSESTree.Node): boolean {
-  const parent = identifier.parent;
+  const parent: TSESTree.Node | undefined = identifier.parent;
+  if (parent === undefined) {
+    return false;
+  }
   if (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === identifier) {
-    const outer = parent.parent;
+    const outer: TSESTree.Node | undefined = parent.parent;
+    if (outer === undefined) {
+      return false;
+    }
     return (
       (outer.type === AST_NODE_TYPES.AssignmentExpression && outer.left === parent) ||
       (outer.type === AST_NODE_TYPES.UpdateExpression && outer.argument === parent) ||
