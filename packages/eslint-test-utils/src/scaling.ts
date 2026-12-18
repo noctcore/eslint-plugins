@@ -12,23 +12,18 @@ export interface LinearScalingOptions {
    */
   maxRatio?: number;
   /**
-   * CPU milliseconds one large sample should last (default 320), so a coarse CPU clock can
-   * resolve it; the small sample then lasts about `1 / scale` of that. The repeat count is sized
-   * from the large input, so a slow `run` repeats less instead of running longer.
+   * CPU milliseconds one sample of either input should last (default 320, about twenty Windows
+   * scheduler ticks), so a coarse CPU clock can resolve it. Each input gets its own repeat count,
+   * so the small sample lasts as long as the large one instead of `1 / scale` of it.
    */
   sampleMs?: number;
-  /**
-   * CPU milliseconds one small sample should last at least (default 80, about five Windows
-   * scheduler ticks), so a very fast `run` still gives a small sample the clock can resolve.
-   */
-  minSmallSampleMs?: number;
   /** Most repetitions of `run` in one sample (default 200000). */
   maxRepeats?: number;
   /** Timed rounds that always run before a pass is accepted (default 3). */
   minRounds?: number;
   /** Most rounds to try before giving up (default 12). */
   maxRounds?: number;
-  /** Stop trying after this many milliseconds once `minRounds` have run (default 4000). */
+  /** Stop trying after this many milliseconds once `minRounds` readable samples of each input have run (default 4000). */
   budgetMs?: number;
   /** Fail at once when a single run of the large input uses more CPU milliseconds than this (default 8000). */
   hangMs?: number;
@@ -44,12 +39,6 @@ function cpuMs(): number {
   return (user + system) / 1000;
 }
 
-function wallMs(run: () => void): number {
-  const started = performance.now();
-  run();
-  return performance.now() - started;
-}
-
 function cpuSpentMs(run: () => void): number {
   const started = cpuMs();
   run();
@@ -63,9 +52,13 @@ function cpuSpentMs(run: () => void): number {
  *
  * It asserts a ratio, never an absolute duration, and it reads CPU time on every platform, so
  * neither a slow machine nor a loaded one fails it. Windows accounts CPU time in scheduler ticks
- * of about 15.6 ms, so a sample is `r` repetitions of `run`, with `r` chosen so the large sample
- * lasts about `sampleMs`; the inputs themselves can stay small. Load only ever makes a sample
- * slower, so rounds continue until one passes (a pass is conclusive) and only code that is really
+ * of about 15.6 ms, and a short sample can read a whole tick more or less than it used. So a
+ * sample is `r` repetitions of `run`, with `r` sized per input so that the small sample and the
+ * large one both last about `sampleMs`: both carry the same few percent of clock error, and taking
+ * the fastest round cannot pick a small sample that read one tick where it used three. A sample
+ * that reads less than a quarter of `sampleMs` is not counted and raises its input's repeat
+ * count instead. The inputs themselves can stay small. Load only ever makes a sample slower, so
+ * rounds continue until one passes (a pass is conclusive) and only code that is really
  * super-linear uses them all. There is deliberately no absolute floor.
  *
  * Neither Vitest nor `bun:test` can interrupt synchronous code, so a regression that makes `run`
@@ -86,7 +79,6 @@ export function expectLinearScaling<T>(
     scale = 8,
     maxRatio = 3 * scale,
     sampleMs = 320,
-    minSmallSampleMs = 80,
     maxRepeats = 200_000,
     minRounds = 3,
     maxRounds = 12,
@@ -94,11 +86,10 @@ export function expectLinearScaling<T>(
     hangMs = 8000,
   }: LinearScalingOptions = {},
 ): void {
-  const measureLargeOnce = (): number => {
-    let elapsed = Infinity;
-    const cpu = cpuSpentMs(() => {
-      elapsed = wallMs(() => run(largeInput));
-    });
+  const runs = (input: T, repeats: number): void => {
+    for (let repeat = 0; repeat < repeats; repeat += 1) run(input);
+  };
+  const checkHang = (cpu: number): void => {
     // CPU time, not wall time: a loaded machine can stretch one run several times over.
     if (cpu > hangMs) {
       throw new Error(
@@ -106,61 +97,77 @@ export function expectLinearScaling<T>(
           'which is far beyond linear; the code under test is super-linear',
       );
     }
-    return elapsed;
   };
 
-  // Warm up the JIT. The first large run is the one that would hang on a quadratic regression.
+  // Warm up, then run the large input once on its own: the run that would hang on a quadratic
+  // regression.
   run(smallInput);
-  const firstLarge = measureLargeOnce();
+  const firstStarted = performance.now();
+  checkHang(cpuSpentMs(() => run(largeInput)));
+  const firstLargeWall = performance.now() - firstStarted;
 
-  // Size the sample from the fastest of a few wall-clock runs of each input (wall time can only
-  // overestimate, which just means fewer repetitions): long enough that the large sample lasts
-  // about `sampleMs` and the small one at least `minSmallSampleMs`. The large sample is capped at
-  // four times `sampleMs`, so super-linear code (whose small sample would otherwise set a huge
-  // repeat count) still fails within seconds; its small sample then reads fewer ticks, but its
-  // ratio sits far above the limit.
-  const largeOnce = Math.max(Math.min(firstLarge, measureLargeOnce(), measureLargeOnce()), 0.0001);
-  const smallOnce = Math.max(Math.min(wallMs(() => run(smallInput)), wallMs(() => run(smallInput)), wallMs(() => run(smallInput))), 0.0001);
-  const uncappedWanted = Math.max(sampleMs / largeOnce, minSmallSampleMs / smallOnce);
-  const cappedWanted = (4 * sampleMs) / largeOnce;
-  const largeSampleCapped = cappedWanted < uncappedWanted && Math.ceil(cappedWanted) <= maxRepeats;
-  const wanted = Math.min(uncappedWanted, cappedWanted);
-  const repeats = Math.min(maxRepeats, Math.max(1, Math.ceil(wanted)));
+  // Size each input's repeat count from warm batches that double until one lasts an eighth of
+  // `sampleMs`. These read the wall clock: CPU time is process-wide, so the JIT compiler and GC
+  // threads busy right after warm-up land in a short batch and, on a coarse clock, inflate it a
+  // whole tick at a time. Wall time can only overestimate a run, which shortens a sample; the
+  // rounds below lengthen any sample that comes out too short to read.
+  const calibrateMs = sampleMs / 8;
+  const repeatsFor = (input: T, firstWall: number): number => {
+    let batch = 1;
+    let wall = firstWall;
+    while (wall < calibrateMs && batch < maxRepeats) {
+      batch = Math.min(maxRepeats, batch * 2);
+      const started = performance.now();
+      runs(input, batch);
+      wall = performance.now() - started;
+    }
+    return Math.min(maxRepeats, Math.max(1, Math.ceil((sampleMs * batch) / Math.max(wall, 0.001))));
+  };
+  const smallFirstStarted = performance.now();
+  run(smallInput);
+  const small = { input: smallInput, repeats: repeatsFor(smallInput, performance.now() - smallFirstStarted), min: Infinity, counted: 0 };
+  const large = { input: largeInput, repeats: repeatsFor(largeInput, firstLargeWall), min: Infinity, counted: 0 };
 
-  const sample = (input: T): number => {
-    const started = cpuMs();
-    for (let repeat = 0; repeat < repeats; repeat += 1) run(input);
-    return (cpuMs() - started) / repeats;
+  // A sample under a quarter of `sampleMs` (or with no CPU time at all, inside one clock tick)
+  // says too little to count, and kept as a minimum it could pass anything: it raises the repeat
+  // count for the next round instead, by as much as the reading says it needs (at most 16 times).
+  const minReadableMs = sampleMs / 4;
+  const sample = (state: typeof small): void => {
+    const cpu = cpuSpentMs(() => runs(state.input, state.repeats));
+    if (state === large && state.repeats === 1) checkHang(cpu);
+    if (cpu > 0 && (cpu >= minReadableMs || state.repeats >= maxRepeats)) {
+      state.min = Math.min(state.min, cpu / state.repeats);
+      state.counted += 1;
+    } else {
+      const growth = cpu > 0 ? Math.min(16, Math.ceil(sampleMs / cpu)) : 4;
+      state.repeats = Math.min(maxRepeats, state.repeats * growth);
+    }
   };
 
+  // A pass needs `minRounds` readable samples of each input, and the budget only ends the rounds
+  // once it has them: rounds that only resized a sample prove nothing either way.
   const startedAt = performance.now();
-  let smallMin = Infinity;
-  let largeMin = Infinity;
   for (let round = 1; round <= maxRounds; round += 1) {
-    // A sample that read no CPU time at all fell inside one clock tick: it says nothing, and kept as
-    // the minimum it would make every later ratio infinite.
-    const small = sample(smallInput);
-    if (small > 0) smallMin = Math.min(smallMin, small);
-    largeMin = Math.min(largeMin, sample(largeInput));
-
-    if (round >= minRounds && smallMin !== Infinity && largeMin < smallMin * maxRatio) return;
-    if (round >= minRounds && performance.now() - startedAt > budgetMs) break;
+    sample(small);
+    sample(large);
+    if (small.counted < minRounds || large.counted < minRounds) continue;
+    if (large.min < small.min * maxRatio) return;
+    if (performance.now() - startedAt > budgetMs) break;
   }
 
-  if (smallMin === Infinity) {
-    if (largeSampleCapped) {
+  for (const [label, state] of [
+    ['small', small],
+    ['large', large],
+  ] as const) {
+    if (state.min === Infinity) {
       throw new Error(
-        `expected near-linear scaling: ${String(scale)}x input took ${largeMin.toFixed(2)} ms per run while the ` +
-          `capped small sample (${String(repeats)} runs per sample) registered no CPU time; the code under test is super-linear`,
+        `expected near-linear scaling: no sample of the ${label} input lasted long enough to read (${String(state.repeats)} runs per sample); ` +
+          'make the small input larger so one sample lasts a few clock ticks',
       );
     }
-    throw new Error(
-      `expected near-linear scaling: no sample of the small input registered any CPU time (${String(repeats)} runs per sample); ` +
-        'make the small input larger so one sample lasts a few clock ticks',
-    );
   }
   throw new Error(
-    `expected near-linear scaling: ${String(scale)}x input took ${largeMin.toFixed(2)} ms against ${smallMin.toFixed(2)} ms per run ` +
-      `(ratio ${(largeMin / smallMin).toFixed(1)}, limit ${String(maxRatio)}; linear is about ${String(scale)}, quadratic about ${String(scale ** 2)})`,
+    `expected near-linear scaling: ${String(scale)}x input took ${large.min.toFixed(2)} ms against ${small.min.toFixed(2)} ms per run ` +
+      `(ratio ${(large.min / small.min).toFixed(1)}, limit ${String(maxRatio)}; linear is about ${String(scale)}, quadratic about ${String(scale ** 2)})`,
   );
 }
