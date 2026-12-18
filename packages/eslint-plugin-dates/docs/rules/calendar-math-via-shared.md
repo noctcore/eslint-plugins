@@ -76,7 +76,9 @@ export const monthKey = (day: Date) => `${day.getUTCFullYear()}`;
   written in. It is left alone only while it stays seconds: `const TTL_S = 60 * 60 * 24;` is
   fine, but `TTL_S * 1000` is a day in milliseconds and is reported.
 - A factor the rule cannot read: one imported from another module, a `let`, a parameter or a
-  property (`24 * limits.HOUR_MS`). It has no types and follows no imports.
+  property (`24 * limits.HOUR_MS`). It has no types and follows no imports. A constant that is
+  only a fraction of a day, times literals that make a day (`const HALF = 0.5;` then
+  `HALF * 24 * 60 * 60 * 1000`), is still reported, because the literals alone make a day.
 
 ```ts good filename=src/lib/calendar.ts options={"allowIn":["**/src/lib/calendar.ts"]} relocation
 export function addMonths(day: Date, months: number): Date {
