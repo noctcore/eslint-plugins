@@ -14,6 +14,57 @@ ruleTester.run('require-fetch-timeout', requireFetchTimeoutRule, {
     { code: `fetch(url, { signal });` },
     // A `timeout` option counts for a configured wrapper.
     { code: `got(url, { timeout: 5000 });`, options: [{ callees: ['got'] }] },
+    // A locally built options object that already carries a signal.
+    {
+      code: `const init = { method: 'POST', body, signal: AbortSignal.timeout(5000) }; await fetch(url, init);`,
+    },
+    // A spread inside the local object keeps the skip: the base may set a signal.
+    { code: `const init = { ...base }; await fetch(url, init);` },
+    { code: `const init = { method: 'POST', ...base }; await fetch(url, init);` },
+    // Not a plain non-exported `const` object literal.
+    { code: `let init = { method: 'POST' }; await fetch(url, init);` },
+    { code: `function send(url, init) { return fetch(url, init); }` },
+    { code: `const init = build(); await fetch(url, init);` },
+    { code: `export const init = { method: 'POST' }; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; export { init }; await fetch(url, init);` },
+    // Any other use of the binding keeps it opaque: written, aliased, or handed away.
+    { code: `const init = { method: 'POST' }; init.signal = signal; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; init['signal'] = signal; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; delete init.method; await fetch(url, init);` },
+    { code: `const init = { n: 0 }; init.n++; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; Object.assign(init, { signal }); await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; attachSignal(init); await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; Reflect.set(init, 'signal', signal); await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; Object.defineProperty(init, 'signal', { value: signal }); await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; const a = init; a.signal = signal; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; init!.signal = signal; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; (init as any).signal = signal; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; ({ a: init.signal } = other); await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; [init.signal] = list; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; for (init.signal of list) {} await fetch(url, init);` },
+    // A method call may mutate the object; an unreadable key or `__proto__` may carry a signal.
+    { code: `const init = { setSignal(s) {} }; init.setSignal(s); await fetch(url, init);` },
+    { code: `const K = 'signal'; const init = { [K]: ctrl.signal }; await fetch(url, init);` },
+    { code: `const init = { __proto__: base }; await fetch(url, init);` },
+    { code: `const init = { ['signal']: ctrl.signal }; await fetch(url, init);` },
+    // The same unreadable keys in an inline literal are skipped too.
+    { code: `fetch(url, { [K]: ctrl.signal });` },
+    { code: `fetch(url, { __proto__: base });` },
+    // A second fetch using the same binding also makes it a shared bag.
+    { code: `const init = { method: 'POST' }; await fetch(a, init); await fetch(b, init);` },
+    // A wrapper's arguments are never resolved: a local body or config bag is not an options slot.
+    {
+      code: `const body = { a: 1 }; axios.post(url, body, config);`,
+      options: [{ fetchCallees: ['axios.post'] }],
+    },
+    {
+      code: `const config = { url: '/x' }; got(config);`,
+      options: [{ callees: ['got'] }],
+    },
+    {
+      code: `const config = { timeout: 5000 }; got(url, config);`,
+      options: [{ callees: ['got'] }],
+    },
     // Opaque options bag (identifier) — may already set a signal → not our call to make.
     { code: `fetch(url, opts);` },
     // Spread argument — opaque.
@@ -39,6 +90,89 @@ ruleTester.run('require-fetch-timeout', requireFetchTimeoutRule, {
     },
   ],
   invalid: [
+    {
+      // Shorthand and computed `__proto__` are ordinary own properties, not a prototype.
+      code: `fetch(url, { __proto__ });`,
+      errors: [{ messageId: 'missingTimeout', suggestions: [{ messageId: 'addTimeout', output: `fetch(url, { signal: AbortSignal.timeout(10000), __proto__ });` }] }],
+    },
+    {
+      code: `fetch(url, { ['__proto__']: base });`,
+      errors: [{ messageId: 'missingTimeout', suggestions: [{ messageId: 'addTimeout', output: `fetch(url, { signal: AbortSignal.timeout(10000), ['__proto__']: base });` }] }],
+    },
+    {
+      // retry loop: one signal built at the declaration would be shared by every pass.
+      code: `const init = { method: 'POST' }; for (let i = 0; i < 3; i++) { try { return await fetch(url, init); } catch {} }`,
+      errors: [
+        {
+          messageId: 'missingTimeout',
+          suggestions: [{ messageId: 'addTimeout', output: `const init = { method: 'POST' }; for (let i = 0; i < 3; i++) { try { return await fetch(url, { ...init, signal: AbortSignal.timeout(10000) }); } catch {} }` }],
+        },
+      ],
+    },
+    {
+      // polling loop: one signal built at the declaration would be shared by every pass.
+      code: `const init = { method: 'GET' }; while (!done) { await fetch(url, init); }`,
+      errors: [
+        {
+          messageId: 'missingTimeout',
+          suggestions: [{ messageId: 'addTimeout', output: `const init = { method: 'GET' }; while (!done) { await fetch(url, { ...init, signal: AbortSignal.timeout(10000) }); }` }],
+        },
+      ],
+    },
+    {
+      // pagination loop: one signal built at the declaration would be shared by every pass.
+      code: `const init = { method: 'GET' }; for (const page of pages) { await fetch(page, init); }`,
+      errors: [
+        {
+          messageId: 'missingTimeout',
+          suggestions: [{ messageId: 'addTimeout', output: `const init = { method: 'GET' }; for (const page of pages) { await fetch(page, { ...init, signal: AbortSignal.timeout(10000) }); }` }],
+        },
+      ],
+    },
+    {
+      code: `const init = { method: 'POST', body }; await fetch(url, init);`,
+      errors: [
+        {
+          messageId: 'missingTimeout',
+          suggestions: [
+            {
+              messageId: 'addTimeout',
+              output: `const init = { method: 'POST', body }; await fetch(url, { ...init, signal: AbortSignal.timeout(10000) });`,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      // Plain property reads do not make the binding opaque.
+      code: `const init = { method: 'POST' }; log(init.method, init['method']); await fetch(url, init);`,
+      errors: [
+        {
+          messageId: 'missingTimeout',
+          suggestions: [
+            {
+              messageId: 'addTimeout',
+              output: `const init = { method: 'POST' }; log(init.method, init['method']); await fetch(url, { ...init, signal: AbortSignal.timeout(10000) });`,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      // A declaration in an outer scope must not get a load-time signal: the suggestion is at the call.
+      code: `const init = {}; export async function get() { return fetch(url, init); }`,
+      errors: [
+        {
+          messageId: 'missingTimeout',
+          suggestions: [
+            {
+              messageId: 'addTimeout',
+              output: `const init = {}; export async function get() { return fetch(url, { ...init, signal: AbortSignal.timeout(10000) }); }`,
+            },
+          ],
+        },
+      ],
+    },
     {
       code: `http.fetchWithCsrfRetry('/api/users');`,
       options: [{ fetchCallees: FETCH_CALLEES }],
