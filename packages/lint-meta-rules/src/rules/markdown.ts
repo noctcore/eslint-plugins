@@ -16,8 +16,26 @@ export interface MarkdownLine {
   readonly fence: string | null;
 }
 
-/** A line YAML frontmatter can hold: blank, a comment, `key: value`, a list item or an indented continuation. */
-const YAML_LINE = /^(?:\s*|\s*#.*|[\w'"@.][^:]*:(?:\s.*)?|\s*-(?:\s.*)?|\s+\S.*)$/u;
+/**
+ * Whether the lines between two `---` could be YAML: every non-indented line that is not blank, a
+ * comment, a list item or a `? ` complex key must hold a `:` (so `og:image: x`, `"a: b": c` and
+ * `$schema: x` pass), with a quoted scalar allowed to run over several lines. Prose, which
+ * usually has no `:`, makes the leading `---` a thematic break instead.
+ */
+function looksLikeYaml(block: readonly string[]): boolean {
+  let quote: string | null = null;
+  for (const line of block) {
+    if (quote !== null) {
+      if (line.includes(quote)) quote = null;
+      continue;
+    }
+    if (/^\s/u.test(line) || line === '' || /^(?:#|-(?:\s|$)|\?(?:\s|$))/u.test(line)) continue;
+    if (!line.includes(':')) return false;
+    const value = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^:]*?):\s+(["'])/u.exec(line)?.[1];
+    if (value !== undefined && !new RegExp(`^.*?:\\s+${value}.*${value}\\s*$`, 'u').test(line)) quote = value;
+  }
+  return true;
+}
 /** `---`, `* * *`, `___`: a thematic break, never a list item. */
 const THEMATIC_BREAK = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/u;
 
@@ -37,7 +55,7 @@ export function markdownLines(source: string): MarkdownLine[] {
   // thematic break, and must not swallow the file.
   if (lines[0]?.trim() === '---') {
     const close = lines.findIndex((line, index) => index > 0 && line.trim() === '---');
-    if (close !== -1 && lines.slice(1, close).every((line) => YAML_LINE.test(line))) cursor = close + 1;
+    if (close !== -1 && looksLikeYaml(lines.slice(1, close))) cursor = close + 1;
   }
 
   let open: { marker: string; info: string } | null = null;

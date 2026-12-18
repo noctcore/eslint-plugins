@@ -22,6 +22,25 @@ describe('markdownLines', () => {
     expect(yaml.map((l) => l.text)).toEqual(['body', '']);
   });
 
+  test('frontmatter keys with colons, dollar signs, complex keys and multi-line quoted scalars are YAML', () => {
+    const block = [
+      '---',
+      'og:image: /a.png',
+      '"a: b": value',
+      '$schema: ./s.json',
+      '? complex key',
+      ': complex value',
+      'summary: "first line',
+      'second line without colon',
+      'third": end',
+      'tail:',
+      '---',
+      'body',
+      '',
+    ].join('\n');
+    expect(markdownLines(block).map((l) => l.text)).toEqual(['body', '']);
+  });
+
   test('thematic breaks do not open a list item', () => {
     for (const rule of ['* * *', '- - -', '___', '---', '***']) {
       const lines = markdownLines(`para\n\n${rule}\n\n    code\n`);
