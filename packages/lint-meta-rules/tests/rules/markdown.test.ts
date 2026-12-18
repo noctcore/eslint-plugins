@@ -15,6 +15,20 @@ describe('markdownLines', () => {
     expect(lines.every((l) => l.fence === null)).toBe(true);
   });
 
+  test('a leading --- that is not YAML stays a thematic break even when a later --- closes it', () => {
+    const lines = markdownLines('---\nSee `apps/a.ts` for the details.\n---\nmore\n');
+    expect(lines.map((l) => l.text)).toEqual(['---', 'See `apps/a.ts` for the details.', '---', 'more', '']);
+    const yaml = markdownLines('---\ntitle: A page\ntags:\n  - a\n# note\n---\nbody\n');
+    expect(yaml.map((l) => l.text)).toEqual(['body', '']);
+  });
+
+  test('thematic breaks do not open a list item', () => {
+    for (const rule of ['* * *', '- - -', '___', '---', '***']) {
+      const lines = markdownLines(`para\n\n${rule}\n\n    code\n`);
+      expect(lines.find((l) => l.text === '    code')?.fence).toBe('indented');
+    }
+  });
+
   test('an indented block after a blank line is code, and a list continuation is not', () => {
     expect(fences('text\n\n    code\n    more\n\nafter\n')).toEqual([
       ['text', null],

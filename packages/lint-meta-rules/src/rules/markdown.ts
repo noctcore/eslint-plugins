@@ -16,10 +16,16 @@ export interface MarkdownLine {
   readonly fence: string | null;
 }
 
+/** A line YAML frontmatter can hold: blank, a comment, `key: value`, a list item or an indented continuation. */
+const YAML_LINE = /^(?:\s*|\s*#.*|[\w'"@.][^:]*:(?:\s.*)?|\s*-(?:\s.*)?|\s+\S.*)$/u;
+/** `---`, `* * *`, `___`: a thematic break, never a list item. */
+const THEMATIC_BREAK = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/u;
+
 const FENCE = /^\s{0,3}(`{3,}|~{3,})(.*)$/u;
 
 /**
- * Every line after the frontmatter, with the fence it sits in. The fence
+ * Every line after the frontmatter (a leading `---` block that closes and holds only YAML-shaped
+ * lines; anything else is a thematic break and the file is read from the top), with the fence it sits in. The fence
  * marker lines themselves are left out: they are neither prose nor code.
  */
 export function markdownLines(source: string): MarkdownLine[] {
@@ -31,7 +37,7 @@ export function markdownLines(source: string): MarkdownLine[] {
   // thematic break, and must not swallow the file.
   if (lines[0]?.trim() === '---') {
     const close = lines.findIndex((line, index) => index > 0 && line.trim() === '---');
-    if (close !== -1) cursor = close + 1;
+    if (close !== -1 && lines.slice(1, close).every((line) => YAML_LINE.test(line))) cursor = close + 1;
   }
 
   let open: { marker: string; info: string } | null = null;
@@ -58,7 +64,7 @@ export function markdownLines(source: string): MarkdownLine[] {
     // Four spaces or a tab, after a blank line (or another indented line), outside a list item.
     const indented: boolean = open === null && !blank && /^(?: {4}|\t)/u.test(text) && (previousBlank || previousIndentedCode) && !inListItem;
     if (open === null && !blank && !indented) {
-      inListItem = /^\s{0,3}(?:[-*+]|\d+[.)])\s/u.test(text) || (inListItem && /^\s/u.test(text));
+      inListItem = (!THEMATIC_BREAK.test(text) && /^\s{0,3}(?:[-*+]|\d+[.)])\s/u.test(text)) || (!THEMATIC_BREAK.test(text) && inListItem && /^\s/u.test(text));
     }
     previousBlank = blank;
     previousIndentedCode = indented || (blank && previousIndentedCode);
