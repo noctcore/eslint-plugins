@@ -1,10 +1,13 @@
 import type { IMetaRule } from '@noctcore/harness';
 
+import { createAgentDocSizeRule } from './agent-doc-size';
 import { createAgentsDocPresenceRule } from './agents-doc-presence';
 import { createBannedDependenciesRule } from './banned-dependencies';
 import { createCanonicalHelpersSingleHomeRule } from './canonical-helpers-single-home';
+import { createClaudeMdImportsAgentsMdRule } from './claude-md-imports-agents-md';
 import { createComposeServiceHardeningRule } from './compose-service-hardening';
 import { createDockerfileBaseImageDigestPinRule } from './dockerfile-base-image-digest-pin';
+import { createDocsCitedPathsExistRule } from './docs-cited-paths-exist';
 import { createEslintOverridePathsExistRule } from './eslint-override-paths-exist';
 import { createFileSizeRatchetRule } from './file-size-ratchet';
 import { createGithubActionsConcurrencyExplicitRule } from './github-actions-concurrency-explicit';
@@ -21,6 +24,7 @@ import { createGithubActionsShaPinnedRule } from './github-actions-sha-pinned';
 import { createGithubActionsTimeoutRequiredRule } from './github-actions-timeout-required';
 import { createLayerRankRule } from './layer-rank';
 import { createNoClonedComponentFoldersRule } from './no-cloned-component-folders';
+import { createNoEmDashRule } from './no-em-dash';
 import { createNoWarnSeverityRule } from './no-warn-severity';
 import { createNoctcorePackagesCurrentRule } from './noctcore-packages-current';
 import { createNodeVersionParityRule } from './node-version-parity';
@@ -41,12 +45,16 @@ import { createTsconfigIncludePathsExistRule } from './tsconfig-include-paths-ex
 import { createUiPrimitiveShapeRule } from './ui-primitive-shape';
 import { createWorkspaceGraphParityRule } from './workspace-graph-parity';
 
+export { createAgentDocSizeRule } from './agent-doc-size';
+export type { AgentDocSizeOptions } from './agent-doc-size';
 export { createAgentsDocPresenceRule } from './agents-doc-presence';
 export type { AgentsDocPresenceOptions } from './agents-doc-presence';
 export { createBannedDependenciesRule } from './banned-dependencies';
 export type { BannedDependenciesOptions } from './banned-dependencies';
 export { createCanonicalHelpersSingleHomeRule } from './canonical-helpers-single-home';
 export type { CanonicalHelpersSingleHomeOptions } from './canonical-helpers-single-home';
+export { createClaudeMdImportsAgentsMdRule } from './claude-md-imports-agents-md';
+export type { ClaudeMdImportsAgentsMdOptions } from './claude-md-imports-agents-md';
 export { createComposeServiceHardeningRule } from './compose-service-hardening';
 export type {
   ComposeHardeningCheck,
@@ -55,6 +63,8 @@ export type {
 } from './compose-service-hardening';
 export { createDockerfileBaseImageDigestPinRule } from './dockerfile-base-image-digest-pin';
 export type { DockerfileBaseImageDigestPinOptions } from './dockerfile-base-image-digest-pin';
+export { createDocsCitedPathsExistRule } from './docs-cited-paths-exist';
+export type { DocsCitedPathsExistOptions } from './docs-cited-paths-exist';
 export { createEslintOverridePathsExistRule } from './eslint-override-paths-exist';
 export type { EslintOverridePathsExistOptions } from './eslint-override-paths-exist';
 export { createFileSizeRatchetRule } from './file-size-ratchet';
@@ -87,6 +97,8 @@ export { createLayerRankRule } from './layer-rank';
 export type { LayerRankOptions } from './layer-rank';
 export { createNoClonedComponentFoldersRule } from './no-cloned-component-folders';
 export type { NoClonedComponentFoldersOptions } from './no-cloned-component-folders';
+export { createNoEmDashRule } from './no-em-dash';
+export type { NoEmDashOptions } from './no-em-dash';
 export { createNoWarnSeverityRule } from './no-warn-severity';
 export type { NoWarnSeverityOptions } from './no-warn-severity';
 export { createNoctcorePackagesCurrentRule } from './noctcore-packages-current';
@@ -149,11 +161,14 @@ export { countLines } from './shared';
  * `createAllRules()`.
  */
 export const RULE_FACTORIES = {
+  'agent-doc-size': createAgentDocSizeRule,
   'agents-doc-presence': createAgentsDocPresenceRule,
   'banned-dependencies': createBannedDependenciesRule,
   'canonical-helpers-single-home': createCanonicalHelpersSingleHomeRule,
+  'claude-md-imports-agents-md': createClaudeMdImportsAgentsMdRule,
   'compose-service-hardening': createComposeServiceHardeningRule,
   'dockerfile-base-image-digest-pin': createDockerfileBaseImageDigestPinRule,
+  'docs-cited-paths-exist': createDocsCitedPathsExistRule,
   'eslint-override-paths-exist': createEslintOverridePathsExistRule,
   'file-size-ratchet': createFileSizeRatchetRule,
   'github-actions-concurrency-explicit': createGithubActionsConcurrencyExplicitRule,
@@ -170,6 +185,7 @@ export const RULE_FACTORIES = {
   'github-actions-timeout-required': createGithubActionsTimeoutRequiredRule,
   'layer-rank': createLayerRankRule,
   'no-cloned-component-folders': createNoClonedComponentFoldersRule,
+  'no-em-dash': createNoEmDashRule,
   'no-warn-severity': createNoWarnSeverityRule,
   'noctcore-packages-current': createNoctcorePackagesCurrentRule,
   'node-version-parity': createNodeVersionParityRule,
@@ -200,8 +216,12 @@ export const RULE_IDS = Object.keys(RULE_FACTORIES) as (keyof typeof RULE_FACTOR
  * {@link RULE_IDS} itself still builds them unless it filters these ids out.
  */
 export const OPT_IN_RULE_IDS: readonly (keyof typeof RULE_FACTORIES)[] = [
+  'agent-doc-size',
+  'claude-md-imports-agents-md',
   'compose-service-hardening',
+  'docs-cited-paths-exist',
   'github-actions-package-cache',
+  'no-em-dash',
   'rust-command-placement',
   'rust-layer-rank',
   'rust-module-shape',

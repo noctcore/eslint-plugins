@@ -9,7 +9,11 @@ describe('package export surface', () => {
   test('RULE_FACTORIES covers every rule id and each is a factory', () => {
     expect(RULE_IDS.sort()).toEqual(
       [
+        'agent-doc-size',
         'agents-doc-presence',
+        'claude-md-imports-agents-md',
+        'docs-cited-paths-exist',
+        'no-em-dash',
         'eslint-override-paths-exist',
         'github-actions-timeout-required',
         'tsconfig-include-paths-exist',
@@ -65,8 +69,12 @@ describe('package export surface', () => {
 
   test('OPT_IN_RULE_IDS lists exactly the opt-in catalog rules', () => {
     expect([...OPT_IN_RULE_IDS]).toEqual([
+      'agent-doc-size',
+      'claude-md-imports-agents-md',
       'compose-service-hardening',
+      'docs-cited-paths-exist',
       'github-actions-package-cache',
+      'no-em-dash',
       'rust-command-placement',
       'rust-layer-rank',
       'rust-module-shape',
@@ -86,6 +94,10 @@ describe('package export surface', () => {
     expect(ids).not.toContain('shared-tool-version-parity');
     expect(ids).not.toContain('rust-module-shape');
     expect(ids).not.toContain('compose-service-hardening');
+    expect(ids).not.toContain('agent-doc-size');
+    expect(ids).not.toContain('claude-md-imports-agents-md');
+    expect(ids).not.toContain('docs-cited-paths-exist');
+    expect(ids).not.toContain('no-em-dash');
   });
 
   test('createAllRules({ optIn }) adds a named opt-in rule', () => {
@@ -109,7 +121,11 @@ describe('package export surface', () => {
 
   test('every create* factory and countLines is exported by name', () => {
     const expected = [
+      'createAgentDocSizeRule',
       'createAgentsDocPresenceRule',
+      'createClaudeMdImportsAgentsMdRule',
+      'createDocsCitedPathsExistRule',
+      'createNoEmDashRule',
       'createEslintOverridePathsExistRule',
       'createGithubActionsTimeoutRequiredRule',
       'createTsconfigIncludePathsExistRule',
@@ -163,6 +179,8 @@ describe('sub-path entry points', () => {
     const prisma = await import('../src/prisma');
     expect(typeof resolvedConfig.createEslintConfigNoWarnRule).toBe('function');
     expect(typeof resolvedConfig.createEslintRulesNotWeakenedRule).toBe('function');
+    expect(typeof resolvedConfig.createCommentRuleIdExistsRule).toBe('function');
+    expect((pkg as Record<string, unknown>)['createCommentRuleIdExistsRule']).toBeUndefined();
     expect(typeof prisma.createTenantModelRegistryParityRule).toBe('function');
     expect(typeof prisma.createPrismaMethodSurfaceRule).toBe('function');
     expect(typeof prisma.createRlsPolicyCoverageRule).toBe('function');
@@ -220,6 +238,22 @@ describe('sub-path entry points', () => {
     const rule = env.createEnvExampleSecretsRefusedInProdRule({ sources: { dotenv: ['.env.example'] } });
     expect(await rule.runAsync?.(ctx)).toEqual([]);
     expect((pkg as Record<string, unknown>)['createEnvExampleSecretsRefusedInProdRule']).toBeUndefined();
+  });
+
+  test('i18n exports its factories, inert with no catalogs, and the main entry does not', async () => {
+    const i18n = await import('../src/i18n');
+    for (const name of ['createTranslationCatalogParityRule', 'createTranslationDeadKeysRule']) {
+      expect(typeof (i18n as Record<string, unknown>)[name]).toBe('function');
+      expect((pkg as Record<string, unknown>)[name]).toBeUndefined();
+    }
+    const ctx = {
+      root: '/fake',
+      read: () => '{}',
+      exists: () => true,
+      glob: () => ['locales/en.json'],
+      exec: () => ({ code: 0, stdout: '', stderr: '' }),
+    };
+    expect(i18n.createTranslationCatalogParityRule().run?.(ctx)).toEqual([]);
   });
 
   test('typescript exports its factories, and the main entry does not', async () => {
