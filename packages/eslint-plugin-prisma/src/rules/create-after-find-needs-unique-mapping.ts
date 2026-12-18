@@ -1,0 +1,488 @@
+import { isFunctionNode, walkSome } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
+
+import { createRule } from '../createRule';
+import { matchDelegateCall } from '../utils/prisma-delegate-call';
+import { PRISMA_CREATE_METHODS } from '../utils/prisma-methods';
+import {
+  type ReceiverOptions,
+  type ResolvedReceiverOptions,
+  nameListSchema,
+  receiverPatternSchema,
+  resolveReceiverOptions,
+} from '../utils/prisma-receiver';
+import { isTransactionCallback } from '../utils/prisma-transaction';
+import { resolveObjectLiteral, staticPropertyName } from '../utils/prisma-where';
+import { receiversForCallback } from '../utils/transaction-body';
+
+const RULE_NAME = 'create-after-find-needs-unique-mapping';
+
+export interface CreateAfterFindNeedsUniqueMappingOptions extends ReceiverOptions {
+  /** Functions or classes that recognise a unique violation (`isUniqueViolation`). */
+  readonly uniqueViolationHelpers?: readonly string[];
+  /** Models whose find-then-create is not reported (no unique key to race on). */
+  readonly ignoreModels?: readonly string[];
+}
+
+type RuleOptions = [CreateAfterFindNeedsUniqueMappingOptions];
+type MessageIds = 'unmappedCreateAfterFind';
+
+/*
+ * "Find it, and create it if it is not there" is a race. A read takes no lock,
+ * so two callers both find nothing and both create; the unique index lets one
+ * through and fails the other with Prisma's P2002, which surfaces as a 500
+ * unless the code that creates maps it to the answer it meant (a conflict, or
+ * the row the winner created). A transaction does not change that: a read
+ * locks nothing, even inside one.
+ *
+ * The rule pairs a create (`create`, `createMany`, `createManyAndReturn`) with
+ * an earlier `findUnique` or `findFirst` on the same model in the same
+ * function when:
+ *
+ *   - the create's data could collide with what the find looked up: a
+ *     top-level field of the find's `where` (or a field of a compound unique
+ *     selector) is also a top-level field of the create's `data`. A `where` or
+ *     `data` the rule cannot read as a literal pairs with anything;
+ *   - and the two can run in the same call: they are not in the two branches
+ *     of one `if`, `?:` or `switch`, and the find is not in a branch that
+ *     returns or throws before the create.
+ *
+ * It reports the pair unless the create sits in a `try` whose `catch` checks
+ * the violation (the `'P2002'` code, or a name listed in
+ * `uniqueViolationHelpers`), or before a `.catch(...)` that does. The
+ * `OrThrow` finds are not paired: they are lookups of a row that must exist,
+ * not existence checks.
+ *
+ * "The same function" looks through a `$transaction` callback to the method
+ * that opens it, so a `try` around the whole transaction counts. Anything
+ * else is intra-function by design: a find in a service with the create in a
+ * repository is not seen.
+ */
+const FIND_METHODS: ReadonlySet<string> = new Set(['findUnique', 'findFirst']);
+const CREATE_METHODS: ReadonlySet<string> = new Set(PRISMA_CREATE_METHODS);
+const UNIQUE_VIOLATION_CODE = 'P2002';
+const LOGICAL_KEYS: ReadonlySet<string> = new Set(['AND', 'OR', 'NOT']);
+
+const optionSchema: JSONSchema4 = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    uniqueViolationHelpers: nameListSchema,
+    ignoreModels: nameListSchema,
+    receiverPattern: receiverPatternSchema,
+    clientProperties: nameListSchema,
+    txRootNames: nameListSchema,
+  },
+};
+
+type Owner = TSESTree.Node;
+
+interface Find {
+  readonly call: TSESTree.CallExpression;
+}
+
+/** The finds of one model in one function, indexed by the fields they look up. */
+interface FindsOfModel {
+  /** Every find, in source order. */
+  readonly all: Find[];
+  /** Finds whose `where` the rule cannot read: they pair with any create. */
+  readonly opaque: Find[];
+  /** Finds by each field their `where` names. */
+  readonly byField: Map<string, Find[]>;
+}
+
+interface Create {
+  readonly call: TSESTree.CallExpression;
+  readonly owner: Owner;
+  readonly model: string;
+  readonly method: string;
+  /** The top-level fields of `data`, or null when the rule cannot read them. */
+  readonly fields: ReadonlySet<string> | null;
+}
+
+/** The function a call belongs to, looking through `$transaction` callbacks; the Program at module level. */
+function ownerOf(node: TSESTree.Node): Owner {
+  let last: TSESTree.Node = node;
+  for (let current = node.parent; current != null; current = current.parent) {
+    if (isFunctionNode(current) && !isTransactionCallback(current)) {
+      return current;
+    }
+    last = current;
+  }
+  return last;
+}
+
+function keyOf(property: TSESTree.ObjectLiteralElement): string | null {
+  if (property.type !== AST_NODE_TYPES.Property || property.computed) {
+    return null;
+  }
+  if (property.key.type === AST_NODE_TYPES.Identifier) {
+    return property.key.name;
+  }
+  return property.key.type === AST_NODE_TYPES.Literal && typeof property.key.value === 'string'
+    ? property.key.value
+    : null;
+}
+
+function propertyOf(object: TSESTree.ObjectExpression, key: string): TSESTree.Property | null {
+  for (const property of object.properties) {
+    if (property.type === AST_NODE_TYPES.Property && keyOf(property) === key) {
+      return property;
+    }
+  }
+  return null;
+}
+
+/** The literal argument object of a call, resolved one hop through a local. */
+function argsOf(call: TSESTree.CallExpression, scope: TSESLint.Scope.Scope): TSESTree.ObjectExpression | null {
+  const first = call.arguments[0];
+  return first === undefined ? null : resolveObjectLiteral(first, scope);
+}
+
+/** `createMany({ ..., skipDuplicates: true })` never raises the violation. */
+function skipsDuplicates(args: TSESTree.ObjectExpression | null): boolean {
+  const property = args === null ? null : propertyOf(args, 'skipDuplicates');
+  return (
+    property !== null &&
+    property.value.type === AST_NODE_TYPES.Literal &&
+    property.value.value === true
+  );
+}
+
+/**
+ * The fields a find looks up: each top-level `where` key, and for a compound
+ * unique selector (`tenantId_email: { tenantId, email }`) the keys inside it.
+ * Null when the `where` cannot be read, or holds only logical operators.
+ */
+function lookedUpFields(args: TSESTree.ObjectExpression | null, scope: TSESLint.Scope.Scope): string[] | null {
+  const whereProperty = args === null ? null : propertyOf(args, 'where');
+  const where = whereProperty === null ? null : resolveObjectLiteral(whereProperty.value, scope);
+  if (where === null) {
+    return null;
+  }
+  const fields: string[] = [];
+  for (const property of where.properties) {
+    const key = keyOf(property);
+    if (key === null || property.type !== AST_NODE_TYPES.Property) {
+      return null;
+    }
+    if (LOGICAL_KEYS.has(key)) {
+      continue;
+    }
+    if (key.includes('_') && property.value.type === AST_NODE_TYPES.ObjectExpression) {
+      for (const inner of property.value.properties) {
+        const innerKey = keyOf(inner);
+        if (innerKey === null) {
+          return null;
+        }
+        fields.push(innerKey);
+      }
+    } else {
+      fields.push(key);
+    }
+  }
+  return fields.length === 0 ? null : fields;
+}
+
+/** The top-level fields a create writes, or null when `data` is not literal objects. */
+function writtenFields(args: TSESTree.ObjectExpression | null, scope: TSESLint.Scope.Scope): Set<string> | null {
+  const dataProperty = args === null ? null : propertyOf(args, 'data');
+  if (dataProperty === null) {
+    return null;
+  }
+  const rows =
+    dataProperty.value.type === AST_NODE_TYPES.ArrayExpression
+      ? dataProperty.value.elements
+      : [dataProperty.value];
+  const fields = new Set<string>();
+  for (const row of rows) {
+    const object =
+      row === null || row.type === AST_NODE_TYPES.SpreadElement ? null : resolveObjectLiteral(row, scope);
+    if (object === null) {
+      return null;
+    }
+    for (const property of object.properties) {
+      const key = keyOf(property);
+      if (key === null) {
+        return null;
+      }
+      fields.add(key);
+    }
+  }
+  return fields;
+}
+
+/** A statement list whose last statement leaves the function. */
+function endsInExit(statements: readonly TSESTree.Node[]): boolean {
+  const last = statements[statements.length - 1];
+  return (
+    last !== undefined &&
+    (last.type === AST_NODE_TYPES.ReturnStatement || last.type === AST_NODE_TYPES.ThrowStatement)
+  );
+}
+
+/** A branch (an `if` arm or a `switch` case) that always leaves the function. */
+function branchExits(node: TSESTree.Node): boolean {
+  if (node.type === AST_NODE_TYPES.ReturnStatement || node.type === AST_NODE_TYPES.ThrowStatement) {
+    return true;
+  }
+  if (node.type === AST_NODE_TYPES.BlockStatement) {
+    return endsInExit(node.body);
+  }
+  return node.type === AST_NODE_TYPES.SwitchCase && endsInExit(node.consequent);
+}
+
+/** A switch case that cannot fall through into the next one. */
+function caseEnds(node: TSESTree.SwitchCase): boolean {
+  const last = node.consequent[node.consequent.length - 1];
+  return (
+    last !== undefined &&
+    (last.type === AST_NODE_TYPES.BreakStatement ||
+      last.type === AST_NODE_TYPES.ReturnStatement ||
+      last.type === AST_NODE_TYPES.ThrowStatement ||
+      last.type === AST_NODE_TYPES.ContinueStatement ||
+      (last.type === AST_NODE_TYPES.BlockStatement && endsInExit(last.body)))
+  );
+}
+
+/**
+ * True when the find and the create cannot both run in one call: they sit in
+ * the two arms of one `if`, `?:` or `switch`, or the find sits in an arm that
+ * returns or throws, which the create (written after it, outside it) follows.
+ */
+function mutuallyExclusive(find: TSESTree.Node, create: TSESTree.Node, owner: Owner): boolean {
+  const createSide = new Set<TSESTree.Node>();
+  for (let current: TSESTree.Node | undefined = create; current != null && current !== owner; current = current.parent) {
+    createSide.add(current);
+  }
+  let child: TSESTree.Node = find;
+  for (let parent = find.parent; parent != null && parent !== owner; child = parent, parent = parent.parent) {
+    if (!createSide.has(parent)) {
+      if (
+        (parent.type === AST_NODE_TYPES.IfStatement && parent.test !== child && branchExits(child)) ||
+        (child.type === AST_NODE_TYPES.SwitchCase && branchExits(child))
+      ) {
+        return true;
+      }
+      continue;
+    }
+    // `parent` is the nearest node holding both: compare the arms they sit in.
+    const createChild = [...createSide].find((node) => node.parent === parent);
+    if (createChild === undefined || createChild === child) {
+      return false;
+    }
+    if (parent.type === AST_NODE_TYPES.IfStatement || parent.type === AST_NODE_TYPES.ConditionalExpression) {
+      return parent.test !== child && parent.test !== createChild;
+    }
+    return (
+      parent.type === AST_NODE_TYPES.SwitchStatement &&
+      child.type === AST_NODE_TYPES.SwitchCase &&
+      caseEnds(child)
+    );
+  }
+  return false;
+}
+
+export const createAfterFindNeedsUniqueMappingRule = createRule<RuleOptions, MessageIds>({
+  name: RULE_NAME,
+  meta: {
+    type: 'problem',
+    docs: {
+      description:
+        'Require a Prisma create that follows a find on the same model and fields in one function to sit in a `try` whose `catch` maps the unique violation (P2002), since two callers can both find nothing.',
+    },
+    schema: [optionSchema],
+    messages: {
+      unmappedCreateAfterFind:
+        '`{{model}}.{{method}}` creates after a find on `{{model}}` (line {{line}}): two callers can both find nothing and both create, and the loser fails with a unique violation (P2002). Catch it around the create and map it to a conflict or to the row the winner created.',
+    },
+  },
+  defaultOptions: [{ uniqueViolationHelpers: [], ignoreModels: [] }],
+  create(context, [options]) {
+    const helpers = new Set(options.uniqueViolationHelpers ?? []);
+    const ignoreModels = new Set(options.ignoreModels ?? []);
+    const baseReceivers = resolveReceiverOptions(options);
+    const sourceCode = context.sourceCode;
+    const keys = sourceCode.visitorKeys;
+
+    /** Receivers in scope: the configured ones plus each enclosing transaction callback's client. */
+    const receiverStack: ResolvedReceiverOptions[] = [baseReceivers];
+    const finds = new Map<Owner, Map<string, FindsOfModel>>();
+    const creates: Create[] = [];
+    /** Whether a `catch` clause or `.catch` handler checks the violation, read once per handler. */
+    const handlerChecks = new Map<TSESTree.Node, boolean>();
+
+    function checksViolation(node: TSESTree.Node): boolean {
+      const cached = handlerChecks.get(node);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const checks = walkSome(node, keys, (child) => {
+        if (child.type === AST_NODE_TYPES.Literal) {
+          return child.value === UNIQUE_VIOLATION_CODE;
+        }
+        if (child.type === AST_NODE_TYPES.TemplateElement) {
+          return child.value.cooked?.includes(UNIQUE_VIOLATION_CODE) === true;
+        }
+        return child.type === AST_NODE_TYPES.Identifier && helpers.has(child.name);
+      });
+      handlerChecks.set(node, checks);
+      return checks;
+    }
+
+    /** True when a `try`/`catch` or a `.catch(...)` between the create and its owner maps the violation. */
+    function isMapped(create: Create): boolean {
+      let child: TSESTree.Node = create.call;
+      for (
+        let current: TSESTree.Node | undefined = child.parent;
+        current != null && current !== create.owner;
+        current = current.parent
+      ) {
+        if (
+          current.type === AST_NODE_TYPES.TryStatement &&
+          current.block === child &&
+          current.handler !== null &&
+          checksViolation(current.handler)
+        ) {
+          return true;
+        }
+        if (
+          current.type === AST_NODE_TYPES.MemberExpression &&
+          current.object === child &&
+          staticPropertyName(current) === 'catch' &&
+          current.parent.type === AST_NODE_TYPES.CallExpression &&
+          current.parent.callee === current
+        ) {
+          const handler = current.parent.arguments[0];
+          if (handler !== undefined && checksViolation(handler)) {
+            return true;
+          }
+        }
+        child = current;
+      }
+      return false;
+    }
+
+    function recordFind(node: TSESTree.CallExpression, model: string): void {
+      const owner = ownerOf(node);
+      const byModel = finds.get(owner) ?? new Map<string, FindsOfModel>();
+      finds.set(owner, byModel);
+      let ofModel = byModel.get(model);
+      if (ofModel === undefined) {
+        ofModel = { all: [], opaque: [], byField: new Map() };
+        byModel.set(model, ofModel);
+      }
+      const find: Find = { call: node };
+      ofModel.all.push(find);
+      const scope = sourceCode.getScope(node);
+      const fields = lookedUpFields(argsOf(node, scope), scope);
+      if (fields === null) {
+        ofModel.opaque.push(find);
+        return;
+      }
+      for (const field of new Set(fields)) {
+        const list = ofModel.byField.get(field) ?? [];
+        list.push(find);
+        ofModel.byField.set(field, list);
+      }
+    }
+
+    /** The first find in `list` (source order) before the create that can run with it. */
+    function firstPairable(list: readonly Find[], create: Create): Find | null {
+      for (const find of list) {
+        if (find.call.range[1] > create.call.range[0]) {
+          return null;
+        }
+        if (!mutuallyExclusive(find.call, create.call, create.owner)) {
+          return find;
+        }
+      }
+      return null;
+    }
+
+    /**
+     * The earliest find this create pairs with, or null. Each list is already
+     * in source order and its first entry before the create almost always
+     * pairs, so this costs a few steps per create, not one per earlier find.
+     */
+    function pairedFind(create: Create): Find | null {
+      const ofModel = finds.get(create.owner)?.get(create.model);
+      if (ofModel === undefined) {
+        return null;
+      }
+      if (create.fields === null) {
+        return firstPairable(ofModel.all, create);
+      }
+      let earliest: Find | null = firstPairable(ofModel.opaque, create);
+      for (const field of create.fields) {
+        const list = ofModel.byField.get(field);
+        const candidate = list === undefined ? null : firstPairable(list, create);
+        if (candidate !== null && (earliest === null || candidate.call.range[0] < earliest.call.range[0])) {
+          earliest = candidate;
+        }
+      }
+      return earliest;
+    }
+
+    function enterFunction(node: TSESTree.ArrowFunctionExpression | TSESTree.FunctionExpression): void {
+      if (isTransactionCallback(node)) {
+        receiverStack.push(receiversForCallback(node, receiverStack[receiverStack.length - 1] ?? baseReceivers));
+      }
+    }
+
+    function exitFunction(node: TSESTree.ArrowFunctionExpression | TSESTree.FunctionExpression): void {
+      if (isTransactionCallback(node)) {
+        receiverStack.pop();
+      }
+    }
+
+    return {
+      ArrowFunctionExpression: enterFunction,
+      FunctionExpression: enterFunction,
+      'ArrowFunctionExpression:exit': exitFunction,
+      'FunctionExpression:exit': exitFunction,
+      CallExpression(node): void {
+        const receivers = receiverStack[receiverStack.length - 1] ?? baseReceivers;
+        const find = matchDelegateCall(node, FIND_METHODS, receivers);
+        if (find !== null) {
+          recordFind(node, find.model);
+          return;
+        }
+        const created = matchDelegateCall(node, CREATE_METHODS, receivers);
+        if (created === null || ignoreModels.has(created.model)) {
+          return;
+        }
+        const scope = sourceCode.getScope(node);
+        const args = argsOf(node, scope);
+        if (skipsDuplicates(args)) {
+          return;
+        }
+        creates.push({
+          call: node,
+          owner: ownerOf(node),
+          model: created.model,
+          method: created.method,
+          fields: writtenFields(args, scope),
+        });
+      },
+      'Program:exit'(): void {
+        for (const create of creates) {
+          const find = pairedFind(create);
+          if (find === null || isMapped(create)) {
+            continue;
+          }
+          context.report({
+            node: create.call,
+            messageId: 'unmappedCreateAfterFind',
+            data: {
+              model: create.model,
+              method: create.method,
+              line: String(find.call.loc.start.line),
+            },
+          });
+        }
+      },
+    };
+  },
+});
