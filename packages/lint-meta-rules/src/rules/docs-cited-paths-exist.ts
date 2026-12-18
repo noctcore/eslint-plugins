@@ -69,26 +69,36 @@ export function citedPaths(source: string, roots: readonly string[], historyMark
 }
 
 /** Paths per `git check-ignore` call: far under any command-line limit. */
-const IGNORE_BATCH = 100;
+const IGNORE_BATCH = 25;
 
 /**
  * The subset of `paths` git ignores (a build output or local state): absent by design.
  * A directory pattern such as `dist/` matches only a path written with the trailing
- * slash when nothing is on disk, so both spellings are asked, a batch at a time (the
- * harness `exec` takes a command line, not stdin). Every path is safe to put in a
+ * slash when nothing is on disk, so both spellings are asked, 25 paths at a time (the
+ * harness `exec` takes a command line, not stdin, and cmd.exe caps it near 8191 characters). Every path is safe to put in a
  * command: `pathFromSpan` admits only `[\w@.+/-]`, and the `--` keeps a leading `-`
  * from reading as a flag. Outside a git checkout nothing is ignored.
  */
 function gitIgnoredPaths(ctx: Pick<IMetaCtx, 'exec'>, paths: readonly string[]): Set<string> {
   const ignored = new Set<string>();
+  const ask = (batch: readonly string[]): number => {
+    const { code, stdout } = ctx.exec(`git check-ignore -- ${batch.flatMap((path) => [path, `${path}/`]).join(' ')}`);
+    // 0: some ignored, 1: none ignored; anything else (128) means git refused the call.
+    if (code === 0 || code === 1) {
+      for (const line of stdout.split('\n')) {
+        const printed = line.trim().replace(/\/+$/u, '');
+        if (printed !== '') ignored.add(printed);
+      }
+    }
+    return code;
+  };
   for (let start = 0; start < paths.length; start += IGNORE_BATCH) {
     const batch = paths.slice(start, start + IGNORE_BATCH);
-    const spellings = batch.flatMap((path) => [path, `${path}/`]);
-    const { stdout } = ctx.exec(`git check-ignore -- ${spellings.join(' ')}`);
-    for (const line of stdout.split('\n')) {
-      const printed = line.trim().replace(/\/+$/u, '');
-      if (printed !== '') ignored.add(printed);
-    }
+    const code = ask(batch);
+    // One path git cannot take (beyond a symlink, outside the repo) fails the whole call:
+    // ask again one path at a time so it cannot hide the build outputs next to it. A path
+    // that still errors stays "not ignored" and is reported missing.
+    if (code !== 0 && code !== 1 && batch.length > 1) for (const path of batch) ask([path]);
   }
   return ignored;
 }

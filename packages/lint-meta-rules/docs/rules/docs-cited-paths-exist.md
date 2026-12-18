@@ -25,7 +25,7 @@ and a trailing slash are dropped before the lookup.
 - A span with a placeholder or glob (`<name>`, `*`, `{a,b}`, `$VAR`, `...`): it names a family of
   paths, not one.
 - A fenced or indented code block: it shows trees, output and commands, not citations.
-- A path git ignores (`git check-ignore`, both `path` and `path/` are asked, in one batched call per run): build output such as
+- A path git ignores (`git check-ignore`, both `path` and `path/` are asked, in batches of 25 paths; a path git refuses, such as one beyond a symlink, is retried alone and counts as not ignored): build output such as
   `dist/` or `coverage/` is absent in a fresh checkout by design.
 - A line carrying the history marker, `<!-- history -->` or `{/* history */}` in MDX: the sentence
   is about a path that is gone on purpose.

@@ -1,5 +1,8 @@
 import { spawnSync } from 'node:child_process';
 
+import { symlinkSync } from 'node:fs';
+import { join } from 'node:path';
+
 import type { IMetaCtx } from '@noctcore/harness';
 import { describe, expect, test } from 'bun:test';
 
@@ -90,7 +93,7 @@ describe('docs-cited-paths-exist', () => {
     expect(violations[0]?.message).toContain('`apps/api/lost.txt` does not exist');
   });
 
-  test('asks git once for many citations, not once per citation', () => {
+  test('asks git in batches of 25 paths, not once per citation', () => {
     const fixture = repo(`${Array.from({ length: 30 }, (_, i) => `\`apps/web/dist/f${String(i)}.js\``).join(' ')} and \`apps/api/lost.txt\`\n`, {
       '.gitignore': 'dist/\n',
     });
@@ -100,7 +103,16 @@ describe('docs-cited-paths-exist', () => {
     const counting: IMetaCtx = { ...real, exec: (cmd) => { calls.push(cmd); return real.exec(cmd); } };
     const violations = rule.run?.(counting) ?? [];
     expect(violations).toHaveLength(1);
-    expect(calls.filter((cmd) => cmd.startsWith('git check-ignore'))).toHaveLength(1);
+    // 31 distinct missing paths, 25 to a call: two calls, not 31.
+    expect(calls.filter((cmd) => cmd.startsWith('git check-ignore'))).toHaveLength(2);
+  });
+
+  test('one path git refuses (beyond a symlink) does not hide the build outputs beside it', () => {
+    const fixture = repo('`apps/web/dist/a.js` `apps/link/dist/b.js` `apps/web/build/c.js` `apps/api/lost.txt`\n', { '.gitignore': 'dist/\nbuild/\n', 'apps/real/keep.txt': 'x' });
+    spawnSync('git', ['init', '--quiet'], { cwd: fixture.root });
+    symlinkSync(join(fixture.root, 'apps/real'), join(fixture.root, 'apps/link'));
+    const violations = run(fixture);
+    expect(violations.map((v) => v.message.match(/`([^`]+)`/u)?.[1]).sort()).toEqual(['apps/api/lost.txt', 'apps/link/dist/b.js']);
   });
 
   test('drops a token with a .. segment', () => {
