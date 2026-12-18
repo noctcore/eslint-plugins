@@ -18,6 +18,13 @@ export interface TranslationCatalogParityOptions {
   readonly catalogs?: readonly string[];
   /** The language every other language of a set is compared with. Default `'en'`. */
   readonly referenceLanguage?: string;
+  /**
+   * Keys that merely END in a plural-looking suffix (`step_one`, `item_other`) and are
+   * ordinary keys, as patterns over the full dotted key where `*` matches any run of
+   * characters. A matching key is compared whole and is never held to a plural form.
+   * Default `[]`.
+   */
+  readonly ordinaryKeys?: readonly string[];
   /** Whether a violation fails CI. Default `true`. */
   readonly ciCritical?: boolean;
 }
@@ -27,6 +34,17 @@ const LANG_PLACEHOLDER = '{lang}';
 const KEY_SEPARATOR = '.';
 /** i18next's plural suffixes, every CLDR category. */
 const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/u;
+/** i18next's ordinal form: `place_ordinal_few`. Checked first, so it is never read as a cardinal. */
+const ORDINAL_SUFFIX = /_ordinal_(zero|one|two|few|many|other)$/u;
+
+type PluralType = 'cardinal' | 'ordinal';
+
+interface SplitKey {
+  /** The key with its plural suffix removed; an ordinal base keeps `_ordinal`, so it never meets a cardinal. */
+  readonly base: string;
+  readonly category: string | null;
+  readonly type: PluralType;
+}
 
 interface Template {
   /** The template with `{lang}` as `*`, for `ctx.glob`. */
@@ -37,43 +55,47 @@ interface Template {
 }
 
 function compileTemplate(source: string): Template {
-  if (!source.includes(LANG_PLACEHOLDER)) {
-    throw new Error(`translation-catalog-parity: catalog template ${JSON.stringify(source)} has no ${LANG_PLACEHOLDER} placeholder`);
+  const placeholders = source.split(LANG_PLACEHOLDER).length - 1;
+  if (placeholders !== 1) {
+    throw new Error(`translation-catalog-parity: catalog template ${JSON.stringify(source)} must have exactly one ${LANG_PLACEHOLDER} placeholder, found ${String(placeholders)}`);
   }
-  const [head = '', ...rest] = source.split(LANG_PLACEHOLDER);
+  const [head = '', tail = ''] = source.split(LANG_PLACEHOLDER);
   const toRegex = (glob: string): string =>
     glob
       .split('**/')
       .map((part) => part.split('**').map((chunk) => chunk.split('*').map(escapeRegExp).join('[^/]*')).join('.*'))
       .join('(?:.*/)?');
-  const pattern = `^${toRegex(head)}([^/]+?)${rest.map(toRegex).join('([^/]+?)')}$`;
+  const pattern = `^${toRegex(head)}([^/]+?)${toRegex(tail)}$`;
   return { glob: source.replaceAll(LANG_PLACEHOLDER, '*'), matcher: new RegExp(pattern, 'du'), source };
 }
 
-/** Every leaf key of a catalog, with the plural suffix removed, and the plural categories it named. */
-function splitPlural(key: string): { base: string; category: string | null } {
-  const match = PLURAL_SUFFIX.exec(key);
-  if (match === null) return { base: key, category: null };
-  return { base: key.slice(0, match.index), category: match[1] ?? null };
+/** Split a key into its base and plural category; `ordinary` keys (and keys with no suffix) have none. */
+function splitPlural(key: string, ordinary: readonly RegExp[]): SplitKey {
+  if (!ordinary.some((pattern) => pattern.test(key))) {
+    const ordinal = ORDINAL_SUFFIX.exec(key);
+    if (ordinal !== null) return { base: key.slice(0, ordinal.index) + '_ordinal', category: ordinal[1] ?? null, type: 'ordinal' };
+    const cardinal = PLURAL_SUFFIX.exec(key);
+    if (cardinal !== null) return { base: key.slice(0, cardinal.index), category: cardinal[1] ?? null, type: 'cardinal' };
+  }
+  return { base: key, category: null, type: 'cardinal' };
 }
 
-/** The plural bases of a catalog's keys, each with the categories it carries. */
-function pluralForms(keys: readonly string[]): Map<string, Set<string>> {
-  const forms = new Map<string, Set<string>>();
-  for (const key of keys) {
-    const { base, category } = splitPlural(key);
+/** The plural bases of a catalog's keys, each with its type and the categories it carries. */
+function pluralForms(keys: readonly SplitKey[]): Map<string, { type: PluralType; seen: Set<string> }> {
+  const forms = new Map<string, { type: PluralType; seen: Set<string> }>();
+  for (const { base, category, type } of keys) {
     if (category === null) continue;
-    const seen = forms.get(base) ?? new Set<string>();
-    seen.add(category);
-    forms.set(base, seen);
+    const entry = forms.get(base) ?? { type, seen: new Set<string>() };
+    entry.seen.add(category);
+    forms.set(base, entry);
   }
   return forms;
 }
 
 /** The plural categories a language needs, per CLDR; `null` for a tag Intl does not know. */
-function requiredCategories(lang: string): readonly string[] | null {
+function requiredCategories(lang: string, type: PluralType): readonly string[] | null {
   try {
-    return new Intl.PluralRules(lang).resolvedOptions().pluralCategories;
+    return new Intl.PluralRules(lang, { type }).resolvedOptions().pluralCategories;
   } catch {
     return null;
   }
@@ -102,6 +124,9 @@ export function createTranslationCatalogParityRule(options: TranslationCatalogPa
   const id = options.id ?? DEFAULT_ID;
   const templates = (options.catalogs ?? []).map(compileTemplate);
   const reference = options.referenceLanguage ?? 'en';
+  const ordinary = (options.ordinaryKeys ?? []).map(
+    (pattern) => new RegExp(`^${pattern.split('*').map(escapeRegExp).join('.*')}$`, 'u'),
+  );
 
   return {
     id,
@@ -137,7 +162,7 @@ export function createTranslationCatalogParityRule(options: TranslationCatalogPa
       }
 
       for (const [key, set] of [...sets].sort(([a], [b]) => (a < b ? -1 : 1))) {
-        const keysByLang = new Map<string, string[]>();
+        const keysByLang = new Map<string, SplitKey[]>();
         for (const [lang, file] of [...set].sort(([a], [b]) => (a < b ? -1 : 1))) {
           const loaded = catalogsForNamespace('catalog', [{ file }], {
             cwd: ctx.root,
@@ -149,18 +174,19 @@ export function createTranslationCatalogParityRule(options: TranslationCatalogPa
             report(file, `The catalog could not be read, so nothing in it can be compared (${loaded.errors.join('; ')}).`);
             continue;
           }
-          keysByLang.set(lang, [...catalog.leaves]);
+          keysByLang.set(lang, [...catalog.leaves].map((leaf) => splitPlural(leaf, ordinary)));
         }
 
         for (const [lang, keys] of keysByLang) {
-          const required = requiredCategories(lang);
-          if (required === null) continue;
-          for (const [base, present] of pluralForms(keys)) {
+          for (const [base, { type, seen: present }] of pluralForms(keys)) {
+            const required = requiredCategories(lang, type);
+            if (required === null) continue;
             const missing = required.filter((category) => !present.has(category));
+            const infix = type === 'ordinal' ? '_ordinal_' : '_';
             if (missing.length > 0) {
               report(
                 set.get(lang) ?? key,
-                `Plural "${base}" has no ${missing.map((category) => `_${category}`).join(', ')} form; ${lang} needs ${required.map((category) => `_${category}`).join(', ')}.`,
+                `${type === 'ordinal' ? 'Ordinal plural' : 'Plural'} "${base.replace(/_ordinal$/u, '')}" has no ${missing.map((category) => `${infix}${category}`).join(', ')} form; ${lang} needs ${required.map((category) => `${infix}${category}`).join(', ')}.`,
               );
             }
           }
@@ -175,11 +201,11 @@ export function createTranslationCatalogParityRule(options: TranslationCatalogPa
           }
           continue;
         }
-        const referenceBases = new Set(referenceKeys.map((k) => splitPlural(k).base));
+        const referenceBases = new Set(referenceKeys.map((k) => k.base));
 
         for (const [lang, keys] of keysByLang) {
           if (lang === reference) continue;
-          const bases = new Set(keys.map((k) => splitPlural(k).base));
+          const bases = new Set(keys.map((k) => k.base));
           const missing = [...referenceBases].filter((base) => !bases.has(base)).sort();
           const extra = [...bases].filter((base) => !referenceBases.has(base)).sort();
           const file = set.get(lang) ?? key;
