@@ -27,6 +27,11 @@ export interface LinearScalingOptions {
   budgetMs?: number;
   /** Fail at once when a single run of the large input uses more CPU milliseconds than this (default 8000). */
   hangMs?: number;
+  /**
+   * Fail as too loaded to measure once a call has taken this many wall-clock milliseconds without
+   * a verdict (default 45000), so it reports why before a 60 s test timeout cuts it off.
+   */
+  maxWallMs?: number;
 }
 
 /**
@@ -69,7 +74,10 @@ function cpuSpentMs(run: () => void): number {
  *
  * Runner-agnostic (it throws instead of calling `expect`), so Vitest and `bun:test` can both use
  * it. Give the calling test an explicit timeout (60 s) as a backstop: a passing run takes about two
- * seconds of CPU, but wall time stretches on a machine that is oversubscribed.
+ * seconds of CPU, but wall time stretches on a machine that is oversubscribed. A process that gets
+ * only a sliver of a core (a hundredth of one needs minutes of wall time for those two seconds)
+ * fails after `maxWallMs` with a message that says the machine was too loaded, not that the code
+ * is super-linear.
  */
 export function expectLinearScaling<T>(
   smallInput: T,
@@ -84,8 +92,10 @@ export function expectLinearScaling<T>(
     maxRounds = 12,
     budgetMs = 4000,
     hangMs = 8000,
+    maxWallMs = 45_000,
   }: LinearScalingOptions = {},
 ): void {
+  const calledAt = performance.now();
   const runs = (input: T, repeats: number): void => {
     for (let repeat = 0; repeat < repeats; repeat += 1) run(input);
   };
@@ -150,21 +160,36 @@ export function expectLinearScaling<T>(
   for (let round = 1; round <= maxRounds; round += 1) {
     sample(small);
     sample(large);
-    if (small.counted < minRounds || large.counted < minRounds) continue;
-    if (large.min < small.min * maxRatio) return;
-    if (performance.now() - startedAt > budgetMs) break;
-  }
-
-  for (const [label, state] of [
-    ['small', small],
-    ['large', large],
-  ] as const) {
-    if (state.min === Infinity) {
+    const readable = small.counted >= minRounds && large.counted >= minRounds;
+    if (readable && large.min < small.min * maxRatio) return;
+    const wall = performance.now() - calledAt;
+    if (wall > maxWallMs) {
       throw new Error(
-        `expected near-linear scaling: no sample of the ${label} input lasted long enough to read (${String(state.repeats)} runs per sample); ` +
-          'make the small input larger so one sample lasts a few clock ticks',
+        `expected near-linear scaling: no verdict after ${(wall / 1000).toFixed(0)} s of wall time (limit ${String(maxWallMs / 1000)} s); ` +
+          'the machine is too loaded to measure, so rerun it on a quieter one',
       );
     }
+    if (readable && performance.now() - startedAt > budgetMs) break;
+  }
+
+  if (small.min === Infinity) {
+    throw new Error(
+      `expected near-linear scaling: no sample of the small input lasted long enough to read (${String(small.repeats)} runs per sample); ` +
+        'make the small input larger so one sample lasts a few clock ticks',
+    );
+  }
+  if (large.min === Infinity) {
+    throw new Error(
+      `expected near-linear scaling: no sample of the large input lasted long enough to read (${String(large.repeats)} runs per sample), ` +
+        'though the small one did; check that the large input really is the bigger one and that `run` does work in proportion to it',
+    );
+  }
+  if (small.counted < minRounds || large.counted < minRounds) {
+    throw new Error(
+      `expected near-linear scaling: not enough readable samples after ${String(maxRounds)} rounds ` +
+        `(${String(small.counted)} small and ${String(large.counted)} large, ${String(minRounds)} of each needed); ` +
+        'samples kept reading too short, so raise maxRounds or make the inputs larger',
+    );
   }
   throw new Error(
     `expected near-linear scaling: ${String(scale)}x input took ${large.min.toFixed(2)} ms against ${small.min.toFixed(2)} ms per run ` +
