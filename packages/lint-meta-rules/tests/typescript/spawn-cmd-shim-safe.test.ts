@@ -268,9 +268,11 @@ describe('spawn-cmd-shim-safe', () => {
         'c.ts': "import cp = require('node:child_process');\ncp.spawnSync('pnpm', []);",
         'd.ts': "import * as cp from 'node:child_process';\nimport * as util from 'node:util';\nconst { execFile } = cp;\nconst run = util.promisify(execFile);\nawait run('pnpm', ['i']);",
         'e.ts': "import * as cp from 'node:child_process';\nconst { spawn: launch } = cp;\nlaunch('pnpm', []);",
+        'f.cjs': "const run = require('child_process').execFileSync;\nrun('pnpm', []);",
+        'g.mjs': "let go = (await import('node:child_process')).spawnSync;\ngo('pnpm', []);",
+        'h.cjs': "var { x } = {};\nconst notSpawn = require('child_process').exec;\nnotSpawn('pnpm install');",
       });
-      // b.cjs binds `spawn` from a property of a require, which is not a binding form this reads.
-      expect(violations.map((v) => v.file)).toEqual(['a.cjs', 'c.ts', 'd.ts', 'e.ts']);
+      expect(violations.map((v) => v.file)).toEqual(['a.cjs', 'b.cjs', 'c.ts', 'd.ts', 'e.ts', 'f.cjs', 'g.mjs']);
     });
 
     test('a var in a nested function does not leak out as the import', () => {

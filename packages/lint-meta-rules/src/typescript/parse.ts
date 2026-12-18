@@ -392,7 +392,13 @@ export function collectModuleBindings(sourceFile: ts.SourceFile, isModule: (name
     }
     if (ts.isVariableDeclaration(node) && node.initializer !== undefined) {
       const from = loadedModule(node.initializer);
-      if (from !== null && isModule(from)) {
+      const initializer = unwrap(node.initializer);
+      // `const spawn = require('child_process').spawn`: one export, bound to the new name.
+      const member = ts.isPropertyAccessExpression(initializer) ? loadedModule(initializer.expression) : null;
+      if (member !== null && isModule(member) && ts.isIdentifier(node.name) && ts.isPropertyAccessExpression(initializer)) {
+        functions.set(node.name.text, initializer.name.text);
+        declarations.add(node);
+      } else if (from !== null && isModule(from)) {
         declarations.add(node);
         if (ts.isIdentifier(node.name)) namespaces.add(node.name.text);
         else if (ts.isObjectBindingPattern(node.name)) bindNamed(node.name, node);
