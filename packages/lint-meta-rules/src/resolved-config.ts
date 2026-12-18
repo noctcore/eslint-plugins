@@ -9,6 +9,10 @@
  * `eslint`.
  */
 export {
+  type CommentRuleIdExistsOptions,
+  createCommentRuleIdExistsRule,
+} from './resolved-config/comment-rule-id-exists';
+export {
   createEslintConfigNoWarnRule,
   type EslintConfigNoWarnOptions,
 } from './resolved-config/eslint-config-no-warn';

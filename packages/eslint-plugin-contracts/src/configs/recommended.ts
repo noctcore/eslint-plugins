@@ -18,6 +18,12 @@
  * `zValidator('param', ...)`), so a project on another router or validator would
  * see nothing or false reports. It is not in `strict` either.
  *
+ * `require-explicit-locale` and `no-checksum-weights-outside-module` are left
+ * out too: both need no options, but they are opt-in in the release that added
+ * them, because a project that formats without a locale, or keeps a checksum
+ * vector outside one module, would see new errors on every such call. Neither
+ * is in `strict`.
+ *
  * The naming conventions (`zod-schema-naming`, `wire-message-naming`) are in
  * `strict` (`./strict.ts`), not here.
  */

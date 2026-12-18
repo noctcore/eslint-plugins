@@ -70,6 +70,102 @@ function instructions(text: string): { line: string; index: number }[] {
   return out;
 }
 
+/** Strip one pair of matching quotes from an ARG default. */
+function unquoteArg(value: string): string {
+  const match = /^(["'])(.*)\1$/u.exec(value);
+  return match === null ? value : (match[2] ?? '');
+}
+
+/**
+ * Substitute the forms Docker documents for a `FROM`: `$NAME`, `${NAME}`, `${NAME:-word}`
+ * (word when NAME is unset or empty), `${NAME-word}` (word when unset), `${NAME:+word}`
+ * (word when set and non-empty, else empty) and `${NAME+word}` (word when set). `word` may
+ * hold further variables. A backslash before `$` keeps it literal. A name with no value and
+ * no fallback, or a modifier Docker does not support, makes the text unresolvable: null.
+ */
+function substitute(text: string, args: ReadonlyMap<string, string>): string | null {
+  let out = '';
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index] ?? '';
+    if (char === '\\' && text[index + 1] === '$') {
+      out += '$';
+      index += 2;
+      continue;
+    }
+    if (char !== '$') {
+      out += char;
+      index += 1;
+      continue;
+    }
+    let name: string;
+    let modifier: string | undefined;
+    let word = '';
+    if (text[index + 1] === '{') {
+      let depth = 0;
+      let end = index + 1;
+      for (; end < text.length; end += 1) {
+        if (text[end] === '{') depth += 1;
+        else if (text[end] === '}' && (depth -= 1) === 0) break;
+      }
+      if (end >= text.length) return null;
+      const parsed = /^(\w+)(?:(:?[-+])([\s\S]*))?$/u.exec(text.slice(index + 2, end));
+      if (parsed === null) return null;
+      name = parsed[1] ?? '';
+      modifier = parsed[2];
+      word = parsed[3] ?? '';
+      index = end + 1;
+    } else {
+      const bare = /^\w+/u.exec(text.slice(index + 1))?.[0];
+      if (bare === undefined) {
+        out += char;
+        index += 1;
+        continue;
+      }
+      name = bare;
+      index += 1 + bare.length;
+    }
+    const value = args.get(name);
+    const set = value !== undefined;
+    const filled = set && value !== '';
+    if (modifier === undefined) {
+      if (!set) return null;
+      out += value;
+      continue;
+    }
+    const useWord = modifier === ':-' ? !filled : modifier === '-' ? !set : modifier === ':+' ? filled : set;
+    const resolvedWord = useWord ? substitute(word, args) : '';
+    if (resolvedWord === null) return null;
+    out += modifier.endsWith('-') ? (useWord ? resolvedWord : (value ?? '')) : resolvedWord;
+  }
+  return out;
+}
+
+/**
+ * The `ARG NAME=default` lines before the first FROM, in order (a default may use an
+ * earlier ARG). Only those are visible to a FROM line: Docker scopes an ARG written
+ * inside a stage to that stage's own instructions.
+ */
+function globalArgs(all: readonly { line: string }[]): Map<string, string> {
+  const args = new Map<string, string>();
+  for (const { line } of all) {
+    if (/^\s*FROM\s/iu.test(line)) break;
+    const declared = /^\s*ARG\s+(.*)$/iu.exec(line)?.[1];
+    if (declared === undefined) continue;
+    for (const pair of declared.match(/\w+(?:=(?:"[^"]*"|'[^']*'|\S*))?/gu) ?? []) {
+      const eq = pair.indexOf('=');
+      if (eq === -1) {
+        args.delete(pair);
+        continue;
+      }
+      const value = substitute(unquoteArg(pair.slice(eq + 1)), args);
+      if (value === null) args.delete(pair.slice(0, eq));
+      else args.set(pair.slice(0, eq), value);
+    }
+  }
+  return args;
+}
+
 /**
  * Every place that picks a Node version agrees with the version file on the
  * major: the root `engines.node` floor, every `actions/setup-node` step, and
@@ -186,9 +282,13 @@ export function createNodeVersionParityRule(options: NodeVersionParityOptions = 
     for (const rel of globFiles((p) => ctx.glob(p), dockerfileGlobs, DEFAULT_SKIP_DIRS)) {
       const text = readSourceText((file) => ctx.read(file), rel);
       if (text === null) continue;
-      for (const { line, index } of instructions(text)) {
+      const lines = instructions(text);
+      const args = globalArgs(lines);
+      for (const { line, index } of lines) {
         const where = `${rel}:${String(index + 1)}`;
-        const base = /^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)/iu.exec(line)?.[1];
+        const written = /^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)/iu.exec(line)?.[1];
+        // A variable that the global ARG defaults resolve is judged as the image it names.
+        const base = written !== undefined && written.includes('$') ? (substitute(written, args) ?? written) : written;
         // `node:${NODE_VERSION}-slim` or `${NODE_IMAGE}` hides the major; a
         // variable base that does not mention node (`FROM ${BASE}`) may be any
         // image and is left alone unless reportUnresolvableFrom is set.

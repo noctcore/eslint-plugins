@@ -8,6 +8,10 @@
  * `@typescript-eslint/parser`.
  */
 export {
+  createTranslationCatalogParityRule,
+  type TranslationCatalogParityOptions,
+} from './i18n/translation-catalog-parity';
+export {
   createTranslationDeadKeysRule,
   deriveNamespaces,
   type TranslationDeadKeysOptions,
