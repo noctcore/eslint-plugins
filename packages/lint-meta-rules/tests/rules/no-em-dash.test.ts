@@ -1,16 +1,24 @@
+import { symlinkSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, test } from 'bun:test';
 
 import { createNoEmDashRule } from '../../src/rules/no-em-dash';
 import { createFakeCtx } from '../test-utils/createFakeCtx';
+import { createFixture as createDisk } from '../test-utils/diskFixture';
 
 const EM = '\u2014';
 const EN = '\u2013';
 
-/** A ctx whose `git ls-files -z` lists every file the map holds. */
-function trackedCtx(files: Record<string, string>) {
+/** A ctx whose `git ls-files -s -z` lists every file the map holds (mode 100644 unless given). */
+function trackedCtx(files: Record<string, string>, modes: Record<string, string> = {}) {
   return createFakeCtx({
     files,
-    exec: () => ({ code: 0, stdout: `${Object.keys(files).join('\0')}\0`, stderr: '' }),
+    exec: () => ({
+      code: 0,
+      stdout: `${Object.keys(files).map((f) => `${modes[f] ?? '100644'} 0123abc 0\t${f}\0`).join('')}`,
+      stderr: '',
+    }),
   });
 }
 
@@ -44,6 +52,29 @@ describe('no-em-dash', () => {
     };
     const violations = rule.run?.(trackedCtx(files)) ?? [];
     expect(violations.map((v) => v.file)).toEqual(['reports-new/note.md']);
+  });
+
+  test('skips a submodule and a symlink, and does not crash on an entry that cannot be read', () => {
+    const rule = createNoEmDashRule();
+    const files = { vendor: `${EM}`, link: `${EM}`, 'a.md': `x ${EM}\n` };
+    const violations = rule.run?.(trackedCtx(files, { vendor: '160000', link: '120000' })) ?? [];
+    expect(violations.map((v) => v.file)).toEqual(['a.md']);
+
+    const throwing = createFakeCtx({
+      files: { 'a.md': 'ok' },
+      exec: () => ({ code: 0, stdout: '100644 0123abc 0\tdir\u0000100644 0123abc 0\ta.md\u0000', stderr: '' }),
+    });
+    const original = throwing.read.bind(throwing);
+    expect(rule.run?.({ ...throwing, read: (rel) => { if (rel === 'dir') throw new Error('EISDIR'); return original(rel); } })).toEqual([]);
+  });
+
+  test('on a real tree a gitlink and a symlink to a directory are skipped', () => {
+    const fixture = createDisk({ 'a.md': `x ${EM}\n`, 'real/inner.md': 'clean\n' });
+    symlinkSync(join(fixture.root, 'real'), join(fixture.root, 'linkdir'));
+    const ctx = fixture.context();
+    const listing = ['100644 0123abc 0\ta.md', '120000 0123abc 0\tlinkdir', '160000 0123abc 0\tsub'].map((e) => `${e}\u0000`).join('');
+    const violations = createNoEmDashRule().run?.({ ...ctx, exec: () => ({ code: 0, stdout: listing, stderr: '' }) }) ?? [];
+    expect(violations.map((v) => v.file)).toEqual(['a.md']);
   });
 
   test('skips a binary file (a NUL byte near the start)', () => {

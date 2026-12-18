@@ -23,7 +23,9 @@ Every U+2014 and U+2013 in a file `git ls-files` lists, reported as `line:column
 - A path matched by an `exclusions` glob (dated report folders, generated files, lockfiles, vendored
   schemas): each entry carries the reason it is exempt.
 - An untracked file, so a generated or vendored path git does not list is never read.
-- A binary file (a NUL in the first 8000 characters).
+- A binary file: the first 8000 bytes are sniffed for a NUL before the file is decoded.
+- A submodule (git mode 160000) or a symlink (120000), which are not files to read, and an entry that
+  cannot be read.
 - A dash written as an escape (`'\u2014'`), since only the character itself is read.
 
 The rule reports only. The harness has no fix mode, and a dash has no single mechanical replacement (a
@@ -37,7 +39,7 @@ createNoEmDashRule(options?: NoEmDashOptions): IMetaRule
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `exclusions` | `Record<string, string>` | `{}` | Glob of tracked paths the rule does not read, to the reason it is exempt. |
+| `exclusions` | `Record<string, string>` | `{}` | Glob of tracked paths the rule does not read, to the reason it is exempt. Globs match from the repo root (`docs/reports/**`, not `reports/**`). |
 | `id` | `string` | `'no-em-dash'` | Rule id, for running more than one instance. |
 | `ciCritical` | `boolean` | `true` | Whether a violation fails CI. |
 
