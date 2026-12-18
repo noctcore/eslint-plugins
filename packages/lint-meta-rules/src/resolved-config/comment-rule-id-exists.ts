@@ -25,7 +25,10 @@ export interface CommentRuleIdExistsOptions {
    * Default `{}`. With no `configGlobs` and no `plugins` the rule is inert.
    */
   readonly plugins?: Readonly<Record<string, readonly string[]>>;
-  /** Globs of the source files whose comments are read. Default: every JS and TS file. */
+  /**
+   * Globs of the source files whose comments are read. A match whose real path (symlinks resolved)
+   * is outside the repo root is skipped, never read. Default: every JS and TS file.
+   */
   readonly sourceGlobs?: readonly string[];
   /** Source paths with any of these segments are skipped. Default `node_modules`, `.git`, `dist`, `.turbo`, `coverage`. */
   readonly skipDirs?: readonly string[];
@@ -56,10 +59,11 @@ async function loadPluginRules(
   id: string,
   configGlobs: readonly string[],
   skipDirs: readonly string[],
+  base: string | null,
   into: Map<string, Set<string>>,
 ): Promise<IViolation | null> {
   for (const file of globFiles((pattern) => ctx.glob(pattern), configGlobs, skipDirs)) {
-    if (!isInsideRoot(ctx.root, file)) continue;
+    if (!isInsideRoot(base, ctx.root, file)) continue;
     let loaded: unknown;
     try {
       const module = (await import(pathToFileURL(`${ctx.root}/${file}`).href)) as { default?: unknown };
@@ -88,13 +92,23 @@ async function loadPluginRules(
  * outside the repo without a `..` segment of its own (`{..,x}/dir/file`), and a symlinked
  * directory can point out of it.
  */
-function isInsideRoot(root: string, file: string): boolean {
+function isInsideRoot(base: string | null, root: string, file: string): boolean {
+  if (base === null) return false;
   try {
-    const base = realpathSync(root);
-    const real = realpathSync(path.resolve(root, file));
-    return real === base || real.startsWith(base.endsWith(path.sep) ? base : `${base}${path.sep}`);
+    const rel = path.relative(base, realpathSync(path.resolve(root, file)));
+    // `path.relative` compares case-insensitively on win32, as the filesystem does.
+    return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
   } catch {
     return false;
+  }
+}
+
+/** The real path of the repo root, once per run; `null` when it cannot be resolved. */
+function realRoot(root: string): string | null {
+  try {
+    return realpathSync(root);
+  } catch {
+    return null;
   }
 }
 
@@ -160,9 +174,10 @@ export function createCommentRuleIdExistsRule(options: CommentRuleIdExistsOption
     async runAsync(ctx) {
       if (configGlobs.length === 0 && declared.length === 0) return [];
 
+      const base = realRoot(ctx.root);
       const plugins = new Map<string, Set<string>>();
       for (const [prefix, names] of declared) plugins.set(prefix, new Set(names));
-      const failure = await loadPluginRules(ctx, id, configGlobs, skipDirs, plugins);
+      const failure = await loadPluginRules(ctx, id, configGlobs, skipDirs, base, plugins);
       if (failure !== null) return [failure];
       if (plugins.size === 0) {
         return [
@@ -176,7 +191,7 @@ export function createCommentRuleIdExistsRule(options: CommentRuleIdExistsOption
 
       const violations: IViolation[] = [];
       for (const file of globFiles((pattern) => ctx.glob(pattern), sourceGlobs, skipDirs)) {
-        if (!isInsideRoot(ctx.root, file)) continue;
+        if (!isInsideRoot(base, ctx.root, file)) continue;
         const source = ctx.read(file);
         if (source === null || !source.includes('`')) continue;
         source.split('\n').forEach((text, index) => {

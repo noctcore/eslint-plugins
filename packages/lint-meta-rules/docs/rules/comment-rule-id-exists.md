@@ -53,7 +53,7 @@ the rules that are enabled, not every rule a plugin has. That is why it lives on
 | --- | --- | --- | --- |
 | `configGlobs` | `string[]` | `[]` | Flat config files to import. Every plugin a loaded config registers is a known plugin. These files run, so list only configs you trust: a path under a `skipDirs` segment (such as `node_modules`) is never imported, and a pattern that is absolute or holds a `..` segment throws when the rule is created. Whatever the pattern, a match is imported only when its real path (symlinks resolved) is inside the repo root. |
 | `plugins` | `Record<string, string[]>` | `{}` | Plugins named by hand, prefix to rule names, added to what the configs register. |
-| `sourceGlobs` | `string[]` | every `.ts .tsx .mts .cts .js .jsx .mjs .cjs` file | The files whose comments are read. |
+| `sourceGlobs` | `string[]` | every `.ts .tsx .mts .cts .js .jsx .mjs .cjs` file | The files whose comments are read. A match whose real path (symlinks resolved) is outside the repo root is skipped, never read. |
 | `skipDirs` | `string[]` | `['node_modules', '.git', 'dist', '.turbo', 'coverage']` | Source paths with any of these segments are skipped. |
 | `id` | `string` | `'comment-rule-id-exists'` | Rule id, for running more than one instance. |
 | `ciCritical` | `boolean` | `true` | Whether a violation fails CI. |
