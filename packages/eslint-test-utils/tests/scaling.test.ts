@@ -77,10 +77,39 @@ describe('expectLinearScaling', () => {
     expect(() => expectLinearScaling<'small' | 'large'>('small', 'large', run)).not.toThrow();
   });
 
-  it('passes linear code with cache noise on a loaded machine, counting only samples long enough to read', () => {
+  it('never lets a sample shorter than a quarter of sampleMs set the minimum', () => {
+    // An exact CPU clock and a linear run (ratio 8). Before its first timed sample the small input
+    // looks ten times slower on the wall clock, so that sample is sized ten times too short, and
+    // it also reads a tenth of its CPU time, as a short sample on a tick clock can. Counted, it
+    // alone puts the ratio at 80. CPU clock reads come in pairs around each timed stretch.
+    let simWallMs = 0;
+    let simCpuMs = 0;
+    let clockReads = 0;
+    let firstSmallWindow = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => simWallMs);
+    vi.spyOn(process, 'cpuUsage').mockImplementation(() => {
+      clockReads += 1;
+      return { user: simCpuMs * 1000, system: 0 };
+    });
+    const run = (input: 'small' | 'large'): void => {
+      if (input === 'large') {
+        simWallMs += 0.16;
+        simCpuMs += 0.16;
+        return;
+      }
+      const window = clockReads % 2 === 1 ? clockReads : 0;
+      if (window !== 0 && firstSmallWindow === 0) firstSmallWindow = window;
+      simWallMs += firstSmallWindow === 0 ? 0.2 : 0.02;
+      simCpuMs += window !== 0 && window === firstSmallWindow ? 0.002 : 0.02;
+    };
+    expect(() => expectLinearScaling<'small' | 'large'>('small', 'large', run)).not.toThrow();
+  });
+
+  it('passes linear code with cache noise on a loaded machine (tuned: a load spike of 12 while sizing)', () => {
     // A ratio of 16 on a thirtieth of a core, with a spike that makes the small input's sizing
     // twelve times too short: its sample lasts 1.7 ticks and reads one. Counted as it comes, that
-    // reading puts the ratio at 27; below a quarter of sampleMs it is lengthened instead.
+    // reading puts the ratio at 27; below a quarter of sampleMs it is lengthened instead. The spike
+    // factor is tuned: at 10, 11, 13 or 14 the counted reading stays under the limit.
     const run = onLoadedTickClock({ small: 0.02, large: 0.32 }, 30, { factor: 12, smallRuns: 600 });
     expect(() => expectLinearScaling<'small' | 'large'>('small', 'large', run)).not.toThrow();
   });
@@ -103,11 +132,20 @@ describe('expectLinearScaling', () => {
     expect(cpuUsage).toHaveBeenCalledTimes(2 + 3 * 2 * 2);
   });
 
-  it('says the machine is too loaded, not that the code is super-linear, once maxWallMs runs out', () => {
+  it('says the machine is too loaded when maxWallMs runs out before any sample is readable', () => {
     const run = onLoadedTickClock({ small: 0.02, large: 0.16 }, 1000);
     expect(() => expectLinearScaling<'small' | 'large'>('small', 'large', run)).toThrow(
       /no verdict after \d+ s of wall time \(limit 45 s\); the machine is too loaded to measure/,
     );
+  });
+
+  it('reports the ratio, noting the load, when maxWallMs runs out after readable samples failed', () => {
+    // Quadratic code (ratio 64) on a twenty-fifth of a core: three readable rounds fail before the
+    // wall limit, so the verdict is super-linear, not too loaded.
+    const run = onLoadedTickClock({ small: 0.02, large: 1.28 }, 25);
+    expect(() =>
+      expectLinearScaling<'small' | 'large'>('small', 'large', run, { budgetMs: Infinity }),
+    ).toThrow(/ratio (6[0-9]|7[0-9])\.\d, limit 24;.*stopped after \d+ s of wall time on a loaded machine/);
   });
 
   it('says there were not enough readable samples when the rounds run out first', () => {

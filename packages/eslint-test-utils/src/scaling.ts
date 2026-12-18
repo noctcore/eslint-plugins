@@ -76,8 +76,9 @@ function cpuSpentMs(run: () => void): number {
  * it. Give the calling test an explicit timeout (60 s) as a backstop: a passing run takes about two
  * seconds of CPU, but wall time stretches on a machine that is oversubscribed. A process that gets
  * only a sliver of a core (a hundredth of one needs minutes of wall time for those two seconds)
- * fails after `maxWallMs` with a message that says the machine was too loaded, not that the code
- * is super-linear.
+ * stops after `maxWallMs`. If it has readable samples of both inputs by then, it reports their
+ * ratio as usual (noting the load), since load never makes linear code read super-linear; if not,
+ * it says the machine was too loaded to measure, not that the code is super-linear.
  */
 export function expectLinearScaling<T>(
   smallInput: T,
@@ -157,12 +158,17 @@ export function expectLinearScaling<T>(
   // A pass needs `minRounds` readable samples of each input, and the budget only ends the rounds
   // once it has them: rounds that only resized a sample prove nothing either way.
   const startedAt = performance.now();
+  let loadedNote = '';
   for (let round = 1; round <= maxRounds; round += 1) {
     sample(small);
     sample(large);
     const readable = small.counted >= minRounds && large.counted >= minRounds;
     if (readable && large.min < small.min * maxRatio) return;
     const wall = performance.now() - calledAt;
+    if (wall > maxWallMs && readable) {
+      loadedNote = `; stopped after ${(wall / 1000).toFixed(0)} s of wall time on a loaded machine`;
+      break;
+    }
     if (wall > maxWallMs) {
       throw new Error(
         `expected near-linear scaling: no verdict after ${(wall / 1000).toFixed(0)} s of wall time (limit ${String(maxWallMs / 1000)} s); ` +
@@ -193,6 +199,6 @@ export function expectLinearScaling<T>(
   }
   throw new Error(
     `expected near-linear scaling: ${String(scale)}x input took ${large.min.toFixed(2)} ms against ${small.min.toFixed(2)} ms per run ` +
-      `(ratio ${(large.min / small.min).toFixed(1)}, limit ${String(maxRatio)}; linear is about ${String(scale)}, quadratic about ${String(scale ** 2)})`,
+      `(ratio ${(large.min / small.min).toFixed(1)}, limit ${String(maxRatio)}; linear is about ${String(scale)}, quadratic about ${String(scale ** 2)}${loadedNote})`,
   );
 }
