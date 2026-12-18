@@ -90,6 +90,23 @@ describe('docs-cited-paths-exist', () => {
     expect(violations[0]?.message).toContain('`apps/api/lost.txt` does not exist');
   });
 
+  test('asks git once for many citations, not once per citation', () => {
+    const fixture = repo(`${Array.from({ length: 30 }, (_, i) => `\`apps/web/dist/f${String(i)}.js\``).join(' ')} and \`apps/api/lost.txt\`\n`, {
+      '.gitignore': 'dist/\n',
+    });
+    spawnSync('git', ['init', '--quiet'], { cwd: fixture.root });
+    const calls: string[] = [];
+    const real = realExec(fixture.context());
+    const counting: IMetaCtx = { ...real, exec: (cmd) => { calls.push(cmd); return real.exec(cmd); } };
+    const violations = rule.run?.(counting) ?? [];
+    expect(violations).toHaveLength(1);
+    expect(calls.filter((cmd) => cmd.startsWith('git check-ignore'))).toHaveLength(1);
+  });
+
+  test('drops a token with a .. segment', () => {
+    expect(run(repo('See `docs/../../etc/passwd` and `apps/../gone.ts`.\n'))).toEqual([]);
+  });
+
   test('the top-level directories are an option, and others are not judged', () => {
     const custom = createDocsCitedPathsExistRule({ docGlobs: ['docs/**/*.md'], roots: ['services'] });
     const fixture = repo('`services/api/main.ts` and `apps/gone.ts`\n');
