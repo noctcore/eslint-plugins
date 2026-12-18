@@ -7,6 +7,7 @@ import {
   calendarModuleSchema,
   calledMethod,
   constInitializer,
+  numberValue,
   isDateStaticCall,
   unwrap,
 } from '../utils/dates';
@@ -183,21 +184,33 @@ export const calendarMathViaSharedRule = createRule<RuleOptions, MessageIds>({
       context.report({ node, messageId: 'msPerDay', data: { text, hint } });
     };
 
+    /** What each same-file constant is worth, by its initializer: a chain of them is read once. */
+    const resolved = new Map<TSESTree.Node, number | null>();
+    const resolving = new Set<TSESTree.Node>();
+
     /**
      * The value of a literal, of a product whose every factor has one, or of a
      * same-file `const` initialised with either. Null for anything else.
      */
-    const knownValue = (node: TSESTree.Node, following: ReadonlySet<string>): number | null => {
+    const knownValue = (node: TSESTree.Node): number | null => {
       const inner = unwrap(node);
       const literal = literalValue(inner);
       if (literal !== null) return literal;
       if (isBinary(inner, '*')) {
-        const values = factorsOf(inner).map((factor) => knownValue(factor, following));
+        const values = factorsOf(inner).map(knownValue);
         return values.includes(null) ? null : productOf(values);
       }
-      if (inner.type !== AST_NODE_TYPES.Identifier || following.has(inner.name)) return null;
+      if (inner.type !== AST_NODE_TYPES.Identifier) return null;
       const initializer = constInitializer(inner, context.sourceCode);
-      return initializer === null ? null : knownValue(initializer, new Set([...following, inner.name]));
+      if (initializer === null) return null;
+      if (resolved.has(initializer)) return resolved.get(initializer) ?? null;
+      // A constant that reads itself, directly or through others, has no value.
+      if (resolving.has(initializer)) return null;
+      resolving.add(initializer);
+      const value = knownValue(initializer);
+      resolving.delete(initializer);
+      resolved.set(initializer, value);
+      return value;
     };
 
     /**
@@ -206,7 +219,7 @@ export const calendarMathViaSharedRule = createRule<RuleOptions, MessageIds>({
      * nothing here. Its definition is where that one is reported.
      */
     const operandValue = (node: TSESTree.Node): number | null => {
-      const value = knownValue(node, new Set());
+      const value = knownValue(node);
       return unwrap(node).type === AST_NODE_TYPES.Identifier && isDays(value) ? null : value;
     };
 
@@ -218,10 +231,8 @@ export const calendarMathViaSharedRule = createRule<RuleOptions, MessageIds>({
         }
       },
       Literal(node): void {
-        if (!checks.has('msPerDay')) return;
-        // A factor is judged with its product, a divisor of a chain with its chain.
-        if (isBinary(parentBeyondCasts(node), '*')) return;
-        if (isDays(literalValue(node))) reportMsPerDay(node);
+        // A day written as one number is reported on that number, whatever multiplies it.
+        if (checks.has('msPerDay') && isDays(literalValue(node))) reportMsPerDay(node);
       },
       BinaryExpression(node): void {
         if (!checks.has('msPerDay')) return;
@@ -229,9 +240,13 @@ export const calendarMathViaSharedRule = createRule<RuleOptions, MessageIds>({
           // Only the outermost multiplication of a chain speaks for it.
           if (isBinary(parentBeyondCasts(node), '*')) return;
           const factors = factorsOf(node);
-          // A day written as one factor is a day whatever multiplies it.
-          const ownDay = factors.some((factor) => isDays(literalValue(factor)));
-          if (ownDay || isDays(productOf(factors.map(operandValue)))) reportMsPerDay(node);
+          // A factor that is a day by itself is reported on its own.
+          if (factors.some((factor) => isDays(literalValue(factor)))) return;
+          // The number literals alone make a day, whatever the other factors are.
+          const numbers = factors.map(numberValue).filter((value) => value !== null);
+          const literalsMakeADay =
+            numbers.length >= 2 && productOf(numbers) === MS_PER_DAY;
+          if (literalsMakeADay || isDays(productOf(factors.map(operandValue)))) reportMsPerDay(node);
           return;
         }
         if (node.operator === '/') {

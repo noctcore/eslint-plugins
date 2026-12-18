@@ -163,7 +163,7 @@ ruleTester.run('calendar-math-via-shared', calendarMathViaSharedRule, {
       filename: WEB,
       errors: [
         { messageId: 'msPerDay', data: { hint: HINT, text: '(24 as number) * 60 * 60 * 1000' } },
-        { messageId: 'msPerDay', data: { hint: HINT, text: '(86_400_000 as number) * count' } },
+        { messageId: 'msPerDay', data: { hint: HINT, text: '86_400_000' } },
         { messageId: 'msPerDay', data: { hint: HINT, text: '<number>24 * 3_600_000' } },
         { messageId: 'msPerDay', data: { hint: HINT, text: '(24 satisfies number) * 3_600_000' } },
       ],
@@ -188,6 +188,31 @@ ruleTester.run('calendar-math-via-shared', calendarMathViaSharedRule, {
         { messageId: 'msPerDay', data: { hint: HINT, text: 'ms / 1000 / 60 / 60 / 24 / 7' } },
         { messageId: 'msPerDay', data: { hint: HINT, text: '86_400_000' } },
       ],
+    },
+    {
+      // The literal numbers alone make a day: what the other factors resolve to is beside the point.
+      code: 'const RETENTION_DAYS = 30; const ttl = RETENTION_DAYS * 24 * 60 * 60 * 1000;\nconst N = 7; const a = N * 86_400 * 1000;\nconst days = 2; const b = days * 86_400 * 1000;',
+      filename: WEB,
+      errors: [
+        { messageId: 'msPerDay', line: 1, data: { hint: HINT, text: 'RETENTION_DAYS * 24 * 60 * 60 * 1000' } },
+        { messageId: 'msPerDay', line: 2, data: { hint: HINT, text: 'N * 86_400 * 1000' } },
+        { messageId: 'msPerDay', line: 3, data: { hint: HINT, text: 'days * 86_400 * 1000' } },
+      ],
+    },
+    {
+      // A `let` and a `const` of the same name read the same.
+      code: 'let RETENTION_DAYS = 30; const a = RETENTION_DAYS * 24 * 60 * 60 * 1000;\nconst N = 7; const b = N * 86_400_000;',
+      filename: WEB,
+      errors: [
+        { messageId: 'msPerDay', line: 1, data: { hint: HINT, text: 'RETENTION_DAYS * 24 * 60 * 60 * 1000' } },
+        { messageId: 'msPerDay', line: 2, data: { hint: HINT, text: '86_400_000' } },
+      ],
+    },
+    {
+      // Seconds per day turned into milliseconds is a day in milliseconds.
+      code: 'const CACHE_TTL_S = 60 * 60 * 24; export const ttl = CACHE_TTL_S * 1000;',
+      filename: WEB,
+      errors: [{ messageId: 'msPerDay', data: { hint: HINT, text: 'CACHE_TTL_S * 1000' } }],
     },
     {
       // allowIn exempts only the paths it names.
