@@ -57,9 +57,9 @@ await fetch(url, init);
 ### Suggestion
 
 Reports offer an editor suggestion (not an autofix) that inserts `signal: AbortSignal.timeout(<defaultTimeoutMs>)`
-into the options object, creating one if needed. When the options object is a `const` declared in an outer
-scope than the call, the suggestion rewrites the call's argument to `{ ...init, signal: AbortSignal.timeout(...) }`
-instead, because a signal built where the object is declared would be created once and expire for every later call.
+into the options object written in the call, creating one if needed. When the options are an identifier, the
+suggestion always rewrites the call's argument to `{ ...init, signal: AbortSignal.timeout(...) }`: a signal built
+where the object is declared would be created once and shared by every later call or loop pass, and expire.
 
 ## What it does not flag
 
@@ -67,8 +67,8 @@ The rule is purely syntactic and stays silent whenever it cannot see the argumen
 
 - a spread argument (`fetch(url, ...opts)`) or a `...spread` inside the options object: opaque, skipped;
 - an options slot that is a call, a member, or an identifier the rule cannot prove: a parameter, an import, a `let`,
-  a call result, an exported binding, an object literal with a `...spread`, or a `const` object that is written
-  (`init.signal = ...`, `delete init.x`), aliased, passed to any call or otherwise used beyond plain property
+  a call result, an exported binding, an object literal with a `...spread`, a computed key or `__proto__` entry, or a `const` object that is written
+  (`init.signal = ...`, `delete init.x`), a method called on it, aliased, passed to any call or otherwise used beyond plain property
   reads. Such a bag may already set a signal, so it is skipped;
 - a `Request` built in view (`fetch(new Request(url, { signal }))`, or a `const` initialised with
   `new Request(...)`): it can carry its own signal, skipped;

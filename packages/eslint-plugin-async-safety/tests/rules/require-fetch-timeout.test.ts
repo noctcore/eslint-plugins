@@ -42,6 +42,11 @@ ruleTester.run('require-fetch-timeout', requireFetchTimeoutRule, {
     { code: `const init = { method: 'POST' }; ({ a: init.signal } = other); await fetch(url, init);` },
     { code: `const init = { method: 'POST' }; [init.signal] = list; await fetch(url, init);` },
     { code: `const init = { method: 'POST' }; for (init.signal of list) {} await fetch(url, init);` },
+    // A method call may mutate the object; an unreadable key or `__proto__` may carry a signal.
+    { code: `const init = { setSignal(s) {} }; init.setSignal(s); await fetch(url, init);` },
+    { code: `const K = 'signal'; const init = { [K]: ctrl.signal }; await fetch(url, init);` },
+    { code: `const init = { __proto__: base }; await fetch(url, init);` },
+    { code: `const init = { ['signal']: ctrl.signal }; await fetch(url, init);` },
     // A second fetch using the same binding also makes it a shared bag.
     { code: `const init = { method: 'POST' }; await fetch(a, init); await fetch(b, init);` },
     // A wrapper's arguments are never resolved: a local body or config bag is not an options slot.
@@ -83,6 +88,36 @@ ruleTester.run('require-fetch-timeout', requireFetchTimeoutRule, {
   ],
   invalid: [
     {
+      // retry loop: one signal built at the declaration would be shared by every pass.
+      code: `const init = { method: 'POST' }; for (let i = 0; i < 3; i++) { try { return await fetch(url, init); } catch {} }`,
+      errors: [
+        {
+          messageId: 'missingTimeout',
+          suggestions: [{ messageId: 'addTimeout', output: `const init = { method: 'POST' }; for (let i = 0; i < 3; i++) { try { return await fetch(url, { ...init, signal: AbortSignal.timeout(10000) }); } catch {} }` }],
+        },
+      ],
+    },
+    {
+      // polling loop: one signal built at the declaration would be shared by every pass.
+      code: `const init = { method: 'GET' }; while (!done) { await fetch(url, init); }`,
+      errors: [
+        {
+          messageId: 'missingTimeout',
+          suggestions: [{ messageId: 'addTimeout', output: `const init = { method: 'GET' }; while (!done) { await fetch(url, { ...init, signal: AbortSignal.timeout(10000) }); }` }],
+        },
+      ],
+    },
+    {
+      // pagination loop: one signal built at the declaration would be shared by every pass.
+      code: `const init = { method: 'GET' }; for (const page of pages) { await fetch(page, init); }`,
+      errors: [
+        {
+          messageId: 'missingTimeout',
+          suggestions: [{ messageId: 'addTimeout', output: `const init = { method: 'GET' }; for (const page of pages) { await fetch(page, { ...init, signal: AbortSignal.timeout(10000) }); }` }],
+        },
+      ],
+    },
+    {
       code: `const init = { method: 'POST', body }; await fetch(url, init);`,
       errors: [
         {
@@ -90,7 +125,7 @@ ruleTester.run('require-fetch-timeout', requireFetchTimeoutRule, {
           suggestions: [
             {
               messageId: 'addTimeout',
-              output: `const init = { signal: AbortSignal.timeout(10000), method: 'POST', body }; await fetch(url, init);`,
+              output: `const init = { method: 'POST', body }; await fetch(url, { ...init, signal: AbortSignal.timeout(10000) });`,
             },
           ],
         },
@@ -105,7 +140,7 @@ ruleTester.run('require-fetch-timeout', requireFetchTimeoutRule, {
           suggestions: [
             {
               messageId: 'addTimeout',
-              output: `const init = { signal: AbortSignal.timeout(10000), method: 'POST' }; log(init.method, init['method']); await fetch(url, init);`,
+              output: `const init = { method: 'POST' }; log(init.method, init['method']); await fetch(url, { ...init, signal: AbortSignal.timeout(10000) });`,
             },
           ],
         },

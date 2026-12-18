@@ -43,7 +43,7 @@ type MessageIds = 'missingTimeout' | 'addTimeout';
  *     bound by a non-exported `const` object literal with no spread, which is judged like a
  *     literal (`const init = { method: 'POST' }; fetch(url, init)`). Only the second argument
  *     of the global `fetch` is followed, and only when every other use of the binding is a
- *     plain property read: passed to a call, aliased, exported or written means skipped;
+ *     plain property read (not a method call): passed to a call, aliased, exported or written means skipped;
  *   - an options object literal with a `...spread` property → skipped;
  *   - the global `fetch` called with a `Request` built in view
  *     (`fetch(new Request(...))`, or a `const` initialised that way) → skipped,
@@ -127,6 +127,9 @@ function isPlainRead(member: TSESTree.MemberExpression): boolean {
       return outer.left !== member;
     case AST_NODE_TYPES.UpdateExpression:
       return false;
+    case AST_NODE_TYPES.CallExpression:
+    case AST_NODE_TYPES.NewExpression:
+      return outer.callee !== member; // a method call may mutate the object
     case AST_NODE_TYPES.UnaryExpression:
       return outer.operator !== 'delete';
     case AST_NODE_TYPES.ArrayPattern:
@@ -194,12 +197,18 @@ function probeOptionsObject(object: TSESTree.ObjectExpression, signalKeys: Reado
       return { satisfied: false, opaque: true };
     }
     const key = property.key;
+    if (property.computed && !(key.type === AST_NODE_TYPES.Literal && typeof key.value === 'string')) {
+      return { satisfied: false, opaque: true }; // a computed key may spell `signal`
+    }
     const name =
       key.type === AST_NODE_TYPES.Identifier
         ? key.name
         : key.type === AST_NODE_TYPES.Literal && typeof key.value === 'string'
           ? key.value
           : null;
+    if (name === '__proto__') {
+      return { satisfied: false, opaque: true }; // sets the prototype, which may carry a signal
+    }
     if (name !== null && signalKeys.has(name)) {
       return { satisfied: true, opaque: false };
     }
@@ -260,10 +269,9 @@ export const requireFetchTimeoutRule = createRule<RuleOptions, MessageIds>({
           if (probe.satisfied || probe.opaque) {
             return;
           }
-          // A declaration in another function scope would build one signal at load time, so
-          // the suggestion goes at the call site then.
-          const sameScope = resolved.variable.scope.variableScope === scope.variableScope;
-          const target = resolved.object;
+          // The declaration may run once while the call runs many times (a retry or polling
+          // loop, a function body), so a signal built there would be shared and expire. The
+          // suggestion always builds a fresh signal at the call.
           context.report({
             node: node.callee,
             messageId: 'missingTimeout',
@@ -272,16 +280,11 @@ export const requireFetchTimeoutRule = createRule<RuleOptions, MessageIds>({
               {
                 messageId: 'addTimeout',
                 data: { ms: timeoutMs },
-                fix: (fixer) => {
-                  const insertion = `signal: AbortSignal.timeout(${timeoutMs})`;
-                  if (!sameScope) {
-                    return fixer.replaceText(optionsArg, `{ ...${resolved.variable.name}, ${insertion} }`);
-                  }
-                  const first = target.properties[0];
-                  return first === undefined
-                    ? fixer.replaceText(target, `{ ${insertion} }`)
-                    : fixer.insertTextBefore(first, `${insertion}, `);
-                },
+                fix: (fixer) =>
+                  fixer.replaceText(
+                    optionsArg,
+                    `{ ...${resolved.variable.name}, signal: AbortSignal.timeout(${timeoutMs}) }`,
+                  ),
               },
             ],
           });
