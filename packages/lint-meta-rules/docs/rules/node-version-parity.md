@@ -47,7 +47,13 @@ FROM node:lts-slim
 - A `node-version` from an expression (`${{ matrix.node }}`): a matrix legitimately tests several.
   Set `allowExpressionNodeVersion: false` to report every expression, a matrix included
   (`vars.*`, `inputs.*` and `env.*` hide the major just as well).
-- A variable base that does not mention node (`FROM ${BASE}`): it may be any image. Set
+- A variable `FROM` that the Dockerfile's own global `ARG` defaults resolve: `ARG BASE=node:22-alpine`
+  then `FROM $BASE`, `FROM ${BASE}`, `FROM ${BASE:-node:22}` or
+  `FROM ${REGISTRY}/node:${NODE_VERSION}-slim` is read as the image it names, and judged like a literal
+  `FROM` (a node image on the wrong major is reported, a non-node image is left alone). Only the `ARG`
+  lines before the first `FROM` count, because Docker does not show a `FROM` an `ARG` written inside a
+  stage. A variable with no default stays unresolvable.
+- A variable base that does not mention node (`FROM ${BASE}`) and has no default: it may be any image. Set
   `reportUnresolvableFrom` to report it too.
 - The minor of an image: images are usually pinned by digest, which hides the minor it resolves to.
 
@@ -66,7 +72,7 @@ createNodeVersionParityRule(options?: NodeVersionParityOptions): IMetaRule
 | `workflowGlobs` | `string[]` | `['.github/workflows/*.yml', '.github/workflows/*.yaml']` | Workflows scanned for `actions/setup-node`. |
 | `dockerfileGlobs` | `string[]` | `Dockerfile`, `Dockerfile.*`, `*.Dockerfile` at any depth | Dockerfiles scanned for a node base image. |
 | `requireVersionFile` | `boolean` | `false` | Report a missing version file instead of staying dormant. With no file there is no major, so nothing else is checked. |
-| `reportUnresolvableFrom` | `boolean` | `false` | Also report a variable `FROM` that does not mention node (`FROM $BASE`, `FROM ${BASE}`). |
+| `reportUnresolvableFrom` | `boolean` | `false` | Also report a variable `FROM` that does not mention node and that no global `ARG` default resolves (`FROM $BASE`, `FROM ${BASE}`). |
 | `allowExpressionNodeVersion` | `boolean` | `true` | Leave a setup-node `node-version` written as an expression alone. `false` reports it and points at `node-version-file`. |
 | `ciCritical` | `boolean` | `true` | Whether a violation fails CI. |
 
