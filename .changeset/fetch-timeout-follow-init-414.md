@@ -4,8 +4,8 @@
 
 `require-fetch-timeout` now follows an options identifier to its `const` object literal, so `const init = { method: 'POST' }; fetch(url, init)` is reported.
 
-Behaviour change: a project that spreads `recommended` may see new reports where a locally built `const` options object has no `signal`. A `let`, a parameter, an object with a `...spread`, or an object written through later (`init.signal = ...`, `Object.assign(init, ...)`) is still skipped.
+Behaviour change: a project that spreads `recommended` may see new reports where the options argument of the global `fetch` is a locally built, non-exported `const` object with no `signal`. The object is followed only when every other use of it is a plain property read; a `let`, a parameter, a spread, an export, an alias, or passing it to any call keeps the skip. A configured wrapper is judged exactly as before.
 
-Action needed: add `signal: AbortSignal.timeout(ms)` to the options object, or apply the editor suggestion.
+Action needed: add `signal: AbortSignal.timeout(ms)` to the options object, or apply the editor suggestion (at the call site when the object is declared outside the calling function).
 
 Docs: /rules/async-safety/require-fetch-timeout/

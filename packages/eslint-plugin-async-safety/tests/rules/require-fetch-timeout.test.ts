@@ -21,13 +21,38 @@ ruleTester.run('require-fetch-timeout', requireFetchTimeoutRule, {
     // A spread inside the local object keeps the skip: the base may set a signal.
     { code: `const init = { ...base }; await fetch(url, init);` },
     { code: `const init = { method: 'POST', ...base }; await fetch(url, init);` },
-    // Not a `const` object literal: the binding can change, or comes from elsewhere.
+    // Not a plain non-exported `const` object literal.
     { code: `let init = { method: 'POST' }; await fetch(url, init);` },
     { code: `function send(url, init) { return fetch(url, init); }` },
     { code: `const init = build(); await fetch(url, init);` },
+    { code: `export const init = { method: 'POST' }; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; export { init }; await fetch(url, init);` },
+    // Any other use of the binding keeps it opaque: written, aliased, or handed away.
     { code: `const init = { method: 'POST' }; init.signal = signal; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; init['signal'] = signal; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; delete init.method; await fetch(url, init);` },
+    { code: `const init = { n: 0 }; init.n++; await fetch(url, init);` },
     { code: `const init = { method: 'POST' }; Object.assign(init, { signal }); await fetch(url, init);` },
-    // A wrapper's local options bag with a timeout.
+    { code: `const init = { method: 'POST' }; attachSignal(init); await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; Reflect.set(init, 'signal', signal); await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; Object.defineProperty(init, 'signal', { value: signal }); await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; const a = init; a.signal = signal; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; init!.signal = signal; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; (init as any).signal = signal; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; ({ a: init.signal } = other); await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; [init.signal] = list; await fetch(url, init);` },
+    { code: `const init = { method: 'POST' }; for (init.signal of list) {} await fetch(url, init);` },
+    // A second fetch using the same binding also makes it a shared bag.
+    { code: `const init = { method: 'POST' }; await fetch(a, init); await fetch(b, init);` },
+    // A wrapper's arguments are never resolved: a local body or config bag is not an options slot.
+    {
+      code: `const body = { a: 1 }; axios.post(url, body, config);`,
+      options: [{ fetchCallees: ['axios.post'] }],
+    },
+    {
+      code: `const config = { url: '/x' }; got(config);`,
+      options: [{ callees: ['got'] }],
+    },
     {
       code: `const config = { timeout: 5000 }; got(url, config);`,
       options: [{ callees: ['got'] }],
@@ -72,30 +97,30 @@ ruleTester.run('require-fetch-timeout', requireFetchTimeoutRule, {
       ],
     },
     {
-      // Resolved through an enclosing scope.
-      code: `const init = {}; function send() { return fetch(url, init); }`,
+      // Plain property reads do not make the binding opaque.
+      code: `const init = { method: 'POST' }; log(init.method, init['method']); await fetch(url, init);`,
       errors: [
         {
           messageId: 'missingTimeout',
           suggestions: [
             {
               messageId: 'addTimeout',
-              output: `const init = { signal: AbortSignal.timeout(10000) }; function send() { return fetch(url, init); }`,
+              output: `const init = { signal: AbortSignal.timeout(10000), method: 'POST' }; log(init.method, init['method']); await fetch(url, init);`,
             },
           ],
         },
       ],
     },
     {
-      code: `const config = { headers }; got(url, config);`,
-      options: [{ callees: ['got'] }],
+      // A declaration in an outer scope must not get a load-time signal: the suggestion is at the call.
+      code: `const init = {}; export async function get() { return fetch(url, init); }`,
       errors: [
         {
           messageId: 'missingTimeout',
           suggestions: [
             {
               messageId: 'addTimeout',
-              output: `const config = { signal: AbortSignal.timeout(10000), headers }; got(url, config);`,
+              output: `const init = {}; export async function get() { return fetch(url, { ...init, signal: AbortSignal.timeout(10000) }); }`,
             },
           ],
         },

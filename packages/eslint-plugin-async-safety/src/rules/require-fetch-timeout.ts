@@ -1,6 +1,7 @@
 import {
   fetchCalleesSchema,
   fetchCalleeText,
+  findVariable,
   matchFetchCallee,
   normalizeFetchCallees,
   type FetchCalleeEntry,
@@ -39,9 +40,10 @@ type MessageIds = 'missingTimeout' | 'addTimeout';
  *   - any spread argument (`fetch(url, ...opts)`) → skipped;
  *   - the options slot is an identifier/call/member (`fetch(url, opts)`) → skipped,
  *     because that bag may already set a signal. The exception is an identifier
- *     bound by a `const` object literal with no spread, which is judged like a
- *     literal (`const init = { method: 'POST' }; fetch(url, init)`), unless the
- *     object is later written through (`init.signal = ...`, `Object.assign(init, ...)`);
+ *     bound by a non-exported `const` object literal with no spread, which is judged like a
+ *     literal (`const init = { method: 'POST' }; fetch(url, init)`). Only the second argument
+ *     of the global `fetch` is followed, and only when every other use of the binding is a
+ *     plain property read: passed to a call, aliased, exported or written means skipped;
  *   - an options object literal with a `...spread` property → skipped;
  *   - the global `fetch` called with a `Request` built in view
  *     (`fetch(new Request(...))`, or a `const` initialised that way) → skipped,
@@ -103,80 +105,82 @@ function isRequestObject(node: TSESTree.Node, scope: TSESLint.Scope.Scope): bool
   if (node.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
-  for (let current: TSESLint.Scope.Scope | null = scope; current; current = current.upper) {
-    const variable = current.set.get(node.name);
-    if (variable) {
-      return variable.defs.some(
-        (def) =>
-          def.node.type === AST_NODE_TYPES.VariableDeclarator &&
-          def.node.init !== null &&
-          isNewRequest(def.node.init),
-      );
-    }
-  }
-  return false;
+  const variable = findVariable(scope, node);
+  return (
+    variable?.defs.some(
+      (def) =>
+        def.node.type === AST_NODE_TYPES.VariableDeclarator &&
+        def.node.init !== null &&
+        isNewRequest(def.node.init),
+    ) ?? false
+  );
 }
 
-function findVariable(name: string, scope: TSESLint.Scope.Scope): TSESLint.Scope.Variable | undefined {
-  for (let current: TSESLint.Scope.Scope | null = scope; current; current = current.upper) {
-    const variable = current.set.get(name);
-    if (variable) {
-      return variable;
-    }
-  }
-  return undefined;
-}
-
-/** Whether a reference mutates the object it names (`x.a = 1`, `delete x.a`, `Object.assign(x, ...)`). */
-function mutatesObject(identifier: TSESTree.Node): boolean {
-  const parent: TSESTree.Node | undefined = identifier.parent;
-  if (parent === undefined) {
+/** Whether a member expression is only read: not an assignment, update, delete or destructuring target. */
+function isPlainRead(member: TSESTree.MemberExpression): boolean {
+  const outer: TSESTree.Node | undefined = member.parent;
+  if (outer === undefined) {
     return false;
   }
-  if (parent.type === AST_NODE_TYPES.MemberExpression && parent.object === identifier) {
-    const outer: TSESTree.Node | undefined = parent.parent;
-    if (outer === undefined) {
+  switch (outer.type) {
+    case AST_NODE_TYPES.AssignmentExpression:
+      return outer.left !== member;
+    case AST_NODE_TYPES.UpdateExpression:
       return false;
-    }
-    return (
-      (outer.type === AST_NODE_TYPES.AssignmentExpression && outer.left === parent) ||
-      (outer.type === AST_NODE_TYPES.UpdateExpression && outer.argument === parent) ||
-      (outer.type === AST_NODE_TYPES.UnaryExpression && outer.operator === 'delete' && outer.argument === parent)
-    );
+    case AST_NODE_TYPES.UnaryExpression:
+      return outer.operator !== 'delete';
+    case AST_NODE_TYPES.ArrayPattern:
+    case AST_NODE_TYPES.ObjectPattern:
+    case AST_NODE_TYPES.RestElement:
+    case AST_NODE_TYPES.AssignmentPattern:
+    case AST_NODE_TYPES.ForInStatement:
+    case AST_NODE_TYPES.ForOfStatement:
+      return false;
+    case AST_NODE_TYPES.Property:
+      return outer.parent?.type !== AST_NODE_TYPES.ObjectPattern;
+    default:
+      return true;
   }
-  if (parent.type === AST_NODE_TYPES.CallExpression && parent.arguments[0] === identifier) {
-    const callee = parent.callee;
-    return (
-      callee.type === AST_NODE_TYPES.MemberExpression &&
-      callee.object.type === AST_NODE_TYPES.Identifier &&
-      callee.object.name === 'Object' &&
-      callee.property.type === AST_NODE_TYPES.Identifier &&
-      callee.property.name === 'assign'
-    );
-  }
-  return false;
 }
 
 /**
- * The object literal an identifier is bound to, when it is a `const` declared
- * with an object literal and never written through. Anything else (`let`, a
- * parameter, an import, a call result) is unresolvable and stays opaque.
+ * The object literal the options argument is bound to, when it is provably the
+ * whole story: a non-exported `const` with an object-literal initialiser, and
+ * every other reference is `argument` itself or a plain read (`init.x`,
+ * `init['x']`). Any other use (passed to a call, aliased, exported, written,
+ * wrapped in a TS assertion) leaves the object opaque, so the call is skipped.
  */
-function resolveConstObject(identifier: TSESTree.Identifier, scope: TSESLint.Scope.Scope): TSESTree.ObjectExpression | null {
-  const variable = findVariable(identifier.name, scope);
+function resolveConstObject(
+  argument: TSESTree.Identifier,
+  scope: TSESLint.Scope.Scope,
+): { readonly object: TSESTree.ObjectExpression; readonly variable: TSESLint.Scope.Variable } | null {
+  const variable = findVariable(scope, argument);
   const def = variable?.defs.length === 1 ? variable.defs[0] : undefined;
   if (
-    variable === undefined ||
+    variable === null ||
     def === undefined ||
     def.node.type !== AST_NODE_TYPES.VariableDeclarator ||
     def.node.id.type !== AST_NODE_TYPES.Identifier ||
     def.node.parent.kind !== 'const' ||
-    def.node.init?.type !== AST_NODE_TYPES.ObjectExpression
+    def.node.parent.parent?.type === AST_NODE_TYPES.ExportNamedDeclaration ||
+    def.node.init?.type !== AST_NODE_TYPES.ObjectExpression ||
+    def.node.init.properties.some((property) => property.type === AST_NODE_TYPES.SpreadElement)
   ) {
     return null;
   }
-  const written = variable.references.some((reference) => mutatesObject(reference.identifier));
-  return written ? null : def.node.init;
+  const contained = variable.references.every((reference) => {
+    if (reference.init === true || reference.identifier === argument) {
+      return true;
+    }
+    const parent: TSESTree.Node | undefined = reference.identifier.parent;
+    return (
+      parent !== undefined &&
+      parent.type === AST_NODE_TYPES.MemberExpression &&
+      parent.object === reference.identifier &&
+      isPlainRead(parent)
+    );
+  });
+  return contained ? { object: def.node.init, variable } : null;
 }
 
 interface ObjectProbe {
@@ -241,17 +245,48 @@ export const requireFetchTimeoutRule = createRule<RuleOptions, MessageIds>({
         const isGlobalFetch = name === 'fetch';
         const signalKeys = isGlobalFetch ? FETCH_SIGNAL_KEYS : WRAPPER_SIGNAL_KEYS;
         const scope = sourceCode.getScope(node);
-        // The first argument of the global `fetch` is the resource, never its options.
-        const objectArgs = args.flatMap((arg, index): TSESTree.ObjectExpression[] => {
-          if (arg.type === AST_NODE_TYPES.ObjectExpression) {
-            return [arg];
+        const objectArgs = args.filter(
+          (arg): arg is TSESTree.ObjectExpression => arg.type === AST_NODE_TYPES.ObjectExpression,
+        );
+        // Only the options slot of the global `fetch` follows an identifier; a configured
+        // wrapper's arguments (bodies, config bags) are never resolved.
+        const optionsArg = args[1];
+        const resolved =
+          isGlobalFetch && objectArgs.length === 0 && optionsArg?.type === AST_NODE_TYPES.Identifier
+            ? resolveConstObject(optionsArg, scope)
+            : null;
+        if (resolved !== null && optionsArg !== undefined) {
+          const probe = probeOptionsObject(resolved.object, signalKeys);
+          if (probe.satisfied || probe.opaque) {
+            return;
           }
-          if (arg.type === AST_NODE_TYPES.Identifier && (!isGlobalFetch || index > 0)) {
-            const resolved = resolveConstObject(arg, scope);
-            return resolved === null ? [] : [resolved];
-          }
-          return [];
-        });
+          // A declaration in another function scope would build one signal at load time, so
+          // the suggestion goes at the call site then.
+          const sameScope = resolved.variable.scope.variableScope === scope.variableScope;
+          const target = resolved.object;
+          context.report({
+            node: node.callee,
+            messageId: 'missingTimeout',
+            data: { callee: name, ms: timeoutMs },
+            suggest: [
+              {
+                messageId: 'addTimeout',
+                data: { ms: timeoutMs },
+                fix: (fixer) => {
+                  const insertion = `signal: AbortSignal.timeout(${timeoutMs})`;
+                  if (!sameScope) {
+                    return fixer.replaceText(optionsArg, `{ ...${resolved.variable.name}, ${insertion} }`);
+                  }
+                  const first = target.properties[0];
+                  return first === undefined
+                    ? fixer.replaceText(target, `{ ${insertion} }`)
+                    : fixer.insertTextBefore(first, `${insertion}, `);
+                },
+              },
+            ],
+          });
+          return;
+        }
 
         if (objectArgs.length > 0) {
           const probes = objectArgs.map((arg) => probeOptionsObject(arg, signalKeys));

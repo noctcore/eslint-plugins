@@ -1,6 +1,6 @@
 # `noctcore-async-safety/require-fetch-timeout`
 
-> A `fetch` (or configured wrapper) call must carry a cancellation signal or timeout — an unbounded request can hang forever. 💡
+> A `fetch` (or configured wrapper) call must carry a cancellation signal or timeout: an unbounded request can hang forever. 💡
 
 <!-- begin generated rule header -->
 ✅ In `recommended` at `error` · 💡 Offers editor suggestions · 💭 Type information: not needed
@@ -39,9 +39,10 @@ await fetch(url, { method: 'POST', signal: controller.signal });
 
 ### An options object built beforehand
 
-An options slot that is an identifier is followed to its declaration when that is a `const` initialised with an
-object literal that has no `...spread`, and judged like a literal written in the call. The suggestion inserts the
-signal into that declaration.
+For the global `fetch`, an options argument that is an identifier is followed to its declaration when that is a
+non-exported `const` initialised with an object literal that has no `...spread`, and every other use of it is a
+plain property read (`init.method`, `init['method']`). It is then judged like a literal written in the call. A
+configured wrapper's arguments are never followed.
 
 ```ts bad
 const init = { method: 'POST', body };
@@ -56,20 +57,22 @@ await fetch(url, init);
 ### Suggestion
 
 Reports offer an editor suggestion (not an autofix) that inserts `signal: AbortSignal.timeout(<defaultTimeoutMs>)`
-into the options object, creating one if needed.
+into the options object, creating one if needed. When the options object is a `const` declared in an outer
+scope than the call, the suggestion rewrites the call's argument to `{ ...init, signal: AbortSignal.timeout(...) }`
+instead, because a signal built where the object is declared would be created once and expire for every later call.
 
 ## What it does not flag
 
 The rule is purely syntactic and stays silent whenever it cannot see the arguments:
 
-- a spread argument (`fetch(url, ...opts)`) or a `...spread` inside the options object — opaque, skipped;
-- an options slot that is a call, a member, or an identifier the rule cannot resolve (`fetch(url, opts)` with `opts` a
-  parameter, an import, a `let`, a call result, or an object literal containing a `...spread`) — that bag may already
-  set a signal, skipped. A `const` object literal that is later written through (`init.signal = ...`,
-  `Object.assign(init, ...)`) is skipped too;
+- a spread argument (`fetch(url, ...opts)`) or a `...spread` inside the options object: opaque, skipped;
+- an options slot that is a call, a member, or an identifier the rule cannot prove: a parameter, an import, a `let`,
+  a call result, an exported binding, an object literal with a `...spread`, or a `const` object that is written
+  (`init.signal = ...`, `delete init.x`), aliased, passed to any call or otherwise used beyond plain property
+  reads. Such a bag may already set a signal, so it is skipped;
 - a `Request` built in view (`fetch(new Request(url, { signal }))`, or a `const` initialised with
   `new Request(...)`): it can carry its own signal, skipped;
-- a wrapper named in `fetchCallees` called with one non-string argument (`axios(config)`): that may be the config bag, skipped.
+- a wrapper named in `fetchCallees` called with one non-string argument (`axios(config)`): that may be the config bag, skipped. A wrapper's identifier arguments are never resolved to a local object.
 
 ## Options
 
@@ -88,4 +91,4 @@ The same `fetchCallees` list works for async-safety `require-fetch-timeout`, con
 ## When not to use it
 
 If your `fetch` wrapper enforces a timeout centrally (an interceptor, a default `AbortSignal`), the per-call
-signal is redundant — leave `fetchCallees` at its default so only bare `fetch` is checked, or disable the rule.
+signal is redundant: leave `fetchCallees` at its default so only bare `fetch` is checked, or disable the rule.
