@@ -35,7 +35,9 @@ const format = new Intl.NumberFormat(LOCALE);
 rows.sort((a, b) => a.name.localeCompare(b.name, 'pl'));
 ```
 
-An explicit `undefined` in the locale slot is the default spelled out, so it is reported too:
+An explicit `undefined` or `void 0` in the locale slot is the default spelled out, so it is reported too. The
+constructors are also found as `globalThis.Intl.X` and through `const { NumberFormat } = Intl`, as long as `Intl`
+is the global and not a local binding:
 
 ```ts bad reports=2
 const time = date.toLocaleTimeString(undefined, { hour: '2-digit' });
@@ -54,11 +56,14 @@ rows.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 Any value in the locale slot (a string, a constant, a variable): it counts as a decision someone made. A
 spread in the arguments (`new Intl.NumberFormat(...args)`), which may carry the locale. A computed member
 (`value['toLocaleString']()`). `Intl.Locale`, which requires a tag, and the `Intl` helper functions
-(`Intl.getCanonicalLocales()`). Test, spec and story files.
+(`Intl.getCanonicalLocales()`). An `Intl` construction whose result is immediately read with `.resolvedOptions()`
+(`Intl.DateTimeFormat().resolvedOptions().timeZone`), which asks for the runtime default on purpose. A locally
+shadowed `Intl`. Test, spec, story and `__tests__` files.
 
 ```ts good
 const format = new Intl.NumberFormat(...args);
 const locale = new Intl.Locale('pl-PL');
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 ```
 
 A receiver that is not a `Date`, `Number` or `String` but has a method named `toLocaleString` is reported
@@ -68,7 +73,7 @@ too; the rule is syntactic and cannot see types.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `allowIn` | `string[]` (globs) | `['**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}', '**/*.stories.{ts,tsx,js,jsx}']` | Files the rule skips. Passing it replaces the default list. |
+| `allowIn` | `string[]` (globs) | `['**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}', '**/*.stories.{ts,tsx,js,jsx}', '**/__tests__/**']` | Files the rule skips. Passing it replaces the default list. |
 
 Globs are matched against the file's absolute path and its path relative to the working directory and to
 the workspace root, so `tools/**` and `**/tools/**` both work.

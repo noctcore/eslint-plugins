@@ -24,7 +24,15 @@ ruleTester.run('require-explicit-locale', requireExplicitLocaleRule, {
     { code: 'const l = Intl.getCanonicalLocales();', filename: FILE },
     { code: 'const s = toLocaleString();', filename: FILE },
     { code: 'const f = new Foo.NumberFormat();', filename: FILE },
+    // Reading the runtime default on purpose.
+    { code: 'const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;', filename: FILE },
+    { code: 'const l = new Intl.NumberFormat().resolvedOptions().locale;', filename: FILE },
+    // A locally shadowed `Intl` is not the global.
+    { code: 'const Intl = makeIntl(); const f = new Intl.NumberFormat();', filename: FILE },
+    { code: 'function f(Intl) { return new Intl.NumberFormat(); }', filename: FILE },
+    { code: "const { NumberFormat } = other; new NumberFormat();", filename: FILE },
     // Tests and stories are skipped by default.
+    { code: 'const s = n.toLocaleString();', filename: 'src/__tests__/time.ts' },
     { code: 'const s = n.toLocaleString();', filename: 'src/lib/time.test.ts' },
     { code: 'const c = a.localeCompare(b);', filename: 'src/ui/Button.stories.tsx' },
     // `allowIn` replaces the default list.
@@ -35,6 +43,32 @@ ruleTester.run('require-explicit-locale', requireExplicitLocaleRule, {
     },
   ],
   invalid: [
+    {
+      code: 'const s = n.toLocaleString(void 0);',
+      filename: FILE,
+      errors: [{ messageId: 'toLocaleWithoutLocale' }],
+    },
+    {
+      code: 'const f = new globalThis.Intl.NumberFormat();',
+      filename: FILE,
+      errors: [{ messageId: 'intlWithoutLocale', data: { name: 'NumberFormat' } }],
+    },
+    {
+      code: 'const { NumberFormat } = Intl; const f = new NumberFormat();',
+      filename: FILE,
+      errors: [{ messageId: 'intlWithoutLocale', data: { name: 'NumberFormat' } }],
+    },
+    {
+      code: 'const { DateTimeFormat: Fmt } = Intl; const f = Fmt(undefined);',
+      filename: FILE,
+      errors: [{ messageId: 'intlWithoutLocale', data: { name: 'DateTimeFormat' } }],
+    },
+    {
+      // Only an immediate `.resolvedOptions()` is exempt; a formatter kept in a variable is not.
+      code: 'const f = new Intl.DateTimeFormat(); f.format(d);',
+      filename: FILE,
+      errors: [{ messageId: 'intlWithoutLocale', data: { name: 'DateTimeFormat' } }],
+    },
     {
       code: 'const s = n.toLocaleString();',
       filename: FILE,

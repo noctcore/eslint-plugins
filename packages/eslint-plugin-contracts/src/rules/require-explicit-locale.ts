@@ -1,5 +1,5 @@
-import { fileMatchesAnyGlob, resolveAllowIn } from '@noctcore/eslint-utils';
-import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
+import { fileMatchesAnyGlob, findVariable, resolveAllowIn } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -25,8 +25,11 @@ type MessageIds = 'toLocaleWithoutLocale' | 'intlWithoutLocale' | 'localeCompare
  * A sort of machine keys (ids, codes, ISO timestamps) wants no locale at all:
  * compare the code points (`a < b ? -1 : a > b ? 1 : 0`) instead.
  *
- * A literal `undefined` in the locale slot is the same default spelled out, so
- * it is reported too. Anything else in the slot (a constant, a variable, a
+ * A literal `undefined` or `void 0` in the locale slot is the same default
+ * spelled out, so it is reported too. `Intl.X(...).resolvedOptions()` is
+ * left alone: it asks for the runtime default on purpose. `Intl` must be the
+ * global (also as `globalThis.Intl` or `const { X } = Intl`), not a local binding.
+ *  Anything else in the slot (a constant, a variable, a
  * string) counts as a decision someone made. A spread in the argument list is
  * opaque and never reported. `Intl.Locale` (which requires a tag) and the
  * `Intl` helper functions are not policed.
@@ -52,6 +55,7 @@ const INTL_CONSTRUCTORS: ReadonlySet<string> = new Set([
 const DEFAULT_ALLOW_IN: readonly string[] = [
   '**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}',
   '**/*.stories.{ts,tsx,js,jsx}',
+  '**/__tests__/**',
 ];
 
 const optionSchema: JSONSchema4 = {
@@ -76,22 +80,72 @@ function memberName(callee: TSESTree.Expression): string | null {
   return callee.property.type === AST_NODE_TYPES.Identifier ? callee.property.name : null;
 }
 
-/** `X` for an `Intl.X` callee, as in `new Intl.X()` and the callable `Intl.X()`. */
-function intlConstructorName(callee: TSESTree.Expression): string | null {
+/** Whether an identifier named `Intl` is the global one, not a local binding. */
+function isGlobalIntl(node: TSESTree.Node, scope: TSESLint.Scope.Scope): boolean {
+  if (node.type !== AST_NODE_TYPES.Identifier || node.name !== 'Intl') {
+    return false;
+  }
+  const variable = findVariable(scope, node);
+  return variable === null || variable.defs.length === 0;
+}
+
+/** `Intl` or `globalThis.Intl`, where `Intl` is the global. */
+function isIntlNamespace(node: TSESTree.Node, scope: TSESLint.Scope.Scope): boolean {
+  if (isGlobalIntl(node, scope)) {
+    return true;
+  }
+  return (
+    node.type === AST_NODE_TYPES.MemberExpression &&
+    !node.computed &&
+    node.object.type === AST_NODE_TYPES.Identifier &&
+    node.object.name === 'globalThis' &&
+    node.property.type === AST_NODE_TYPES.Identifier &&
+    node.property.name === 'Intl'
+  );
+}
+
+/** The constructor name bound by `const { NumberFormat } = Intl`, for the identifier `NumberFormat`. */
+function destructuredIntlName(node: TSESTree.Identifier, scope: TSESLint.Scope.Scope): string | null {
+  const def = findVariable(scope, node)?.defs[0];
   if (
-    callee.type === AST_NODE_TYPES.MemberExpression &&
-    !callee.computed &&
-    callee.object.type === AST_NODE_TYPES.Identifier &&
-    callee.object.name === 'Intl' &&
-    callee.property.type === AST_NODE_TYPES.Identifier &&
-    INTL_CONSTRUCTORS.has(callee.property.name)
+    def === undefined ||
+    def.node.type !== AST_NODE_TYPES.VariableDeclarator ||
+    def.node.id.type !== AST_NODE_TYPES.ObjectPattern ||
+    def.node.init === null ||
+    !isIntlNamespace(def.node.init, scope)
   ) {
-    return callee.property.name;
+    return null;
+  }
+  for (const property of def.node.id.properties) {
+    if (
+      property.type === AST_NODE_TYPES.Property &&
+      !property.computed &&
+      property.key.type === AST_NODE_TYPES.Identifier &&
+      property.value === def.name
+    ) {
+      return property.key.name;
+    }
   }
   return null;
 }
 
-/** Whether the locale argument at `index` is missing or a literal `undefined`; a spread is opaque. */
+/** `X` for an `Intl.X` callee (also `globalThis.Intl.X` and a destructured `X`), as in `new Intl.X()`. */
+function intlConstructorName(callee: TSESTree.Expression, scope: TSESLint.Scope.Scope): string | null {
+  let name: string | null = null;
+  if (
+    callee.type === AST_NODE_TYPES.MemberExpression &&
+    !callee.computed &&
+    callee.property.type === AST_NODE_TYPES.Identifier &&
+    isIntlNamespace(callee.object, scope)
+  ) {
+    name = callee.property.name;
+  } else if (callee.type === AST_NODE_TYPES.Identifier) {
+    name = destructuredIntlName(callee, scope);
+  }
+  return name !== null && INTL_CONSTRUCTORS.has(name) ? name : null;
+}
+
+/** Whether the locale argument at `index` is missing, a literal `undefined` or `void 0`; a spread is opaque. */
 function localeMissing(args: readonly TSESTree.CallExpressionArgument[], index: number): boolean {
   if (args.slice(0, index + 1).some((arg) => arg.type === AST_NODE_TYPES.SpreadElement)) {
     return false;
@@ -100,7 +154,23 @@ function localeMissing(args: readonly TSESTree.CallExpressionArgument[], index: 
   if (arg === undefined) {
     return true;
   }
-  return arg.type === AST_NODE_TYPES.Identifier && arg.name === 'undefined';
+  return (
+    (arg.type === AST_NODE_TYPES.Identifier && arg.name === 'undefined') ||
+    (arg.type === AST_NODE_TYPES.UnaryExpression && arg.operator === 'void')
+  );
+}
+
+/** `Intl.DateTimeFormat().resolvedOptions()` reads the runtime default on purpose. */
+function isResolvedOptionsReceiver(node: TSESTree.Node): boolean {
+  const parent: TSESTree.Node | undefined = node.parent;
+  return (
+    parent !== undefined &&
+    parent.type === AST_NODE_TYPES.MemberExpression &&
+    parent.object === node &&
+    !parent.computed &&
+    parent.property.type === AST_NODE_TYPES.Identifier &&
+    parent.property.name === 'resolvedOptions'
+  );
 }
 
 export const requireExplicitLocaleRule = createRule<RuleOptions, MessageIds>({
@@ -129,8 +199,8 @@ export const requireExplicitLocaleRule = createRule<RuleOptions, MessageIds>({
     }
 
     const checkIntl = (node: TSESTree.CallExpression | TSESTree.NewExpression): void => {
-      const name = intlConstructorName(node.callee);
-      if (name === null || !localeMissing(node.arguments, 0)) {
+      const name = intlConstructorName(node.callee, context.sourceCode.getScope(node));
+      if (name === null || !localeMissing(node.arguments, 0) || isResolvedOptionsReceiver(node)) {
         return;
       }
       context.report({ node, messageId: 'intlWithoutLocale', data: { name } });

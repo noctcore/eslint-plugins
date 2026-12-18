@@ -110,7 +110,7 @@ export default [
       'noctcore-contracts/route-params-validated': 'error',
       'noctcore-contracts/require-explicit-locale': 'error',
       'noctcore-contracts/no-checksum-weights-outside-module': ['error', {
-        allowIn: ['**/shared/src/constants/validators.ts', '**/*.test.ts'],
+        allowIn: ['**/validators.ts', '**/*.test.ts'],
       }],
       'noctcore-contracts/require-schema-parse-at-boundary': 'error',
     },

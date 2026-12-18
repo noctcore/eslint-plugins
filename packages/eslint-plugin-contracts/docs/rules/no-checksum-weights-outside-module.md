@@ -53,7 +53,7 @@ the workspace root, so `packages/shared/**` and `**/shared/**` both work.
 ```js
 'noctcore-contracts/no-checksum-weights-outside-module': ['error', {
   vectors: [{ name: 'PESEL', weights: [1, 3, 7, 9, 1, 3, 7, 9, 1, 3] }],
-  allowIn: ['**/shared/src/constants/validators.ts', '**/*.test.ts'],
+  allowIn: ['**/validators.ts', '**/*.test.ts'],
 }]
 ```
 
