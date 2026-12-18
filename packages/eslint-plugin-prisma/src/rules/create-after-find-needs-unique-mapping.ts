@@ -82,14 +82,45 @@ interface Find {
   readonly call: TSESTree.CallExpression;
 }
 
+/**
+ * The finds of one list that sit in the same innermost branch arm (or in no
+ * arm, when `arm` is the owner). Whether a find and a create are mutually
+ * exclusive depends only on the arm each sits in, so a group is checked once.
+ */
+interface FindGroup {
+  readonly arm: TSESTree.Node;
+  /** The group's earliest find. */
+  readonly first: Find;
+}
+
+/** Finds grouped by arm, groups in source order of their first find. */
+interface FindList {
+  readonly groups: FindGroup[];
+  readonly byArm: Map<TSESTree.Node, FindGroup>;
+  /** The first group that can run with a create in the keyed arm, found once per arm. */
+  readonly pairableFor: Map<TSESTree.Node, FindGroup | null>;
+}
+
 /** The finds of one model in one function, indexed by the fields they look up. */
 interface FindsOfModel {
-  /** Every find, in source order. */
-  readonly all: Find[];
+  /** Every find. */
+  readonly all: FindList;
   /** Finds whose `where` the rule cannot read: they pair with any create. */
-  readonly opaque: Find[];
+  readonly opaque: FindList;
   /** Finds by each field their `where` names. */
-  readonly byField: Map<string, Find[]>;
+  readonly byField: Map<string, FindList>;
+}
+
+function newFindList(): FindList {
+  return { groups: [], byArm: new Map(), pairableFor: new Map() };
+}
+
+function addFind(list: FindList, find: Find, arm: TSESTree.Node): void {
+  if (!list.byArm.has(arm)) {
+    const group: FindGroup = { arm, first: find };
+    list.byArm.set(arm, group);
+    list.groups.push(group);
+  }
 }
 
 interface Create {
@@ -99,6 +130,23 @@ interface Create {
   readonly method: string;
   /** The top-level fields of `data`, or null when the rule cannot read them. */
   readonly fields: ReadonlySet<string> | null;
+  /** The innermost branch arm holding the create, or the owner. */
+  readonly arm: TSESTree.Node;
+}
+
+/** The innermost `if`/`?:` arm or `switch` case holding `node` below `owner`, or `owner` itself. */
+function innermostArm(node: TSESTree.Node, owner: Owner): TSESTree.Node {
+  let child: TSESTree.Node = node;
+  for (let parent = node.parent; parent != null && parent !== owner; child = parent, parent = parent.parent) {
+    if (
+      ((parent.type === AST_NODE_TYPES.IfStatement || parent.type === AST_NODE_TYPES.ConditionalExpression) &&
+        parent.test !== child) ||
+      child.type === AST_NODE_TYPES.SwitchCase
+    ) {
+      return child;
+    }
+  }
+  return owner;
 }
 
 /** The function a call belongs to, looking through `$transaction` callbacks; the Program at module level. */
@@ -204,7 +252,12 @@ function writtenFields(args: TSESTree.ObjectExpression | null, scope: TSESLint.S
     }
     for (const property of object.properties) {
       const key = keyOf(property);
-      if (key === null) {
+      // A nested relation write (`user: { connect: { id } }`) sets the
+      // relation's scalar keys without naming them, so it pairs with anything.
+      if (
+        key === null ||
+        (property.type === AST_NODE_TYPES.Property && property.value.type === AST_NODE_TYPES.ObjectExpression)
+      ) {
         return null;
       }
       fields.add(key);
@@ -235,14 +288,19 @@ function branchExits(node: TSESTree.Node): boolean {
 
 /** A switch case that cannot fall through into the next one. */
 function caseEnds(node: TSESTree.SwitchCase): boolean {
-  const last = node.consequent[node.consequent.length - 1];
+  return endsCase(node.consequent);
+}
+
+/** A statement list whose last statement leaves the case, looking into a trailing block (`case 'a': { ... break; }`). */
+function endsCase(statements: readonly TSESTree.Node[]): boolean {
+  const last = statements[statements.length - 1];
   return (
     last !== undefined &&
     (last.type === AST_NODE_TYPES.BreakStatement ||
       last.type === AST_NODE_TYPES.ReturnStatement ||
       last.type === AST_NODE_TYPES.ThrowStatement ||
       last.type === AST_NODE_TYPES.ContinueStatement ||
-      (last.type === AST_NODE_TYPES.BlockStatement && endsInExit(last.body)))
+      (last.type === AST_NODE_TYPES.BlockStatement && endsCase(last.body)))
   );
 }
 
@@ -370,42 +428,47 @@ export const createAfterFindNeedsUniqueMappingRule = createRule<RuleOptions, Mes
       finds.set(owner, byModel);
       let ofModel = byModel.get(model);
       if (ofModel === undefined) {
-        ofModel = { all: [], opaque: [], byField: new Map() };
+        ofModel = { all: newFindList(), opaque: newFindList(), byField: new Map() };
         byModel.set(model, ofModel);
       }
       const find: Find = { call: node };
-      ofModel.all.push(find);
+      const arm = innermostArm(node, owner);
+      addFind(ofModel.all, find, arm);
       const scope = sourceCode.getScope(node);
       const fields = lookedUpFields(argsOf(node, scope), scope);
       if (fields === null) {
-        ofModel.opaque.push(find);
+        addFind(ofModel.opaque, find, arm);
         return;
       }
       for (const field of new Set(fields)) {
-        const list = ofModel.byField.get(field) ?? [];
-        list.push(find);
-        ofModel.byField.set(field, list);
-      }
-    }
-
-    /** The first find in `list` (source order) before the create that can run with it. */
-    function firstPairable(list: readonly Find[], create: Create): Find | null {
-      for (const find of list) {
-        if (find.call.range[1] > create.call.range[0]) {
-          return null;
+        let list = ofModel.byField.get(field);
+        if (list === undefined) {
+          list = newFindList();
+          ofModel.byField.set(field, list);
         }
-        if (!mutuallyExclusive(find.call, create.call, create.owner)) {
-          return find;
-        }
+        addFind(list, find, arm);
       }
-      return null;
     }
 
     /**
-     * The earliest find this create pairs with, or null. Each list is already
-     * in source order and its first entry before the create almost always
-     * pairs, so this costs a few steps per create, not one per earlier find.
+     * The first find in `list` (source order) before the create that can run
+     * with it. Groups are checked once per arm a create sits in, not once per
+     * create, and a group stands for every find in its arm.
      */
+    function firstPairable(list: FindList, create: Create): Find | null {
+      let group = list.pairableFor.get(create.arm);
+      if (group === undefined) {
+        group =
+          list.groups.find(
+            (candidate) =>
+              candidate.arm === create.owner || !mutuallyExclusive(candidate.first.call, create.call, create.owner),
+          ) ?? null;
+        list.pairableFor.set(create.arm, group);
+      }
+      return group !== null && group.first.call.range[1] <= create.call.range[0] ? group.first : null;
+    }
+
+    /** The earliest find this create pairs with, or null. */
     function pairedFind(create: Create): Find | null {
       const ofModel = finds.get(create.owner)?.get(create.model);
       if (ofModel === undefined) {
@@ -464,6 +527,7 @@ export const createAfterFindNeedsUniqueMappingRule = createRule<RuleOptions, Mes
           model: created.model,
           method: created.method,
           fields: writtenFields(args, scope),
+          arm: innermostArm(node, ownerOf(node)),
         });
       },
       'Program:exit'(): void {

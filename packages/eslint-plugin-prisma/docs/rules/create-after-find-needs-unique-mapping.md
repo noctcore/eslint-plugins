@@ -47,8 +47,9 @@ A Prisma `create`, `createMany` or `createManyAndReturn` paired with an earlier 
 - **the create could collide with what the find looked up**: a top-level field of the find's
   `where` (for a compound unique selector such as `teamId_userId: { teamId, userId }`, a field
   inside it) is also a top-level field of the create's `data` (of any row, for `createMany`). A
-  `where` or `data` the rule cannot read as a literal object, or one that spreads another object,
-  pairs with anything;
+  `where` or `data` the rule cannot read as a literal object, one that spreads another object, or
+  `data` with a nested relation write (`user: { connect: { id: userId } }`, which sets the
+  relation's key without naming it), pairs with anything;
 - **both can run in one call**: they are not in the two arms of one `if`, `?:` or `switch` (cases
   that do not fall through), and the find is not in an arm that ends in `return` or `throw` before
   the create.

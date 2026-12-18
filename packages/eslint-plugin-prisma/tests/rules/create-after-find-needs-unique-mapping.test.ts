@@ -323,6 +323,53 @@ ruleTester.run('create-after-find-needs-unique-mapping', createAfterFindNeedsUni
       `,
       errors: [{ messageId: 'unmappedCreateAfterFind', data: { model: 'user', method: 'create', line: '3' } }],
     },
+    // A create in relation form sets the looked-up key through the nested write, so it pairs.
+    {
+      code: `
+        async function ensureProfile(userId: string, input: Input) {
+          const profile = await prisma.profile.findUnique({ where: { userId } });
+          if (profile) return profile;
+          return prisma.profile.create({ data: { user: { connect: { id: userId } }, bio: input.bio } });
+        }
+      `,
+      errors: [{ messageId: 'unmappedCreateAfterFind', data: { model: 'profile', method: 'create', line: '3' } }],
+    },
+    // Each case pairs with its own find, not with a find in another case.
+    {
+      code: `
+        async function run(email: string, mode: string) {
+          switch (mode) {
+            case 'a': {
+              const found = await prisma.user.findUnique({ where: { email } });
+              if (!found) await prisma.user.create({ data: { email } });
+              break;
+            }
+            case 'b': {
+              const found = await prisma.user.findUnique({ where: { email } });
+              if (!found) await prisma.user.create({ data: { email } });
+              break;
+            }
+          }
+        }
+      `,
+      errors: [
+        { messageId: 'unmappedCreateAfterFind', data: { model: 'user', method: 'create', line: '5' } },
+        { messageId: 'unmappedCreateAfterFind', data: { model: 'user', method: 'create', line: '10' } },
+      ],
+    },
+    // Two creates in one arm: only the one after the find pairs.
+    {
+      code: `
+        async function run(email: string, input: Input) {
+          if (input.fresh) {
+            await prisma.user.create({ data: { email: input.other } });
+            const found = await prisma.user.findUnique({ where: { email } });
+            if (!found) await prisma.user.create({ data: { email } });
+          }
+        }
+      `,
+      errors: [{ messageId: 'unmappedCreateAfterFind', data: { model: 'user', method: 'create', line: '5' } }],
+    },
     // An `if` whose arm does not return does not separate them.
     {
       code: `
