@@ -115,6 +115,15 @@ describe('docs-cited-paths-exist', () => {
     expect(violations.map((v) => v.message.match(/`([^`]+)`/u)?.[1]).sort()).toEqual(['apps/api/lost.txt', 'apps/link/dist/b.js']);
   });
 
+  test('outside a work tree it asks git once and skips check-ignore, reporting every missing path', () => {
+    const fixture = repo('`apps/web/dist/a.js` and `apps/api/lost.txt`\n');
+    const calls: string[] = [];
+    const real = realExec(fixture.context());
+    const violations = rule.run?.({ ...real, exec: (cmd) => { calls.push(cmd); return real.exec(cmd); } }) ?? [];
+    expect(violations).toHaveLength(2);
+    expect(calls).toEqual(['git rev-parse --is-inside-work-tree']);
+  });
+
   test('drops a token with a .. segment', () => {
     expect(run(repo('See `docs/../../etc/passwd` and `apps/../gone.ts`.\n'))).toEqual([]);
   });

@@ -61,4 +61,5 @@ createDocsCitedPathsExistRule({
 
 If your docs rarely cite paths, or cite paths relative to the document, the rule has little to check.
 It shells out to `git check-ignore`, so it needs the repo to be a git checkout to tell a build output
-from a typo; outside git every missing path is reported.
+from a typo; it first runs `git rev-parse --is-inside-work-tree`, and outside a work tree it skips the ignore
+check and reports every missing path.

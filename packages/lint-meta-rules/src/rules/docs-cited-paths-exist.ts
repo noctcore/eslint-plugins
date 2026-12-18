@@ -81,6 +81,8 @@ const IGNORE_BATCH = 25;
  */
 function gitIgnoredPaths(ctx: Pick<IMetaCtx, 'exec'>, paths: readonly string[]): Set<string> {
   const ignored = new Set<string>();
+  // Outside a work tree there is nothing to ask: every missing path is reported.
+  if (paths.length === 0 || ctx.exec('git rev-parse --is-inside-work-tree').code !== 0) return ignored;
   const ask = (batch: readonly string[]): number => {
     const { code, stdout } = ctx.exec(`git check-ignore -- ${batch.flatMap((path) => [path, `${path}/`]).join(' ')}`);
     // 0: some ignored, 1: none ignored; anything else (128) means git refused the call.
