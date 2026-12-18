@@ -16,7 +16,7 @@ a team and looks fine in Linux CI.
 
 ## What it flags
 
-A call to `spawn`, `spawnSync`, `execFile` or `execFileSync` whose program is:
+A call to `spawn`, `spawnSync`, `execFile` or `execFileSync` from `child_process` or `node:child_process` (a named import, even renamed, a namespace or default import, `require`, or a destructured `require`) whose program is:
 
 - a string that names a configured command (`'pnpm'`), or a path through `node_modules/.bin`;
 - a `const` in the same file holding one, or a path built with a `'.bin'` segment
@@ -33,13 +33,12 @@ spawn('pnpm', ['--filter', '@repo/web', 'dev'], { stdio: 'inherit' });
 
 - A program that comes from a configured helper (`helpers: ['spawnPlan']`), `process.execPath` with a
   JS entry, or a real executable such as `git` or `node`.
-- A spawn with an explicit `shell` option (anything but a literal `false`) when the program is a
-  string and every argument is a string literal: cmd.exe finds the `.cmd`, and constant arguments are
-  safe to re-parse. A dynamic argument under a shell is reported.
+- A spawn with an explicit `shell` option (anything but a literal `false`, written inline or as a same-scope `const` options object) when the program is a string and there is no argument list or every argument is a string literal: cmd.exe finds the `.cmd`, and constant arguments are safe to re-parse. A dynamic argument under a shell is reported, and so is a wrapper that passes the shell itself when a call hands it dynamic arguments.
+- `spawn` from cross-spawn, nano-spawn, execa or a pty library, and any other `obj.spawn`: they are different APIs that find the `.cmd` themselves.
 - A program chosen by a condition (`win32 ? 'cmd.exe' : 'pnpm'`), whose POSIX branch is correct, and
   a value that arrives from another module or a property (`plan.command`).
 - The same text in a string, a comment or a doc: the file is read through the TypeScript parser.
-- Generated files (`*.gen.ts`, `generated/`, `@generated/`).
+- Generated files (`*.gen.ts`, `generated/`, `@generated/`), `build` and `out` folders and `*.min.js`.
 
 ## Options
 

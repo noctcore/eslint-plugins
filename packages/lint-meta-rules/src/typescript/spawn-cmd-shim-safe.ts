@@ -28,6 +28,9 @@ export interface SpawnCmdShimSafeOptions extends DirectiveScanOptions {
 
 const RULE_ID = 'spawn-cmd-shim-safe';
 
+/** Build output and minified bundles hold no hand-written spawn. */
+const SKIP_DIRS: readonly string[] = [...DEFAULT_SKIP_DIRS, 'build', 'out'];
+
 const DEFAULT_COMMANDS: readonly string[] = ['pnpm', 'pnpx', 'npx', 'npm', 'yarn', 'corepack', 'tsx', 'turbo'];
 
 const BIN_GLOBS: readonly string[] = ['node_modules/.bin/*', 'apps/*/node_modules/.bin/*', 'packages/*/node_modules/.bin/*'];
@@ -71,16 +74,20 @@ export function createSpawnCmdShimSafeRule(options: SpawnCmdShimSafeOptions = {}
         ...(options.installedBins === false ? [] : installedBinNames(ctx)),
       ]);
       const violations: IViolation[] = [];
-      for (const file of globFiles((p) => ctx.glob(p), options.sourceGlobs ?? DEFAULT_SOURCE_GLOBS, DEFAULT_SKIP_DIRS)) {
-        if (matchesAnyGlob(file, generated) || matchesAnyGlob(file, allowed)) continue;
+      for (const file of globFiles((p) => ctx.glob(p), options.sourceGlobs ?? DEFAULT_SOURCE_GLOBS, SKIP_DIRS)) {
+        if (file.endsWith('.min.js') || matchesAnyGlob(file, generated) || matchesAnyGlob(file, allowed)) continue;
         const source = readSourceText((rel) => ctx.read(rel), file);
-        if (source === null) continue;
+        // Only `child_process` spawns count, so a file that never names it is not parsed.
+        if (source === null || !/child_process/u.test(source)) continue;
         for (const hit of findShimSpawns(file, source, shims, new Set(helpers))) {
           violations.push({
             file,
             rule: RULE_ID,
             line: hit.line,
-            message: `line ${String(hit.line)} spawns \`${hit.program}\` (${hit.via}), a .cmd shim Node cannot start on Windows without a shell. ${route}, run a package CLI as process.execPath plus its JS entry, or pass an explicit \`shell\` option when every argument is a constant.`,
+            message:
+              hit.reason === 'shell-args'
+                ? `line ${String(hit.line)} spawns \`${hit.program}\` (${hit.via}) under a \`shell\` option, but its arguments are not all string literals and cmd.exe re-parses each of them. ${route}, or write every argument as a literal.`
+                : `line ${String(hit.line)} spawns \`${hit.program}\` (${hit.via}), a .cmd shim Node cannot start on Windows without a shell. ${route}, run a package CLI as process.execPath plus its JS entry, or pass an explicit \`shell\` option when every argument is a constant.`,
           });
         }
       }

@@ -3,13 +3,18 @@ import { describe, expect, test } from 'bun:test';
 import { createSpawnCmdShimSafeRule } from '../../src/typescript';
 import { createFixture, messages, runSync } from '../test-utils/diskFixture';
 
+/** Put on the first line (no newline, so line numbers hold) of each file: the rule reads only `child_process`. */
+const CP = "import { spawn, spawnSync, execFile, execFileSync } from 'node:child_process'; ";
+const withCp = (files: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(Object.entries(files).map(([name, text]) => [name, /\.(?:[cm]?[jt]s)$/u.test(name) ? CP + text : text]));
+
 /** A fixture with `tsx` installed at the root and `vitest` in a workspace, as a pnpm repo has. */
 function repo(files: Record<string, string>) {
   return createFixture({
     'node_modules/.bin/tsx': '#!/bin/sh\n',
     'node_modules/.bin/tsx.cmd': '@echo off\n',
     'apps/web/node_modules/.bin/vitest': '#!/bin/sh\n',
-    ...files,
+    ...withCp(files),
   });
 }
 
@@ -105,12 +110,116 @@ describe('spawn-cmd-shim-safe', () => {
   });
 
   test('works with no node_modules installed', () => {
-    const fixture = createFixture({ 'a.ts': "spawn('pnpm', []);" });
+    const fixture = createFixture(withCp({ 'a.ts': "spawn('pnpm', []);" }));
     expect(runSync(createSpawnCmdShimSafeRule(), fixture.context())).toHaveLength(1);
   });
 
   test('names the configured helper in the message', () => {
     const [violation] = run({ 'a.ts': "spawn('pnpm', []);" }, { helpers: ['spawnPlan'] });
     expect(violation?.message).toContain('spawnPlan()');
+  });
+
+  describe('only child_process spawns count', () => {
+    const only = (text: string, name = 'a.ts', options = {}) => run({ [name]: text }, options).filter(() => true);
+    const bare = (files: Record<string, string>) => runSync(createSpawnCmdShimSafeRule(), createFixture(files).context());
+
+    test('reports a renamed import, a namespace import, a require and a destructured require', () => {
+      const violations = bare({
+        'a.ts': "import { spawn as launch } from 'child_process';\nlaunch('pnpm', []);",
+        'b.ts': "import * as cp from 'node:child_process';\ncp.spawnSync('pnpm', []);",
+        'c.cjs': "const cp = require('node:child_process');\ncp.execFile('pnpm', []);",
+        'd.cjs': "const { spawn } = require('child_process');\nspawn('pnpm', []);",
+        'e.cjs': "require('child_process').spawn('pnpm', []);",
+        'f.ts': "import cp from 'node:child_process';\ncp.spawn('pnpm', []);",
+      });
+      expect(violations.map((v) => v.file)).toEqual(['a.ts', 'b.ts', 'c.cjs', 'd.cjs', 'e.cjs', 'f.ts']);
+    });
+
+    test('leaves cross-spawn, nano-spawn, execa, pty and any other spawn alone', () => {
+      expect(
+        bare({
+          'a.ts': "import spawn from 'cross-spawn';\nspawn('pnpm', ['i']);\nspawn.sync('pnpm', ['i']);",
+          'g.cjs': "const spawn = require('cross-spawn');\nconst result = spawn.sync('npm', ['list', '-g', '-depth', '0'], { stdio: 'inherit' });",
+          'b.ts': "import spawn from 'nano-spawn';\nawait spawn('pnpm', ['i']);",
+          'c.ts': "import { execa } from 'execa';\nawait execa('pnpm', ['i']);\nchild_process_note();",
+          'd.ts': "import * as pty from 'node-pty';\npty.spawn('pnpm', [], {});",
+          'e.ts': "child.spawn('pnpm', []);\nBun.spawn(['pnpm']);",
+          'f.ts': "import { spawn } from 'node:child_process';\nconst cross = require('cross-spawn');\ncross.spawn('pnpm', []);",
+        }),
+      ).toEqual([]);
+    });
+
+    test('a file that never names child_process is not parsed', () => {
+      expect(only("spawn('pnpm', [])", 'x.ts').length).toBe(1);
+      expect(bare({ 'x.ts': "spawn('pnpm', []);" })).toEqual([]);
+    });
+  });
+
+  test('skips build, out and minified output by default', () => {
+    expect(
+      run({
+        'build/a.js': "spawn('pnpm', []);",
+        'out/b.js': "spawn('pnpm', []);",
+        'public/c.min.js': "spawn('pnpm', []);",
+        'src/d.ts': "spawn('pnpm', []);",
+      }).map((v) => v.file),
+    ).toEqual(['src/d.ts']);
+  });
+
+  describe('a shell option', () => {
+    test('leaves a shell with no argument list, and a same-scope options const, alone', () => {
+      expect(
+        run({
+          'a.ts': "spawn('pnpm', { shell: true });",
+          'b.ts': "spawn('pnpm install', { shell: true });",
+          'c.ts': "const opts = { shell: true };\nspawn('pnpm', ['i'], opts);",
+          'd.ts': "const opts = { shell: true };\nspawn('pnpm', opts);",
+        }),
+      ).toEqual([]);
+    });
+
+    test('reports a dynamic argument under a shell with its own message', () => {
+      const [violation] = run({ 'a.ts': "const opts = { shell: true };\nspawn('pnpm', [process.argv[2]], opts);" });
+      expect(violation?.message).toContain('under a `shell` option');
+    });
+
+    test('a wrapper that passes the shell itself: constant arguments pass, dynamic ones report', () => {
+      expect(
+        run({ 'a.ts': "function run(cmd, args) { return spawn(cmd, args, { shell: true }); }\nrun('pnpm', ['i']);" }),
+      ).toEqual([]);
+      const dynamic = run({
+        'b.ts': "function run(cmd, args) { return spawn(cmd, args, { shell: true }); }\nrun('pnpm', [process.argv[2]]);",
+      });
+      expect(dynamic).toHaveLength(1);
+      expect(dynamic[0]?.message).toContain('under a `shell` option');
+      expect(dynamic[0]?.message).not.toContain('without a shell');
+    });
+  });
+
+  describe('scopes', () => {
+    test('two functions that each declare const cmd never see each other', () => {
+      expect(
+        run({
+          'a.ts': "function a() { const cmd = 'pnpm'; return cmd; }\nfunction b() { const cmd = 'git'; spawn(cmd, ['status']); }",
+        }),
+      ).toEqual([]);
+      expect(
+        run({
+          'b.ts': "function a() { const cmd = 'git'; return cmd; }\nfunction b() { const cmd = 'pnpm'; spawn(cmd, ['x']); }",
+        }),
+      ).toHaveLength(1);
+    });
+
+    test('a parameter shadows a const of the same name', () => {
+      expect(run({ 'a.ts': "const cmd = 'pnpm';\nfunction go(cmd) { spawn(cmd, []); }" })).toEqual([]);
+    });
+
+    test('finds a spawn inside new Promise within a wrapper', () => {
+      const violations = run({
+        'a.ts': "function run(cmd) { return new Promise((resolve) => { spawn(cmd, []).on('exit', resolve); }); }\nrun('pnpm');",
+      });
+      expect(violations).toHaveLength(1);
+      expect(violations[0]?.message).toContain('run() -> spawn');
+    });
   });
 });
