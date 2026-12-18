@@ -249,6 +249,27 @@ describe('node-version-parity, options', () => {
       assert.match(found('ARG V=20\nFROM node:${V}-slim\n')[0] ?? '', /Node 20; \.nvmrc says 22/u);
     });
 
+    it('takes the :- word when the ARG is set but empty, and - only when it is unset', () => {
+      assert.deepEqual(found('ARG BASE=\nFROM ${BASE:-node:22}\n', opt), []);
+      const wrong = found('ARG BASE=\nFROM ${BASE:-node:20}\n', opt);
+      assert.match(wrong[0] ?? '', /builds FROM node:20, Node 20; \.nvmrc says 22/u);
+      assert.match(found('ARG V=""\nFROM node:${V:-20}-slim\n')[0] ?? '', /Node 20/u);
+      // `${V-20}` keeps the empty value: the image is `node:-slim`, whose tag names no major.
+      assert.match(found('ARG V=\nFROM node:${V-20}-slim\n')[0] ?? '', /whose tag names no Node major/u);
+      assert.match(found('FROM node:${V-20}-slim\n')[0] ?? '', /Node 20/u);
+    });
+
+    it('supports the :+ and + forms, and gives up on a modifier Docker does not support', () => {
+      assert.deepEqual(found('ARG X=1\nFROM node:${X:+22}-slim\n', opt), []);
+      assert.match(found('ARG X=1\nFROM node:${X+20}-slim\n')[0] ?? '', /Node 20/u);
+      assert.match(found('ARG V=20\nFROM node:${V%0}\n')[0] ?? '', /cannot resolve/u);
+    });
+
+    it('leaves a backslash-escaped dollar literal instead of substituting it', () => {
+      const [message] = found('ARG V=22\nFROM node:\\${V}-slim\n');
+      assert.match(message ?? '', /cannot resolve/u);
+    });
+
     it('treats a resolved non-node image like a literal one', () => {
       assert.deepEqual(found('ARG BASE=ubuntu:24.04\nFROM $BASE\n', opt), []);
     });

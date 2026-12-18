@@ -77,20 +77,68 @@ function unquoteArg(value: string): string {
 }
 
 /**
- * Substitute `$NAME`, `${NAME}`, `${NAME:-x}` and `${NAME-x}` from `args`. A name with no
- * value takes the `:-x` / `-x` fallback when one is written; otherwise the text is not
- * resolvable and null comes back.
+ * Substitute the forms Docker documents for a `FROM`: `$NAME`, `${NAME}`, `${NAME:-word}`
+ * (word when NAME is unset or empty), `${NAME-word}` (word when unset), `${NAME:+word}`
+ * (word when set and non-empty, else empty) and `${NAME+word}` (word when set). `word` may
+ * hold further variables. A backslash before `$` keeps it literal. A name with no value and
+ * no fallback, or a modifier Docker does not support, makes the text unresolvable: null.
  */
 function substitute(text: string, args: ReadonlyMap<string, string>): string | null {
-  let unresolved = false;
-  const out = text.replace(/\$(?:\{(\w+)(?::?-([^}]*))?\}|(\w+))/gu, (_match, braced?: string, fallback?: string, bare?: string) => {
-    const value = args.get(braced ?? bare ?? '');
-    if (value !== undefined) return value;
-    if (fallback !== undefined) return fallback;
-    unresolved = true;
-    return '';
-  });
-  return unresolved ? null : out;
+  let out = '';
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index] ?? '';
+    if (char === '\\' && text[index + 1] === '$') {
+      out += '$';
+      index += 2;
+      continue;
+    }
+    if (char !== '$') {
+      out += char;
+      index += 1;
+      continue;
+    }
+    let name: string;
+    let modifier: string | undefined;
+    let word = '';
+    if (text[index + 1] === '{') {
+      let depth = 0;
+      let end = index + 1;
+      for (; end < text.length; end += 1) {
+        if (text[end] === '{') depth += 1;
+        else if (text[end] === '}' && (depth -= 1) === 0) break;
+      }
+      if (end >= text.length) return null;
+      const parsed = /^(\w+)(?:(:?[-+])([\s\S]*))?$/u.exec(text.slice(index + 2, end));
+      if (parsed === null) return null;
+      name = parsed[1] ?? '';
+      modifier = parsed[2];
+      word = parsed[3] ?? '';
+      index = end + 1;
+    } else {
+      const bare = /^\w+/u.exec(text.slice(index + 1))?.[0];
+      if (bare === undefined) {
+        out += char;
+        index += 1;
+        continue;
+      }
+      name = bare;
+      index += 1 + bare.length;
+    }
+    const value = args.get(name);
+    const set = value !== undefined;
+    const filled = set && value !== '';
+    if (modifier === undefined) {
+      if (!set) return null;
+      out += value;
+      continue;
+    }
+    const useWord = modifier === ':-' ? !filled : modifier === '-' ? !set : modifier === ':+' ? filled : set;
+    const resolvedWord = useWord ? substitute(word, args) : '';
+    if (resolvedWord === null) return null;
+    out += modifier.endsWith('-') ? (useWord ? resolvedWord : (value ?? '')) : resolvedWord;
+  }
+  return out;
 }
 
 /**

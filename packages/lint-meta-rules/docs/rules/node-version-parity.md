@@ -52,7 +52,10 @@ FROM node:lts-slim
   `FROM ${REGISTRY}/node:${NODE_VERSION}-slim` is read as the image it names, and judged like a literal
   `FROM` (a node image on the wrong major is reported, a non-node image is left alone). Only the `ARG`
   lines before the first `FROM` count, because Docker does not show a `FROM` an `ARG` written inside a
-  stage. A variable with no default stays unresolvable.
+  stage. A variable with no default stays unresolvable. The forms Docker documents are read:
+  `$NAME`, `${NAME}`, `${NAME:-word}` (word when unset or empty), `${NAME-word}` (word when unset),
+  `${NAME:+word}` and `${NAME+word}`; a `\$` stays literal, and any other modifier makes the `FROM`
+  unresolvable.
 - A variable base that does not mention node (`FROM ${BASE}`) and has no default: it may be any image. Set
   `reportUnresolvableFrom` to report it too.
 - The minor of an image: images are usually pinned by digest, which hides the minor it resolves to.
