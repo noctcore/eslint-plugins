@@ -6,8 +6,8 @@ import {
   calendarHint,
   calendarModuleSchema,
   calledMethod,
+  constInitializer,
   isDateStaticCall,
-  numberValue,
   unwrap,
 } from '../utils/dates';
 
@@ -24,6 +24,8 @@ export interface CalendarMathViaSharedOptions {
   readonly checks?: readonly Check[];
   /** Import path of the calendar module, named in the message. */
   readonly calendarModule?: string;
+  /** Also report whole numbers of days (a week, `604_800_000`), not only exactly one day. */
+  readonly multiplesOfDay?: boolean;
 }
 
 type RuleOptions = [CalendarMathViaSharedOptions];
@@ -44,6 +46,15 @@ type MessageIds = 'handRolledCalendarMath' | 'msPerDay';
  * - `86_400_000`, or `24 * 60 * 60 * 1000` in any order, assumes every day is
  *   24 hours long, which is false twice a year wherever clocks change.
  *
+ * `msPerDay` reads values, not spelling: a number or BigInt literal, under any
+ * cast, or a same-file `const` whose own value is known, is a factor; a `*`
+ * chain whose known factors multiply to a day, and a chain of divisions by
+ * such values (`ms / 1000 / 60 / 60 / 24`), are reported. A same-file constant
+ * that is a day by itself is reported where it is defined, once, not at each
+ * use. Not followed, because the rule has no types: a factor imported from
+ * another module, a `let`, a parameter or a property. Seconds per day
+ * (`24 * 60 * 60`) is no day in milliseconds and is left alone.
+ *
  * The rule is syntactic: methods are matched by name on any receiver, and the
  * calendar module goes in `allowIn`.
  */
@@ -61,45 +72,58 @@ function calendarCall(node: TSESTree.CallExpression, checks: ReadonlySet<Check>)
   return null;
 }
 
-/** True for a `*` node, under parentheses and type wrappers. */
-function isProduct(node: TSESTree.Node): node is TSESTree.BinaryExpression {
-  return node.type === AST_NODE_TYPES.BinaryExpression && node.operator === '*';
+type Binary = TSESTree.BinaryExpression;
+
+function isBinary(node: TSESTree.Node | undefined, operator: '*' | '/'): node is Binary {
+  return node?.type === AST_NODE_TYPES.BinaryExpression && node.operator === operator;
 }
 
-/** The number-literal factors of a `*` chain, collected through nested products. */
-function literalFactors(node: TSESTree.Node, out: number[]): number[] {
-  const inner = unwrap(node);
-  if (isProduct(inner)) {
-    literalFactors(inner.left, out);
-    literalFactors(inner.right, out);
-    return out;
-  }
-  const value = numberValue(inner);
-  if (value !== null) out.push(value);
-  return out;
-}
-
-/** True when a `*` node sits inside a larger `*` chain, which is reported instead. */
-function isNestedProduct(node: TSESTree.BinaryExpression): boolean {
-  let parent = node.parent;
+/** The node a value sits in once the casts around it are looked through. */
+function parentBeyondCasts(node: TSESTree.Node): TSESTree.Node | undefined {
+  let parent: TSESTree.Node | undefined = node.parent;
   while (
-    parent.type === AST_NODE_TYPES.TSAsExpression ||
-    parent.type === AST_NODE_TYPES.TSNonNullExpression ||
-    parent.type === AST_NODE_TYPES.TSSatisfiesExpression
+    parent?.type === AST_NODE_TYPES.TSAsExpression ||
+    parent?.type === AST_NODE_TYPES.TSNonNullExpression ||
+    parent?.type === AST_NODE_TYPES.TSSatisfiesExpression ||
+    parent?.type === AST_NODE_TYPES.TSTypeAssertion
   ) {
     parent = parent.parent;
   }
-  return isProduct(parent);
+  return parent;
 }
 
-/**
- * True when a `*` chain's literal factors multiply to a day in milliseconds,
- * possibly beside other factors: `24 * 60 * 60 * 1000`, `days * 86_400 * 1000`.
- */
-function isMsPerDayProduct(node: TSESTree.BinaryExpression): boolean {
-  const factors = literalFactors(node, []);
-  if (factors.length < 2) return false;
-  return factors.reduce((product, factor) => product * factor, 1) === MS_PER_DAY;
+/** The value of a number or BigInt literal, or null for anything else. */
+function literalValue(node: TSESTree.Node): number | null {
+  if (node.type !== AST_NODE_TYPES.Literal) return null;
+  if (typeof node.value === 'number') return node.value;
+  return typeof node.value === 'bigint' ? Number(node.value) : null;
+}
+
+/** Every operand of a multiplication, however it is grouped or cast: `a * (b * c)` is three. */
+function factorsOf(node: TSESTree.Node): TSESTree.Node[] {
+  const inner = unwrap(node);
+  if (!isBinary(inner, '*')) return [inner];
+  return [...factorsOf(inner.left), ...factorsOf(inner.right)];
+}
+
+/** The divisors of `x / a / b / c`, which parses as `((x / a) / b) / c`. */
+function divisorsOf(node: Binary): TSESTree.Node[] {
+  const divisors: TSESTree.Node[] = [];
+  let current: TSESTree.Node = node;
+  while (isBinary(current, '/')) {
+    divisors.push(unwrap(current.right));
+    current = unwrap(current.left);
+  }
+  return divisors;
+}
+
+/** The product of the values that are known, or null when none is. */
+function productOf(values: readonly (number | null)[]): number | null {
+  let product: number | null = null;
+  for (const value of values) {
+    if (value !== null) product = (product ?? 1) * value;
+  }
+  return product;
 }
 
 export const calendarMathViaSharedRule = createRule<RuleOptions, MessageIds>({
@@ -124,6 +148,11 @@ export const calendarMathViaSharedRule = createRule<RuleOptions, MessageIds>({
               'The shapes to report: `utcAccessor`, `dateUtc`, `setMonth` and `msPerDay`. Defaults to all four.',
           },
           calendarModule: calendarModuleSchema,
+          multiplesOfDay: {
+            type: 'boolean',
+            description:
+              'Also report a whole number of days written in milliseconds (`7 * 24 * 60 * 60 * 1000`, `604_800_000`), not only exactly one day. Defaults to false.',
+          },
         },
       },
     ],
@@ -141,9 +170,44 @@ export const calendarMathViaSharedRule = createRule<RuleOptions, MessageIds>({
     const checks: ReadonlySet<Check> = new Set(options.checks ?? CHECKS);
     const hint = calendarHint(options.calendarModule);
 
+    const multiples = options.multiplesOfDay === true;
+    /** True when `ms` is a day, or with `multiplesOfDay` a whole number of them. */
+    const isDays = (ms: number | null): ms is number =>
+      ms !== null &&
+      Number.isFinite(ms) &&
+      ms > 0 &&
+      (multiples ? ms % MS_PER_DAY === 0 : ms === MS_PER_DAY);
+
     const reportMsPerDay = (node: TSESTree.Node): void => {
       const text = context.sourceCode.getText(node);
       context.report({ node, messageId: 'msPerDay', data: { text, hint } });
+    };
+
+    /**
+     * The value of a literal, of a product whose every factor has one, or of a
+     * same-file `const` initialised with either. Null for anything else.
+     */
+    const knownValue = (node: TSESTree.Node, following: ReadonlySet<string>): number | null => {
+      const inner = unwrap(node);
+      const literal = literalValue(inner);
+      if (literal !== null) return literal;
+      if (isBinary(inner, '*')) {
+        const values = factorsOf(inner).map((factor) => knownValue(factor, following));
+        return values.includes(null) ? null : productOf(values);
+      }
+      if (inner.type !== AST_NODE_TYPES.Identifier || following.has(inner.name)) return null;
+      const initializer = constInitializer(inner, context.sourceCode);
+      return initializer === null ? null : knownValue(initializer, new Set([...following, inner.name]));
+    };
+
+    /**
+     * What an operand counts for in a product or a chain of divisions: its known
+     * value, except that a named constant which is a day by itself counts for
+     * nothing here. Its definition is where that one is reported.
+     */
+    const operandValue = (node: TSESTree.Node): number | null => {
+      const value = knownValue(node, new Set());
+      return unwrap(node).type === AST_NODE_TYPES.Identifier && isDays(value) ? null : value;
     };
 
     return {
@@ -154,11 +218,31 @@ export const calendarMathViaSharedRule = createRule<RuleOptions, MessageIds>({
         }
       },
       Literal(node): void {
-        if (checks.has('msPerDay') && numberValue(node) === MS_PER_DAY) reportMsPerDay(node);
+        if (!checks.has('msPerDay')) return;
+        // A factor is judged with its product, a divisor of a chain with its chain.
+        if (isBinary(parentBeyondCasts(node), '*')) return;
+        if (isDays(literalValue(node))) reportMsPerDay(node);
       },
       BinaryExpression(node): void {
-        if (!checks.has('msPerDay') || !isProduct(node) || isNestedProduct(node)) return;
-        if (isMsPerDayProduct(node)) reportMsPerDay(node);
+        if (!checks.has('msPerDay')) return;
+        if (node.operator === '*') {
+          // Only the outermost multiplication of a chain speaks for it.
+          if (isBinary(parentBeyondCasts(node), '*')) return;
+          const factors = factorsOf(node);
+          // A day written as one factor is a day whatever multiplies it.
+          const ownDay = factors.some((factor) => isDays(literalValue(factor)));
+          if (ownDay || isDays(productOf(factors.map(operandValue)))) reportMsPerDay(node);
+          return;
+        }
+        if (node.operator === '/') {
+          // Likewise the outermost division: an inner one is its left operand.
+          const parent = parentBeyondCasts(node);
+          if (isBinary(parent, '/') && unwrap(parent.left) === node) return;
+          const values = divisorsOf(node).map(operandValue);
+          // A divisor that is a day by itself (a literal, a product) reports itself.
+          if (values.some((value) => isDays(value))) return;
+          if (isDays(productOf(values))) reportMsPerDay(node);
+        }
       },
     };
   },

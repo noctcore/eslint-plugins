@@ -61,6 +61,9 @@ export default [
 ];
 ```
 
+`calendar-math-via-shared` also takes `multiplesOfDay: true` to report a whole number of days in
+milliseconds (a week, `604_800_000`), not only exactly one day.
+
 `no-local-calendar-time` also takes `checks: [..., 'instantVsNow']` for a codebase where every
 `Date` compared with the clock is a calendar day stored as midnight.
 
