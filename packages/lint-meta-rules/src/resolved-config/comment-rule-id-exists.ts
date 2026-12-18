@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import type { IMetaCtx, IMetaRule, IViolation } from '@noctcore/harness';
@@ -13,7 +15,8 @@ export interface CommentRuleIdExistsOptions {
    * example `['eslint.config.mjs', 'packages/*\/eslint.config.mjs']`. Every plugin
    * a loaded config registers, with the rules it carries, is a known plugin.
    * Relative to the repo; an absolute pattern or a `..` segment throws when the rule is
-   * created, and a path under a `skipDirs` segment is never imported. Default `[]`.
+   * created; at run time a match is imported only when its real path (symlinks resolved) is
+   * inside the repo root, and a path under a `skipDirs` segment is never imported. Default `[]`.
    */
   readonly configGlobs?: readonly string[];
   /**
@@ -35,7 +38,7 @@ const DEFAULT_SOURCE_GLOBS: readonly string[] = ['ts', 'tsx', 'mts', 'cts', 'js'
 );
 
 /** A backticked token of two or more slash-separated words: a scoped plugin prefix (`@scope/name/rule`) has three. */
-const CITATION = /`(@?[a-z][\w.-]*(?:\/[a-z][\w.-]*)+)`/gu;
+const CITATION = /`(@?[a-z][\w.-]*(?:\/[a-z][\w.-]*)+)`(?![/\w]|\.\w)/gu;
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/u;
 
 interface FlatConfigEntry {
@@ -56,6 +59,7 @@ async function loadPluginRules(
   into: Map<string, Set<string>>,
 ): Promise<IViolation | null> {
   for (const file of globFiles((pattern) => ctx.glob(pattern), configGlobs, skipDirs)) {
+    if (!isInsideRoot(ctx.root, file)) continue;
     let loaded: unknown;
     try {
       const module = (await import(pathToFileURL(`${ctx.root}/${file}`).href)) as { default?: unknown };
@@ -78,6 +82,22 @@ async function loadPluginRules(
   return null;
 }
 
+/**
+ * Whether `file` (repo-relative, as a glob returned it) resolves, symlinks and `..` included,
+ * to a path inside the real repo root. The guard that matters: a pattern can name a path
+ * outside the repo without a `..` segment of its own (`{..,x}/dir/file`), and a symlinked
+ * directory can point out of it.
+ */
+function isInsideRoot(root: string, file: string): boolean {
+  try {
+    const base = realpathSync(root);
+    const real = realpathSync(path.resolve(root, file));
+    return real === base || real.startsWith(base.endsWith(path.sep) ? base : `${base}${path.sep}`);
+  } catch {
+    return false;
+  }
+}
+
 /** An absolute pattern, or one with a `..` segment, reaches outside the repo root. */
 function isEscapingGlob(glob: string): boolean {
   return /^(?:[/\\]|[A-Za-z]:)/u.test(glob) || glob.split(/[/\\]/u).includes('..');
@@ -93,7 +113,8 @@ function resolveCitation(token: string, plugins: ReadonlyMap<string, Set<string>
     const known = plugins.get(prefix);
     if (known === undefined) continue;
     const name = token.slice(slash + 1);
-    return name.includes('/') ? null : { prefix, name, known };
+    // A rule name has no `.` or `/`: `vitest/config.ts` is a file, not a rule.
+    return name.includes('/') || name.includes('.') ? null : { prefix, name, known };
   }
   return null;
 }
@@ -108,7 +129,9 @@ function resolveCitation(token: string, plugins: ReadonlyMap<string, Set<string>
  * source and requires the rule to exist in the plugin the prefix names.
  *
  * Only a prefix that IS a registered plugin is judged (the longest registered prefix wins, so `@scope/plugin/rule` is judged against the `@scope/plugin` plugin): `apps/web` or `docs/rules`
- * are paths, not rule ids. A rule that exists but is switched off is still a rule
+ * are paths, not rule ids, and a name with a `.` (`vitest/config.ts`) is a file. Known limit: a module
+ * path that looks like a rule id under a registered prefix (`react/jsx-runtime` with a `react`
+ * plugin) cannot be told apart and is judged as a rule. A rule that exists but is switched off is still a rule
  * that exists; whether it is on is another check's business.
  *
  * Lives on the `resolved-config` entry because it asks the project's own config
@@ -124,7 +147,7 @@ export function createCommentRuleIdExistsRule(options: CommentRuleIdExistsOption
   const declared = Object.entries(options.plugins ?? {});
   for (const glob of [...configGlobs, ...sourceGlobs]) {
     if (isEscapingGlob(glob)) {
-      throw new Error(`comment-rule-id-exists: glob ${JSON.stringify(glob)} must be relative to the repo and must not contain "..": it would reach outside the repo`);
+      throw new Error(`comment-rule-id-exists: glob ${JSON.stringify(glob)} must be relative to the repo and must not contain a ".." segment (a match is also dropped at run time unless its real path is inside the repo)`);
     }
   }
 
@@ -153,6 +176,7 @@ export function createCommentRuleIdExistsRule(options: CommentRuleIdExistsOption
 
       const violations: IViolation[] = [];
       for (const file of globFiles((pattern) => ctx.glob(pattern), sourceGlobs, skipDirs)) {
+        if (!isInsideRoot(ctx.root, file)) continue;
         const source = ctx.read(file);
         if (source === null || !source.includes('`')) continue;
         source.split('\n').forEach((text, index) => {
