@@ -44,6 +44,8 @@ export function pathFromSpan(span: string, roots: readonly string[]): string | n
   const token = span.trim().replace(/#.*$/u, '').replace(LINE_SUFFIX, '').replace(/\/+$/u, '');
   if (token === '' || token.includes('...') || !PATH_CHARACTERS.test(token)) return null;
   const [first, ...rest] = token.split('/');
+  // A `..` segment climbs out of the root the citation starts from: not a repo path to look up.
+  if (rest.includes('..')) return null;
   if (rest.length === 0 || !roots.includes(first ?? '')) return null;
   return token;
 }
@@ -66,15 +68,41 @@ export function citedPaths(source: string, roots: readonly string[], historyMark
   return out;
 }
 
+/** Paths per `git check-ignore` call: far under any command-line limit. */
+const IGNORE_BATCH = 25;
+
 /**
- * Whether git ignores a path (a build output or local state): absent by design.
- * A directory pattern such as `dist/` matches only a path written with the
- * trailing slash when nothing is on disk, so both spellings are asked. The path
- * is safe to put in a command: `pathFromSpan` admits only `[\w@.+/-]`, and the
- * `--` keeps a leading `-` from reading as a flag.
+ * The subset of `paths` git ignores (a build output or local state): absent by design.
+ * A directory pattern such as `dist/` matches only a path written with the trailing
+ * slash when nothing is on disk, so both spellings are asked, 25 paths at a time (the
+ * harness `exec` takes a command line, not stdin, and cmd.exe caps it near 8191 characters). Every path is safe to put in a
+ * command: `pathFromSpan` admits only `[\w@.+/-]`, and the `--` keeps a leading `-`
+ * from reading as a flag. Outside a git checkout nothing is ignored.
  */
-function isGitIgnored(ctx: Pick<IMetaCtx, 'exec'>, path: string): boolean {
-  return [path, `${path}/`].some((spelling) => ctx.exec(`git check-ignore -q -- ${spelling}`).code === 0);
+function gitIgnoredPaths(ctx: Pick<IMetaCtx, 'exec'>, paths: readonly string[]): Set<string> {
+  const ignored = new Set<string>();
+  // Outside a work tree there is nothing to ask: every missing path is reported.
+  if (paths.length === 0 || ctx.exec('git rev-parse --is-inside-work-tree').code !== 0) return ignored;
+  const ask = (batch: readonly string[]): number => {
+    const { code, stdout } = ctx.exec(`git check-ignore -- ${batch.flatMap((path) => [path, `${path}/`]).join(' ')}`);
+    // 0: some ignored, 1: none ignored; anything else (128) means git refused the call.
+    if (code === 0 || code === 1) {
+      for (const line of stdout.split('\n')) {
+        const printed = line.trim().replace(/\/+$/u, '');
+        if (printed !== '') ignored.add(printed);
+      }
+    }
+    return code;
+  };
+  for (let start = 0; start < paths.length; start += IGNORE_BATCH) {
+    const batch = paths.slice(start, start + IGNORE_BATCH);
+    const code = ask(batch);
+    // One path git cannot take (beyond a symlink, outside the repo) fails the whole call:
+    // ask again one path at a time so it cannot hide the build outputs next to it. A path
+    // that still errors stays "not ignored" and is reported missing.
+    if (code !== 0 && code !== 1 && batch.length > 1) for (const path of batch) ask([path]);
+  }
+  return ignored;
 }
 
 /**
@@ -107,26 +135,32 @@ export function createDocsCitedPathsExistRule(options: DocsCitedPathsExistOption
     ciCritical: options.ciCritical ?? true,
     description: `Every backticked repo path (starting with ${roots.map((root) => `${root}/`).join(', ')}) in the configured docs exists, unless git ignores it (build output) or its line carries the <!-- ${historyMarker} --> marker.`,
     run(ctx) {
-      const violations: IViolation[] = [];
-      const ignored = new Map<string, boolean>();
+      const missing: { file: string; line: number; path: string; cited: string }[] = [];
+      const exists = new Map<string, boolean>();
 
       for (const file of globFiles((pattern) => ctx.glob(pattern), docGlobs, skipDirs)) {
         const source = ctx.read(file) ?? '';
         for (const { line, path, cited } of citedPaths(source, roots, historyMarker)) {
-          if (ctx.exists(path)) continue;
-          let skip = ignored.get(path);
-          if (skip === undefined) {
-            skip = isGitIgnored(ctx, path);
-            ignored.set(path, skip);
+          let present = exists.get(path);
+          if (present === undefined) {
+            present = ctx.exists(path);
+            exists.set(path, present);
           }
-          if (skip) continue;
-          violations.push({
-            file,
-            rule: 'docs-cited-paths-exist',
-            line,
-            message: `Line ${String(line)}: \`${cited}\` does not exist. Point it at the current path, or mark a deliberate mention of a removed path with <!-- ${historyMarker} --> on the same line.`,
-          });
+          if (!present) missing.push({ file, line, path, cited });
         }
+      }
+
+      // One git call per batch of missing paths, not one per citation.
+      const ignored = gitIgnoredPaths(ctx, [...new Set(missing.map(({ path }) => path))]);
+      const violations: IViolation[] = [];
+      for (const { file, line, path, cited } of missing) {
+        if (ignored.has(path)) continue;
+        violations.push({
+          file,
+          rule: 'docs-cited-paths-exist',
+          line,
+          message: `Line ${String(line)}: \`${cited}\` does not exist. Point it at the current path, or mark a deliberate mention of a removed path with <!-- ${historyMarker} --> on the same line.`,
+        });
       }
       return violations;
     },

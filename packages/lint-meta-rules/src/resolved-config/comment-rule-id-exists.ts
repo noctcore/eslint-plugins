@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import type { IMetaCtx, IMetaRule, IViolation } from '@noctcore/harness';
@@ -12,7 +14,9 @@ export interface CommentRuleIdExistsOptions {
    * Globs of the flat config files to LOAD (they are imported, so they run), for
    * example `['eslint.config.mjs', 'packages/*\/eslint.config.mjs']`. Every plugin
    * a loaded config registers, with the rules it carries, is a known plugin.
-   * Default `[]`.
+   * Relative to the repo; an absolute pattern or a `..` segment throws when the rule is
+   * created; at run time a match is imported only when its real path (symlinks resolved) is
+   * inside the repo root, and a path under a `skipDirs` segment is never imported. Default `[]`.
    */
   readonly configGlobs?: readonly string[];
   /**
@@ -21,7 +25,10 @@ export interface CommentRuleIdExistsOptions {
    * Default `{}`. With no `configGlobs` and no `plugins` the rule is inert.
    */
   readonly plugins?: Readonly<Record<string, readonly string[]>>;
-  /** Globs of the source files whose comments are read. Default: every JS and TS file. */
+  /**
+   * Globs of the source files whose comments are read. A match whose real path (symlinks resolved)
+   * is outside the repo root is skipped, never read. Default: every JS and TS file.
+   */
   readonly sourceGlobs?: readonly string[];
   /** Source paths with any of these segments are skipped. Default `node_modules`, `.git`, `dist`, `.turbo`, `coverage`. */
   readonly skipDirs?: readonly string[];
@@ -33,7 +40,8 @@ const DEFAULT_SOURCE_GLOBS: readonly string[] = ['ts', 'tsx', 'mts', 'cts', 'js'
   (extension) => `**/*.${extension}`,
 );
 
-const CITATION = /`(@?[a-z][\w-]*)\/([a-z][\w-]*)`/gu;
+/** A backticked token of two or more slash-separated words: a scoped plugin prefix (`@scope/name/rule`) has three. */
+const CITATION = /`(@?[a-z][\w.-]*(?:\/[a-z][\w.-]*)+)`(?![/\w]|\.\w)/gu;
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/u;
 
 interface FlatConfigEntry {
@@ -50,9 +58,12 @@ async function loadPluginRules(
   ctx: IMetaCtx,
   id: string,
   configGlobs: readonly string[],
+  skipDirs: readonly string[],
+  base: string | null,
   into: Map<string, Set<string>>,
 ): Promise<IViolation | null> {
-  for (const file of globFiles((pattern) => ctx.glob(pattern), configGlobs)) {
+  for (const file of globFiles((pattern) => ctx.glob(pattern), configGlobs, skipDirs)) {
+    if (!isInsideRoot(base, ctx.root, file)) continue;
     let loaded: unknown;
     try {
       const module = (await import(pathToFileURL(`${ctx.root}/${file}`).href)) as { default?: unknown };
@@ -76,6 +87,53 @@ async function loadPluginRules(
 }
 
 /**
+ * Whether `file` (repo-relative, as a glob returned it) resolves, symlinks and `..` included,
+ * to a path inside the real repo root. The guard that matters: a pattern can name a path
+ * outside the repo without a `..` segment of its own (`{..,x}/dir/file`), and a symlinked
+ * directory can point out of it.
+ */
+function isInsideRoot(base: string | null, root: string, file: string): boolean {
+  if (base === null) return false;
+  try {
+    const rel = path.relative(base, realpathSync(path.resolve(root, file)));
+    // `path.relative` compares case-insensitively on win32, as the filesystem does.
+    return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+  } catch {
+    return false;
+  }
+}
+
+/** The real path of the repo root, once per run; `null` when it cannot be resolved. */
+function realRoot(root: string): string | null {
+  try {
+    return realpathSync(root);
+  } catch {
+    return null;
+  }
+}
+
+/** An absolute pattern, or one with a `..` segment, reaches outside the repo root. */
+function isEscapingGlob(glob: string): boolean {
+  return /^(?:[/\\]|[A-Za-z]:)/u.test(glob) || glob.split(/[/\\]/u).includes('..');
+}
+
+/**
+ * The registered plugin a token's longest prefix names, and the rule name after it, or `null`
+ * when no prefix is registered (a path) or the rest holds a slash (not a rule name).
+ */
+function resolveCitation(token: string, plugins: ReadonlyMap<string, Set<string>>): { prefix: string; name: string; known: Set<string> } | null {
+  for (let slash = token.lastIndexOf('/'); slash > 0; slash = token.lastIndexOf('/', slash - 1)) {
+    const prefix = token.slice(0, slash);
+    const known = plugins.get(prefix);
+    if (known === undefined) continue;
+    const name = token.slice(slash + 1);
+    // A rule name has no `.` or `/`: `vitest/config.ts` is a file, not a rule.
+    return name.includes('/') || name.includes('.') ? null : { prefix, name, known };
+  }
+  return null;
+}
+
+/**
  * A lint rule a comment names exists.
  *
  * A comment that names the lint rule enforcing an invariant is a claim about the
@@ -84,8 +142,10 @@ async function loadPluginRules(
  * This reads every backticked `plugin/rule-name` on a comment line of the scanned
  * source and requires the rule to exist in the plugin the prefix names.
  *
- * Only a prefix that IS a registered plugin is judged: `apps/web` or `docs/rules`
- * are paths, not rule ids. A rule that exists but is switched off is still a rule
+ * Only a prefix that IS a registered plugin is judged (the longest registered prefix wins, so `@scope/plugin/rule` is judged against the `@scope/plugin` plugin): `apps/web` or `docs/rules`
+ * are paths, not rule ids, and a name with a `.` (`vitest/config.ts`) is a file. Known limit: a module
+ * path that looks like a rule id under a registered prefix (`react/jsx-runtime` with a `react`
+ * plugin) cannot be told apart and is judged as a rule. A rule that exists but is switched off is still a rule
  * that exists; whether it is on is another check's business.
  *
  * Lives on the `resolved-config` entry because it asks the project's own config
@@ -99,6 +159,11 @@ export function createCommentRuleIdExistsRule(options: CommentRuleIdExistsOption
   const sourceGlobs = options.sourceGlobs ?? DEFAULT_SOURCE_GLOBS;
   const skipDirs = options.skipDirs ?? DEFAULT_SKIP_DIRS;
   const declared = Object.entries(options.plugins ?? {});
+  for (const glob of [...configGlobs, ...sourceGlobs]) {
+    if (isEscapingGlob(glob)) {
+      throw new Error(`comment-rule-id-exists: glob ${JSON.stringify(glob)} must be relative to the repo and must not contain a ".." segment (a match is also dropped at run time unless its real path is inside the repo)`);
+    }
+  }
 
   return {
     id,
@@ -109,9 +174,10 @@ export function createCommentRuleIdExistsRule(options: CommentRuleIdExistsOption
     async runAsync(ctx) {
       if (configGlobs.length === 0 && declared.length === 0) return [];
 
+      const base = realRoot(ctx.root);
       const plugins = new Map<string, Set<string>>();
       for (const [prefix, names] of declared) plugins.set(prefix, new Set(names));
-      const failure = await loadPluginRules(ctx, id, configGlobs, plugins);
+      const failure = await loadPluginRules(ctx, id, configGlobs, skipDirs, base, plugins);
       if (failure !== null) return [failure];
       if (plugins.size === 0) {
         return [
@@ -125,15 +191,15 @@ export function createCommentRuleIdExistsRule(options: CommentRuleIdExistsOption
 
       const violations: IViolation[] = [];
       for (const file of globFiles((pattern) => ctx.glob(pattern), sourceGlobs, skipDirs)) {
+        if (!isInsideRoot(base, ctx.root, file)) continue;
         const source = ctx.read(file);
         if (source === null || !source.includes('`')) continue;
         source.split('\n').forEach((text, index) => {
           if (!COMMENT_LINE.test(text)) return;
           for (const match of text.matchAll(CITATION)) {
-            const prefix = match[1] ?? '';
-            const name = match[2] ?? '';
-            const known = plugins.get(prefix);
-            if (known !== undefined && !known.has(name)) {
+            const cited = resolveCitation(match[1] ?? '', plugins);
+            if (cited !== null && !cited.known.has(cited.name)) {
+              const { prefix, name } = cited;
               violations.push({
                 file,
                 rule: id,

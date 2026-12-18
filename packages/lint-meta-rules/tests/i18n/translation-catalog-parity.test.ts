@@ -117,7 +117,42 @@ describe('translation-catalog-parity', () => {
     expect(violations[0]?.message).toMatch(/No catalog file matches/u);
   });
 
+  test('judges an ordinal key against the ordinal categories, not the cardinal ones', () => {
+    const files = catalogs(
+      FEATURE,
+      { place_ordinal_one: '{{count}}st', place_ordinal_two: '{{count}}nd', place_ordinal_few: '{{count}}rd', place_ordinal_other: '{{count}}th' },
+      { place_ordinal_other: '{{count}}.' },
+    );
+    expect(run(files)).toEqual([]);
+    const missingFew = catalogs(
+      FEATURE,
+      { place_ordinal_one: 'a', place_ordinal_other: 'b' },
+      { place_ordinal_other: 'c' },
+    );
+    expect(run(missingFew).map((v) => v.message).join('\n')).toMatch(/Ordinal plural "place" has no _ordinal_two, _ordinal_few form; en needs _ordinal_one, _ordinal_two, _ordinal_few, _ordinal_other\./u);
+  });
+
+  test('a key that only ends like a plural form is ordinary when declared in ordinaryKeys', () => {
+    const files = catalogs(FEATURE, { step_one: 'First step', step_two: 'Second step' }, { step_one: 'Krok pierwszy', step_two: 'Krok drugi' });
+    expect(run(files).map((v) => v.message).join('\n')).toMatch(/Plural "step" has no _other form/u);
+    expect(run(files, { ...OPTIONS, ordinaryKeys: ['step_*'] })).toEqual([]);
+    const drift = catalogs(FEATURE, { step_one: 'First' }, {});
+    expect(run(drift, { ...OPTIONS, ordinaryKeys: ['step_one'] }).map((v) => v.message).join('\n')).toMatch(/Missing 1 key\(s\) en\.json has: step_one\./u);
+  });
+
+  test('reports a catalog with a byte order mark as unreadable instead of passing it', () => {
+    const files = { [`${FEATURE}/en.json`]: '{"a": "A"}', [`${FEATURE}/pl.json`]: '\uFEFF{"a": "A"}' };
+    const violations = run(files);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.file).toBe(`${FEATURE}/pl.json`);
+    expect(violations[0]?.message).toMatch(/could not be read/u);
+  });
+
+  test('rejects a template with more than one {lang} placeholder', () => {
+    expect(() => createTranslationCatalogParityRule({ catalogs: ['i18n/{lang}/{lang}.json'] })).toThrow(/exactly one/u);
+  });
+
   test('rejects a template with no {lang} placeholder', () => {
-    expect(() => createTranslationCatalogParityRule({ catalogs: ['src/locales/en.json'] })).toThrow(/\{lang\}/u);
+    expect(() => createTranslationCatalogParityRule({ catalogs: ['src/locales/en.json'] })).toThrow(/exactly one/u);
   });
 });

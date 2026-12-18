@@ -22,17 +22,22 @@ written. Nothing reads either, so a reader trusts a guard that is not there.
 ## What it flags
 
 A backticked `prefix/rule-name` on a comment line (`//`, `/*` or a `*` continuation) of the scanned
-source, where `prefix` is a plugin registered by a loaded config or the `plugins` option and the plugin
+source, where `prefix` (the longest registered one, so `@scope/plugin/rule` is judged against the
+`@scope/plugin` plugin) is a plugin registered by a loaded config or the `plugins` option and the plugin
 has no rule of that name. Reported with the line.
 
 ## What it does not flag
 
 - A prefix no config registers: `` `apps/web` `` or `` `docs/rules` `` are paths, not rule ids.
 - The same text in code, such as a template literal.
+- A token whose last segment holds a `.` or is followed by more path (`vitest/config.ts`): that is a file.
 - A rule that exists but is switched off. Whether it is on is another check's business.
 
 It reports a violation, rather than passing, when a config cannot be imported or no plugin is registered
 at all, so a broken load is never read as "all comments are fine".
+
+Known limit: a module path that happens to look like a rule id under a registered prefix (`react/jsx-runtime`
+with a `react` plugin registered) cannot be told from a rule and is judged as one.
 
 ## Options
 
@@ -46,9 +51,9 @@ the rules that are enabled, not every rule a plugin has. That is why it lives on
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `configGlobs` | `string[]` | `[]` | Flat config files to import. Every plugin a loaded config registers is a known plugin. These files run, so list only configs you trust. |
+| `configGlobs` | `string[]` | `[]` | Flat config files to import. Every plugin a loaded config registers is a known plugin. These files run, so list only configs you trust: a path under a `skipDirs` segment (such as `node_modules`) is never imported, and a pattern that is absolute or holds a `..` segment throws when the rule is created. Whatever the pattern, a match is imported only when its real path (symlinks resolved) is inside the repo root. |
 | `plugins` | `Record<string, string[]>` | `{}` | Plugins named by hand, prefix to rule names, added to what the configs register. |
-| `sourceGlobs` | `string[]` | every `.ts .tsx .mts .cts .js .jsx .mjs .cjs` file | The files whose comments are read. |
+| `sourceGlobs` | `string[]` | every `.ts .tsx .mts .cts .js .jsx .mjs .cjs` file | The files whose comments are read. A match whose real path (symlinks resolved) is outside the repo root is skipped, never read. |
 | `skipDirs` | `string[]` | `['node_modules', '.git', 'dist', '.turbo', 'coverage']` | Source paths with any of these segments are skipped. |
 | `id` | `string` | `'comment-rule-id-exists'` | Rule id, for running more than one instance. |
 | `ciCritical` | `boolean` | `true` | Whether a violation fails CI. |

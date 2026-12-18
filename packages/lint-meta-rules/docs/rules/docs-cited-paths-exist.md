@@ -24,11 +24,12 @@ and a trailing slash are dropped before the lookup.
 
 - A span with a placeholder or glob (`<name>`, `*`, `{a,b}`, `$VAR`, `...`): it names a family of
   paths, not one.
-- A fenced block: it shows trees, output and commands, not citations.
-- A path git ignores (`git check-ignore`, both `path` and `path/` are asked): build output such as
+- A fenced or indented code block: it shows trees, output and commands, not citations.
+- A path git ignores (`git check-ignore`, both `path` and `path/` are asked, in batches of 25 paths; a path git refuses, such as one beyond a symlink, is retried alone and counts as not ignored): build output such as
   `dist/` or `coverage/` is absent in a fresh checkout by design.
 - A line carrying the history marker, `<!-- history -->` or `{/* history */}` in MDX: the sentence
   is about a path that is gone on purpose.
+- A span with a `..` segment: it climbs out of the root, so it is not a repo path to look up.
 - A span whose first segment is not in `roots`, or that is a relative path (`./x`), a URL or a package
   name.
 
@@ -60,4 +61,5 @@ createDocsCitedPathsExistRule({
 
 If your docs rarely cite paths, or cite paths relative to the document, the rule has little to check.
 It shells out to `git check-ignore`, so it needs the repo to be a git checkout to tell a build output
-from a typo; outside git every missing path is reported.
+from a typo; it first runs `git rev-parse --is-inside-work-tree`, and outside a work tree it skips the ignore
+check and reports every missing path.

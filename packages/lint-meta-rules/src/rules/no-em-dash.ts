@@ -1,3 +1,6 @@
+import { closeSync, openSync, readSync } from 'node:fs';
+import { join } from 'node:path';
+
 import type { IMetaRule, IViolation } from '@noctcore/harness';
 
 import { matchesAnyGlob } from './glob-match';
@@ -30,13 +33,51 @@ function isBinary(text: string): boolean {
   return text.slice(0, 8000).includes('\0');
 }
 
+/** Git file modes that are not text to read: a submodule (gitlink) and a symlink (possibly to a directory). */
+const SKIPPED_MODES: ReadonlySet<string> = new Set(['160000', '120000']);
+
+/**
+ * `git ls-files -s -z` entries (`<mode> <object> <stage>\t<path>`, NUL separated) as paths,
+ * minus submodules and symlinks, which `ctx.read` cannot read as a file.
+ */
+function trackedFiles(stdout: string): string[] {
+  const files = new Set<string>();
+  for (const entry of stdout.split('\0')) {
+    const tab = entry.indexOf('\t');
+    if (tab === -1) continue;
+    if (SKIPPED_MODES.has(entry.slice(0, entry.indexOf(' ')))) continue;
+    files.add(entry.slice(tab + 1));
+  }
+  return [...files];
+}
+
+/**
+ * Sniff the first bytes for a NUL before the whole file is decoded. `false` when the
+ * file cannot be opened from `root` (a ctx that is not backed by the disk), so
+ * the caller falls back to the decoded text.
+ */
+function sniffBinary(root: string, file: string): boolean {
+  let fd: number | undefined;
+  try {
+    fd = openSync(join(root, file), 'r');
+    const buffer = Buffer.alloc(8000);
+    const read = readSync(fd, buffer, 0, buffer.length, 0);
+    return buffer.subarray(0, read).includes(0);
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 /**
  * No em dash (U+2014) or en dash (U+2013) in tracked text, except in the
  * configured exclusions. A numeric range uses an ASCII hyphen, a pause a comma,
  * colon, parentheses or a sentence break.
  *
  * `git ls-files` is the file list, so a generated or vendored path that is not
- * tracked is never read; binaries are skipped. Reports only: the harness has no
+ * tracked is never read; binaries, submodules and symlinks are skipped, and a
+ * file that cannot be read is reported rather than crashing the run. Reports only: the harness has no
  * fix mode, and a dash has no single mechanical replacement (a hyphen, a comma
  * and a colon all read differently), so the message names the position and the
  * author picks the replacement.
@@ -60,7 +101,7 @@ export function createNoEmDashRule(options: NoEmDashOptions = {}): IMetaRule {
         ...(column === undefined ? {} : { column }),
       });
 
-      const listed = ctx.exec('git ls-files -z');
+      const listed = ctx.exec('git ls-files -s -z');
       if (listed.code !== 0) {
         return [
           violation(
@@ -69,13 +110,21 @@ export function createNoEmDashRule(options: NoEmDashOptions = {}): IMetaRule {
           ),
         ];
       }
-      const files = listed.stdout.split('\0').filter((file) => file !== '');
+      const files = trackedFiles(listed.stdout);
       if (files.length === 0) return [violation('.', 'git listed no tracked file, so nothing was checked.')];
 
       const violations: IViolation[] = [];
       for (const file of files) {
         if (exclusions.length > 0 && matchesAnyGlob(file, exclusions)) continue;
-        const source = ctx.read(file);
+        if (sniffBinary(ctx.root, file)) continue;
+        let source: string | null;
+        try {
+          source = ctx.read(file);
+        } catch (error) {
+          // Unreadable (a permission error, a directory behind a tracked path): say so, never pass silently.
+          violations.push(violation(file, `Could not read this tracked file, so dashes cannot be ruled out: ${String(error)}`));
+          continue;
+        }
         if (source === null || isBinary(source)) continue;
         const lines = source.split('\n');
         for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {

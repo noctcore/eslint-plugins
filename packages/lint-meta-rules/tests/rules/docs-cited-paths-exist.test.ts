@@ -1,5 +1,8 @@
 import { spawnSync } from 'node:child_process';
 
+import { symlinkSync } from 'node:fs';
+import { join } from 'node:path';
+
 import type { IMetaCtx } from '@noctcore/harness';
 import { describe, expect, test } from 'bun:test';
 
@@ -88,6 +91,41 @@ describe('docs-cited-paths-exist', () => {
     const violations = run(fixture);
     expect(violations).toHaveLength(1);
     expect(violations[0]?.message).toContain('`apps/api/lost.txt` does not exist');
+  });
+
+  test('asks git in batches of 25 paths, not once per citation', () => {
+    const fixture = repo(`${Array.from({ length: 30 }, (_, i) => `\`apps/web/dist/f${String(i)}.js\``).join(' ')} and \`apps/api/lost.txt\`\n`, {
+      '.gitignore': 'dist/\n',
+    });
+    spawnSync('git', ['init', '--quiet'], { cwd: fixture.root });
+    const calls: string[] = [];
+    const real = realExec(fixture.context());
+    const counting: IMetaCtx = { ...real, exec: (cmd) => { calls.push(cmd); return real.exec(cmd); } };
+    const violations = rule.run?.(counting) ?? [];
+    expect(violations).toHaveLength(1);
+    // 31 distinct missing paths, 25 to a call: two calls, not 31.
+    expect(calls.filter((cmd) => cmd.startsWith('git check-ignore'))).toHaveLength(2);
+  });
+
+  test('one path git refuses (beyond a symlink) does not hide the build outputs beside it', () => {
+    const fixture = repo('`apps/web/dist/a.js` `apps/link/dist/b.js` `apps/web/build/c.js` `apps/api/lost.txt`\n', { '.gitignore': 'dist/\nbuild/\n', 'apps/real/keep.txt': 'x' });
+    spawnSync('git', ['init', '--quiet'], { cwd: fixture.root });
+    symlinkSync(join(fixture.root, 'apps/real'), join(fixture.root, 'apps/link'));
+    const violations = run(fixture);
+    expect(violations.map((v) => v.message.match(/`([^`]+)`/u)?.[1]).sort()).toEqual(['apps/api/lost.txt', 'apps/link/dist/b.js']);
+  });
+
+  test('outside a work tree it asks git once and skips check-ignore, reporting every missing path', () => {
+    const fixture = repo('`apps/web/dist/a.js` and `apps/api/lost.txt`\n');
+    const calls: string[] = [];
+    const real = realExec(fixture.context());
+    const violations = rule.run?.({ ...real, exec: (cmd) => { calls.push(cmd); return real.exec(cmd); } }) ?? [];
+    expect(violations).toHaveLength(2);
+    expect(calls).toEqual(['git rev-parse --is-inside-work-tree']);
+  });
+
+  test('drops a token with a .. segment', () => {
+    expect(run(repo('See `docs/../../etc/passwd` and `apps/../gone.ts`.\n'))).toEqual([]);
   });
 
   test('the top-level directories are an option, and others are not judged', () => {
