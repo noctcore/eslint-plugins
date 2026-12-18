@@ -70,6 +70,54 @@ function instructions(text: string): { line: string; index: number }[] {
   return out;
 }
 
+/** Strip one pair of matching quotes from an ARG default. */
+function unquoteArg(value: string): string {
+  const match = /^(["'])(.*)\1$/u.exec(value);
+  return match === null ? value : (match[2] ?? '');
+}
+
+/**
+ * Substitute `$NAME`, `${NAME}`, `${NAME:-x}` and `${NAME-x}` from `args`. A name with no
+ * value takes the `:-x` / `-x` fallback when one is written; otherwise the text is not
+ * resolvable and null comes back.
+ */
+function substitute(text: string, args: ReadonlyMap<string, string>): string | null {
+  let unresolved = false;
+  const out = text.replace(/\$(?:\{(\w+)(?::?-([^}]*))?\}|(\w+))/gu, (_match, braced?: string, fallback?: string, bare?: string) => {
+    const value = args.get(braced ?? bare ?? '');
+    if (value !== undefined) return value;
+    if (fallback !== undefined) return fallback;
+    unresolved = true;
+    return '';
+  });
+  return unresolved ? null : out;
+}
+
+/**
+ * The `ARG NAME=default` lines before the first FROM, in order (a default may use an
+ * earlier ARG). Only those are visible to a FROM line: Docker scopes an ARG written
+ * inside a stage to that stage's own instructions.
+ */
+function globalArgs(all: readonly { line: string }[]): Map<string, string> {
+  const args = new Map<string, string>();
+  for (const { line } of all) {
+    if (/^\s*FROM\s/iu.test(line)) break;
+    const declared = /^\s*ARG\s+(.*)$/iu.exec(line)?.[1];
+    if (declared === undefined) continue;
+    for (const pair of declared.match(/\w+(?:=(?:"[^"]*"|'[^']*'|\S*))?/gu) ?? []) {
+      const eq = pair.indexOf('=');
+      if (eq === -1) {
+        args.delete(pair);
+        continue;
+      }
+      const value = substitute(unquoteArg(pair.slice(eq + 1)), args);
+      if (value === null) args.delete(pair.slice(0, eq));
+      else args.set(pair.slice(0, eq), value);
+    }
+  }
+  return args;
+}
+
 /**
  * Every place that picks a Node version agrees with the version file on the
  * major: the root `engines.node` floor, every `actions/setup-node` step, and
@@ -186,9 +234,13 @@ export function createNodeVersionParityRule(options: NodeVersionParityOptions = 
     for (const rel of globFiles((p) => ctx.glob(p), dockerfileGlobs, DEFAULT_SKIP_DIRS)) {
       const text = readSourceText((file) => ctx.read(file), rel);
       if (text === null) continue;
-      for (const { line, index } of instructions(text)) {
+      const lines = instructions(text);
+      const args = globalArgs(lines);
+      for (const { line, index } of lines) {
         const where = `${rel}:${String(index + 1)}`;
-        const base = /^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)/iu.exec(line)?.[1];
+        const written = /^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)/iu.exec(line)?.[1];
+        // A variable that the global ARG defaults resolve is judged as the image it names.
+        const base = written !== undefined && written.includes('$') ? (substitute(written, args) ?? written) : written;
         // `node:${NODE_VERSION}-slim` or `${NODE_IMAGE}` hides the major; a
         // variable base that does not mention node (`FROM ${BASE}`) may be any
         // image and is left alone unless reportUnresolvableFrom is set.

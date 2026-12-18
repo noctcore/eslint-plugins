@@ -208,12 +208,56 @@ describe('node-version-parity, options', () => {
 
   it('reportUnresolvableFrom reports a variable FROM that does not mention node', () => {
     const rule = createNodeVersionParityRule({ reportUnresolvableFrom: true });
-    const dockerfile = 'ARG BASE=node:20-slim\nFROM $BASE\nFROM ${BASE} AS runner\nFROM deps AS final\n';
+    const dockerfile = 'ARG OTHER=node:20-slim\nFROM $BASE\nFROM ${BASE} AS runner\nFROM deps AS final\n';
     const found = messages(runSync(rule, createFixture({ ...TREE, 'apps/api/Dockerfile': dockerfile }).context()));
     assert.equal(found.length, 2);
     assert.match(found[0] ?? '', /apps\/api\/Dockerfile:2 builds FROM \$BASE, which this rule cannot resolve/u);
     assert.match(found[1] ?? '', /apps\/api\/Dockerfile:3 builds FROM \$\{BASE\}, which this rule cannot resolve/u);
     assert.deepEqual(run({ 'apps/api/Dockerfile': dockerfile }), []);
+  });
+
+  describe('global ARG defaults in a FROM', () => {
+    const found = (dockerfile: string, options = {}): string[] =>
+      messages(
+        runSync(
+          createNodeVersionParityRule(options),
+          createFixture({ ...TREE, 'apps/api/Dockerfile': dockerfile }).context(),
+        ),
+      );
+    const opt = { reportUnresolvableFrom: true };
+
+    it('resolves $NAME, ${NAME} and a ${NAME:-x} fallback to the image they name', () => {
+      assert.deepEqual(found('ARG BASE=node:22-alpine\nFROM $BASE\nFROM ${BASE} AS b\nFROM ${BASE:-node:22} AS c\n', opt), []);
+      assert.deepEqual(found('FROM ${BASE:-node:22-slim}\nFROM ${BASE-node:22-slim}\n', opt), []);
+    });
+
+    it('resolves a registry prefix and a version built from several ARGs', () => {
+      const dockerfile = 'ARG REGISTRY=mirror.gcr.io/library\nARG NODE_VERSION=22\nFROM ${REGISTRY}/node:${NODE_VERSION}-slim\n';
+      assert.deepEqual(found(dockerfile, opt), []);
+      assert.deepEqual(found(dockerfile), []);
+    });
+
+    it('resolves an ARG whose default uses an earlier ARG, and a quoted default', () => {
+      assert.deepEqual(found('ARG V=22\nARG IMG="node:${V}-slim"\nFROM $IMG\n', opt), []);
+    });
+
+    it('judges the resolved image like a literal FROM', () => {
+      const wrong = found('ARG BASE=node:20-slim\nFROM $BASE\n', opt);
+      assert.equal(wrong.length, 1);
+      assert.match(wrong[0] ?? '', /apps\/api\/Dockerfile:2 builds FROM node:20-slim, Node 20; \.nvmrc says 22/u);
+      assert.match(found('ARG BASE=node:lts-slim\nFROM $BASE\n', opt)[0] ?? '', /whose tag names no Node major/u);
+      assert.match(found('ARG V=20\nFROM node:${V}-slim\n')[0] ?? '', /Node 20; \.nvmrc says 22/u);
+    });
+
+    it('treats a resolved non-node image like a literal one', () => {
+      assert.deepEqual(found('ARG BASE=ubuntu:24.04\nFROM $BASE\n', opt), []);
+    });
+
+    it('keeps a variable with no default unresolvable, and ignores an ARG written inside a stage', () => {
+      assert.match(found('ARG BASE\nFROM $BASE\n', opt)[0] ?? '', /cannot resolve/u);
+      assert.match(found('FROM node:22-slim AS a\nARG BASE=node:22-slim\nFROM $BASE\n', opt)[0] ?? '', /cannot resolve/u);
+      assert.match(found('ARG V\nFROM node:${V}-slim\n')[0] ?? '', /cannot resolve/u);
+    });
   });
 
   it('allowExpressionNodeVersion: false reports a node-version from an expression', () => {
