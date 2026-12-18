@@ -65,6 +65,31 @@ describe('comment-rule-id-exists', () => {
     expect(await rule.runAsync?.(fixture.context())).toHaveLength(1);
   });
 
+  test('matches the longest registered prefix, so a scoped plugin is judged', async () => {
+    const files = { 'eslint.config.mjs': configSource({ '@next/next': ['no-img-element'], repo: ['a'] }) };
+    const violations = await violationsFor({
+      ...files,
+      'src/a.ts': '// `@next/next/no-such-rule` and `@next/next/no-img-element` and `@next/foo/bar` and `repo/a/b`.\nexport {};\n',
+    });
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.message).toContain('`@next/next/no-such-rule`');
+  });
+
+  test('never imports a config under a skipped directory, and rejects globs that leave the repo', async () => {
+    const fixture = createFixture({
+      'eslint.config.mjs': CONFIG,
+      'node_modules/pkg/eslint.config.mjs': "throw new Error('executed');\n",
+      'src/a.ts': '// `repo/nope`\nexport {};\n',
+    });
+    const rule = createCommentRuleIdExistsRule({ configGlobs: ['**/eslint.config.mjs'], sourceGlobs: ['src/**/*.ts'] });
+    const violations = (await rule.runAsync?.(fixture.context())) ?? [];
+    expect(violations.map((v) => v.file)).toEqual(['src/a.ts']);
+
+    expect(() => createCommentRuleIdExistsRule({ configGlobs: ['../outside/eslint.config.mjs'] })).toThrow(/\.\./u);
+    expect(() => createCommentRuleIdExistsRule({ configGlobs: ['/etc/eslint.config.mjs'] })).toThrow(/relative/u);
+    expect(() => createCommentRuleIdExistsRule({ sourceGlobs: ['a/../../b/*.ts'] })).toThrow(/\.\./u);
+  });
+
   test('is inert with no configGlobs and no plugins', async () => {
     const fixture = createFixture({ 'src/a.ts': '// `extra/nope`\nexport {};\n' });
     expect(await createCommentRuleIdExistsRule().runAsync?.(fixture.context())).toEqual([]);

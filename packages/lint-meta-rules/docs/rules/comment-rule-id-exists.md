@@ -22,7 +22,8 @@ written. Nothing reads either, so a reader trusts a guard that is not there.
 ## What it flags
 
 A backticked `prefix/rule-name` on a comment line (`//`, `/*` or a `*` continuation) of the scanned
-source, where `prefix` is a plugin registered by a loaded config or the `plugins` option and the plugin
+source, where `prefix` (the longest registered one, so `@scope/plugin/rule` is judged against the
+`@scope/plugin` plugin) is a plugin registered by a loaded config or the `plugins` option and the plugin
 has no rule of that name. Reported with the line.
 
 ## What it does not flag
@@ -46,7 +47,7 @@ the rules that are enabled, not every rule a plugin has. That is why it lives on
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `configGlobs` | `string[]` | `[]` | Flat config files to import. Every plugin a loaded config registers is a known plugin. These files run, so list only configs you trust. |
+| `configGlobs` | `string[]` | `[]` | Flat config files to import. Every plugin a loaded config registers is a known plugin. These files run, so list only configs you trust: a path under a `skipDirs` segment (such as `node_modules`) is never imported, and a pattern that is absolute or holds `..` throws when the rule is created. |
 | `plugins` | `Record<string, string[]>` | `{}` | Plugins named by hand, prefix to rule names, added to what the configs register. |
 | `sourceGlobs` | `string[]` | every `.ts .tsx .mts .cts .js .jsx .mjs .cjs` file | The files whose comments are read. |
 | `skipDirs` | `string[]` | `['node_modules', '.git', 'dist', '.turbo', 'coverage']` | Source paths with any of these segments are skipped. |

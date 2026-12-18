@@ -12,7 +12,8 @@ export interface CommentRuleIdExistsOptions {
    * Globs of the flat config files to LOAD (they are imported, so they run), for
    * example `['eslint.config.mjs', 'packages/*\/eslint.config.mjs']`. Every plugin
    * a loaded config registers, with the rules it carries, is a known plugin.
-   * Default `[]`.
+   * Relative to the repo; an absolute pattern or a `..` segment throws when the rule is
+   * created, and a path under a `skipDirs` segment is never imported. Default `[]`.
    */
   readonly configGlobs?: readonly string[];
   /**
@@ -33,7 +34,8 @@ const DEFAULT_SOURCE_GLOBS: readonly string[] = ['ts', 'tsx', 'mts', 'cts', 'js'
   (extension) => `**/*.${extension}`,
 );
 
-const CITATION = /`(@?[a-z][\w-]*)\/([a-z][\w-]*)`/gu;
+/** A backticked token of two or more slash-separated words: a scoped plugin prefix (`@scope/name/rule`) has three. */
+const CITATION = /`(@?[a-z][\w.-]*(?:\/[a-z][\w.-]*)+)`/gu;
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/u;
 
 interface FlatConfigEntry {
@@ -50,9 +52,10 @@ async function loadPluginRules(
   ctx: IMetaCtx,
   id: string,
   configGlobs: readonly string[],
+  skipDirs: readonly string[],
   into: Map<string, Set<string>>,
 ): Promise<IViolation | null> {
-  for (const file of globFiles((pattern) => ctx.glob(pattern), configGlobs)) {
+  for (const file of globFiles((pattern) => ctx.glob(pattern), configGlobs, skipDirs)) {
     let loaded: unknown;
     try {
       const module = (await import(pathToFileURL(`${ctx.root}/${file}`).href)) as { default?: unknown };
@@ -75,6 +78,26 @@ async function loadPluginRules(
   return null;
 }
 
+/** An absolute pattern, or one with a `..` segment, reaches outside the repo root. */
+function isEscapingGlob(glob: string): boolean {
+  return /^(?:[/\\]|[A-Za-z]:)/u.test(glob) || glob.split(/[/\\]/u).includes('..');
+}
+
+/**
+ * The registered plugin a token's longest prefix names, and the rule name after it, or `null`
+ * when no prefix is registered (a path) or the rest holds a slash (not a rule name).
+ */
+function resolveCitation(token: string, plugins: ReadonlyMap<string, Set<string>>): { prefix: string; name: string; known: Set<string> } | null {
+  for (let slash = token.lastIndexOf('/'); slash > 0; slash = token.lastIndexOf('/', slash - 1)) {
+    const prefix = token.slice(0, slash);
+    const known = plugins.get(prefix);
+    if (known === undefined) continue;
+    const name = token.slice(slash + 1);
+    return name.includes('/') ? null : { prefix, name, known };
+  }
+  return null;
+}
+
 /**
  * A lint rule a comment names exists.
  *
@@ -84,7 +107,7 @@ async function loadPluginRules(
  * This reads every backticked `plugin/rule-name` on a comment line of the scanned
  * source and requires the rule to exist in the plugin the prefix names.
  *
- * Only a prefix that IS a registered plugin is judged: `apps/web` or `docs/rules`
+ * Only a prefix that IS a registered plugin is judged (the longest registered prefix wins, so `@scope/plugin/rule` is judged against the `@scope/plugin` plugin): `apps/web` or `docs/rules`
  * are paths, not rule ids. A rule that exists but is switched off is still a rule
  * that exists; whether it is on is another check's business.
  *
@@ -99,6 +122,11 @@ export function createCommentRuleIdExistsRule(options: CommentRuleIdExistsOption
   const sourceGlobs = options.sourceGlobs ?? DEFAULT_SOURCE_GLOBS;
   const skipDirs = options.skipDirs ?? DEFAULT_SKIP_DIRS;
   const declared = Object.entries(options.plugins ?? {});
+  for (const glob of [...configGlobs, ...sourceGlobs]) {
+    if (isEscapingGlob(glob)) {
+      throw new Error(`comment-rule-id-exists: glob ${JSON.stringify(glob)} must be relative to the repo and must not contain "..": it would reach outside the repo`);
+    }
+  }
 
   return {
     id,
@@ -111,7 +139,7 @@ export function createCommentRuleIdExistsRule(options: CommentRuleIdExistsOption
 
       const plugins = new Map<string, Set<string>>();
       for (const [prefix, names] of declared) plugins.set(prefix, new Set(names));
-      const failure = await loadPluginRules(ctx, id, configGlobs, plugins);
+      const failure = await loadPluginRules(ctx, id, configGlobs, skipDirs, plugins);
       if (failure !== null) return [failure];
       if (plugins.size === 0) {
         return [
@@ -130,10 +158,9 @@ export function createCommentRuleIdExistsRule(options: CommentRuleIdExistsOption
         source.split('\n').forEach((text, index) => {
           if (!COMMENT_LINE.test(text)) return;
           for (const match of text.matchAll(CITATION)) {
-            const prefix = match[1] ?? '';
-            const name = match[2] ?? '';
-            const known = plugins.get(prefix);
-            if (known !== undefined && !known.has(name)) {
+            const cited = resolveCitation(match[1] ?? '', plugins);
+            if (cited !== null && !cited.known.has(cited.name)) {
+              const { prefix, name } = cited;
               violations.push({
                 file,
                 rule: id,
