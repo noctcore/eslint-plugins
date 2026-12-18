@@ -137,6 +137,22 @@ describe('tests-write-only-under-tmpdir', () => {
     expect(run(files).map((v) => v.line)).toEqual([6]);
   });
 
+  test('an unrelated local with an fs name is not read as an fs call', () => {
+    expect(
+      run({
+        'a.test.ts': "import { writeFileSync } from 'node:fs';\nfunction go(writeFileSync) {\n  writeFileSync(join(process.cwd(), 'x'), '');\n}\n",
+        'b.test.ts': "import fs from 'node:fs';\nfunction go() {\n  const fs = makeFs();\n  fs.writeFileSync(join(process.cwd(), 'x'), '');\n}\n",
+        'c.test.ts': "import { rmSync } from 'node:fs';\nit('x', () => {\n  const rmSync = vi.fn();\n  rmSync(join(process.cwd(), 'x'));\n});\n",
+      }),
+    ).toEqual([]);
+    expect(
+      run({
+        'd.test.ts': "import { rmSync } from 'node:fs';\nit('x', () => {\n  rmSync(join(process.cwd(), 'x'));\n});\n",
+        'e.test.ts': "function go() {\n  if (a) { var fs = require('node:fs'); }\n  fs.rmSync(join(process.cwd(), 'x'));\n}\n",
+      }),
+    ).toHaveLength(2);
+  });
+
   test('reads a large file in linear time (chained consts reused across many tests)', () => {
     const build = (count: number): Record<string, string> => {
       let body = IMPORTS;

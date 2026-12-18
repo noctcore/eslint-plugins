@@ -66,6 +66,8 @@ interface FileBindings {
   readonly namespaces: ReadonlySet<string>;
   /** Local names that are `process.cwd` imported from `process`. */
   readonly cwdNames: ReadonlySet<string>;
+  /** The imports and requires that made the `fs` names, to tell them from a local of the same name. */
+  readonly declarations: ReadonlySet<ts.Node>;
   /** Local names that hold the whole `process` module. */
   readonly processNames: ReadonlySet<string>;
 }
@@ -83,22 +85,27 @@ function collectBindings(sourceFile: ts.SourceFile): FileBindings {
   const processBindings = collectModuleBindings(sourceFile, (name) => PROCESS_MODULES.has(name));
   const cwdNames = new Set<string>();
   for (const [local, imported] of processBindings.functions) if (imported === 'cwd') cwdNames.add(local);
-  return { functions, namespaces, cwdNames, processNames: new Set(['process', ...processBindings.namespaces]) };
+  return { functions, namespaces, declarations: fsBindings.declarations, cwdNames, processNames: new Set(['process', ...processBindings.namespaces]) };
 }
 
 /** The `fs` function a call is, or null: a bare imported name, or a member of an `fs` import. */
 function fsFunctionOf(call: ts.CallExpression, bindings: FileBindings): string | null {
+  const isFs = (identifier: ts.Identifier): boolean => {
+    const node = lookupBinding(identifier)?.node;
+    return node !== undefined && bindings.declarations.has(node);
+  };
   const callee = call.expression;
-  if (ts.isIdentifier(callee)) return bindings.functions.get(callee.text) ?? null;
+  if (ts.isIdentifier(callee)) return isFs(callee) ? (bindings.functions.get(callee.text) ?? null) : null;
   if (!ts.isPropertyAccessExpression(callee)) return null;
   const receiver = callee.expression;
-  const viaNamespace = ts.isIdentifier(receiver) && bindings.namespaces.has(receiver.text);
+  const viaNamespace = ts.isIdentifier(receiver) && bindings.namespaces.has(receiver.text) && isFs(receiver);
   // `fs.promises.rm`
   const viaPromises =
     ts.isPropertyAccessExpression(receiver) &&
     receiver.name.text === 'promises' &&
     ts.isIdentifier(receiver.expression) &&
-    bindings.namespaces.has(receiver.expression.text);
+    bindings.namespaces.has(receiver.expression.text) &&
+    isFs(receiver.expression);
   return viaNamespace || viaPromises ? callee.name.text : null;
 }
 
