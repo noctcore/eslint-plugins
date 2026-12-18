@@ -46,10 +46,11 @@ describe('rule/doc parity', () => {
     });
   });
 
-  test('the 17 lint-meta rules behind sub-entry points are in the inventory', () => {
+  test('the 19 lint-meta rules behind sub-entry points are in the inventory', () => {
     const lintMeta = inventory.find((pkg) => pkg.kind === 'lint-meta');
     const subEntry = lintMeta?.rules.filter((rule) => rule.entry !== lintMeta.npmName) ?? [];
     expect(subEntry.map((rule) => rule.name).sort()).toEqual([
+      'comment-rule-id-exists',
       'env-example-secrets-refused-in-prod',
       'eslint-config-no-warn',
       'eslint-rules-not-weakened',
@@ -66,6 +67,7 @@ describe('rule/doc parity', () => {
       'tenant-model-registry-parity',
       'tenant-relation-composite-fk',
       'test-file-matches-runner-include',
+      'translation-catalog-parity',
       'translation-dead-keys',
     ]);
   });
