@@ -9,7 +9,7 @@ const LOCKS = { lockFunctions: ['lockOrder', 'lockAccount'] };
 const HELPERS = {
   ...LOCKS,
   readFunctions: ['findOrderById', 'findAccountById', 'findItemById'],
-  writeFunctions: ['updateOrder', 'updateAccount', 'createItem'],
+  writeFunctions: ['updateOrder', 'updateAccount', 'addLine'],
 };
 
 /** A service method whose body is one interactive transaction. */
@@ -255,7 +255,7 @@ ruleTester.run('read-before-lock-in-transaction', readBeforeLockInTransactionRul
         const existing = await this.repository.findItemById(itemId, tx);
         if (!existing) throw new NotFoundError();
         if (existing.closedAt !== null) throw new ValidationError();
-        await this.repository.createItem({ orderId: existing.orderId, sku: existing.sku }, tx);
+        await this.repository.addLine({ orderId: existing.orderId, sku: existing.sku }, tx);
       `),
       options: [HELPERS],
       errors: [{ messageId: 'readBeforeLock', data: { name: 'existing', sink: 'a throwing `if`', line: '8' } }],
@@ -315,6 +315,17 @@ ruleTester.run('read-before-lock-in-transaction', readBeforeLockInTransactionRul
         await tx.account.update({ where: { id }, data: { balance: account.balance - amount } });
       `),
       errors: [{ messageId: 'readBeforeLock', data: { name: 'account', sink: '`tx.account.update(...)`', line: '9' } }],
+    },
+    // A `let` may be reassigned, so its first value is not trusted as a lock.
+    {
+      code: inTx(`
+        let lockSql = Prisma.sql\`SELECT id FROM "Account" WHERE id = \${id} FOR UPDATE\`;
+        lockSql = Prisma.sql\`SELECT id FROM "Account" WHERE id = \${id}\`;
+        await tx.$queryRaw(lockSql);
+        const account = await tx.account.findUniqueOrThrow({ where: { id } });
+        await tx.account.update({ where: { id }, data: { balance: account.balance - amount } });
+      `),
+      errors: [{ messageId: 'readBeforeLock', data: { name: 'account', sink: '`tx.account.update(...)`', line: '10' } }],
     },
     // A configured transaction wrapper.
     {

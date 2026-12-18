@@ -263,6 +263,8 @@ export const readBeforeLockInTransactionRule = createRule<RuleOptions, MessageId
         variable.defs.length === 1 &&
         def !== undefined &&
         def.node.type === AST_NODE_TYPES.VariableDeclarator &&
+        def.parent?.type === AST_NODE_TYPES.VariableDeclaration &&
+        def.parent.kind === 'const' &&
         def.node.init !== null
         ? def.node.init
         : null;
