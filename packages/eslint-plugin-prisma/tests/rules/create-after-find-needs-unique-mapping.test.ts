@@ -171,6 +171,42 @@ ruleTester.run('create-after-find-needs-unique-mapping', createAfterFindNeedsUni
         return prisma.user.create({ data: { email } });
       }
     `,
+    // The find sits in a block-wrapped case that returns; the create after the switch cannot follow it.
+    `
+      async function run(email: string, mode: string) {
+        switch (mode) {
+          case 'a': {
+            await prisma.user.findUnique({ where: { email } });
+            return;
+          }
+        }
+        await prisma.user.create({ data: { email } });
+      }
+    `,
+    // A create in the test of the find's own `if` does not change how a later create pairs.
+    `
+      async function run(email: string) {
+        if (await prisma.user.create({ data: { email } })) {
+          const existing = await prisma.user.findUnique({ where: { email } });
+          return existing;
+        }
+        await prisma.user.create({ data: { email } });
+      }
+    `,
+    // A Json column object is not a relation write: it pairs by its key, and `meta` was not looked up.
+    `
+      async function record(input: Input) {
+        const seen = await prisma.event.findFirst({ where: { orgId: input.orgId } });
+        return prisma.event.create({ data: { title: input.title, meta: { source: 'import' } } });
+      }
+    `,
+    // Nor is a scalar list `set`.
+    `
+      async function record(input: Input) {
+        const seen = await prisma.event.findFirst({ where: { orgId: input.orgId } });
+        return prisma.event.create({ data: { title: input.title, tags: { set: ['a'] } } });
+      }
+    `,
     // A parent read by id, then a child created under it: the data cannot collide with the lookup.
     `
       async function addChild(parentId: string) {

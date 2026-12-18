@@ -132,6 +132,28 @@ interface Create {
   readonly fields: ReadonlySet<string> | null;
   /** The innermost branch arm holding the create, or the owner. */
   readonly arm: TSESTree.Node;
+  /**
+   * False when the create sits in the test of an `if`/`?:` or the
+   * discriminant of a `switch` below its arm: such a create shares the
+   * construct with a find in one of its arms, so its pairing is not the
+   * arm's pairing and is worked out on its own.
+   */
+  readonly cacheable: boolean;
+}
+
+/** True when `node` sits in an `if`/`?:` test or a `switch` discriminant before reaching `arm`. */
+function inConditionHead(node: TSESTree.Node, arm: TSESTree.Node): boolean {
+  let child: TSESTree.Node = node;
+  for (let parent = node.parent; parent != null && child !== arm; child = parent, parent = parent.parent) {
+    if (
+      ((parent.type === AST_NODE_TYPES.IfStatement || parent.type === AST_NODE_TYPES.ConditionalExpression) &&
+        parent.test === child) ||
+      (parent.type === AST_NODE_TYPES.SwitchStatement && parent.discriminant === child)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** The innermost `if`/`?:` arm or `switch` case holding `node` below `owner`, or `owner` itself. */
@@ -233,6 +255,30 @@ function lookedUpFields(args: TSESTree.ObjectExpression | null, scope: TSESLint.
   return fields.length === 0 ? null : fields;
 }
 
+/**
+ * Operators that only a relation field takes in create data. `set` is left out:
+ * a scalar list takes it too, so it does not show a relation.
+ */
+const NESTED_WRITE_OPERATORS: ReadonlySet<string> = new Set([
+  'connect',
+  'connectOrCreate',
+  'create',
+  'createMany',
+  'upsert',
+]);
+
+/** A `data` property whose value is an object naming a nested relation write operator. */
+function isNestedRelationWrite(property: TSESTree.ObjectLiteralElement): boolean {
+  return (
+    property.type === AST_NODE_TYPES.Property &&
+    property.value.type === AST_NODE_TYPES.ObjectExpression &&
+    property.value.properties.some((inner) => {
+      const name = keyOf(inner);
+      return name !== null && NESTED_WRITE_OPERATORS.has(name);
+    })
+  );
+}
+
 /** The top-level fields a create writes, or null when `data` is not literal objects. */
 function writtenFields(args: TSESTree.ObjectExpression | null, scope: TSESLint.Scope.Scope): Set<string> | null {
   const dataProperty = args === null ? null : propertyOf(args, 'data');
@@ -254,10 +300,8 @@ function writtenFields(args: TSESTree.ObjectExpression | null, scope: TSESLint.S
       const key = keyOf(property);
       // A nested relation write (`user: { connect: { id } }`) sets the
       // relation's scalar keys without naming them, so it pairs with anything.
-      if (
-        key === null ||
-        (property.type === AST_NODE_TYPES.Property && property.value.type === AST_NODE_TYPES.ObjectExpression)
-      ) {
+      // A Json value or a scalar-list `{ set: [...] }` pairs by its key as usual.
+      if (key === null || isNestedRelationWrite(property)) {
         return null;
       }
       fields.add(key);
@@ -271,7 +315,9 @@ function endsInExit(statements: readonly TSESTree.Node[]): boolean {
   const last = statements[statements.length - 1];
   return (
     last !== undefined &&
-    (last.type === AST_NODE_TYPES.ReturnStatement || last.type === AST_NODE_TYPES.ThrowStatement)
+    (last.type === AST_NODE_TYPES.ReturnStatement ||
+      last.type === AST_NODE_TYPES.ThrowStatement ||
+      (last.type === AST_NODE_TYPES.BlockStatement && endsInExit(last.body)))
   );
 }
 
@@ -454,16 +500,24 @@ export const createAfterFindNeedsUniqueMappingRule = createRule<RuleOptions, Mes
      * The first find in `list` (source order) before the create that can run
      * with it. Groups are checked once per arm a create sits in, not once per
      * create, and a group stands for every find in its arm.
+     *
+     * One shape stays quadratic: many mutually exclusive arms (switch cases,
+     * if/else chains) that each hold both a find and a create. Each arm is a
+     * new cache key and scans the groups of every earlier arm once, so n such
+     * arms cost about n * n / 2 group checks. Real code rarely has more than a
+     * handful of such arms per function.
      */
     function firstPairable(list: FindList, create: Create): Find | null {
-      let group = list.pairableFor.get(create.arm);
+      let group = create.cacheable ? list.pairableFor.get(create.arm) : undefined;
       if (group === undefined) {
         group =
           list.groups.find(
             (candidate) =>
               candidate.arm === create.owner || !mutuallyExclusive(candidate.first.call, create.call, create.owner),
           ) ?? null;
-        list.pairableFor.set(create.arm, group);
+        if (create.cacheable) {
+          list.pairableFor.set(create.arm, group);
+        }
       }
       return group !== null && group.first.call.range[1] <= create.call.range[0] ? group.first : null;
     }
@@ -521,13 +575,15 @@ export const createAfterFindNeedsUniqueMappingRule = createRule<RuleOptions, Mes
         if (skipsDuplicates(args)) {
           return;
         }
+        const arm = innermostArm(node, ownerOf(node));
         creates.push({
           call: node,
           owner: ownerOf(node),
           model: created.model,
           method: created.method,
           fields: writtenFields(args, scope),
-          arm: innermostArm(node, ownerOf(node)),
+          arm,
+          cacheable: !inConditionHead(node, arm),
         });
       },
       'Program:exit'(): void {
