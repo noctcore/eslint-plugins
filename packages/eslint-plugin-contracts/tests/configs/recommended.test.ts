@@ -13,6 +13,8 @@ function severityOf(entry: unknown): unknown {
 const OMITTED_FROM_PRESETS: readonly string[] = [
   'describe-auth-matches-middleware',
   'env-var-schema-parity',
+  'no-checksum-weights-outside-module',
+  'require-explicit-locale',
   'require-registered-keys',
   'restrict-throw-to-taxonomy',
   'route-handler-order',

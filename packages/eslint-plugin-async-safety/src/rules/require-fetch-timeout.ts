@@ -1,6 +1,7 @@
 import {
   fetchCalleesSchema,
   fetchCalleeText,
+  findVariable,
   matchFetchCallee,
   normalizeFetchCallees,
   type FetchCalleeEntry,
@@ -38,7 +39,11 @@ type MessageIds = 'missingTimeout' | 'addTimeout';
  * the arguments:
  *   - any spread argument (`fetch(url, ...opts)`) → skipped;
  *   - the options slot is an identifier/call/member (`fetch(url, opts)`) → skipped,
- *     because that bag may already set a signal;
+ *     because that bag may already set a signal. The exception is an identifier
+ *     bound by a non-exported `const` object literal with no spread, which is judged like a
+ *     literal (`const init = { method: 'POST' }; fetch(url, init)`). Only the second argument
+ *     of the global `fetch` is followed, and only when every other use of the binding is a
+ *     plain property read (not a method call): passed to a call, aliased, exported or written means skipped;
  *   - an options object literal with a `...spread` property → skipped;
  *   - the global `fetch` called with a `Request` built in view
  *     (`fetch(new Request(...))`, or a `const` initialised that way) → skipped,
@@ -100,18 +105,85 @@ function isRequestObject(node: TSESTree.Node, scope: TSESLint.Scope.Scope): bool
   if (node.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
-  for (let current: TSESLint.Scope.Scope | null = scope; current; current = current.upper) {
-    const variable = current.set.get(node.name);
-    if (variable) {
-      return variable.defs.some(
-        (def) =>
-          def.node.type === AST_NODE_TYPES.VariableDeclarator &&
-          def.node.init !== null &&
-          isNewRequest(def.node.init),
-      );
-    }
+  const variable = findVariable(scope, node);
+  return (
+    variable?.defs.some(
+      (def) =>
+        def.node.type === AST_NODE_TYPES.VariableDeclarator &&
+        def.node.init !== null &&
+        isNewRequest(def.node.init),
+    ) ?? false
+  );
+}
+
+/** Whether a member expression is only read: not an assignment, update, delete or destructuring target. */
+function isPlainRead(member: TSESTree.MemberExpression): boolean {
+  const outer: TSESTree.Node | undefined = member.parent;
+  if (outer === undefined) {
+    return false;
   }
-  return false;
+  switch (outer.type) {
+    case AST_NODE_TYPES.AssignmentExpression:
+      return outer.left !== member;
+    case AST_NODE_TYPES.UpdateExpression:
+      return false;
+    case AST_NODE_TYPES.CallExpression:
+    case AST_NODE_TYPES.NewExpression:
+      return outer.callee !== member; // a method call may mutate the object
+    case AST_NODE_TYPES.UnaryExpression:
+      return outer.operator !== 'delete';
+    case AST_NODE_TYPES.ArrayPattern:
+    case AST_NODE_TYPES.ObjectPattern:
+    case AST_NODE_TYPES.RestElement:
+    case AST_NODE_TYPES.AssignmentPattern:
+    case AST_NODE_TYPES.ForInStatement:
+    case AST_NODE_TYPES.ForOfStatement:
+      return false;
+    case AST_NODE_TYPES.Property:
+      return outer.parent?.type !== AST_NODE_TYPES.ObjectPattern;
+    default:
+      return true;
+  }
+}
+
+/**
+ * The object literal the options argument is bound to, when it is provably the
+ * whole story: a non-exported `const` with an object-literal initialiser, and
+ * every other reference is `argument` itself or a plain read (`init.x`,
+ * `init['x']`). Any other use (passed to a call, aliased, exported, written,
+ * wrapped in a TS assertion) leaves the object opaque, so the call is skipped.
+ */
+function resolveConstObject(
+  argument: TSESTree.Identifier,
+  scope: TSESLint.Scope.Scope,
+): { readonly object: TSESTree.ObjectExpression; readonly variable: TSESLint.Scope.Variable } | null {
+  const variable = findVariable(scope, argument);
+  const def = variable?.defs.length === 1 ? variable.defs[0] : undefined;
+  if (
+    variable === null ||
+    def === undefined ||
+    def.node.type !== AST_NODE_TYPES.VariableDeclarator ||
+    def.node.id.type !== AST_NODE_TYPES.Identifier ||
+    def.node.parent.kind !== 'const' ||
+    def.node.parent.parent?.type === AST_NODE_TYPES.ExportNamedDeclaration ||
+    def.node.init?.type !== AST_NODE_TYPES.ObjectExpression ||
+    def.node.init.properties.some((property) => property.type === AST_NODE_TYPES.SpreadElement)
+  ) {
+    return null;
+  }
+  const contained = variable.references.every((reference) => {
+    if (reference.init === true || reference.identifier === argument) {
+      return true;
+    }
+    const parent: TSESTree.Node | undefined = reference.identifier.parent;
+    return (
+      parent !== undefined &&
+      parent.type === AST_NODE_TYPES.MemberExpression &&
+      parent.object === reference.identifier &&
+      isPlainRead(parent)
+    );
+  });
+  return contained ? { object: def.node.init, variable } : null;
 }
 
 interface ObjectProbe {
@@ -125,12 +197,20 @@ function probeOptionsObject(object: TSESTree.ObjectExpression, signalKeys: Reado
       return { satisfied: false, opaque: true };
     }
     const key = property.key;
+    if (property.computed && !(key.type === AST_NODE_TYPES.Literal && typeof key.value === 'string')) {
+      return { satisfied: false, opaque: true }; // a computed key may spell `signal`
+    }
     const name =
       key.type === AST_NODE_TYPES.Identifier
         ? key.name
         : key.type === AST_NODE_TYPES.Literal && typeof key.value === 'string'
           ? key.value
           : null;
+    // Only a plain `__proto__: value` entry sets the prototype (which may carry a signal);
+    // the shorthand, a computed key and a method are ordinary own properties.
+    if (name === '__proto__' && !property.computed && !property.shorthand && !property.method) {
+      return { satisfied: false, opaque: true };
+    }
     if (name !== null && signalKeys.has(name)) {
       return { satisfied: true, opaque: false };
     }
@@ -175,9 +255,43 @@ export const requireFetchTimeoutRule = createRule<RuleOptions, MessageIds>({
 
         const isGlobalFetch = name === 'fetch';
         const signalKeys = isGlobalFetch ? FETCH_SIGNAL_KEYS : WRAPPER_SIGNAL_KEYS;
+        const scope = sourceCode.getScope(node);
         const objectArgs = args.filter(
           (arg): arg is TSESTree.ObjectExpression => arg.type === AST_NODE_TYPES.ObjectExpression,
         );
+        // Only the options slot of the global `fetch` follows an identifier; a configured
+        // wrapper's arguments (bodies, config bags) are never resolved.
+        const optionsArg = args[1];
+        const resolved =
+          isGlobalFetch && objectArgs.length === 0 && optionsArg?.type === AST_NODE_TYPES.Identifier
+            ? resolveConstObject(optionsArg, scope)
+            : null;
+        if (resolved !== null && optionsArg !== undefined) {
+          const probe = probeOptionsObject(resolved.object, signalKeys);
+          if (probe.satisfied || probe.opaque) {
+            return;
+          }
+          // The declaration may run once while the call runs many times (a retry or polling
+          // loop, a function body), so a signal built there would be shared and expire. The
+          // suggestion always builds a fresh signal at the call.
+          context.report({
+            node: node.callee,
+            messageId: 'missingTimeout',
+            data: { callee: name, ms: timeoutMs },
+            suggest: [
+              {
+                messageId: 'addTimeout',
+                data: { ms: timeoutMs },
+                fix: (fixer) =>
+                  fixer.replaceText(
+                    optionsArg,
+                    `{ ...${resolved.variable.name}, signal: AbortSignal.timeout(${timeoutMs}) }`,
+                  ),
+              },
+            ],
+          });
+          return;
+        }
 
         if (objectArgs.length > 0) {
           const probes = objectArgs.map((arg) => probeOptionsObject(arg, signalKeys));
@@ -217,7 +331,7 @@ export const requireFetchTimeoutRule = createRule<RuleOptions, MessageIds>({
           return;
         }
         const plainlyUnbounded = isGlobalFetch
-          ? args.length === 1 && args[0] !== undefined && !isRequestObject(args[0], context.sourceCode.getScope(node))
+          ? args.length === 1 && args[0] !== undefined && !isRequestObject(args[0], scope)
           : args.every(isUrlLike);
         if (!plainlyUnbounded) {
           return;

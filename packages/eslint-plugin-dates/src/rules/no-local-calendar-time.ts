@@ -1,4 +1,4 @@
-import { AST_NODE_TYPES, fileMatchesAnyGlob, type TSESTree } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, fileMatchesAnyGlob, type TSESLint, type TSESTree } from '@noctcore/eslint-utils';
 
 import { createRule } from '../createRule';
 import {
@@ -6,6 +6,7 @@ import {
   calendarHint,
   calendarModuleSchema,
   calledMethod,
+  constInitializer,
   isDateStaticCall,
   numberValue,
   staticString,
@@ -43,7 +44,8 @@ type MessageIds = Check;
  *   machine's zone;
  * - `new Date('2026-03-31')` parses a date-only string as UTC midnight, which
  *   is 30 March in any zone west of UTC once a local accessor or formatter
- *   reads it;
+ *   reads it. A template literal without expressions and a same-file `const`
+ *   holding either are the same string, and are read too;
  * - `date.toISOString().slice(0, 10)` is the UTC day of an instant, which is
  *   yesterday or tomorrow near midnight anywhere but UTC;
  * - `due.getTime() < Date.now()` treats a day stored as midnight as over from
@@ -107,8 +109,26 @@ function isIsoDaySplit(node: TSESTree.MemberExpression): boolean {
   return receiver !== null && isToIsoString(receiver);
 }
 
-/** True for `new Date('YYYY-MM-DD')` and `Date.parse('YYYY-MM-DD')`. */
-function isDateOnlyParse(node: TSESTree.NewExpression | TSESTree.CallExpression): boolean {
+/**
+ * The text of a date-only argument: a string or an expression-free template literal,
+ * or a same-file `const` holding one (`const DUE = '2026-03-31'`), under any cast.
+ */
+function dateOnlyText(argument: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): string | null {
+  let current = unwrap(argument);
+  // One hop only: a constant defined from another constant is not followed.
+  if (current.type === AST_NODE_TYPES.Identifier) {
+    const initializer = constInitializer(current, sourceCode);
+    if (initializer === null) return null;
+    current = unwrap(initializer);
+  }
+  return staticString(current);
+}
+
+/** True for `new Date('YYYY-MM-DD')` and `Date.parse('YYYY-MM-DD')`, or their template or constant forms. */
+function isDateOnlyParse(
+  node: TSESTree.NewExpression | TSESTree.CallExpression,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): boolean {
   const isDateConstructor =
     node.type === AST_NODE_TYPES.NewExpression &&
     node.callee.type === AST_NODE_TYPES.Identifier &&
@@ -116,7 +136,7 @@ function isDateOnlyParse(node: TSESTree.NewExpression | TSESTree.CallExpression)
   if (!isDateConstructor && !isDateStaticCall(node, 'parse')) return false;
   if (node.arguments.length !== 1) return false;
   const [argument] = node.arguments;
-  const text = argument === undefined ? null : staticString(argument);
+  const text = argument === undefined ? null : dateOnlyText(argument, sourceCode);
   return text !== null && DATE_ONLY.test(text);
 }
 
@@ -164,7 +184,7 @@ export const noLocalCalendarTimeRule = createRule<RuleOptions, MessageIds>({
     const hint = calendarHint(options.calendarModule);
 
     const reportDateOnly = (node: TSESTree.NewExpression | TSESTree.CallExpression): void => {
-      if (!checks.has('dateOnlyParse') || !isDateOnlyParse(node)) return;
+      if (!checks.has('dateOnlyParse') || !isDateOnlyParse(node, context.sourceCode)) return;
       const text = context.sourceCode.getText(node);
       context.report({ node, messageId: 'dateOnlyParse', data: { text, hint } });
     };
