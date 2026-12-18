@@ -52,6 +52,13 @@ export interface AuditGraphOptions {
   readonly txRootNames: ReadonlySet<string>;
   /** Calls deeper than this from the entry make the result opaque. */
   readonly maxDepth: number;
+  /**
+   * Keep walking past an edge the walk cannot read, so an audit reachable
+   * through the readable part still makes the entry `audited`. Off, the walk
+   * stops at the first such edge. Only the opaque-entry report needs it: both
+   * outcomes are silent otherwise, and stopping early saves the checker work.
+   */
+  readonly continuePastOpaque?: boolean;
 }
 
 /** What one function body does directly, before following its calls. */
@@ -393,7 +400,10 @@ export function createAuditGraph(program: ts.Program, options: AuditGraphOptions
    * Breadth-first from the entry. The verdict is `unaudited` only when the
    * whole reachable graph was read, it holds a Prisma write, and it holds no
    * audit write: any unreadable edge or a graph deeper than `maxDepth` makes
-   * it `opaque` instead, because the part not read might be the audit.
+   * it `opaque` instead, because the part not read might be the audit. With
+   * `continuePastOpaque` the walk goes on past an unreadable edge, so an audit
+   * reachable through the readable part still makes the entry `audited`
+   * rather than `opaque`; without it the walk stops at that edge.
    */
   function verdictFor(entry: ts.FunctionLikeDeclaration): AuditGraphVerdict {
     const parent = new Map<ts.FunctionLikeDeclaration, ts.FunctionLikeDeclaration | null>([
@@ -401,6 +411,7 @@ export function createAuditGraph(program: ts.Program, options: AuditGraphOptions
     ]);
     let frontier: ts.FunctionLikeDeclaration[] = [entry];
     let firstWrite: { site: WriteSite; holder: ts.FunctionLikeDeclaration } | null = null;
+    let opaque: string | null = null;
 
     for (let depth = 0; frontier.length > 0; depth += 1) {
       const next: ts.FunctionLikeDeclaration[] = [];
@@ -409,8 +420,11 @@ export function createAuditGraph(program: ts.Program, options: AuditGraphOptions
         if (body.audits) {
           return { kind: 'audited' };
         }
-        if (body.opaque !== null) {
-          return { kind: 'opaque', reason: body.opaque };
+        if (opaque === null && body.opaque !== null) {
+          if (options.continuePastOpaque !== true) {
+            return { kind: 'opaque', reason: body.opaque };
+          }
+          opaque = body.opaque;
         }
         const write = body.writes[0];
         if (firstWrite === null && write !== undefined) {
@@ -424,11 +438,17 @@ export function createAuditGraph(program: ts.Program, options: AuditGraphOptions
         }
       }
       if (next.length > 0 && depth + 1 > options.maxDepth) {
-        return { kind: 'opaque', reason: `the call graph is deeper than maxDepth (${options.maxDepth})` };
+        return {
+          kind: 'opaque',
+          reason: opaque ?? `the call graph is deeper than maxDepth (${options.maxDepth})`,
+        };
       }
       frontier = next;
     }
 
+    if (opaque !== null) {
+      return { kind: 'opaque', reason: opaque };
+    }
     if (firstWrite === null) {
       return { kind: 'no-write' };
     }

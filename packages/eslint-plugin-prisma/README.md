@@ -67,6 +67,10 @@ without it, and is not in `recommended` for that reason. The four query-shape ru
 (`no-query-in-iteration`, `findmany-requires-bound`, `no-external-io-in-transaction`,
 `prisma-contains-requires-escaped-input`) are opt-in while they are new, and the last three read your
 exemptions, your external services and your LIKE escaper from their options.
+The transaction race rules are opt-in while they are new: `read-before-lock-in-transaction` needs
+your lock helpers in `lockFunctions` before it can tell a locked read from an unlocked one,
+`create-after-find-needs-unique-mapping` reads your unique-violation helpers from its options, and
+`cas-where-must-pin-observed-state` checks nothing until `fields` names your fenced state fields.
 
 ```js
 // eslint.config.js
@@ -97,7 +101,10 @@ export default [
         ],
       }],
       // Needs type information: `parserOptions.projectService` above.
-      'noctcore-prisma/mutation-entry-must-reach-audit': ['error', { unauditedModels: ['tourProgress'] }],
+      'noctcore-prisma/mutation-entry-must-reach-audit': ['error', {
+        unauditedModels: ['tourProgress'],
+        entryClassDecorators: [{ decorator: 'Processor', methods: ['process'] }],
+      }],
       'noctcore-prisma/no-query-in-iteration': 'error',
       'noctcore-prisma/findmany-requires-bound': ['error', {
         nonBoundingFields: ['tenantId'],
@@ -107,6 +114,15 @@ export default [
         receivers: ['fetch', 'storageService', 'mailService', '*Queue.add'],
       }],
       'noctcore-prisma/prisma-contains-requires-escaped-input': ['error', { escapers: ['escapeLike'] }],
+      'noctcore-prisma/read-before-lock-in-transaction': ['error', {
+        lockFunctions: ['lockAccount'],
+        readFunctions: ['findAccountById'],
+        writeFunctions: ['updateAccount'],
+      }],
+      'noctcore-prisma/create-after-find-needs-unique-mapping': ['error', {
+        uniqueViolationHelpers: ['isUniqueViolation'],
+      }],
+      'noctcore-prisma/cas-where-must-pin-observed-state': ['error', { fields: ['order.state'] }],
     },
   },
 ];
@@ -121,6 +137,8 @@ export default [
 
 | Rule | Description | Preset | ⚙️ | 🔧 | 💡 | 💭 |
 | --- | --- | :-: | :-: | :-: | :-: | :-: |
+| [`cas-where-must-pin-observed-state`](https://noctcore.github.io/eslint-plugins/rules/prisma/cas-where-must-pin-observed-state/) | Require a single-row `updateMany` compare-and-swap on a configured state field to pin the state the code read, or a version, rather than a set of allowed from-states. | 🔘 | ⚙️ |  |  |  |
+| [`create-after-find-needs-unique-mapping`](https://noctcore.github.io/eslint-plugins/rules/prisma/create-after-find-needs-unique-mapping/) | Require a Prisma create that follows a find on the same model and fields in one function to sit in a `try` whose `catch` maps the unique violation (P2002), since two callers can both find nothing. | 🔘 |  |  |  |  |
 | [`findmany-requires-bound`](https://noctcore.github.io/eslint-plugins/rules/prisma/findmany-requires-bound/) | Require a Prisma `findMany` to carry `take` or a scalar equality on a parent id in its `where`, so the rows it returns are bounded by the code and not by how large the table has grown. | 🔘 |  |  |  |  |
 | [`mutation-entry-must-reach-audit`](https://noctcore.github.io/eslint-plugins/rules/prisma/mutation-entry-must-reach-audit/) | Require a mutation entry point whose type-resolved call graph reaches a Prisma write to also reach an audit write. Reports only when the whole graph was read. | 🔘 |  |  |  | 💭 |
 | [`no-audit-write-in-transaction`](https://noctcore.github.io/eslint-plugins/rules/prisma/no-audit-write-in-transaction/) | Disallow an audit-log write inside a `$transaction` callback, where it rolls back with the business work. It does not check that mutations are audited at all. | ✅ |  |  |  |  |
@@ -133,6 +151,7 @@ export default [
 | [`prisma-contains-requires-escaped-input`](https://noctcore.github.io/eslint-plugins/rules/prisma/prisma-contains-requires-escaped-input/) | Require the value of `contains`, `startsWith` or `endsWith` in a Prisma filter to be a literal or a call to a configured LIKE escaper. Prisma compiles them to a LIKE, so `%` and `_` in user input match every row. | 🔘 | ⚙️ |  |  |  |
 | [`prisma-tx-uses-tx-not-client`](https://noctcore.github.io/eslint-plugins/rules/prisma/prisma-tx-uses-tx-not-client/) | Inside a `$transaction(async (tx) => ...)` callback, writes must go through the `tx` parameter, not the outer client, so they participate in the transaction and roll back together. | ✅ |  |  |  |  |
 | [`prisma-write-in-transaction`](https://noctcore.github.io/eslint-plugins/rules/prisma/prisma-write-in-transaction/) | Disallow two or more Prisma writes in a single function/method body that are not wrapped in a `$transaction`. A partial failure between writes leaves half-written state. | ✅ |  |  |  |  |
+| [`read-before-lock-in-transaction`](https://noctcore.github.io/eslint-plugins/rules/prisma/read-before-lock-in-transaction/) | Require a row read inside a Prisma interactive transaction whose fields reach a later write or guard to come after the configured lock, or the write to pin a version or the observed value. | 🔘 | ⚙️ |  |  |  |
 | [`restrict-model-writes`](https://noctcore.github.io/eslint-plugins/rules/prisma/restrict-model-writes/) | Restrict Prisma writes to configured models (or to configured columns of them) to the files that own those writes, including nested relation writes. It fences who writes; it does not validate which values or state transitions are legal. | 🔘 | ⚙️ |  |  |  |
 | [`soft-deletable-tables-require-deleted-at`](https://noctcore.github.io/eslint-plugins/rules/prisma/soft-deletable-tables-require-deleted-at/) | Require a filtered read or bulk write on a soft-deletable Prisma model to exclude soft-deleted rows in its `where`. Soft delete is convention only, with no Prisma extension injecting the filter, so a query that omits it reads and mutates deleted rows. | 🔘 | ⚙️ |  |  |  |
 | [`tenant-scoped-tables-require-where`](https://noctcore.github.io/eslint-plugins/rules/prisma/tenant-scoped-tables-require-where/) | Require every tenant field in the `where` of a read or bulk write on a tenant-scoped model through the unscoped client, and a scope column in the `where` of any query on a hand-scoped model. | 🔘 | ⚙️ |  |  |  |
