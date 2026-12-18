@@ -31,6 +31,10 @@ ruleTester.run('require-explicit-locale', requireExplicitLocaleRule, {
     { code: 'const Intl = makeIntl(); const f = new Intl.NumberFormat();', filename: FILE },
     { code: 'function f(Intl) { return new Intl.NumberFormat(); }', filename: FILE },
     { code: "const { NumberFormat } = other; new NumberFormat();", filename: FILE },
+    // A local `globalThis`, a `let` destructure, or an `Intl` shadowed where it is destructured.
+    { code: 'const globalThis = make(); const f = new globalThis.Intl.NumberFormat();', filename: FILE },
+    { code: 'let { NumberFormat } = Intl; new NumberFormat();', filename: FILE },
+    { code: 'function g(Intl) { const { NumberFormat } = Intl; return new NumberFormat(); }', filename: FILE },
     // Tests and stories are skipped by default.
     { code: 'const s = n.toLocaleString();', filename: 'src/__tests__/time.ts' },
     { code: 'const s = n.toLocaleString();', filename: 'src/lib/time.test.ts' },

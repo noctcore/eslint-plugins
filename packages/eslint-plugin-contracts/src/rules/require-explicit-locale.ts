@@ -29,8 +29,7 @@ type MessageIds = 'toLocaleWithoutLocale' | 'intlWithoutLocale' | 'localeCompare
  * spelled out, so it is reported too. `Intl.X(...).resolvedOptions()` is
  * left alone: it asks for the runtime default on purpose. `Intl` must be the
  * global (also as `globalThis.Intl` or `const { X } = Intl`), not a local binding.
- *  Anything else in the slot (a constant, a variable, a
- * string) counts as a decision someone made. A spread in the argument list is
+ * Anything else in the slot (a constant, a variable, a string) counts as a decision someone made. A spread in the argument list is
  * opaque and never reported. `Intl.Locale` (which requires a tag) and the
  * `Intl` helper functions are not policed.
  */
@@ -80,9 +79,9 @@ function memberName(callee: TSESTree.Expression): string | null {
   return callee.property.type === AST_NODE_TYPES.Identifier ? callee.property.name : null;
 }
 
-/** Whether an identifier named `Intl` is the global one, not a local binding. */
-function isGlobalIntl(node: TSESTree.Node, scope: TSESLint.Scope.Scope): boolean {
-  if (node.type !== AST_NODE_TYPES.Identifier || node.name !== 'Intl') {
+/** Whether an identifier with the given name is the global one, not a local binding. */
+function isGlobalName(node: TSESTree.Node, name: string, scope: TSESLint.Scope.Scope): boolean {
+  if (node.type !== AST_NODE_TYPES.Identifier || node.name !== name) {
     return false;
   }
   const variable = findVariable(scope, node);
@@ -91,14 +90,13 @@ function isGlobalIntl(node: TSESTree.Node, scope: TSESLint.Scope.Scope): boolean
 
 /** `Intl` or `globalThis.Intl`, where `Intl` is the global. */
 function isIntlNamespace(node: TSESTree.Node, scope: TSESLint.Scope.Scope): boolean {
-  if (isGlobalIntl(node, scope)) {
+  if (isGlobalName(node, 'Intl', scope)) {
     return true;
   }
   return (
     node.type === AST_NODE_TYPES.MemberExpression &&
     !node.computed &&
-    node.object.type === AST_NODE_TYPES.Identifier &&
-    node.object.name === 'globalThis' &&
+    isGlobalName(node.object, 'globalThis', scope) &&
     node.property.type === AST_NODE_TYPES.Identifier &&
     node.property.name === 'Intl'
   );
@@ -106,13 +104,16 @@ function isIntlNamespace(node: TSESTree.Node, scope: TSESLint.Scope.Scope): bool
 
 /** The constructor name bound by `const { NumberFormat } = Intl`, for the identifier `NumberFormat`. */
 function destructuredIntlName(node: TSESTree.Identifier, scope: TSESLint.Scope.Scope): string | null {
-  const def = findVariable(scope, node)?.defs[0];
+  const variable = findVariable(scope, node);
+  const def = variable?.defs[0];
   if (
+    variable === null ||
     def === undefined ||
     def.node.type !== AST_NODE_TYPES.VariableDeclarator ||
+    def.node.parent.kind !== 'const' ||
     def.node.id.type !== AST_NODE_TYPES.ObjectPattern ||
     def.node.init === null ||
-    !isIntlNamespace(def.node.init, scope)
+    !isIntlNamespace(def.node.init, variable.scope)
   ) {
     return null;
   }
