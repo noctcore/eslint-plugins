@@ -47,6 +47,9 @@ ruleTester.run('require-fetch-timeout', requireFetchTimeoutRule, {
     { code: `const K = 'signal'; const init = { [K]: ctrl.signal }; await fetch(url, init);` },
     { code: `const init = { __proto__: base }; await fetch(url, init);` },
     { code: `const init = { ['signal']: ctrl.signal }; await fetch(url, init);` },
+    // The same unreadable keys in an inline literal are skipped too.
+    { code: `fetch(url, { [K]: ctrl.signal });` },
+    { code: `fetch(url, { __proto__: base });` },
     // A second fetch using the same binding also makes it a shared bag.
     { code: `const init = { method: 'POST' }; await fetch(a, init); await fetch(b, init);` },
     // A wrapper's arguments are never resolved: a local body or config bag is not an options slot.
@@ -87,6 +90,15 @@ ruleTester.run('require-fetch-timeout', requireFetchTimeoutRule, {
     },
   ],
   invalid: [
+    {
+      // Shorthand and computed `__proto__` are ordinary own properties, not a prototype.
+      code: `fetch(url, { __proto__ });`,
+      errors: [{ messageId: 'missingTimeout', suggestions: [{ messageId: 'addTimeout', output: `fetch(url, { signal: AbortSignal.timeout(10000), __proto__ });` }] }],
+    },
+    {
+      code: `fetch(url, { ['__proto__']: base });`,
+      errors: [{ messageId: 'missingTimeout', suggestions: [{ messageId: 'addTimeout', output: `fetch(url, { signal: AbortSignal.timeout(10000), ['__proto__']: base });` }] }],
+    },
     {
       // retry loop: one signal built at the declaration would be shared by every pass.
       code: `const init = { method: 'POST' }; for (let i = 0; i < 3; i++) { try { return await fetch(url, init); } catch {} }`,

@@ -206,8 +206,10 @@ function probeOptionsObject(object: TSESTree.ObjectExpression, signalKeys: Reado
         : key.type === AST_NODE_TYPES.Literal && typeof key.value === 'string'
           ? key.value
           : null;
-    if (name === '__proto__') {
-      return { satisfied: false, opaque: true }; // sets the prototype, which may carry a signal
+    // Only a plain `__proto__: value` entry sets the prototype (which may carry a signal);
+    // the shorthand, a computed key and a method are ordinary own properties.
+    if (name === '__proto__' && !property.computed && !property.shorthand && !property.method) {
+      return { satisfied: false, opaque: true };
     }
     if (name !== null && signalKeys.has(name)) {
       return { satisfied: true, opaque: false };
