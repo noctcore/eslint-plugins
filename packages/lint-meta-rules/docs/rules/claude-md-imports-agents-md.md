@@ -22,8 +22,12 @@ code fence, surrounding whitespace ignored).
 
 - A repo with no `AGENTS.md`: there is nothing to import.
 - A repo with no `CLAUDE.md`: the agents that use `AGENTS.md` read it directly.
-- An import line inside a fenced block (an example is not an import) is not counted, and nor is
+- An import line inside a fenced block or an indented code block (an example is not an import) is not counted, and nor is
   `@AGENTS.md` written inside a sentence.
+
+Only a whole-line `@AGENTS.md` counts. Claude Code also expands an `@path` written inside a sentence,
+but this rule asks for the line form on purpose: it is the one form a reader and a grep cannot mistake for
+prose, and an inline mention is often an example rather than an import.
 
 ## Options
 
