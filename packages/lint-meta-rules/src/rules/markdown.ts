@@ -9,7 +9,10 @@ export interface MarkdownLine {
   /** 1-based line number in the source. */
   readonly line: number;
   readonly text: string;
-  /** The info string of the fence this line is inside (`bash`, `''`), or `null` for prose. */
+  /**
+   * The info string of the fence this line is inside (`bash`, `''`), `'indented'` for
+   * an indented code block, or `null` for prose.
+   */
   readonly fence: string | null;
 }
 
@@ -24,13 +27,17 @@ export function markdownLines(source: string): MarkdownLine[] {
   const out: MarkdownLine[] = [];
   let cursor = 0;
 
+  // Frontmatter only counts when it is closed: an unclosed leading `---` is a
+  // thematic break, and must not swallow the file.
   if (lines[0]?.trim() === '---') {
-    cursor = 1;
-    while (cursor < lines.length && lines[cursor]?.trim() !== '---') cursor += 1;
-    cursor += 1;
+    const close = lines.findIndex((line, index) => index > 0 && line.trim() === '---');
+    if (close !== -1) cursor = close + 1;
   }
 
   let open: { marker: string; info: string } | null = null;
+  let previousBlank = true;
+  let previousIndentedCode = false;
+  let inListItem = false;
   for (let index = cursor; index < lines.length; index += 1) {
     const text = lines[index] ?? '';
     const fence = FENCE.exec(text);
@@ -40,12 +47,22 @@ export function markdownLines(source: string): MarkdownLine[] {
         open = { marker, info: (fence[2] ?? '').trim() };
         continue;
       }
-      if (marker[0] === open.marker[0] && marker.length >= open.marker.length) {
+      // A closing fence is a marker of the same family and at least the same
+      // length with nothing after it: a line with an info string stays content.
+      if (marker[0] === open.marker[0] && marker.length >= open.marker.length && (fence[2] ?? '').trim() === '') {
         open = null;
         continue;
       }
     }
-    out.push({ line: index + 1, text, fence: open === null ? null : open.info });
+    const blank = text.trim() === '';
+    // Four spaces or a tab, after a blank line (or another indented line), outside a list item.
+    const indented = open === null && !blank && /^(?: {4}|\t)/u.test(text) && (previousBlank || previousIndentedCode) && !inListItem;
+    if (open === null && !blank && !indented) {
+      inListItem = /^\s{0,3}(?:[-*+]|\d+[.)])\s/u.test(text) || (inListItem && /^\s/u.test(text));
+    }
+    previousBlank = blank;
+    previousIndentedCode = indented || (blank && previousIndentedCode);
+    out.push({ line: index + 1, text, fence: open === null ? (indented ? 'indented' : null) : open.info });
   }
   return out;
 }
