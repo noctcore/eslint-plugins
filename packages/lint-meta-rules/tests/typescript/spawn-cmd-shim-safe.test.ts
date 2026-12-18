@@ -222,4 +222,43 @@ describe('spawn-cmd-shim-safe', () => {
       expect(violations[0]?.message).toContain('run() -> spawn');
     });
   });
+
+  describe('how child_process is bound', () => {
+    const bare = (files: Record<string, string>) => runSync(createSpawnCmdShimSafeRule(), createFixture(files).context());
+
+    test('a shell spawn of a command held in a const, with literal arguments, is not reported', () => {
+      expect(run({ 'a.ts': "const cmd = 'pnpm';\nspawn(cmd, ['i'], { shell: true });" })).toEqual([]);
+      expect(run({ 'b.ts': "const cmd = 'pnpm';\nspawn(cmd, [process.argv[2]], { shell: true });" })).toHaveLength(1);
+    });
+
+    test('reads a require inside a function, a top-level await import and promisify under a new name', () => {
+      const violations = bare({
+        'a.cjs': "function go() {\n  const { spawn } = require('node:child_process');\n  spawn('pnpm', []);\n}",
+        'b.mjs': "const { spawnSync } = await import('node:child_process');\nspawnSync('pnpm', []);",
+        'c.mjs': "const cp = await import('node:child_process');\ncp.execFileSync('pnpm', []);",
+        'd.ts': "import { execFile } from 'node:child_process';\nimport { promisify } from 'node:util';\nconst run = promisify(execFile);\nawait run('pnpm', ['i']);",
+        'e.ts': "import { execFile } from 'child_process';\nimport * as util from 'util';\nconst run = util.promisify(execFile);\nawait run('pnpm', ['i']);",
+      });
+      expect(violations.map((v) => v.file)).toEqual(['a.cjs', 'b.mjs', 'c.mjs', 'd.ts', 'e.ts']);
+    });
+
+    test('a promisified function that is not from child_process is not reported', () => {
+      expect(
+        bare({ 'a.ts': "import { promisify } from 'node:util';\nimport { execFile } from 'tinyexec';\nconst run = promisify(execFile);\nawait run('pnpm', []);\nrequire('child_process');" }),
+      ).toEqual([]);
+    });
+
+    test('a local const or parameter that shadows the import is not reported', () => {
+      expect(
+        bare({
+          'a.ts': "import { spawn } from 'node:child_process';\nfunction go() {\n  const spawn = makeSpawn();\n  spawn('pnpm', []);\n}",
+          'b.ts': "import { spawn } from 'node:child_process';\nfunction go(spawn) {\n  spawn('pnpm', []);\n}",
+          'c.ts': "import * as cp from 'node:child_process';\nfunction go(cp) {\n  cp.spawn('pnpm', []);\n}",
+        }),
+      ).toEqual([]);
+      expect(
+        bare({ 'd.ts': "import { spawn } from 'node:child_process';\nfunction go() {\n  spawn('pnpm', []);\n}" }),
+      ).toHaveLength(1);
+    });
+  });
 });

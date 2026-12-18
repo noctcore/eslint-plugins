@@ -79,17 +79,23 @@ function isRequireOfChildProcess(node: ts.Expression): boolean {
   return argument !== undefined && ts.isStringLiteralLike(argument) && CHILD_PROCESS.has(argument.text);
 }
 
+/** Whether `identifier` refers to one of the declarations that bound a `child_process` name. */
+function boundToChildProcess(identifier: ts.Identifier, child: ModuleBindings): boolean {
+  const node = lookupBinding(identifier)?.node;
+  return node !== undefined && child.declarations.has(node);
+}
+
 /** The `child_process` function a call is (`spawn`, `spawnSync`, `execFile`, `execFileSync`), or null. */
 function spawnName(call: ts.CallExpression, child: ModuleBindings): string | null {
   const callee = call.expression;
   let name: string | null = null;
   if (ts.isIdentifier(callee)) {
-    name = child.functions.get(callee.text) ?? null;
+    name = boundToChildProcess(callee, child) ? (child.functions.get(callee.text) ?? null) : null;
   } else if (ts.isPropertyAccessExpression(callee)) {
     const receiver = callee.expression;
-    if ((ts.isIdentifier(receiver) && child.namespaces.has(receiver.text)) || isRequireOfChildProcess(receiver)) {
-      name = callee.name.text;
-    }
+    const viaBinding =
+      ts.isIdentifier(receiver) && child.namespaces.has(receiver.text) && boundToChildProcess(receiver, child);
+    if (viaBinding || isRequireOfChildProcess(receiver)) name = callee.name.text;
   }
   return name !== null && SPAWN_FUNCTIONS.has(name) ? name : null;
 }
@@ -217,7 +223,7 @@ export function findShimSpawns(
 
     const direct = shimOf(program, context);
     if (direct !== null) {
-      if (shell && constantArguments(call.arguments[1]) && ts.isStringLiteralLike(unwrap(program))) continue;
+      if (shell && constantArguments(call.arguments[1]) && ts.isStringLiteralLike(followConst(program))) continue;
       found.push({ line: lineOf(source, call), ...direct, reason: shell ? 'shell-args' : 'no-shell' });
       continue;
     }
