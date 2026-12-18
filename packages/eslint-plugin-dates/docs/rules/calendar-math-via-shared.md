@@ -73,7 +73,8 @@ export const monthKey = (day: Date) => `${day.getUTCFullYear()}`;
 - Durations that are not a day (`60 * 60 * 1000`, `30 * 1000`), and a whole number of days
   (`7 * 24 * 60 * 60 * 1000`, `604_800_000`) unless `multiplesOfDay` is on.
 - Seconds per day (`24 * 60 * 60`, `86_400`), which is what a cookie or a Redis key lifetime is
-  written in.
+  written in. It is left alone only while it stays seconds: `const TTL_S = 60 * 60 * 24;` is
+  fine, but `TTL_S * 1000` is a day in milliseconds and is reported.
 - A factor the rule cannot read: one imported from another module, a `let`, a parameter or a
   property (`24 * limits.HOUR_MS`). It has no types and follows no imports.
 
