@@ -56,7 +56,7 @@ export function markdownLines(source: string): MarkdownLine[] {
     }
     const blank = text.trim() === '';
     // Four spaces or a tab, after a blank line (or another indented line), outside a list item.
-    const indented = open === null && !blank && /^(?: {4}|\t)/u.test(text) && (previousBlank || previousIndentedCode) && !inListItem;
+    const indented: boolean = open === null && !blank && /^(?: {4}|\t)/u.test(text) && (previousBlank || previousIndentedCode) && !inListItem;
     if (open === null && !blank && !indented) {
       inListItem = /^\s{0,3}(?:[-*+]|\d+[.)])\s/u.test(text) || (inListItem && /^\s/u.test(text));
     }
