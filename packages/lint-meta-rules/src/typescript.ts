@@ -23,3 +23,7 @@ export {
   createSpawnCmdShimSafeRule,
   type SpawnCmdShimSafeOptions,
 } from './typescript/spawn-cmd-shim-safe';
+export {
+  createTestsWriteOnlyUnderTmpdirRule,
+  type TestsWriteOnlyUnderTmpdirOptions,
+} from './typescript/tests-write-only-under-tmpdir';
