@@ -26,6 +26,15 @@
  * `fetch` until `receivers` names the project's mail, storage and queue
  * clients; `prisma-contains-requires-escaped-input` needs the project's LIKE
  * escaper in `escapers` before it can tell an escaped value from a raw one.
+ *
+ * Also not here, the transaction race rules: `read-before-lock-in-transaction`
+ * needs the project's lock helpers in `lockFunctions` (without them every
+ * helper-locked read is reported), so it is opt-in and marked as needing options.
+ * `create-after-find-needs-unique-mapping` needs no project facts but is new and
+ * reports a model with no unique key the same way, so it goes in only once a
+ * release has shown it precise.
+ * `cas-where-must-pin-observed-state` checks nothing until `fields` names the
+ * project's fenced state fields.
  */
 export const recommended = {
   'noctcore-prisma/no-audit-write-in-transaction': 'error',

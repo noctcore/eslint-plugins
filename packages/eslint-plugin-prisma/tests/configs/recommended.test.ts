@@ -11,11 +11,14 @@ function severityOf(entry: unknown): unknown {
 // A new rule must land in the preset or here, so leaving one out is a decision.
 // Every rule that needs options (`meta.docs.requiresOptions`) must be here.
 const OMITTED_FROM_PRESETS: readonly string[] = [
+  'cas-where-must-pin-observed-state',
+  'create-after-find-needs-unique-mapping',
   'findmany-requires-bound',
   'mutation-entry-must-reach-audit',
   'no-external-io-in-transaction',
   'no-query-in-iteration',
   'prisma-contains-requires-escaped-input',
+  'read-before-lock-in-transaction',
   'restrict-model-writes',
   'soft-deletable-tables-require-deleted-at',
   'tenant-scoped-tables-require-where',

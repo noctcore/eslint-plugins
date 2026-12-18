@@ -41,6 +41,21 @@ function router(members: string): string {
 const mutation = (name: string, call: string): string =>
   `@Mutation() async ${name}() { return this.invoices.${call}; }`;
 
+/** A queue processor: the class is decorated, `process()` is not. */
+const processor = (body: string): string => `
+  import { Processor } from './decorators';
+  import { InvoiceService } from './invoice.service';
+
+  @Processor('exports')
+  export class ReportExportProcessor {
+    constructor(private readonly invoices: InvoiceService) {}
+    async process() { ${body} }
+    async onFailed() { await this.invoices.rename('1', 'failed'); }
+  }
+`;
+
+const PROCESSORS = { entryClassDecorators: [{ decorator: 'Processor', methods: ['process'] }] };
+
 ruleTester.run('mutation-entry-must-reach-audit', mutationEntryMustReachAuditRule, {
   valid: [
     // The service audits right next to the write.
@@ -88,8 +103,89 @@ ruleTester.run('mutation-entry-must-reach-audit', mutationEntryMustReachAuditRul
       languageOptions,
       options: [{ auditMethods: ['record'], auditReceiverPattern: 'auditTrail' }],
     },
+    // A queue processor is no entry until its class decorator is configured.
+    { code: processor(`await this.invoices.rename('1', 'x');`), filename, languageOptions },
+    // Configured, an audited `process()` passes, and only the named methods are entries.
+    {
+      code: processor(`await this.invoices.approve('1');`),
+      filename,
+      languageOptions,
+      options: [PROCESSORS],
+    },
+    // `entryMethods` names entries as the rule names them; other methods are not entries.
+    {
+      code: router(`async sweep() { return this.invoices.approve('1'); } async other() { return this.invoices.rename('1', 'x'); }`),
+      filename,
+      languageOptions,
+      options: [{ entryMethods: ['InvoiceRouter.sweep'] }],
+    },
+    // `reportOpaque`: an entry that reaches an audit is audited, even past an edge the walk cannot read.
+    {
+      code: `
+        import { Mutation } from './decorators';
+        import type { AuditService } from './audit.service';
+        import type { IFilerPort } from './ports';
+        export class InvoiceRouter {
+          constructor(private readonly filer: IFilerPort, private readonly auditService: AuditService) {}
+          @Mutation() async file() {
+            await this.filer.file('1');
+            await this.auditService.log({});
+          }
+        }
+      `,
+      filename,
+      languageOptions,
+      options: [{ reportOpaque: true }],
+    },
+    // `reportOpaque` leaves a fully read entry alone.
+    { code: router(mutation('read', `read('1')`)), filename, languageOptions, options: [{ reportOpaque: true }] },
   ],
   invalid: [
+    // A configured class decorator makes `process()` an entry.
+    {
+      code: processor(`await this.invoices.rename('1', 'x');`),
+      filename,
+      languageOptions,
+      options: [PROCESSORS],
+      errors: [{ messageId: 'unauditedMutation', data: {
+        entry: 'ReportExportProcessor.process',
+        model: 'invoice',
+        method: 'update',
+        file: 'invoice.repository.ts',
+        line: '10',
+        path: 'ReportExportProcessor.process -> InvoiceService.rename -> InvoiceRepository.rename',
+      } }],
+    },
+    // An entry named in `entryMethods`, with no decorator at all.
+    {
+      code: router(`async sweep() { return this.invoices.rename('1', 'x'); }`),
+      filename,
+      languageOptions,
+      options: [{ entryMethods: ['InvoiceRouter.sweep'] }],
+      errors: [{ messageId: 'unauditedMutation' }],
+    },
+    // `reportOpaque`: an edge into a port is reported instead of skipped.
+    {
+      code: router(mutation('file', `fileIt('1')`)),
+      filename,
+      languageOptions,
+      options: [{ reportOpaque: true }],
+      errors: [{ messageId: 'opaqueEntry', data: {
+        entry: 'InvoiceRouter.file',
+        reason: '`this.filer.file` has no body the walk can read',
+      } }],
+    },
+    // So is a graph deeper than `maxDepth`.
+    {
+      code: router(mutation('deep', `deep1()`)),
+      filename,
+      languageOptions,
+      options: [{ maxDepth: 2, reportOpaque: true }],
+      errors: [{ messageId: 'opaqueEntry', data: {
+        entry: 'InvoiceRouter.deep',
+        reason: 'the call graph is deeper than maxDepth (2)',
+      } }],
+    },
     // Router -> service -> repository on a base class: the write is found through
     // the delegate's type, since `this.client` matches no receiver option.
     {

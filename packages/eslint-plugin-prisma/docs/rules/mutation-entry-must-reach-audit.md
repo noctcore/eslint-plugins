@@ -129,6 +129,38 @@ model in `auditModels` (`tx.auditLog.create(...)` written by a repository counts
 inside callbacks written in place (`$transaction(async (tx) => ...)`, `rows.map(...)`), and a method
 handed over as a value (`.then(this.finish)`). Recursion and cycles terminate.
 
+### Entries without a method decorator
+
+A method is an entry point when any of these holds:
+
+- it carries a decorator named in `entryDecorators` (`@Mutation()`, `@Post()`, `@Cron(...)`);
+- it is named in `entryMethods`, spelled as the message spells it (`CleanupJob.run`);
+- its class carries a decorator named in `entryClassDecorators`, and the method is one of the
+  methods listed for it. A queue processor's `process()` has no decorator of its own; its class has
+  `@Processor(...)`:
+
+```js
+'noctcore-prisma/mutation-entry-must-reach-audit': ['error', {
+  entryDecorators: ['Mutation', 'Cron'],
+  entryClassDecorators: [{ decorator: 'Processor', methods: ['process'] }],
+}],
+```
+
+### Reporting what it could not read
+
+By default an entry whose call graph the walk cannot read to the end is skipped (see
+[Blind spots](#blind-spots)). With `reportOpaque: true` it is reported instead, with the edge that
+stopped the walk, so a clean run means every entry was read or was audited:
+
+```
+`InvoiceRouter.file` could not be checked for an audit write: `this.filer.file` has no body the
+walk can read.
+```
+
+With the option on, the walk goes on past such an edge, so an entry that reaches an audit through
+the part it can read is still audited, not reported. With it off, the walk stops at the first such
+edge, as it always has. An entry you have checked by hand goes in `ignoreEntries`.
+
 ## What it does not flag
 
 The rule does **not** prove:
@@ -138,7 +170,7 @@ The rule does **not** prove:
 - that the audit runs **after** the write succeeded, or describes **this** write;
 - anything about a mutation no entry point reaches. A service method that nothing with an entry
   decorator calls is out of scope, however much it writes;
-- anything about entries it could not fully read. Those are silently skipped, never reported.
+- anything about entries it could not fully read. Those are skipped, unless `reportOpaque` is on.
 
 ### Blind spots
 
@@ -150,8 +182,9 @@ correct one. Read them before trusting a clean run.
   the one that never sets the flag. That caller is reported, and `ignoreEntries` is the escape.
 - **Unreadable edges silence the entry.** A call into an interface or abstract method (a port), a
   function held in a parameter, an ambient `declare` in project source, or a value typed `any` has
-  no body to read. The unread code might be the audit, so the entry is skipped, never reported. On
-  the API measured above, 11 of 80 entries were skipped this way, all through ports.
+  no body to read. The unread code might be the audit, so the entry is skipped, not reported,
+  unless `reportOpaque` is on. On the API measured above, 11 of 80 entries were skipped this way,
+  all through ports.
 - **Library code is assumed to neither write nor audit.** Anything resolved into a declaration file
   or `node_modules` is a leaf. An audit written by a queued job, an event listener, a NestJS
   interceptor or middleware, or a database trigger is invisible, and an entry relying on one is
@@ -160,9 +193,10 @@ correct one. Read them before trusting a clean run.
   a service layer is an advisory lock. A mutation done only in raw SQL is never reported.
 - **Constructors and getters are not followed.** A write in a `new X()` constructor or a property
   getter is not seen.
-- **Only decorated entries.** A mutation reached only from an undecorated method, a queue processor
-  or a scheduled job is checked only if you add its decorator to `entryDecorators`. A mutation no
-  entry reaches at all is never checked.
+- **Only declared entries.** A mutation reached only from an undecorated method, a queue processor
+  or a scheduled job is checked only once it is an entry: its decorator in `entryDecorators`, its
+  class decorator in `entryClassDecorators`, or its name in `entryMethods`. A mutation no entry
+  reaches at all is never checked.
 - **Reaching an audit is not auditing this write.** One `auditService.log(...)` anywhere below the
   entry satisfies it, whatever it records.
 
@@ -171,12 +205,15 @@ correct one. Read them before trusting a clean run.
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `entryDecorators` | `string[]` (1+) | `['Mutation']` | Decorators that make a method (or an arrow-function property) an entry point. Matched by name: `@Mutation`, `@Mutation(...)`, `@trpc.Mutation(...)`. |
+| `entryMethods` | `string[]` | `[]` | Entries named as the message names them (`CleanupJob.run`), for an entry point with no decorator. |
+| `entryClassDecorators` | `EntryClassDecorator[]` | `[]` | `{ decorator, methods }`: the listed methods of a class carrying `decorator` are entries (`{ decorator: 'Processor', methods: ['process'] }`). |
+| `reportOpaque` | `boolean` | `false` | Report an entry whose call graph the walk cannot read to the end (an unreadable edge, or deeper than `maxDepth`) instead of skipping it. |
 | `auditReceiverPattern` | `string` (regex source) | `'audit'` | An audit logger's name must match this (case-insensitive). |
 | `auditMethods` | `string[]` (1+) | `['log']` | Methods on the audit logger that write an audit row. |
 | `auditModels` | `string[]` | `['auditLog']` | Model delegates whose writes are the audit row itself. |
 | `unauditedModels` | `string[]` | `[]` | Model delegates whose writes are deliberately not audited (read markers, UI state). A write to one does not count as a mutation. |
 | `ignoreEntries` | `string[]` | `[]` | Entries never reported, spelled as the message spells them (`AuthRouter.inviteState`). For an entry whose write the walk over-approximates. |
-| `maxDepth` | `integer` (1+) | `12` | Calls deeper than this below the entry stop the walk, and the entry is then not reported. |
+| `maxDepth` | `integer` (1+) | `12` | Calls deeper than this below the entry stop the walk, and the entry is then not reported (reported as unreadable under `reportOpaque`). |
 | `receiverPattern`, `clientProperties`, `txRootNames` | | as the other rules | How a Prisma client is recognised by name. See `prisma-write-in-transaction`. |
 
 Prefer `unauditedModels` to `ignoreEntries`: it states a policy about data ("tour progress is not
