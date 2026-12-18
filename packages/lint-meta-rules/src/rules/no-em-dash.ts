@@ -77,7 +77,7 @@ function sniffBinary(root: string, file: string): boolean {
  *
  * `git ls-files` is the file list, so a generated or vendored path that is not
  * tracked is never read; binaries, submodules and symlinks are skipped, and a
- * file that cannot be read is skipped rather than crashing the run. Reports only: the harness has no
+ * file that cannot be read is reported rather than crashing the run. Reports only: the harness has no
  * fix mode, and a dash has no single mechanical replacement (a hyphen, a comma
  * and a colon all read differently), so the message names the position and the
  * author picks the replacement.
@@ -120,8 +120,9 @@ export function createNoEmDashRule(options: NoEmDashOptions = {}): IMetaRule {
         let source: string | null;
         try {
           source = ctx.read(file);
-        } catch {
-          // Unreadable (a directory behind a path git tracks, a permission error): nothing to scan.
+        } catch (error) {
+          // Unreadable (a permission error, a directory behind a tracked path): say so, never pass silently.
+          violations.push(violation(file, `Could not read this tracked file, so dashes cannot be ruled out: ${String(error)}`));
           continue;
         }
         if (source === null || isBinary(source)) continue;

@@ -26,6 +26,9 @@ Every U+2014 and U+2013 in a file `git ls-files` lists, reported as `line:column
 - A binary file: the first 8000 bytes are sniffed for a NUL before the file is decoded.
 - A submodule (git mode 160000) or a symlink (120000), which are not files to read, and an entry that
   cannot be read.
+
+A tracked file that exists but cannot be read is reported once ("Could not read this tracked file"), so
+an unreadable file never passes silently; submodules and symlinks are skipped without a report.
 - A dash written as an escape (`'\u2014'`), since only the character itself is read.
 
 The rule reports only. The harness has no fix mode, and a dash has no single mechanical replacement (a

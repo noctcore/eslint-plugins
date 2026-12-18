@@ -54,7 +54,7 @@ describe('no-em-dash', () => {
     expect(violations.map((v) => v.file)).toEqual(['reports-new/note.md']);
   });
 
-  test('skips a submodule and a symlink, and does not crash on an entry that cannot be read', () => {
+  test('skips a submodule and a symlink, and reports (not crashes on) an entry that cannot be read', () => {
     const rule = createNoEmDashRule();
     const files = { vendor: `${EM}`, link: `${EM}`, 'a.md': `x ${EM}\n` };
     const violations = rule.run?.(trackedCtx(files, { vendor: '160000', link: '120000' })) ?? [];
@@ -65,7 +65,10 @@ describe('no-em-dash', () => {
       exec: () => ({ code: 0, stdout: '100644 0123abc 0\tdir\u0000100644 0123abc 0\ta.md\u0000', stderr: '' }),
     });
     const original = throwing.read.bind(throwing);
-    expect(rule.run?.({ ...throwing, read: (rel) => { if (rel === 'dir') throw new Error('EISDIR'); return original(rel); } })).toEqual([]);
+    const reported = rule.run?.({ ...throwing, read: (rel) => { if (rel === 'dir') throw new Error('EISDIR'); return original(rel); } }) ?? [];
+    expect(reported).toHaveLength(1);
+    expect(reported[0]).toMatchObject({ file: 'dir' });
+    expect(reported[0]?.message).toContain('Could not read this tracked file');
   });
 
   test('on a real tree a gitlink and a symlink to a directory are skipped', () => {
