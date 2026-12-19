@@ -1,5 +1,27 @@
 # @noctcore/lint-meta-rules
 
+## 1.5.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).
+
+### Minor Changes
+
+- Six new opt-in rules: `docs-cited-paths-exist`, `claude-md-imports-agents-md`, `agent-doc-size`, `no-em-dash`, `translation-catalog-parity` and `comment-rule-id-exists`. ([#459](https://github.com/noctcore/eslint-plugins/pull/459), [docs](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/no-em-dash/))
+
+  **Behaviour change:** none for a bare `createAllRules()`. Four rules are in the main entry but in `OPT_IN_RULE_IDS`, so it skips them (code that builds every rule from `RULE_FACTORIES` or `RULE_IDS` itself does build them now, and `no-em-dash` fires on all tracked text unless you exclude paths), and the other two are on the `/i18n` and `/resolved-config` entries, which are not in `createAllRules()` at all. A project that spreads the defaults sees no new violation.
+
+  **Action needed:** none to upgrade. To adopt a rule, create it with its options (`catalogs`, `configGlobs`, `docGlobs`, `exclusions` and so on) and add it to your registry; see each rule's page.
+
+- Two new opt-in rules on the `@noctcore/lint-meta-rules/typescript` entry: `spawn-cmd-shim-safe` and `tests-write-only-under-tmpdir`. ([#461](https://github.com/noctcore/eslint-plugins/pull/461), [docs](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/spawn-cmd-shim-safe/))
+
+  **Behaviour change:** `spawn-cmd-shim-safe` and `tests-write-only-under-tmpdir` change nothing for a project on the defaults, because both are on a sub-entry that `createAllRules()` never builds. `node-version-parity` does run in a bare `createAllRules()` (and fails CI by default), and the main new case is a Dockerfile it did not report before under the default options: `ARG BASE=node:20-slim` with `FROM $BASE` while `.nvmrc` says 22 now fails the rule, because the ARG default is resolved (see below). Both new rules need the optional peer `typescript`.
+
+  **Action needed:** if `node-version-parity` now reports `FROM node:20...` for an `ARG BASE=node:20-slim` and `FROM $BASE` while your `.nvmrc` says 22, align the ARG default with the version file (the build already used that default unless a `--build-arg` overrides it). Nothing else is needed to upgrade. To adopt a new rule, create it with its options and add it to your registry; see each rule's page.
+
+### Patch Changes
+
+- Updated dependencies: `@noctcore/eslint-plugin-contracts@1.3.0`, `@noctcore/eslint-plugin-prisma@1.2.0`
+
 ## 1.4.0
 
 Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-04](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-04).

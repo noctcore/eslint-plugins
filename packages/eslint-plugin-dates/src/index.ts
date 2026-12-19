@@ -3,7 +3,7 @@ import { rules } from './rules';
 
 /** Flat-config namespace: rule ids are keyed `noctcore-dates/<rule>`. */
 const NAMESPACE = 'noctcore-dates';
-const VERSION = '0.1.2';
+const VERSION = '0.2.0';
 
 const plugin = {
   meta: { name: '@noctcore/eslint-plugin-dates', version: VERSION },

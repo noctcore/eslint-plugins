@@ -1,5 +1,23 @@
 # @noctcore/eslint-utils
 
+## 0.4.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).
+
+### Minor Changes
+
+- Add `findVariable`, `getInnermostScope` and `variableOf`, drop-ins for the `ASTUtils` scope lookups that index each scope's children once instead of scanning them on every lookup. ([#453](https://github.com/noctcore/eslint-plugins/pull/453))
+
+### Patch Changes
+
+- Resolve names through the indexed `findVariable` in the path containment proofs and the security rules, so files with many top-level handlers stay near-linear. ([#454](https://github.com/noctcore/eslint-plugins/pull/454))
+
+- A containment check against a member of an object (`cfg.root`, a walked array) no longer counts when that member can change before the test, and a broad base read through a literal is refused. ([#436](https://github.com/noctcore/eslint-plugins/pull/436))
+
+  **Behaviour change:** `require-path-containment` (security) and `no-renderer-setting-to-fs` (electron), both in `recommended`, report again where a containment check relied on one of the shapes below, so a project that spreads `recommended` may see new errors.
+
+- Cache per-variable reference scans and root `through` write names so `require-path-containment` scales near-linearly when many handlers share a module-level binding. ([#447](https://github.com/noctcore/eslint-plugins/pull/447))
+
 ## 0.3.1
 
 ### Patch Changes

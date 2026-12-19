@@ -1,5 +1,25 @@
 # @noctcore/eslint-plugin-prisma
 
+## 1.2.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).
+
+### Minor Changes
+
+- `mutation-entry-must-reach-audit` gains `entryMethods`, `entryClassDecorators` and `reportOpaque`, so queue processors and jobs can be entries and unreadable entries can be reported. ([#460](https://github.com/noctcore/eslint-plugins/pull/460), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/mutation-entry-must-reach-audit/))
+
+- Add `cas-where-must-pin-observed-state`, which flags a single-row `updateMany` compare-and-swap that pins a state field to a set of from-states instead of the state the code read. ([#460](https://github.com/noctcore/eslint-plugins/pull/460), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/cas-where-must-pin-observed-state/))
+
+- Add `create-after-find-needs-unique-mapping`, which flags a create after a find on the same model in one function with no catch that maps the unique violation. ([#460](https://github.com/noctcore/eslint-plugins/pull/460), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/create-after-find-needs-unique-mapping/))
+
+- Add `read-before-lock-in-transaction`, which flags a row read in an interactive transaction whose fields reach a write or guard before the lock. ([#460](https://github.com/noctcore/eslint-plugins/pull/460), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/read-before-lock-in-transaction/))
+
+### Patch Changes
+
+- Resolve names through the indexed `findVariable` from `@noctcore/eslint-utils`, so files with many top-level declarations lint faster. ([#456](https://github.com/noctcore/eslint-plugins/pull/456))
+
+- Updated dependencies: `@noctcore/eslint-utils@0.4.0`
+
 ## 1.1.0
 
 Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-04](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-04).

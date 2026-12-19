@@ -1,5 +1,13 @@
 # @noctcore/eslint-plugin-observability
 
+## 1.2.1
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).
+
+### Patch Changes
+
+- Updated dependencies: `@noctcore/eslint-utils@0.4.0`
+
 ## 1.2.0
 
 Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-04](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-04).

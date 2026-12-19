@@ -1,5 +1,17 @@
 # @noctcore/eslint-plugin-dates
 
+## 0.2.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).
+
+### Minor Changes
+
+- Read same-file date-only constants in `dateOnlyParse`, and match `msPerDay` by value, with a new `multiplesOfDay` option. ([#457](https://github.com/noctcore/eslint-plugins/pull/457))
+
+### Patch Changes
+
+- Updated dependencies: `@noctcore/eslint-utils@0.4.0`
+
 ## 0.1.2
 
 ### Patch Changes
