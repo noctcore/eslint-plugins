@@ -258,8 +258,12 @@ describe('findVariable performance', () => {
     'scales linearly with the number of top-level scopes (%s)',
     (_label, line, languageOptions) => {
       const make = (count: number): string => Array.from({ length: count }, (_, i) => line(i)).join('\n');
-      const small = lookups(make(150), languageOptions);
-      const large = lookups(make(1200), languageOptions);
+      // Kept small so both files' scopes and nodes stay in cache. Each lookup does the same few
+      // steps at any size, but once the file outgrows the CPU cache every step costs more, and a
+      // CI runner's smaller cache made 1200 declarators read a ratio of 24 against 150. A
+      // front-to-back scan per lookup still reads about 100 at these sizes.
+      const small = lookups(make(50), languageOptions);
+      const large = lookups(make(400), languageOptions);
       expectLinearScaling(small, large, (pairs) => {
         for (const [scope, node] of pairs) findVariable(scope, node);
       });
