@@ -4,6 +4,205 @@
 
 Each package has its own version. Each section is one publish run, named by its date, with every package and version it published. The same notes are on the [docs site](https://noctcore.github.io/eslint-plugins/changelog/) and in the GitHub release of each run.
 
+## 2026-12-19
+
+Published `@noctcore/eslint-plugin-architecture` 1.1.4, `@noctcore/eslint-plugin-async-safety` 1.0.3, `@noctcore/eslint-plugin-code-quality` 1.1.1, `@noctcore/eslint-plugin-contracts` 1.3.0, `@noctcore/eslint-plugin-dates` 0.2.0, `@noctcore/eslint-plugin-electron` 0.2.2, `@noctcore/eslint-plugin-llm` 0.1.6, `@noctcore/eslint-plugin-monorepo` 1.0.3, `@noctcore/eslint-plugin-nestjs` 0.4.2, `@noctcore/eslint-plugin-observability` 1.2.1, `@noctcore/eslint-plugin-prisma` 1.2.0, `@noctcore/eslint-plugin-query` 0.4.1, `@noctcore/eslint-plugin-react` 1.3.1, `@noctcore/eslint-plugin-rsc` 0.1.6, `@noctcore/eslint-plugin-security` 1.3.1, `@noctcore/eslint-plugin-three` 0.1.2, `@noctcore/eslint-utils` 0.4.0 and `@noctcore/lint-meta-rules` 1.5.0.
+
+### Behaviour changes and actions needed
+
+- `@noctcore/eslint-plugin-contracts`: Add opt-in `require-explicit-locale` and `no-checksum-weights-outside-module`: no locale on `toLocale*String`, `Intl` and `localeCompare`, and a copied identifier checksum weight vector. ([#458](https://github.com/noctcore/eslint-plugins/pull/458), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/require-explicit-locale/))
+
+  **Behaviour change:** none for a project that spreads `recommended` or `strict`; both rules are off until you enable them.
+
+  <details><summary>Details</summary>
+
+  `require-explicit-locale` flags `toLocaleString()`, `toLocaleDateString()`, `toLocaleTimeString()`, the `Intl` constructors that take a locale and `localeCompare()` called with no locale, `undefined` or `void 0`. An immediate `.resolvedOptions()` read and a shadowed `Intl` are left alone. A string, a variable or a spread counts as a decision and is left alone, as are test, story and `__tests__` files (`allowIn`). `no-checksum-weights-outside-module` flags an array literal of numbers equal to a configured weight vector (PESEL, NIP and REGON by default, replaced by `vectors`) outside `allowIn`.
+
+  </details>
+
+- `@noctcore/eslint-plugin-async-safety`: `require-fetch-timeout` now follows an options identifier to its `const` object literal, so `const init = { method: 'POST' }; fetch(url, init)` is reported. ([#458](https://github.com/noctcore/eslint-plugins/pull/458), [docs](https://noctcore.github.io/eslint-plugins/rules/async-safety/require-fetch-timeout/))
+
+  **Behaviour change:** a project that spreads `recommended` may see new reports where the options argument of the global `fetch` is a locally built, non-exported `const` object with no `signal`. The object is followed only when every other use of it is a plain property read; a `let`, a parameter, a spread, a computed key, an export, an alias, calling a method on it, or passing it to any call keeps the skip. A configured wrapper is judged exactly as before. An inline options literal with a computed key the rule cannot read (`{ [K]: ctrl.signal }`) or a `__proto__: base` entry is now skipped too, where it was reported before.
+
+  **Action needed:** add `signal: AbortSignal.timeout(ms)` to the options object, or apply the editor suggestion (for a locally built object it rewrites the call's argument to `{ ...init, signal: AbortSignal.timeout(ms) }`, so every call or loop pass gets a fresh signal).
+
+- `@noctcore/lint-meta-rules`: Six new opt-in rules: `docs-cited-paths-exist`, `claude-md-imports-agents-md`, `agent-doc-size`, `no-em-dash`, `translation-catalog-parity` and `comment-rule-id-exists`. ([#459](https://github.com/noctcore/eslint-plugins/pull/459), [docs](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/no-em-dash/))
+
+  **Behaviour change:** none for a bare `createAllRules()`. Four rules are in the main entry but in `OPT_IN_RULE_IDS`, so it skips them (code that builds every rule from `RULE_FACTORIES` or `RULE_IDS` itself does build them now, and `no-em-dash` fires on all tracked text unless you exclude paths), and the other two are on the `/i18n` and `/resolved-config` entries, which are not in `createAllRules()` at all. A project that spreads the defaults sees no new violation.
+
+  **Action needed:** none to upgrade. To adopt a rule, create it with its options (`catalogs`, `configGlobs`, `docGlobs`, `exclusions` and so on) and add it to your registry; see each rule's page.
+
+  <details><summary>Details</summary>
+
+  `docs-cited-paths-exist` flags a backticked repo path in the configured docs that no longer exists. It starts from the `roots` you name, skips globs, fenced blocks, paths git ignores (build output) and lines carrying an inline history marker, and reports the line. `claude-md-imports-agents-md` flags a `CLAUDE.md` that has no `@AGENTS.md` import line outside a code fence when both files exist, since Claude Code loads `CLAUDE.md` files only. `agent-doc-size` flags an agent doc over a line limit (default 200, files configurable). `no-em-dash` flags an em dash (U+2014) or en dash (U+2013) in tracked text, except in a map of globs to reasons you configure; it only reports, because the harness has no fix mode.
+
+  `translation-catalog-parity` (`@noctcore/lint-meta-rules/i18n`) flags a language of a catalog set that lacks a key the reference language has or carries one it does not, with plural suffixes collapsed, and a plural base missing a form its language needs per `Intl.PluralRules`. `comment-rule-id-exists` (`@noctcore/lint-meta-rules/resolved-config`) flags a backticked `plugin/rule-name` in a source comment when `plugin` is a registered ESLint plugin that has no such rule.
+
+  </details>
+
+- `@noctcore/lint-meta-rules`: Two new opt-in rules on the `@noctcore/lint-meta-rules/typescript` entry: `spawn-cmd-shim-safe` and `tests-write-only-under-tmpdir`. ([#461](https://github.com/noctcore/eslint-plugins/pull/461), [docs](https://noctcore.github.io/eslint-plugins/rules/lint-meta-rules/spawn-cmd-shim-safe/))
+
+  **Behaviour change:** `spawn-cmd-shim-safe` and `tests-write-only-under-tmpdir` change nothing for a project on the defaults, because both are on a sub-entry that `createAllRules()` never builds. `node-version-parity` does run in a bare `createAllRules()` (and fails CI by default), and the main new case is a Dockerfile it did not report before under the default options: `ARG BASE=node:20-slim` with `FROM $BASE` while `.nvmrc` says 22 now fails the rule, because the ARG default is resolved (see below). Both new rules need the optional peer `typescript`.
+
+  **Action needed:** if `node-version-parity` now reports `FROM node:20...` for an `ARG BASE=node:20-slim` and `FROM $BASE` while your `.nvmrc` says 22, align the ARG default with the version file (the build already used that default unless a `--build-arg` overrides it). Nothing else is needed to upgrade. To adopt a new rule, create it with its options and add it to your registry; see each rule's page.
+
+  <details><summary>Details</summary>
+
+  `spawn-cmd-shim-safe` flags a JS or TS file that starts a package manager or a `node_modules/.bin` CLI by name with `spawn`, `spawnSync`, `execFile` or `execFileSync` (`pnpm`, `npx`, `npm`, `yarn`, `corepack`, `tsx`, `turbo` and any installed CLI by default), including through a same-file `const` or a local wrapper function. Only the functions of `child_process` count (named, renamed, namespace or required): cross-spawn, nano-spawn, execa and pty spawns are not reported. On Windows each of those is a `.cmd` shim that Node cannot start without a shell. It leaves alone a program from a helper you name in `helpers` (for example `spawnPlan`), `process.execPath` with a JS entry, a real executable, and a spawn with an explicit `shell` option whose program and arguments are all string literals.
+
+  `tests-write-only-under-tmpdir` flags an `fs` or `fs/promises` write, remove or create call (`writeFile`, `mkdir`, `rm`, `cp` and the rest, with their `Sync` forms) in a test file whose path visibly starts at `process.cwd()`, `import.meta.dirname`, `__dirname` or a function named in `repoRootHelpers`. A path through `os.tmpdir()` or `mkdtemp`, and any path it cannot resolve, is left alone. Fixture copies built from the repo are exempted with `allowedFiles` or `allowedPaths`.
+
+  `node-version-parity` reads global `ARG` defaults in a Dockerfile `FROM`. `ARG BASE=node:22-alpine` then `FROM $BASE` (or `${BASE}`, `${BASE:-node:22}`, `${REGISTRY}/node:${NODE_VERSION}-slim`) is now judged as the image it names: a node image on another major is reported with its resolved name, and one on the right major, or a non-node image, passes. A variable with no default is still reported as unresolvable (always when it mentions node, and under `reportUnresolvableFrom` otherwise). Docker's `${NAME:-word}`, `${NAME-word}`, `${NAME:+word}` and `${NAME+word}` forms are read exactly as Docker defines them, and a backslash-escaped dollar stays literal. This only removes false positives from `reportUnresolvableFrom` and the node-mentioning case, and can surface a real mismatch an unresolved variable used to hide. The other two gaps in the issue (a deleted version file, a `setup-node` expression) were already options: `requireVersionFile` and `allowExpressionNodeVersion: false`.
+
+  </details>
+
+- `@noctcore/eslint-plugin-electron`, `@noctcore/eslint-plugin-security`, `@noctcore/eslint-utils`: A containment check against a member of an object (`cfg.root`, a walked array) no longer counts when that member can change before the test, and a broad base read through a literal is refused. ([#436](https://github.com/noctcore/eslint-plugins/pull/436))
+
+  **Behaviour change:** `require-path-containment` (security) and `no-renderer-setting-to-fs` (electron), both in `recommended`, report again where a containment check relied on one of the shapes below, so a project that spreads `recommended` may see new errors.
+
+  <details><summary>Details</summary>
+
+  A base read as a member is refused when something that can run before the test may change that member: a write to it, to a member above or under it, or under a key that is not fixed (`o.c = '/'`, `o[k] = x`, `ROOTS.length = 0`), the same through another name that holds the object (`const p = o; p.c = '/'`, which counts even after the test when the object is made outside the function), a method that may write it (`ROOTS.push('/')`, also `unshift`, `splice`, `fill`, and any method of an import of a local module or a package, such as `cfg.setRoot(x)`), and the object handed to a call, a tagged template, stored or exported (`mutate(o)`, `Object.assign(o, x)`, `Reflect.set(o, 'c', '/')`, `Object.defineProperty(o, 'c', d)`, `logger.info(o)`). A write to another fixed key (`o.hits++`, `o.cache.x = 1`, `ROOTS.label = 'x'`), handing the member itself on (`log(o.c)`), a method of a Node built-in module, and calls that only read (`JSON.stringify(o)` without a replacer function, `structuredClone(o)`, `console` methods, `util.inspect`, `util.format`, `util.isDeepStrictEqual`, `ROOTS.join(',')`) leave the check as it was. A broad value is now found through an object or array literal entry (`const o = { c: '/' }` then `o.c`), a destructured literal (`const [b] = ['/']`, `const { b } = { b: '/' }`, also through a second destructuring), a destructuring default that may apply because the value beside it may be `undefined` (`const [b = '/'] = [maybe()]`, `const { root = '/' } = opts`), and an array walked by `for...of` through a name, an alias or a member (`const ROOTS = [BASE, '/']`, `const ROOTS = A`, `for (const r of cfg.roots)`). A method called on a held member still reads it (`cfg.root.trim()` is refused when `cfg.root` may change). Not seen, and listed in the rule docs: a write through the array a callback gets, a writing method named like a reading array method, and a change to the object behind a base that is a method's result (`cfg.getRoot()`).
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: A name read inside a `with` body and declared outside it now counts as something the `with` object may supply, in the path, HTML response, nosniff and fetch rules. ([#435](https://github.com/noctcore/eslint-plugins/pull/435))
+
+  **Behaviour change:** in a classic script, `require-path-containment`, `no-unescaped-html-response`, `require-nosniff-with-dynamic-content-type` and `no-user-controlled-fetch-url` can report new errors inside `with` bodies, including in projects that use `recommended` as-is.
+
+  <details><summary>Details</summary>
+
+  In `require-path-containment`, a name read inside `with (req.query) { ... }` (any request object or member of one) and declared outside the body, or not declared at all, is request input: `with (req.query) { fs.unlinkSync('/srv/files/' + name) }` reports. A path resolved and checked for containment before a `with` no longer counts as checked when it is read inside the body, whatever the `with` object is, since the read may be the object's member. A guard written inside a `with (req.query)` body that reads names declared outside it (`req`, `path`, an allowlist) proves nothing either, so an allowlist, regex or `path.resolve` and `startsWith` check there still reports.
+
+  In `no-unescaped-html-response`, a `new Response` or `new NextResponse` whose `init`, or whose literal `init`'s `headers` value, is a name read inside a `with` body and declared outside it counts as HTML. That check comes before the parameter one, so an `init` parameter read inside a `with` body reports. A call with no `init` (it defaults to `text/plain`), an `init` parameter outside any `with`, and a spread (`{ ...cfg }`) or member (`cfg.init`) `init`, inside a `with` or not, stay silent.
+
+  In `require-nosniff-with-dynamic-content-type`, a call inside a `with` body no longer proves nosniff was set when the response it is called on, or the configured helper, is a name the `with` object may supply: a `const` alias of the response, the root of a configured member response such as `ctx.res`, or a configured helper.
+
+  In `no-user-controlled-fetch-url`, a request options name read inside `with (req.query)` and declared outside the body now reports even when it is a parameter: `with (req.query) { https.get('https://api.example.com/x', opts); }`.
+
+  </details>
+
+### New
+
+- `@noctcore/eslint-plugin-dates`: Read same-file date-only constants in `dateOnlyParse`, and match `msPerDay` by value, with a new `multiplesOfDay` option. ([#457](https://github.com/noctcore/eslint-plugins/pull/457))
+
+  <details><summary>Details</summary>
+
+  `no-local-calendar-time` now reads a date-only string held in a `const` of the same file for `dateOnlyParse`: `const DUE = '2026-03-31'; new Date(DUE)` and `Date.parse(DUE)` are reported like the inline string and the expression-free template literal already were. A `let`, a parameter, an import, a string with a time or zone, and a template with expressions stay unreported.
+
+  `calendar-math-via-shared` reads `msPerDay` by value. Every report it made before it still makes, on the same node. What an existing `msPerDay` user may now see as new errors, all on by default:
+
+  - a chain of divisions that adds up to a day (`ms / 1000 / 60 / 60 / 24`);
+  - a factor that is a same-file `const` with a known value (`const MINUTE_MS = 60 * 1000;` then `24 * 60 * MINUTE_MS`), however many constants deep, and a seconds constant turned into milliseconds (`const CACHE_TTL_S = 60 * 60 * 24;` then `CACHE_TTL_S * 1000`, which is a day in milliseconds);
+  - BigInt literals (`86_400_000n`, `24n * 60n * 60n * 1000n`);
+  - a cast, `satisfies` or `!` around a factor (`(24 as number) * 60 * 60 * 1000`).
+
+  A same-file constant that is a day by itself is reported once where it is defined, not at each use. Where a number literal is a day by itself (`86_400_000`) the report stays on that literal, and where the number literals multiply to a day the report stays on the whole product, so an existing `eslint-disable-next-line` keeps working; the new shapes are reported on the whole product or chain. No report that existed before has been dropped. Imported factors, a `let`, a parameter, a property and seconds per day (`24 * 60 * 60`, while it stays seconds) are still left alone. A new option, `multiplesOfDay` (default `false`), also reports whole numbers of days such as `7 * 24 * 60 * 60 * 1000` and `604_800_000`.
+
+  Both rules stay opt-in and are not in `recommended`. Add a file to `allowIn` or use the calendar module's constant to clear a new report. A project that spreads `recommended` as-is sees nothing new.
+
+  </details>
+
+- `@noctcore/eslint-utils`: Add `findVariable`, `getInnermostScope` and `variableOf`, drop-ins for the `ASTUtils` scope lookups that index each scope's children once instead of scanning them on every lookup. ([#453](https://github.com/noctcore/eslint-plugins/pull/453))
+
+- `@noctcore/eslint-plugin-prisma`: `mutation-entry-must-reach-audit` gains `entryMethods`, `entryClassDecorators` and `reportOpaque`, so queue processors and jobs can be entries and unreadable entries can be reported. ([#460](https://github.com/noctcore/eslint-plugins/pull/460), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/mutation-entry-must-reach-audit/))
+
+  <details><summary>Details</summary>
+
+  `entryMethods` names entries with no decorator as the rule names them (`CleanupJob.run`). `entryClassDecorators` makes the listed methods of a decorated class entries, such as `{ decorator: 'Processor', methods: ['process'] }` for a queue processor whose `process()` carries no decorator of its own. `reportOpaque: true` reports an entry whose call graph the walk cannot read to the end (an interface method, a function held in a parameter, a graph deeper than `maxDepth`) with the edge that stopped it, instead of skipping it; with it on, the walk goes on past such an edge, so an entry that reaches an audit through the readable part is still audited; with it off, the walk stops at the edge exactly as before.
+
+  All three default off, so an existing configuration reports exactly what it reported before. The rule stays out of `recommended`, so a project that spreads `recommended` as-is sees no new errors.
+
+  </details>
+
+- `@noctcore/eslint-plugin-prisma`: Add `cas-where-must-pin-observed-state`, which flags a single-row `updateMany` compare-and-swap that pins a state field to a set of from-states instead of the state the code read. ([#460](https://github.com/noctcore/eslint-plugins/pull/460), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/cas-where-must-pin-observed-state/))
+
+  <details><summary>Details</summary>
+
+  At READ COMMITTED a blocked update re-checks its where against the row another writer committed, so `state: { in: FROM_STATES }` lets a transition land on a state it was never decided against. The rule reports an `updateMany` or `updateManyAndReturn` that pins one row by a `keyFields` entry and a field listed in `fields` to `{ in: X }`, where X is not a value read in the same function, unless the where also pins a `versionFields` entry. Sweeps that pin no single row, sets built from values the function read, and unique `update` calls are left alone.
+
+  The rule is opt-in, needs options and is inert until `fields` is set: it is not in `recommended`, so a project that spreads `recommended` as-is sees no new errors.
+
+  </details>
+
+- `@noctcore/eslint-plugin-prisma`: Add `create-after-find-needs-unique-mapping`, which flags a create after a find on the same model in one function with no catch that maps the unique violation. ([#460](https://github.com/noctcore/eslint-plugins/pull/460), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/create-after-find-needs-unique-mapping/))
+
+  <details><summary>Details</summary>
+
+  Two callers can both find nothing and both create, and the loser fails with Prisma's P2002. The rule reports a `create`, `createMany` or `createManyAndReturn` that follows a `findUnique` or `findFirst` on the same model in the same function (looking through a `$transaction` callback to the method that opens it), when its data writes a field the find looked up (or either side is not a literal, or the data holds a nested relation write such as `connect`) and the two are not in exclusive branches, unless it sits in a `try` whose `catch` checks `'P2002'` or a name in `uniqueViolationHelpers`, or before a `.catch(...)` that does. It leaves alone `OrThrow` finds, a parent read by id before a child create, an `upsert`, `createMany` with `skipDuplicates: true`, find and create on different models or in different functions, and models listed in `ignoreModels`.
+
+  The rule is opt-in: it is not in `recommended`, so a project that spreads `recommended` as-is sees no new errors.
+
+  </details>
+
+- `@noctcore/eslint-plugin-prisma`: Add `read-before-lock-in-transaction`, which flags a row read in an interactive transaction whose fields reach a write or guard before the lock. ([#460](https://github.com/noctcore/eslint-plugins/pull/460), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/read-before-lock-in-transaction/))
+
+  <details><summary>Details</summary>
+
+  Inside a `$transaction` callback (or a wrapper named in `transactionFunctions`), the rule reports a `findUnique` or `findFirst` (or a `readFunctions` helper) bound to a local when no lock comes before it (a `lockFunctions` call, or raw SQL with `FOR UPDATE`, `FOR SHARE` or `pg_advisory_xact_lock`), a non-key field of the row reaches a later write or guard (an `assert...` call or an `if` that throws), and no later write pins a version or the observed value in its where. It leaves alone existence checks, key-only reads, reads re-done under the lock, reads in nested callbacks and helpers the options do not name.
+
+  The rule is opt-in and needs options: it is not in `recommended`, so a project that spreads `recommended` as-is sees no new errors.
+
+  </details>
+
+### Fixes
+
+- `@noctcore/eslint-plugin-security`: Scan a file's unresolved `eval` references once per file instead of once per check, so files with many handlers stay near-linear. Reports are unchanged. ([#455](https://github.com/noctcore/eslint-plugins/pull/455))
+
+- `@noctcore/eslint-plugin-async-safety`, `@noctcore/eslint-plugin-code-quality`, `@noctcore/eslint-plugin-contracts`, `@noctcore/eslint-plugin-electron`, `@noctcore/eslint-plugin-llm`, `@noctcore/eslint-plugin-nestjs`, `@noctcore/eslint-plugin-prisma`, `@noctcore/eslint-plugin-query`, `@noctcore/eslint-plugin-react`, `@noctcore/eslint-plugin-rsc`: Resolve names through the indexed `findVariable` from `@noctcore/eslint-utils`, so files with many top-level declarations lint faster. ([#456](https://github.com/noctcore/eslint-plugins/pull/456))
+
+  <details><summary>Details</summary>
+
+  Every `ASTUtils.findVariable` call now uses the shared lookup, which returns the same variable for every input. No rule reports anything new or anything less.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`, `@noctcore/eslint-utils`: Resolve names through the indexed `findVariable` in the path containment proofs and the security rules, so files with many top-level handlers stay near-linear. ([#454](https://github.com/noctcore/eslint-plugins/pull/454))
+
+  <details><summary>Details</summary>
+
+  Every `ASTUtils.findVariable` call in `@noctcore/eslint-utils` and `@noctcore/eslint-plugin-security` now goes through the shared lookup, which returns the same variable for every input. `require-path-containment` also reads what a binding was filled from once per binding instead of once per read. No rule reports anything new or anything less.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`, `@noctcore/eslint-utils`: Cache per-variable reference scans and root `through` write names so `require-path-containment` scales near-linearly when many handlers share a module-level binding. ([#447](https://github.com/noctcore/eslint-plugins/pull/447))
+
+  <details><summary>Details</summary>
+
+  The path containment proofs in `@noctcore/eslint-utils` now cache a binding's member writes and escapes per binding, with no change to results.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: `no-user-controlled-redirect` shares one reaching-writes walk across the multi-write builder bindings of a function. ([#446](https://github.com/noctcore/eslint-plugins/pull/446))
+
+  <details><summary>Details</summary>
+
+  Many bindings that span a large function no longer cost one walk each. When a long-lived local stretches the shared walk past its step budget, a builder binding is walked again over its own statements and keeps its precision.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: Follow redirect builder bindings written in branches or loops in `no-user-controlled-redirect`. ([#437](https://github.com/noctcore/eslint-plugins/pull/437))
+
+  <details><summary>Details</summary>
+
+  `no-user-controlled-redirect` now follows the paths of the function to find every write of a redirect builder binding that can still hold at a `.toPath(...)` call: through branches, loops, `switch` cases, labels, `break` and `continue`, and either side of a `? :`, `&&`, `||` or `??`, rather than taking only the last `=` in source order. An overwrite counts only when it runs on every path before the read. Projects using `recommended` may see new errors when a redirect builder is assigned in a branch, a loop or a ternary. For a binding written more than once, a `toPath` call that only runs after a `return` or `throw` (dead code) is no longer reported, since no write can reach it.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: `no-user-controlled-redirect` now follows a redirect builder binding declared more than once with `var` in the same function. ([#445](https://github.com/noctcore/eslint-plugins/pull/445))
+
+  <details><summary>Details</summary>
+
+  This also covers a `var` that redeclares a parameter or a function declaration (`function h(r) { var r = response.redirect(); r.toPath(url) }`): the parameter or function holds a value that is not the builder from the start of the function, and a parameter default counts as a value it can hold.
+
+  </details>
+
+### Docs
+
+- Replace the remaining wall-clock perf checks in the security and lint-meta-rules tests with the shared scaling helper. ([#451](https://github.com/noctcore/eslint-plugins/pull/451))
+
+- Keep the linear scaling checks readable on a coarse CPU clock and keep the findVariable scaling inputs inside the CPU cache. Test-only. ([#462](https://github.com/noctcore/eslint-plugins/pull/462))
+
 ## 2026-12-04
 
 Published `@noctcore/eslint-plugin-architecture` 1.1.3, `@noctcore/eslint-plugin-code-quality` 1.1.0, `@noctcore/eslint-plugin-observability` 1.2.0, `@noctcore/eslint-plugin-prisma` 1.1.0, `@noctcore/eslint-plugin-query` 0.4.0, `@noctcore/eslint-plugin-react` 1.3.0, `@noctcore/eslint-plugin-security` 1.3.0 and `@noctcore/lint-meta-rules` 1.4.0.

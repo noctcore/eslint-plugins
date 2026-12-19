@@ -1,5 +1,15 @@
 # @noctcore/eslint-plugin-rsc
 
+## 0.1.6
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).
+
+### Patch Changes
+
+- Resolve names through the indexed `findVariable` from `@noctcore/eslint-utils`, so files with many top-level declarations lint faster. ([#456](https://github.com/noctcore/eslint-plugins/pull/456))
+
+- Updated dependencies: `@noctcore/eslint-utils@0.4.0`
+
 ## 0.1.5
 
 ### Patch Changes

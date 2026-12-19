@@ -1,5 +1,21 @@
 # @noctcore/eslint-plugin-contracts
 
+## 1.3.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).
+
+### Minor Changes
+
+- Add opt-in `require-explicit-locale` and `no-checksum-weights-outside-module`: no locale on `toLocale*String`, `Intl` and `localeCompare`, and a copied identifier checksum weight vector. ([#458](https://github.com/noctcore/eslint-plugins/pull/458), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/require-explicit-locale/))
+
+  **Behaviour change:** none for a project that spreads `recommended` or `strict`; both rules are off until you enable them.
+
+### Patch Changes
+
+- Resolve names through the indexed `findVariable` from `@noctcore/eslint-utils`, so files with many top-level declarations lint faster. ([#456](https://github.com/noctcore/eslint-plugins/pull/456))
+
+- Updated dependencies: `@noctcore/eslint-utils@0.4.0`
+
 ## 1.2.2
 
 ### Patch Changes

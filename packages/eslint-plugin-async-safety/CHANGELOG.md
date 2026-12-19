@@ -1,5 +1,21 @@
 # @noctcore/eslint-plugin-async-safety
 
+## 1.0.3
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).
+
+### Patch Changes
+
+- `require-fetch-timeout` now follows an options identifier to its `const` object literal, so `const init = { method: 'POST' }; fetch(url, init)` is reported. ([#458](https://github.com/noctcore/eslint-plugins/pull/458), [docs](https://noctcore.github.io/eslint-plugins/rules/async-safety/require-fetch-timeout/))
+
+  **Behaviour change:** a project that spreads `recommended` may see new reports where the options argument of the global `fetch` is a locally built, non-exported `const` object with no `signal`. The object is followed only when every other use of it is a plain property read; a `let`, a parameter, a spread, a computed key, an export, an alias, calling a method on it, or passing it to any call keeps the skip. A configured wrapper is judged exactly as before. An inline options literal with a computed key the rule cannot read (`{ [K]: ctrl.signal }`) or a `__proto__: base` entry is now skipped too, where it was reported before.
+
+  **Action needed:** add `signal: AbortSignal.timeout(ms)` to the options object, or apply the editor suggestion (for a locally built object it rewrites the call's argument to `{ ...init, signal: AbortSignal.timeout(ms) }`, so every call or loop pass gets a fresh signal).
+
+- Resolve names through the indexed `findVariable` from `@noctcore/eslint-utils`, so files with many top-level declarations lint faster. ([#456](https://github.com/noctcore/eslint-plugins/pull/456))
+
+- Updated dependencies: `@noctcore/eslint-utils@0.4.0`
+
 ## 1.0.2
 
 ### Patch Changes
