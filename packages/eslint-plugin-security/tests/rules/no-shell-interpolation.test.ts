@@ -2350,6 +2350,8 @@ const namedSpawn = (params: string, call: string): string =>
 const SECOND_OF_SPAWN = namedSpawn('o: any, cmd: string', 'spawn({}, `gci ${y}`)');
 const THIRD_OF_SPAWN = namedSpawn('a: string, b: string[], cmd: string', "spawn('l', [], `gci ${y}`)");
 const SPAWN = { options: [{ extraCallees: ['spawn'] }], filename: TS };
+// `fork` is in `child_process` too, but no call is read as it.
+const NAMED_FORK = "import { execSync } from 'child_process'; function fork(o: any, cmd: string) { return execSync(cmd, o); } export const f = (y: string) => fork({}, `gci ${y}`);";
 
 ruleTester.run('no-shell-interpolation: runners in another module', noShellInterpolationRule, {
   valid: [
@@ -2388,8 +2390,8 @@ ruleTester.run('no-shell-interpolation: runners in another module', noShellInter
       "util.powerShell(['gci', ...names].join(' '));",
       "util.powerShell(names.map((n) => `gci ${n}`).join(';'));",
     ].map((use) => ({ code: `import * as util from './util'; ${use}`, ...POWERSHELL })),
-    // A helper declared here under a `child_process` name is read as that function without the
-    // option, so its later arguments are not read.
+    // A helper declared here under the name of a built-in runner is read as that runner without
+    // the option, so its later arguments are not read.
     { code: "import { execSync } from 'child_process'; function exec(opts: any, cmd: string) { return execSync(cmd, opts); } export const f = (y: string) => exec({}, `gci ${y}`);", filename: TS },
     // Without the option such a call is read as `spawn` itself, wherever the command is.
     { code: SECOND_OF_SPAWN, filename: TS },
@@ -2403,6 +2405,9 @@ ruleTester.run('no-shell-interpolation: runners in another module', noShellInter
     { code: SECOND_ARGUMENT, ...POWERSHELL, errors: error },
     { code: "const powerShell = (o: any, cmd: string) => execSync(cmd, o); export const f = (y: string) => powerShell({}, 'gci ' + y);", ...POWERSHELL, errors: error },
     { code: "import { execSync } from 'child_process'; function exec(opts: any, cmd: string) { return execSync(cmd, opts); } export const f = (y: string) => exec({}, `gci ${y}`);", ...EXEC, errors: error },
+    // Any other name keeps the local reading with and without the option.
+    { code: NAMED_FORK, filename: TS, errors: error },
+    { code: NAMED_FORK, options: [{ extraCallees: ['fork'] }], filename: TS, errors: error },
     // With the option the second argument is read as the args of `spawn`, and a later one as the
     // parameter the helper hands to the shell.
     { code: SECOND_OF_SPAWN, ...SPAWN, errors: error },
