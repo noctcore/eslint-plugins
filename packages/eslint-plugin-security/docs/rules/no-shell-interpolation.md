@@ -271,9 +271,16 @@ A name in `extraCallees` matches:
 For a default import, list the local name. Matching is by name only, so prefer a specific name:
 `run` also matches `db.run(...)`.
 
-The first argument is read, and it must be the command string itself (the result of a call, such as
-`util.powerShell(command.slice(0, -1))`, is not read). A helper declared in the
-linted file is also read at the parameter it hands to the shell. These are not covered:
+The first argument of a configured name is read, and it must be the command string itself. Text
+built by `join`, `concat` or `String()`, or passed through a local function that returns its
+argument, is read. The result of most other calls, such as
+`util.powerShell(command.slice(0, -1))`, is not.
+
+A helper declared in the linted file is also read at each parameter it hands to the shell, or
+passes on as the command of a call that matches a configured name. With `run` listed, a helper that
+passes its parameter to `db.run` counts, whether or not `db` is a shell.
+
+These are not covered:
 
 - an imported helper that takes the command in another position, or inside an object or an array;
 - a second name given in the file (`const ps = util.powerShell`,
@@ -332,7 +339,8 @@ imported `exec(...)`.
 An options object passed by name (`spawn(cmd, options)`) is not followed, so its `shell` value is
 not seen. A runner wrapped some other way than `promisify` (a hand-written `new Promise` around
 `exec`) is not followed either; name the wrapper in `extraCallees`. A wrapper imported from another
-file is not seen at all (see [Runners in another module](#runners-in-another-module)).
+file is not seen either unless it is named there (see
+[Runners in another module](#runners-in-another-module)).
 
 A fully static command is not flagged either: `exec('ls -la')`, a template literal with no
 expressions, or a `+` of literals only (`'ls ' + '-la'`). Neither is a part that is an in-file
