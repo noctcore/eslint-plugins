@@ -212,18 +212,58 @@ HTML (tags, attributes and their quoting, comments, and the elements whose conte
 
 A number (`Number()`, `parseInt`, `Math.*`, `.toFixed()`, arithmetic, `Date.now()`,
 `new Date().toISOString()`), a boolean, a literal, an in-file `const` literal and a value bound by
-`for (const x of LIST)` over a literal array nothing changes are safe anywhere. `.length` and
-`.size` count as numbers unless read from request input (`req.query.q.length` can be a string sent
-as `q[length]=...`). A name a `const` destructuring binds to one of them at the top of its pattern, with no default
-value (`const { length } = rows`, `const { size: n } = seen`), is a number only when this file
-shows the value destructured to be an array, a string, a `Map` or a `Set`: an array, string or
-template literal, `Array.from(...)`, `Array.of(...)`, `new Array(...)`, the result of `.map(...)`,
-`.filter(...)` or `.split(...)`, `new Map(...)` / `new Set(...)`, or a `const` declared once and
-bound to one of these. Anything else keeps the report, because an object the request fills can
-hold a string under either name: a parameter, a member (`req.body`, `ctx.request.body`), any other
-call or awaited value (`await load()`, `JSON.parse(x)`), `||` / `??` / `?:`, an import, a `let`.
-A type annotation or a cast proves nothing here (`const tags: string[] = req.body.tags`): only the
-initializer counts.
+`for (const x of LIST)` over a literal array nothing changes are safe anywhere.
+
+`.length` and `.size` count as numbers unless the requester may have built the object they are read
+from: `?items[length]=<img ...>` makes `req.query.items.length` a string. `rows.length` and
+`const { length } = rows` get the same answer. A count is reported when its object is
+
+- `query`, `params`, `body`, `headers` or `cookies` of the request (`ctx.request` and `c.req` too), a
+  value read from one of them, or what `req.json()`, `c.req.valid(...)` or `readBody(req)` returns
+  (`req.file.size` and `req.files.length`, read straight off the request, are reported too);
+- parsed from request text by a data parser: `JSON.parse(req.body.raw)`,
+  `qs.parse(req.url.split('?')[1])`, `Object.fromEntries(...)`, `safeJsonParse(...)`;
+- one of these reached through a binding, `||` / `??` / `?:`, a destructuring, a spread,
+  `Object.assign` or a merge or clone helper, an array element, or a function of the same file (its
+  parameters and what it returns);
+- an object literal whose own `length` or `size` is not shown to be a number
+  (`{ size: row.name }`).
+
+```ts bad
+export function summary(req, res) {
+  const { items } = JSON.parse(req.body.raw);
+  res.send(`<p>${items.length} items</p>`);
+}
+```
+
+```ts good
+export async function results(req, res) {
+  const hits = await db.search(req.query.q);
+  const { length } = hits;
+  res.send(`<p>${length} results, ${hits.length} shown</p>`);
+}
+```
+
+Everything else is trusted, whatever request text went into it: `await db.search(req.query.q)`,
+`validate(req.body)`, a schema's `Body.parse(req.body)`, a parameter or an import, and so is a string
+or a new list made from request input (`String(req.query.q)`, `Object.keys(req.query)`). `length` is
+also a number after a check that the value is an array or a string: `if (!Array.isArray(v)) return;`
+on a `const`, or `Array.isArray(req.body.tags) ? req.body.tags : []`. A `const` bound to a field of
+the request itself (`const tags = req.body.tags`) stays reported after such a check, and so does a
+`let`. Where the rule cannot tell, `Number(x.length)` is accepted.
+
+A destructured `size`, and a destructured `length` beside other keys
+(`const { length, width } = await load()`), are held to more, because they are as often text fields
+of a record. They count only at the top of a `const` pattern, with no default value, when this file
+shows the source to be a collection: an array, string or template literal, `Array.from(...)`,
+`Array.of(...)`, `new Array(...)`, the result of `.map(...)`, `.filter(...)` or `.split(...)`,
+`new Map(...)` / `new Set(...)`, or a `const` declared once and bound to one of these. A type
+annotation or a cast proves nothing in either form (`const tags: string[] = req.body.tags`).
+
+The rule does not follow request data that reaches a count through `this`, a class field, a method of
+an object, `res.locals`, `req.session`, `ctx.state`, a `Map` entry, `Reflect.get`,
+`Object.defineProperty`, a parser called through `call`, `apply`, `bind` or another name, a function
+of another module that returns its argument, or a lambda `event`.
 
 `JSON.stringify` inside a `<script>` is reported: a value of `</script><script>alert(1)//` closes
 the element. Use serialize-javascript or htmlescape there, as a JS expression, not inside a string:

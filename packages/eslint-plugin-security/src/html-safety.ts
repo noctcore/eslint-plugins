@@ -6,6 +6,7 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 import { propertyKey, propertyName, unwrap } from './expressions';
 import { type GuardContext, isProvenSafeValue } from './guards';
 import { type HtmlContext, isUrlAttribute } from './html-context';
+import { type CountKey, isRequestDecorated, RequestCounts } from './request-count';
 import { withMayShadow } from './utils';
 import { flowStep, isReachableElsewhere, markupObjectAt, stringPieces, withArguments } from './value-flow';
 
@@ -274,8 +275,6 @@ const READ_ONLY_ARRAY_METHODS: ReadonlySet<string> = new Set([
 /** Fields of a request object that hold the requester's input. */
 const REQUEST_FIELDS: ReadonlySet<string> = new Set(['query', 'params', 'body', 'headers', 'cookies', 'files', 'file']);
 const REQUEST_OBJECTS: ReadonlySet<string> = new Set(['req', 'request', 'ctx']);
-/** Nest parameter decorators that bind request input. */
-const REQUEST_DECORATORS: ReadonlySet<string> = new Set(['Body', 'Query', 'Param', 'Headers']);
 /** The characters an escaper must encode for each coverage level. */
 const ESCAPE_QUOT_CHARS = ['&', '<', '>', '"'];
 const ESCAPE_ALL_CHARS = [...ESCAPE_QUOT_CHARS, "'"];
@@ -284,6 +283,8 @@ const MARKUP = /[<>"'`]/u;
 /** A replacement that writes only plain text, `<br>` tags and character references. */
 const SAFE_MARKUP = /^(?:[^<>"'`&]|<br\s*\/?>|&(?:[a-z]+|#\d+|#x[\da-f]+);)*$/iu;
 const MAX_DEPTH = 8;
+/** Counts judged inside one another, each a property of the next object, before the outer one is refused. */
+const MAX_OPEN_COUNTS = 32;
 const MAX_CLASS = 512;
 
 /** How an import binds a module: a named export, the default export, or the namespace. */
@@ -561,11 +562,17 @@ export class HtmlSafety {
   private globalUses: GlobalObjectUses | null = null;
   private readonly intact = new Map<string, boolean>();
   private facts: FileFacts | null = null;
+  private readonly requestCounts: RequestCounts;
+  /** The objects whose `length` or `size` is being judged. */
+  private readonly countsOpen = new Set<TSESTree.Node>();
 
   constructor(
     readonly sourceCode: SourceCode,
     private readonly options: HtmlSafetyOptions,
-  ) {}
+  ) {
+    // A script is the strictest context: only a number or author text passes there.
+    this.requestCounts = new RequestCounts(sourceCode, (value) => this.safeIn(value, 'script', value));
+  }
 
   variableOf(node: TSESTree.Identifier): Variable | null {
     return findVariable(this.sourceCode.getScope(node), node);
@@ -2514,20 +2521,7 @@ export class HtmlSafety {
     const variable = this.variableOf(inner);
     const def = variable?.defs[0];
     if (def?.type === 'Parameter') {
-      // A Nest handler parameter bound with `@Body()`, `@Query()` and the like
-      // (on the parameter, or on its default-value pattern).
-      const holders: TSESTree.Node[] = [def.name];
-      if (def.name.parent?.type === AST_NODE_TYPES.AssignmentPattern) {
-        holders.push(def.name.parent);
-      }
-      const decorated = holders.flatMap((holder) =>
-        'decorators' in holder && Array.isArray(holder.decorators) ? (holder.decorators as TSESTree.Decorator[]) : [],
-      );
-      return decorated.some((decorator) => {
-        const expression = unwrap(decorator.expression);
-        const callee = expression.type === AST_NODE_TYPES.CallExpression ? unwrap(expression.callee) : expression;
-        return callee.type === AST_NODE_TYPES.Identifier && REQUEST_DECORATORS.has(callee.name);
-      });
+      return isRequestDecorated(def.name);
     }
     if (def?.type === 'Variable' && def.node.init !== null) {
       return this.isRequestInput(def.node.init, depth + 1);
@@ -2584,9 +2578,11 @@ export class HtmlSafety {
   /**
    * True when the identifier is bound by `const { length } = list` (or
    * `size`, also renamed: `{ length: n }`) at the top of the pattern, with no
-   * default value, and `list` is shown by this file to be an array, a string,
-   * a `Map` or a `Set` (`isCollection`), whose `length` or `size` is a number.
-   * Any other source may be an object that holds a string under that name.
+   * default value, and the source is one whose `length` or `size` is a number.
+   * `{ length }` alone reads a list as `list.length` does and is judged as that
+   * read is (`isCount`). `size`, and `length` beside other keys, are as likely
+   * fields of a record (a shirt size, the dimensions of a box), so their source
+   * must be shown by this file to be a collection (`isCollection`).
    */
   private isCountBinding(node: TSESTree.Identifier): boolean {
     const variable = this.variableOf(node);
@@ -2606,6 +2602,9 @@ export class HtmlSafety {
       return false;
     }
     const key = propertyKey(property);
+    if (key === 'length' && def.node.id.properties.length === 1) {
+      return this.isCount(def.node.init, key);
+    }
     return (key === 'length' || key === 'size') && this.isCollection(def.node.init, key);
   }
 
@@ -2623,7 +2622,7 @@ export class HtmlSafety {
    * and any other call are not shown to be one, whatever a type annotation
    * says: an annotation on request data proves nothing.
    */
-  private isCollection(node: TSESTree.Node, key: 'length' | 'size', depth = 0): boolean {
+  private isCollection(node: TSESTree.Node, key: CountKey, depth = 0): boolean {
     const inner = peelTypes(node);
     switch (inner.type) {
       case AST_NODE_TYPES.ArrayExpression:
@@ -2652,7 +2651,8 @@ export class HtmlSafety {
           def?.type !== 'Variable' ||
           def.parent.kind !== 'const' ||
           def.node.id.type !== AST_NODE_TYPES.Identifier ||
-          def.node.init === null
+          def.node.init === null ||
+          withMayShadow(inner, variable)
         ) {
           return false;
         }
@@ -2660,6 +2660,27 @@ export class HtmlSafety {
       }
       default:
         return false;
+    }
+  }
+
+  /**
+   * True when `object[key]` is a number: the object is a collection the file
+   * shows, or the requester has no way to choose that property of it
+   * (`./request-count`). Refused while the same object is being judged
+   * (`const o = { length: o.length }`) and past a depth of nested objects.
+   */
+  private isCount(object: TSESTree.Node, key: CountKey): boolean {
+    if (this.isCollection(object, key)) {
+      return true;
+    }
+    if (this.isRequestInput(object) || this.countsOpen.has(object) || this.countsOpen.size > MAX_OPEN_COUNTS) {
+      return false;
+    }
+    this.countsOpen.add(object);
+    try {
+      return !this.requestCounts.isChosen(object, key);
+    } finally {
+      this.countsOpen.delete(object);
     }
   }
 
@@ -2698,7 +2719,7 @@ export class HtmlSafety {
         return true;
       case AST_NODE_TYPES.MemberExpression: {
         const name = propertyName(inner);
-        return (name === 'length' || name === 'size') && !this.isRequestInput(inner.object);
+        return (name === 'length' || name === 'size') && this.isCount(inner.object, name);
       }
       case AST_NODE_TYPES.CallExpression: {
         const callee = unwrap(inner.callee);

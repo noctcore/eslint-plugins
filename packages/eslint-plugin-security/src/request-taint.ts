@@ -53,7 +53,7 @@ const NUMERIC_CALLS: ReadonlySet<string> = new Set(['Number', 'parseInt', 'parse
 /** Properties whose value is not the input's text. */
 const NON_TEXT_PROPERTIES: ReadonlySet<string> = new Set(['length', 'size']);
 /** Methods that put a value into the array they are called on. */
-const ARRAY_WRITERS: ReadonlySet<string> = new Set(['push', 'unshift', 'splice', 'fill']);
+export const ARRAY_WRITERS: ReadonlySet<string> = new Set(['push', 'unshift', 'splice', 'fill']);
 /**
  * Functions that decode text into characters a check on the input never saw.
  * URL parsing reads `%2e%2e` as a `..` segment, and `fileURLToPath`
@@ -827,7 +827,7 @@ function carriedByVariable(
  * take the receiver. Null for any other binding: the index, the second
  * handler of `then`. A value read off `arguments` is not followed.
  */
-function elementSources(
+export function elementSources(
   variable: Variable,
 ): { exact: TSESTree.Node[]; parts: TSESTree.Node[] } | null {
   const def = variable.defs[0];
