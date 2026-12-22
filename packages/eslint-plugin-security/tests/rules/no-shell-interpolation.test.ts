@@ -2335,3 +2335,65 @@ ruleTester.run("no-shell-interpolation: a value read inside a with body", noShel
     { code: "function h(req) { with (req.query) { require('child_process').exec(`ls ${req.query.x}`); } }", ...WITH_SCRIPT, errors: [{ messageId: 'shellInterpolation' }] },
   ],
 });
+
+// The rule reads only the linted file. A runner imported from another module is checked once its
+// name is in `extraCallees`, matched by name and read by its first argument.
+const POWERSHELL = { options: [{ extraCallees: ['powerShell'] }], filename: TS } as const;
+const EXEC = { options: [{ extraCallees: ['exec'] }], filename: TS } as const;
+const appended = (value: string, list = ''): string =>
+  `import * as util from './util'; ${list}export function services(names: string[]) { let command = 'Get-Service -Name Spooler'; names.forEach((name) => { ${value} }); return util.powerShell(command); }`;
+const SECOND_ARGUMENT = 'function powerShell(opts: any, cmd: string) { return execSync(cmd, opts); } export const f = (y: string) => powerShell({}, `gci ${y}`);';
+
+ruleTester.run('no-shell-interpolation: runners in another module', noShellInterpolationRule, {
+  valid: [
+    // The documented limit: without the option an imported helper is not a runner.
+    { code: appended('command += `,${name}`;'), filename: TS },
+    // Each appended name is one of a literal list.
+    { code: appended('if (!SERVICES.includes(name)) return; command += `,${name}`;', "const SERVICES = ['Spooler', 'W32Time']; "), ...POWERSHELL },
+    // One command for each checked name.
+    {
+      code: "import * as util from './util'; export function services(names: string[]) { return names.map((name) => { if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) throw new Error('bad service name'); return util.powerShell(`Get-Service -Name ${name}`); }); }",
+      ...POWERSHELL,
+    },
+    // A configured name declared here: a checked value, and a wrapper that uses no shell.
+    {
+      code: 'function powerShell(opts: any, cmd: string) { return execSync(cmd, opts); } export const f = (y: string) => { if (!/^[a-z]+$/.test(y)) return; return powerShell({}, `gci ${y}`); };',
+      ...POWERSHELL,
+    },
+    { code: "function powerShell(bin: string, a: string) { return execFile(bin, [a]); } export const f = (y: string) => powerShell('x', `gci ${y}`);", ...POWERSHELL },
+    // Documented limits, not safe code: the command is not the first argument itself, or the
+    // helper goes by a name that is not matched.
+    ...[
+      'util.powerShell(o, `gci ${x}`);',
+      'util.powerShell({ command: `gci ${x}` });',
+      'util.powerShell([`gci ${x}`]);',
+      "util['powerShell'](`gci ${x}`);",
+      'const ps = util.powerShell; ps(`gci ${x}`);',
+      'const { powerShell: ps } = util; ps(`gci ${x}`);',
+      'util.powerShell!(`gci ${x}`);',
+      'util.powerShell.call(null, `gci ${x}`);',
+    ].map((use) => ({ code: `import * as util from './util'; ${use}`, ...POWERSHELL })),
+    // A documented limit: a member called `exec` is read as `RegExp.prototype.exec`.
+    { code: "import * as u from './util'; export const f = (x: string) => u.exec(`gci ${x}`);", ...EXEC },
+  ],
+  invalid: [
+    // A helper declared here keeps its local reading when the option names it.
+    { code: SECOND_ARGUMENT, filename: TS, errors: error },
+    { code: SECOND_ARGUMENT, ...POWERSHELL, errors: error },
+    { code: "const powerShell = (o: any, cmd: string) => execSync(cmd, o); export const f = (y: string) => powerShell({}, 'gci ' + y);", ...POWERSHELL, errors: error },
+    // One report for a call, also when both readings fail.
+    { code: 'function powerShell(label: string, cmd: string) { return execSync(cmd); } export const f = (y: string) => powerShell(`l ${y}`, `gci ${y}`);', ...POWERSHELL, errors: error },
+    { code: appended('command += `,${name}`;'), ...POWERSHELL, errors: error },
+    // Removing characters is not read as a check.
+    { code: appended("command += `,${name.replace(/[^a-zA-Z0-9 _.\\-@]/g, '')}`;"), ...POWERSHELL, errors: error },
+    ...[
+      "import { powerShell } from './util'; powerShell(`gci ${x}`);",
+      "import { powerShell as ps } from './util'; ps(`gci ${x}`);",
+      "const { powerShell: ps } = require('./util'); ps(`gci ${x}`);",
+      "const ps = require('./util').powerShell; ps(`gci ${x}`);",
+      'class C { run(x: string) { return this.util.powerShell(`gci ${x}`); } }',
+      'util?.powerShell(`gci ${x}`);',
+    ].map((code) => ({ code, ...POWERSHELL, errors: error })),
+    { code: "import { exec } from './util'; export const f = (x: string) => exec(`gci ${x}`);", ...EXEC, errors: error },
+  ],
+});
