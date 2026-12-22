@@ -51,7 +51,7 @@
       "j": 0.715,
       "extra": 1,
       "crossFp": 0,
-      "crossSafe": 211,
+      "crossSafe": 212,
       "enabledBy": "recommended",
       "categories": [
         "security/command-injection"
@@ -87,7 +87,7 @@
       "j": 0.5676,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 220,
+      "crossSafe": 221,
       "enabledBy": "recommended",
       "categories": [
         "security/ssrf"
@@ -96,13 +96,13 @@
       "url": "https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-fetch-url/"
     },
     "security/no-user-controlled-redirect": {
-      "tp": 39,
+      "tp": 40,
       "fn": 9,
       "fp": 7,
-      "tn": 45,
-      "detection": 0.8125,
-      "falseAlarm": 0.1346,
-      "j": 0.6779,
+      "tn": 46,
+      "detection": 0.8163,
+      "falseAlarm": 0.1321,
+      "j": 0.6842,
       "extra": 0,
       "crossFp": 0,
       "crossSafe": 205,
@@ -188,20 +188,20 @@
       }
     },
     "security/open-redirect": {
-      "tp": 39,
+      "tp": 40,
       "fn": 9,
       "fp": 7,
-      "tn": 45,
-      "detection": 0.8125,
-      "falseAlarm": 0.1346,
-      "j": 0.6779,
+      "tn": 46,
+      "detection": 0.8163,
+      "falseAlarm": 0.1321,
+      "j": 0.6842,
       "extra": 0,
       "title": "Open redirect",
       "cwe": "CWE-601",
       "rules": [
         "security/no-user-controlled-redirect"
       ],
-      "pairs": 48,
+      "pairs": 49,
       "overrides": {}
     },
     "security/path-traversal": {
@@ -4211,6 +4211,50 @@
       "framework": "node",
       "cwe": "CWE-1004",
       "title": "session header cookie written with only a path"
+    },
+    "security/open-redirect/express-check-then-decode.safe.ts.case#security/no-shell-interpolation": {
+      "outcome": "TN",
+      "category": "security/open-redirect",
+      "rule": "security/no-shell-interpolation",
+      "file": "security/open-redirect/express-check-then-decode.safe.ts.case",
+      "line": null,
+      "pair": "express-check-then-decode",
+      "framework": "express",
+      "cwe": "CWE-601",
+      "title": "next parameter must be a string and a local path, so the helper cannot change it"
+    },
+    "security/open-redirect/express-check-then-decode.safe.ts.case#security/no-user-controlled-fetch-url": {
+      "outcome": "TN",
+      "category": "security/open-redirect",
+      "rule": "security/no-user-controlled-fetch-url",
+      "file": "security/open-redirect/express-check-then-decode.safe.ts.case",
+      "line": null,
+      "pair": "express-check-then-decode",
+      "framework": "express",
+      "cwe": "CWE-601",
+      "title": "next parameter must be a string and a local path, so the helper cannot change it"
+    },
+    "security/open-redirect/express-check-then-decode.safe.ts.case#security/no-user-controlled-redirect": {
+      "outcome": "TN",
+      "category": "security/open-redirect",
+      "rule": "security/no-user-controlled-redirect",
+      "file": "security/open-redirect/express-check-then-decode.safe.ts.case",
+      "line": null,
+      "pair": "express-check-then-decode",
+      "framework": "express",
+      "cwe": "CWE-601",
+      "title": "next parameter must be a string and a local path, so the helper cannot change it"
+    },
+    "security/open-redirect/express-check-then-decode.vuln.ts.case#security/no-user-controlled-redirect": {
+      "outcome": "TP",
+      "category": "security/open-redirect",
+      "rule": "security/no-user-controlled-redirect",
+      "file": "security/open-redirect/express-check-then-decode.vuln.ts.case",
+      "line": 19,
+      "pair": "express-check-then-decode",
+      "framework": "express",
+      "cwe": "CWE-601",
+      "title": "next[] parameter passes the local path check and is decoded in place before the redirect"
     },
     "security/open-redirect/express-cookie-return-url-rename-params.safe.ts.case#security/no-shell-interpolation": {
       "outcome": "TN",
@@ -14261,24 +14305,24 @@
       }
     },
     "security/no-user-controlled-redirect": {
-      "tp": 533,
+      "tp": 548,
       "fn": 138,
       "fp": 113,
-      "tn": 598,
-      "detection": 0.7943,
-      "falseAlarm": 0.1589,
-      "j": 0.6354,
+      "tn": 613,
+      "detection": 0.7988,
+      "falseAlarm": 0.1556,
+      "j": 0.6432,
       "transforms": {
         "arrow-to-function": {
-          "variants": 63,
-          "holds": 63,
+          "variants": 65,
+          "holds": 65,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "callback": {
-          "variants": 96,
-          "holds": 95,
+          "variants": 98,
+          "holds": 97,
           "missed": 0,
           "falseAlarms": 1,
           "gained": 0
@@ -14291,15 +14335,15 @@
           "gained": 0
         },
         "import-alias": {
-          "variants": 98,
-          "holds": 98,
+          "variants": 100,
+          "holds": 100,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "import-namespace": {
-          "variants": 44,
-          "holds": 44,
+          "variants": 46,
+          "holds": 46,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14326,15 +14370,15 @@
           "gained": 0
         },
         "rename-locals": {
-          "variants": 95,
-          "holds": 89,
+          "variants": 97,
+          "holds": 91,
           "missed": 6,
           "falseAlarms": 0,
           "gained": 0
         },
         "rename-params": {
-          "variants": 100,
-          "holds": 100,
+          "variants": 102,
+          "holds": 102,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14368,64 +14412,64 @@
           "gained": 0
         },
         "ts-annotations": {
-          "variants": 37,
-          "holds": 37,
+          "variants": 39,
+          "holds": 39,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "ts-as-cast": {
-          "variants": 42,
-          "holds": 42,
+          "variants": 44,
+          "holds": 44,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "ts-non-null": {
-          "variants": 42,
-          "holds": 42,
+          "variants": 44,
+          "holds": 44,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-array": {
-          "variants": 100,
-          "holds": 99,
+          "variants": 102,
+          "holds": 101,
           "missed": 1,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-destructuring": {
-          "variants": 100,
-          "holds": 100,
+          "variants": 102,
+          "holds": 102,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-helper": {
-          "variants": 100,
-          "holds": 100,
+          "variants": 102,
+          "holds": 102,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-object": {
-          "variants": 100,
-          "holds": 99,
+          "variants": 102,
+          "holds": 101,
           "missed": 1,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-spread": {
-          "variants": 66,
-          "holds": 65,
+          "variants": 68,
+          "holds": 67,
           "missed": 0,
           "falseAlarms": 1,
           "gained": 0
         },
         "via-variable": {
-          "variants": 100,
-          "holds": 100,
+          "variants": 102,
+          "holds": 102,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -17285,6 +17329,36 @@
     "security/cookie-flags/node-session-header.vuln.ts.case~via-helper#security/auth-cookie-flags": "FN",
     "security/cookie-flags/node-session-header.vuln.ts.case~via-object#security/auth-cookie-flags": "FN",
     "security/cookie-flags/node-session-header.vuln.ts.case~via-variable#security/auth-cookie-flags": "FN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~arrow-to-function#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~callback#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~import-alias#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~import-namespace#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~rename-locals#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~rename-params#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~ts-annotations#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~ts-as-cast#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~ts-non-null#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~via-array#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~via-destructuring#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~via-helper#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~via-object#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~via-spread#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.safe.ts.case~via-variable#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~arrow-to-function#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~callback#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~import-alias#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~import-namespace#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~rename-locals#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~rename-params#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~ts-annotations#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~ts-as-cast#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~ts-non-null#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~via-array#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~via-destructuring#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~via-helper#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~via-object#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~via-spread#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-check-then-decode.vuln.ts.case~via-variable#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/express-cookie-return-url-rename-params.safe.ts.case~arrow-to-function#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/express-cookie-return-url-rename-params.safe.ts.case~callback#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/express-cookie-return-url-rename-params.safe.ts.case~import-alias#security/no-user-controlled-redirect": "TN",

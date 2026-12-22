@@ -1,0 +1,23 @@
+// @bench category=open-redirect cwe=CWE-601 framework=express pair=express-check-then-decode title="next parameter must be a string and a local path, so the helper cannot change it"
+// ok
+import express, { Request, Response } from 'express';
+
+const app = express();
+const LOCAL = /^\/[a-z0-9.%-]+$/i;
+
+function decodeParts(parts: string | string[]): void {
+  if (!Array.isArray(parts)) return;
+  for (let i = 0; i < parts.length; i += 1) parts[i] = decodeURIComponent(parts[i]);
+}
+
+app.get('/return', (req: Request, res: Response) => {
+  const next = req.query.next as string;
+  if (typeof next !== 'string' || !LOCAL.test(next)) {
+    res.redirect('/');
+    return;
+  }
+  decodeParts(next);
+  res.redirect(next);
+});
+
+app.listen(3000);
