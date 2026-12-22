@@ -2,6 +2,8 @@ import { findVariable } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { publicSuffixLabels } from './public-suffixes';
+import { memberMayChange, rawChangeBefore } from './raw-values';
+import { MUTATING_METHODS } from './reading-calls';
 import { withMayShadow } from './utils';
 import {
   type FlowStep,
@@ -37,7 +39,11 @@ import {
  * write to the checked binding must come before the check, and no nested
  * function may write it at all, so it cannot change after the check; a binding
  * declared outside the checking function must never be written after its
- * declaration. Changes through an alias or `Object.assign` count as writes. An
+ * declaration. Changes through an alias or `Object.assign` count as writes. A
+ * request field may be an array, which a regex reads as text and any code it
+ * is handed to can change, so for one of those a call between the check and the
+ * use also ends the proof (see `heldUnchanged`), unless `typeof x === 'string'`
+ * or the like was checked too. An
  * allowlist counts only when it never changes: a `const` array or `Set` of
  * literals, not exported, whose every use is an `includes` / `has` call (or,
  * for an array, `new Set(list)`). `const` aliases (`const safe = checked`) and
@@ -960,23 +966,6 @@ function argumentsAliased(variable: Variable): boolean {
   return args !== undefined && args.references.length > 0;
 }
 
-/** Methods that change an array, `Set` or `Map` in place. */
-const MUTATING_METHODS: ReadonlySet<string> = new Set([
-  'push',
-  'pop',
-  'shift',
-  'unshift',
-  'splice',
-  'fill',
-  'sort',
-  'reverse',
-  'copyWithin',
-  'set',
-  'add',
-  'delete',
-  'clear',
-]);
-
 /** `Object.<name>` / `Reflect.<name>` functions that change their first argument. */
 const OBJECT_WRITERS: Readonly<Record<string, ReadonlySet<string>>> = {
   Object: new Set(['assign', 'defineProperty', 'defineProperties', 'setPrototypeOf']),
@@ -1003,15 +992,23 @@ function isObjectWriterTarget(node: TSESTree.Node, call: TSESTree.Node | undefin
  * (`const parts = [x]`): a container whose contents a helper can change.
  */
 function holdsContainer(variable: Variable): boolean {
-  return variable.references.some((reference) => {
-    const value = reference.writeExpr;
-    return (
-      value?.type === AST_NODE_TYPES.ArrayExpression ||
-      value?.type === AST_NODE_TYPES.ObjectExpression ||
-      value?.type === AST_NODE_TYPES.NewExpression
-    );
-  });
+  let holds = HOLDS_CONTAINER.get(variable);
+  if (holds === undefined) {
+    holds = variable.references.some((reference) => {
+      const value = reference.writeExpr;
+      return (
+        value?.type === AST_NODE_TYPES.ArrayExpression ||
+        value?.type === AST_NODE_TYPES.ObjectExpression ||
+        value?.type === AST_NODE_TYPES.NewExpression
+      );
+    });
+    HOLDS_CONTAINER.set(variable, holds);
+  }
+  return holds;
 }
+
+/** Asked for every reference of a binding at every guard, so a scan each time would be cubic in the guards. */
+const HOLDS_CONTAINER = new WeakMap<Variable, boolean>();
 
 /** The properties of a URL object that are strings: a name bound to one cannot change the URL. */
 const URL_STRING_FIELDS: ReadonlySet<string> = new Set([
@@ -1083,7 +1080,9 @@ function readsUrlStrings(reference: Reference): boolean {
  * container, handing it to a function (`mutate(x)`), storing it in an array,
  * an object or a member, destructuring it, or yielding it also counts: the
  * other side can change it (a URL object destructured into its string fields
- * is the exception, see {@link readsUrlStrings}). Empty when the reference changes nothing, null
+ * is the exception, see {@link readsUrlStrings}). A binding given a request
+ * field (`const x = req.query.next`) is not known to hold one, so only what is
+ * written on it here counts; `heldUnchanged` asks about the rest. Empty when the reference changes nothing, null
  * when it cannot be told. A checked array changed after the check no longer
  * holds the checked text.
  */
@@ -1430,6 +1429,8 @@ function regexOf(
 interface RegexJudge {
   (pattern: string, flags: string): boolean;
   readonly literal?: LiteralObserver;
+  /** Accept only comparisons that prove the value is a string, not `==`, which `['a'] == 'a'` passes. */
+  readonly strict?: boolean;
 }
 
 /** What a check must be about: a binding, or any expression a predicate accepts. */
@@ -1485,14 +1486,15 @@ function memberCall(node: TSESTree.Node, method: string): TSESTree.CallExpressio
 
 /**
  * `x === 'lit'` or `'lit' === x` (`!==` when `negated`). Loose `==` / `!=`
- * counts only against a string literal: `' 1\n' == 1` is true.
+ * counts only against a string literal: `' 1\n' == 1` is true. It does not
+ * count with `strict`: `['a'] == 'a'` is true as well.
  */
 function isLiteralComparison(
   node: TSESTree.Node,
   variable: Subject,
   negated: boolean,
   sourceCode: SourceCode,
-  observe?: LiteralObserver,
+  { literal: observe, strict: onlyStrict = false }: Pick<RegexJudge, 'literal' | 'strict'> = {},
 ): boolean {
   const inner = unwrap(node);
   if (inner.type !== AST_NODE_TYPES.BinaryExpression) {
@@ -1500,7 +1502,7 @@ function isLiteralComparison(
   }
   const strict = negated ? '!==' : '===';
   const loose = negated ? '!=' : '==';
-  if (inner.operator !== strict && inner.operator !== loose) {
+  if (inner.operator !== strict && (onlyStrict || inner.operator !== loose)) {
     return false;
   }
   const literalOk = (raw: TSESTree.Node): boolean => {
@@ -1562,7 +1564,7 @@ function isCheck(
   }
   return (
     indexOfCheck(inner, variable, true, sourceCode, judge.literal) ||
-    isLiteralComparison(inner, variable, false, sourceCode, judge.literal)
+    isLiteralComparison(inner, variable, false, sourceCode, judge)
   );
 }
 
@@ -1639,7 +1641,7 @@ function failsUnlessChecked(
     }
     const conjuncts = flattenLogical(term, '&&');
     return conjuncts.every((conjunct) =>
-      isLiteralComparison(conjunct, variable, true, sourceCode, judge.literal),
+      isLiteralComparison(conjunct, variable, true, sourceCode, judge),
     );
   });
 }
@@ -1656,7 +1658,7 @@ function holdsOnlyIfChecked(
     return disjuncts.length === 1
       ? isCheck(term, variable, judge, sourceCode)
       : disjuncts.every((disjunct) =>
-          isLiteralComparison(disjunct, variable, false, sourceCode, judge.literal),
+          isLiteralComparison(disjunct, variable, false, sourceCode, judge),
         );
   });
 }
@@ -1888,10 +1890,183 @@ function isImportBinding(variable: Variable): boolean {
   return variable.defs.some((def) => def.type === 'ImportBinding');
 }
 
-/** True when `variable` holds a value checked against `judge` before `sink`. */
+/** Methods only a string has: on an array or a parsed object the call throws, so what follows it has a string. */
+const STRING_ONLY_METHODS: ReadonlySet<string> = new Set([
+  'charAt',
+  'charCodeAt',
+  'endsWith',
+  'localeCompare',
+  'match',
+  'normalize',
+  'padEnd',
+  'padStart',
+  'repeat',
+  'replace',
+  'replaceAll',
+  'search',
+  'split',
+  'startsWith',
+  'substr',
+  'substring',
+  'toLowerCase',
+  'toUpperCase',
+  'trim',
+]);
+
+/** Accepts the checks that compare without converting: `===`, and `includes`, `has` or `indexOf` on a list. */
+const STRICT_CHECKS: RegexJudge = Object.assign(() => false, { strict: true });
+
+/** `typeof x === 'string'`, or `!==` when `negated`, also behind a `!`. */
+function isStringTypeTest(
+  node: TSESTree.Node,
+  negated: boolean,
+  isSubject: (node: TSESTree.Node) => boolean,
+): boolean {
+  const inner = unwrap(node);
+  if (inner.type === AST_NODE_TYPES.UnaryExpression && inner.operator === '!') {
+    return isStringTypeTest(inner.argument, !negated, isSubject);
+  }
+  return (
+    inner.type === AST_NODE_TYPES.BinaryExpression &&
+    (negated ? ['!==', '!='] : ['===', '==']).includes(inner.operator) &&
+    inner.left.type === AST_NODE_TYPES.UnaryExpression &&
+    inner.left.operator === 'typeof' &&
+    isSubject(unwrap(inner.left.argument)) &&
+    inner.right.type === AST_NODE_TYPES.Literal &&
+    inner.right.value === 'string'
+  );
+}
+
+/**
+ * True for a guard test that only a string passes: `typeof x === 'string'`, a
+ * strict comparison with literals, or a call of a string-only method on `x`.
+ * The test must name `x` itself: a check on `String(x)` proves nothing about
+ * `x`, and neither does a regex, which converts what it is given.
+ */
+function provesString(
+  test: TSESTree.Node,
+  negated: boolean,
+  variable: Variable,
+  sourceCode: SourceCode,
+): boolean {
+  const isBare = (node: TSESTree.Node): boolean =>
+    node.type === AST_NODE_TYPES.Identifier && variableOf(node, sourceCode) === variable;
+  if (
+    negated
+      ? failsUnlessChecked(test, isBare, STRICT_CHECKS, sourceCode)
+      : holdsOnlyIfChecked(test, isBare, STRICT_CHECKS, sourceCode)
+  ) {
+    return true;
+  }
+  // Every term of the exiting `||` or the enclosing `&&` has run by the time the sink does.
+  return flattenLogical(test, negated ? '||' : '&&').some((term) => {
+    if (isStringTypeTest(term, negated, isBare)) {
+      return true;
+    }
+    const call =
+      term.type === AST_NODE_TYPES.UnaryExpression && term.operator === '!' ? unwrap(term.argument) : term;
+    return (
+      call.type === AST_NODE_TYPES.CallExpression &&
+      call.callee.type === AST_NODE_TYPES.MemberExpression &&
+      !call.callee.computed &&
+      !call.callee.optional &&
+      call.callee.property.type === AST_NODE_TYPES.Identifier &&
+      STRING_ONLY_METHODS.has(call.callee.property.name) &&
+      isBare(unwrap(call.callee.object))
+    );
+  });
+}
+
+const STRING_PROOFS = new WeakMap<Variable, WeakMap<TSESTree.Node, boolean>>();
+
+/** True when a guard before `sink` proves that `variable` holds a string there (see `provesString`). */
+function isStringAt(variable: Variable, sink: TSESTree.Node, sourceCode: SourceCode): boolean {
+  let known = STRING_PROOFS.get(variable);
+  if (known === undefined) {
+    known = new WeakMap();
+    STRING_PROOFS.set(variable, known);
+  }
+  const cached = known.get(sink);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const isGuard: GuardTest = (test, negated) => provesString(test, negated, variable, sourceCode);
+  // Most code has no such guard, which costs less to find out than when each binding was last written.
+  const proven =
+    guardedBefore(sink, isGuard, () => true, sourceCode) &&
+    guardedBefore(sink, isGuard, (position, scope) => writtenOnlyBefore(variable, position, scope), sourceCode);
+  known.set(sink, proven);
+  return proven;
+}
+
+const TYPE_TESTED = new WeakMap<Variable, boolean>();
+
+/** True when some `typeof` reads a member of `root`. Most requests have none, and then no guard needs reading. */
+function hasMemberTypeTest(root: Variable): boolean {
+  let found = TYPE_TESTED.get(root);
+  if (found === undefined) {
+    found = root.references.some(({ identifier }) => {
+      let outer = outerObject(identifier);
+      while (outer.parent?.type === AST_NODE_TYPES.MemberExpression && outer.parent.object === outer) {
+        outer = outerObject(outer.parent);
+      }
+      return outer.parent?.type === AST_NODE_TYPES.UnaryExpression && outer.parent.operator === 'typeof';
+    });
+    TYPE_TESTED.set(root, found);
+  }
+  return found;
+}
+
+const STRING_MEMBERS = new WeakMap<TSESTree.Node, boolean>();
+
+/** True when `typeof` proved the request member read at `member` to be a string there, and nothing can write it. */
+function isStringMember(member: TSESTree.Node, sourceCode: SourceCode): boolean {
+  let proven = STRING_MEMBERS.get(member);
+  if (proven === undefined) {
+    const root = memberPath(member)?.root;
+    const variable = root === undefined ? null : variableOf(root, sourceCode);
+    proven =
+      variable !== null &&
+      hasMemberTypeTest(variable) &&
+      memberGuarded(
+        member,
+        member,
+        (isSame) => (test, negated) =>
+          flattenLogical(test, negated ? '||' : '&&').some((term) => isStringTypeTest(term, negated, isSame)),
+        sourceCode,
+      );
+    STRING_MEMBERS.set(member, proven);
+  }
+  return proven;
+}
+
+/**
+ * True when the text a check at `position` read from `variable` is still what
+ * `read` gives the sink: nothing writes the binding later (see
+ * `writtenOnlyBefore`), and, for a value that may be a raw request field,
+ * nothing changes it in place between the check and its use, through any name
+ * or call (see `./raw-values`). A string cannot be changed in place, so a guard
+ * that proves one before `sink` settles that question.
+ */
+function heldUnchanged(
+  variable: Variable,
+  position: number,
+  scope: Scope | null,
+  sink: TSESTree.Node,
+  read: TSESTree.Node,
+  sourceCode: SourceCode,
+): boolean {
+  return (
+    writtenOnlyBefore(variable, position, scope) &&
+    (!rawChangeBefore(read, position, sourceCode, (member) => isStringMember(member, sourceCode)) ||
+      isStringAt(variable, sink, sourceCode))
+  );
+}
+
+/** True when `variable`, read at `read`, holds a value checked against `judge` before `sink`. */
 function variableGuarded(
   variable: Variable,
-  readAt: number,
+  read: TSESTree.Node,
   sink: TSESTree.Node,
   judge: RegexJudge,
   sourceCode: SourceCode,
@@ -1905,9 +2080,10 @@ function variableGuarded(
       negated
         ? failsUnlessChecked(test, variable, judge, sourceCode)
         : holdsOnlyIfChecked(test, variable, judge, sourceCode),
-    // The value read at `readAt` is the checked one only if nothing wrote it
+    // The value read at `read` is the checked one only if nothing wrote it
     // after the check or after the read (`const copy = x; x = y; check(x)`).
-    (position, scope) => writtenOnlyBefore(variable, Math.min(position, readAt), scope),
+    (position, scope) =>
+      heldUnchanged(variable, Math.min(position, read.range[0]), scope, sink, read, sourceCode),
     sourceCode,
   );
 }
@@ -2833,7 +3009,7 @@ function provenSafe(
     }
     if (
       isConfinedDestructuredField(variable, judge, sourceCode) ||
-      variableGuarded(variable, node.range[0], sink, judge, sourceCode) ||
+      variableGuarded(variable, node, sink, judge, sourceCode) ||
       isConfinedValidateValue(variable, sink, judge, sourceCode)
     ) {
       return true;
@@ -3132,7 +3308,7 @@ function hostPinned(
       negated
         ? failsUnlessChecked(test, inlineHost, regexPinsHost, sourceCode)
         : holdsOnlyIfChecked(test, inlineHost, regexPinsHost, sourceCode),
-    (position, scope) => writtenOnlyBefore(variable, position, scope),
+    (position, scope) => heldUnchanged(variable, position, scope, sink, node, sourceCode),
     sourceCode,
   );
   if (inlineGuarded) {
@@ -3147,7 +3323,7 @@ function hostPinned(
           : holdsOnlyIfChecked(test, binding, regexPinsHost, sourceCode),
       (position, scope) =>
         writtenOnlyBefore(binding, position, scope) &&
-        writtenOnlyBefore(variable, Math.min(position, readEnd), scope),
+        heldUnchanged(variable, Math.min(position, readEnd), scope, sink, node, sourceCode),
       sourceCode,
     );
     if (guarded) {
@@ -3469,7 +3645,8 @@ export function isSameSitePath(
     guardedBefore(
       sink,
       (test, negated) => isLocalPathGuard(test, negated, variable, sourceCode),
-      (position, scope) => writtenOnlyBefore(variable, Math.min(position, inner.range[0]), scope),
+      (position, scope) =>
+        heldUnchanged(variable, Math.min(position, inner.range[0]), scope, sink, inner, sourceCode),
       sourceCode,
     )
   ) {
@@ -3863,7 +4040,7 @@ function isAllowlisted(node: TSESTree.Node, sink: TSESTree.Node, sourceCode: Sou
   }
   const variable = variableOf(inner, sourceCode);
   return (
-    variable !== null && variableGuarded(variable, inner.range[0], sink, () => false, sourceCode)
+    variable !== null && variableGuarded(variable, inner, sink, () => false, sourceCode)
   );
 }
 
@@ -3931,7 +4108,8 @@ function startsWithSlash(
               slashTerm(term.argument),
           )
         : flattenLogical(test, '&&').some(slashTerm),
-    (position, scope) => writtenOnlyBefore(variable, Math.min(position, inner.range[0]), scope),
+    (position, scope) =>
+        heldUnchanged(variable, Math.min(position, inner.range[0]), scope, sink, inner, sourceCode),
     sourceCode,
   );
   if (guarded) {
@@ -4279,23 +4457,25 @@ function changesMember(
       current = parent;
       continue;
     }
-    // The member itself is a string: whoever receives it cannot change it.
+    // Whoever receives the member itself cannot give the request another one. Changing it in
+    // place is asked apart (see `isAllowlistedMember`).
     return index < path.length && !onlyInspected(current);
   }
 }
 
 /**
- * True when the member expression `node` (`req.params.name`) was checked
- * against a literal allowlist before `sink` (`if (!NAMES.includes(req.params.name))
- * return`) and nothing can change that member, or any object on its path,
- * anywhere: a write (`req.params.name = x`, `req.params[k] = x`,
- * `(req.params as P).name = x`, `req.params = {}`, `Object.assign(req.params, x)`),
- * or an object on the path handed on to code this check cannot follow
- * (`const p = req.params; p.name = x`, `mutate(req)`). Regex checks do not count.
+ * True when a guard accepted by `guardFor` runs before `sink` on the member
+ * expression `node` (`req.params.name`), and nothing can write that member, or
+ * any object on its path, anywhere: a write (`req.params.name = x`,
+ * `req.params[k] = x`, `(req.params as P).name = x`, `req.params = {}`,
+ * `Object.assign(req.params, x)`), or an object on the path handed on to code
+ * this check cannot follow (`const p = req.params; p.name = x`, `mutate(req)`).
+ * `guardFor` is given a test for reads of the same member.
  */
-export function isAllowlistedMember(
+function memberGuarded(
   node: TSESTree.Node,
   sink: TSESTree.Node,
+  guardFor: (isSameMember: (candidate: TSESTree.Node) => boolean) => GuardTest,
   sourceCode: SourceCode,
 ): boolean {
   const target = memberPath(node);
@@ -4303,13 +4483,7 @@ export function isAllowlistedMember(
   if (target === null || root === null || isImportBinding(root)) {
     return false;
   }
-  const changed = root.references.some((reference) =>
-    changesMember(reference, target.path, sourceCode),
-  );
-  if (changed) {
-    return false;
-  }
-  const sameMember: Subject = (candidate) => {
+  const isSameMember = (candidate: TSESTree.Node): boolean => {
     const path = memberPath(candidate);
     return (
       path !== null &&
@@ -4318,16 +4492,36 @@ export function isAllowlistedMember(
       path.path.every((name, index) => name === target.path[index])
     );
   };
-  const noRegex: RegexJudge = () => false;
-  return guardedBefore(
-    sink,
-    (test, negated) =>
-      negated
-        ? failsUnlessChecked(test, sameMember, noRegex, sourceCode)
-        : holdsOnlyIfChecked(test, sameMember, noRegex, sourceCode),
-    () => true,
-    sourceCode,
+  return (
+    guardedBefore(sink, guardFor(isSameMember), () => true, sourceCode) &&
+    !root.references.some((reference) => changesMember(reference, target.path, sourceCode))
   );
+}
+
+/**
+ * True when the member expression `node` was checked against a literal
+ * allowlist before `sink` (`if (!NAMES.includes(req.params.name)) return`) and
+ * nothing can write it (see `memberGuarded`). Regex checks do not count. A
+ * loose comparison (`req.query.n != 'a'`) lets the array `['a']` through, so
+ * it counts only when nothing can change such an array in place before the
+ * read is used (`req.query.n.push(y)`, `mutate(req.query.n)`).
+ */
+export function isAllowlistedMember(
+  node: TSESTree.Node,
+  sink: TSESTree.Node,
+  sourceCode: SourceCode,
+): boolean {
+  const isListed = (judge: RegexJudge): boolean =>
+    memberGuarded(
+      node,
+      sink,
+      (isSameMember) => (test, negated) =>
+        negated
+          ? failsUnlessChecked(test, isSameMember, judge, sourceCode)
+          : holdsOnlyIfChecked(test, isSameMember, judge, sourceCode),
+      sourceCode,
+    );
+  return isListed(STRICT_CHECKS) || (isListed(() => false) && !memberMayChange(node, sourceCode));
 }
 
 // ---------------------------------------------------------------------------
@@ -4547,7 +4741,8 @@ export function isDotSegmentRefused(
             ]),
         refuseEmpty,
       ),
-    (position, scope) => writtenOnlyBefore(variable, Math.min(position, node.range[0]), scope),
+    (position, scope) =>
+      heldUnchanged(variable, Math.min(position, node.range[0]), scope, sink, node, sourceCode),
     sourceCode,
   );
 }

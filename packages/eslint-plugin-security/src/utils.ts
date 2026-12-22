@@ -175,6 +175,23 @@ export function readsShadowedByWith(node: TSESTree.Node, sourceCode: Readonly<TS
   return visit(node);
 }
 
+/** True when `node` is where a value is stored, not read. */
+export function isWriteTarget(node: TSESTree.Node, parent: TSESTree.Node): boolean {
+  return (
+    (parent.type === AST_NODE_TYPES.AssignmentExpression && parent.left === node) ||
+    parent.type === AST_NODE_TYPES.UpdateExpression ||
+    (parent.type === AST_NODE_TYPES.UnaryExpression && parent.operator === 'delete') ||
+    ((parent.type === AST_NODE_TYPES.ForInStatement || parent.type === AST_NODE_TYPES.ForOfStatement) &&
+      parent.left === node) ||
+    parent.type === AST_NODE_TYPES.ArrayPattern ||
+    parent.type === AST_NODE_TYPES.RestElement ||
+    (parent.type === AST_NODE_TYPES.AssignmentPattern && parent.left === node) ||
+    (parent.type === AST_NODE_TYPES.Property &&
+      parent.value === node &&
+      parent.parent.type === AST_NODE_TYPES.ObjectPattern)
+  );
+}
+
 /**
  * The name an expression is read off: `config` for `config.api.base`,
  * `getBase` for `getBase()`, `a` for `a?.b`. Null for anything else.

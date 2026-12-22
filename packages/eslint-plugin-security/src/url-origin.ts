@@ -16,7 +16,13 @@ import {
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
-import { readShadowedByWith, rootShadowedByWith, withMayShadow } from './utils';
+import {
+  DETACHED_RESULT_METHODS,
+  MUTATING_METHODS,
+  READING_FUNCTIONS,
+  READING_METHODS,
+} from './reading-calls';
+import { isWriteTarget, readShadowedByWith, rootShadowedByWith, withMayShadow } from './utils';
 import { conventionalCallee, flowStep, isReachableElsewhere, mayAddThen, stringPieces } from './value-flow';
 
 /**
@@ -689,94 +695,6 @@ function memberKey(member: TSESTree.MemberExpression): string | undefined {
     : undefined;
 }
 
-/** Methods that change the array, map or set they are called on. */
-const MUTATING_METHODS = new Set([
-  'push',
-  'pop',
-  'shift',
-  'unshift',
-  'splice',
-  'sort',
-  'reverse',
-  'fill',
-  'copyWithin',
-  'set',
-  'add',
-  'delete',
-  'clear',
-]);
-
-/**
- * Methods whose result is a new string, number or boolean, never an object
- * held under the receiver: what is done with the result cannot change the
- * source. The result of any other method (`at`, `find`, `get`, `values`)
- * may be a nested object, so it is followed like the source itself.
- */
-const DETACHED_RESULT_METHODS: ReadonlySet<string> = new Set([
-  'replace',
-  'replaceAll',
-  'slice',
-  'substring',
-  'substr',
-  'trim',
-  'trimStart',
-  'trimEnd',
-  'toLowerCase',
-  'toUpperCase',
-  'toLocaleLowerCase',
-  'toLocaleUpperCase',
-  'toString',
-  'toFixed',
-  'startsWith',
-  'endsWith',
-  'includes',
-  'indexOf',
-  'lastIndexOf',
-  'padStart',
-  'padEnd',
-  'charAt',
-  'charCodeAt',
-  'split',
-  'join',
-  'match',
-  'test',
-  'has',
-  'normalize',
-  'repeat',
-]);
-
-/** Global functions that only read their arguments, matched when not shadowed. */
-const READING_FUNCTIONS: ReadonlySet<string> = new Set([
-  'String',
-  'Number',
-  'Boolean',
-  'BigInt',
-  'parseInt',
-  'parseFloat',
-  'isNaN',
-  'isFinite',
-  'encodeURIComponent',
-  'encodeURI',
-  'decodeURIComponent',
-  'decodeURI',
-  'URL',
-  'URLSearchParams',
-]);
-
-/**
- * Static methods of globals that only read their arguments, matched when not
- * shadowed. `JSON.stringify` counts only without a replacer function, which
- * is handed every value under its argument.
- */
-const READING_METHODS: Readonly<Record<string, ReadonlySet<string> | 'any'>> = {
-  Object: new Set(['keys', 'freeze', 'isFrozen', 'getOwnPropertyNames', 'hasOwn']),
-  JSON: new Set(['stringify']),
-  Array: new Set(['isArray']),
-  Number: new Set(['isInteger', 'isFinite', 'isNaN', 'parseInt', 'parseFloat']),
-  console: 'any',
-  Math: 'any',
-};
-
 /**
  * True when a reference lets the source go where this check cannot follow
  * it, or changes it. Writes: a write under it (`config.url = x`,
@@ -828,23 +746,6 @@ function isTransparent(node: TSESTree.Node | undefined): node is TSESTree.Node {
     node?.type === AST_NODE_TYPES.TSAsExpression ||
     node?.type === AST_NODE_TYPES.TSSatisfiesExpression ||
     node?.type === AST_NODE_TYPES.TSTypeAssertion
-  );
-}
-
-/** True when `node` is where a value is stored, not read. */
-function isWriteTarget(node: TSESTree.Node, parent: TSESTree.Node): boolean {
-  return (
-    (parent.type === AST_NODE_TYPES.AssignmentExpression && parent.left === node) ||
-    parent.type === AST_NODE_TYPES.UpdateExpression ||
-    (parent.type === AST_NODE_TYPES.UnaryExpression && parent.operator === 'delete') ||
-    ((parent.type === AST_NODE_TYPES.ForInStatement || parent.type === AST_NODE_TYPES.ForOfStatement) &&
-      parent.left === node) ||
-    parent.type === AST_NODE_TYPES.ArrayPattern ||
-    parent.type === AST_NODE_TYPES.RestElement ||
-    (parent.type === AST_NODE_TYPES.AssignmentPattern && parent.left === node) ||
-    (parent.type === AST_NODE_TYPES.Property &&
-      parent.value === node &&
-      parent.parent.type === AST_NODE_TYPES.ObjectPattern)
   );
 }
 

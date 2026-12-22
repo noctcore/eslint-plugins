@@ -121,7 +121,7 @@ export function peelTypeWrappers(node: TSESTree.Node): TSESTree.Node {
  * no `with` object may hide it; finding a module (`require('x')`) leaves
  * `proof` off, so a `with` does not hide what the file loads.
  */
-function isGlobal(node: TSESTree.Node, name: string, sourceCode: SourceCode, proof = true): boolean {
+export function isGlobal(node: TSESTree.Node, name: string, sourceCode: SourceCode, proof = true): boolean {
   if (node.type !== AST_NODE_TYPES.Identifier || node.name !== name) {
     return false;
   }
@@ -130,7 +130,7 @@ function isGlobal(node: TSESTree.Node, name: string, sourceCode: SourceCode, pro
 }
 
 /** The name of a member's property: `a.b`, `a['b']`, `a[0]`; null when computed at run time. */
-function memberKey(member: TSESTree.MemberExpression): string | null {
+export function memberKey(member: TSESTree.MemberExpression): string | null {
   if (!member.computed) {
     return member.property.type === AST_NODE_TYPES.Identifier ? member.property.name : null;
   }
@@ -142,7 +142,7 @@ function memberKey(member: TSESTree.MemberExpression): string | null {
 }
 
 /** The key of an object literal property, or null when it is computed at run time. */
-function propertyKey(property: TSESTree.Property): string | null {
+export function propertyKey(property: TSESTree.Property): string | null {
   if (!property.computed && property.key.type === AST_NODE_TYPES.Identifier) {
     return property.key.name;
   }
@@ -153,7 +153,7 @@ function propertyKey(property: TSESTree.Property): string | null {
 }
 
 /** True when the function reads `arguments`, which aliases its parameters in sloppy code. */
-function readsArguments(fn: TSESTree.Node, sourceCode: SourceCode): boolean {
+export function readsArguments(fn: TSESTree.Node, sourceCode: SourceCode): boolean {
   const scope = sourceCode.scopeManager?.acquire(fn);
   const args = scope?.set.get('arguments');
   return args !== undefined && args.references.length > 0;
@@ -162,7 +162,7 @@ function readsArguments(fn: TSESTree.Node, sourceCode: SourceCode): boolean {
 const NEVER_REASSIGNED = new WeakMap<Variable, boolean>();
 
 /** True when nothing assigns the variable after its declaration. */
-function neverReassigned(variable: Variable): boolean {
+export function neverReassigned(variable: Variable): boolean {
   const cached = NEVER_REASSIGNED.get(variable);
   if (cached !== undefined) {
     return cached;
@@ -1071,7 +1071,7 @@ export function withArguments(node: TSESTree.CallExpression, sourceCode: SourceC
 }
 
 /** `Promise.resolve(x)` on the global `Promise`: its one argument, else null. */
-function promiseResolveArgument(node: TSESTree.Node, sourceCode: SourceCode): TSESTree.Node | null {
+export function promiseResolveArgument(node: TSESTree.Node, sourceCode: SourceCode): TSESTree.Node | null {
   const call = peelTypeWrappers(node);
   if (
     call.type !== AST_NODE_TYPES.CallExpression ||
@@ -1821,22 +1821,50 @@ const TYPE_ROLES: Readonly<Record<string, HandlerRole>> = {
   FastifyReply: 'response',
 };
 
-/** The role a Nest parameter decorator (`@Req()`, `@Res()`) gives, read through import aliases. */
-function decoratorRole(param: TSESTree.Node, sourceCode: SourceCode): HandlerRole | null {
+/**
+ * The Nest parameter decorator calls on a parameter (`@Req()`, `@Query('q')`)
+ * with the name each is exported under, read through import aliases. A name
+ * imported from another module is left out.
+ */
+function nestDecorators(
+  param: TSESTree.Node,
+  sourceCode: SourceCode,
+): { readonly name: string; readonly call: TSESTree.CallExpression }[] {
   const decorators = 'decorators' in param ? (param.decorators ?? []) : [];
-  for (const decorator of decorators) {
-    const call = decorator.expression;
+  return decorators.flatMap(({ expression: call }) => {
     if (call.type !== AST_NODE_TYPES.CallExpression || call.callee.type !== AST_NODE_TYPES.Identifier) {
-      continue;
+      return [];
     }
     const binding = importedBinding(call.callee, sourceCode);
-    const name = binding === null ? call.callee.name : binding.imported;
-    const role = DECORATOR_ROLES[name];
-    if (role !== undefined && (binding === null || binding.module === '@nestjs/common')) {
-      return role;
-    }
-  }
-  return null;
+    return binding === null || binding.module === '@nestjs/common'
+      ? [{ name: binding === null ? call.callee.name : binding.imported, call }]
+      : [];
+  });
+}
+
+/** The role a Nest parameter decorator (`@Req()`, `@Res()`) gives. */
+function decoratorRole(param: TSESTree.Node, sourceCode: SourceCode): HandlerRole | null {
+  return (
+    nestDecorators(param, sourceCode)
+      .map(({ name }) => DECORATOR_ROLES[name])
+      .find((role) => role !== undefined) ?? null
+  );
+}
+
+/**
+ * True for a parameter that Nest fills with one field of the query or body as
+ * it was sent: `@Query('q')` or `@Body('q')` with that name and no pipe.
+ */
+export function isRawFieldParameter(param: TSESTree.Node, sourceCode: SourceCode): boolean {
+  return nestDecorators(param, sourceCode).some(({ name, call }) => {
+    const [field] = call.arguments;
+    return (
+      (name === 'Query' || name === 'Body') &&
+      call.arguments.length === 1 &&
+      field?.type === AST_NODE_TYPES.Literal &&
+      typeof field.value === 'string'
+    );
+  });
 }
 
 /** The role a parameter's type annotation gives (`res: Response`, `reply: FastifyReply`). */
