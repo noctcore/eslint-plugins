@@ -3,6 +3,7 @@ import path from 'node:path';
 import { findVariable } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
+import { propertyKey, propertyName, unwrap } from './expressions';
 import { type GuardContext, isProvenSafeValue } from './guards';
 import { type HtmlContext, isUrlAttribute } from './html-context';
 import { withMayShadow } from './utils';
@@ -299,45 +300,6 @@ export interface HtmlSafetyOptions {
   readonly sanitizerTexts: ReadonlySet<string>;
   /** The path of the file linted, to tell when it loads itself. */
   readonly filename: string;
-}
-
-export function unwrap(node: TSESTree.Node): TSESTree.Node {
-  let current = node;
-  for (;;) {
-    if (
-      current.type === AST_NODE_TYPES.TSAsExpression ||
-      current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-      current.type === AST_NODE_TYPES.TSNonNullExpression ||
-      current.type === AST_NODE_TYPES.TSTypeAssertion ||
-      current.type === AST_NODE_TYPES.TSInstantiationExpression
-    ) {
-      current = current.expression;
-    } else if (current.type === AST_NODE_TYPES.AwaitExpression) {
-      current = current.argument;
-    } else if (current.type === AST_NODE_TYPES.ChainExpression) {
-      current = current.expression;
-    } else {
-      return current;
-    }
-  }
-}
-
-/** The name of a member's property: `a.b` and `a['b']`. */
-export function propertyName(node: TSESTree.MemberExpression): string | null {
-  if (!node.computed && node.property.type === AST_NODE_TYPES.Identifier) {
-    return node.property.name;
-  }
-  return node.property.type === AST_NODE_TYPES.Literal && typeof node.property.value === 'string'
-    ? node.property.value
-    : null;
-}
-
-/** The key of a non-computed object property, or a string or number literal key. */
-export function propertyKey(property: TSESTree.Property): string | null {
-  if (!property.computed && property.key.type === AST_NODE_TYPES.Identifier) {
-    return property.key.name;
-  }
-  return property.key.type === AST_NODE_TYPES.Literal ? String(property.key.value) : null;
 }
 
 /** The text of a string literal or of a template without expressions. */

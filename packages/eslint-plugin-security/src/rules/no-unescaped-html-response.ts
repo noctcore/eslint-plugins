@@ -2,6 +2,7 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
+import { propertyKey, propertyName, returnedExpressions, unwrap } from '../expressions';
 import { withMayShadow } from '../utils';
 import {
   CONTEXT_LABELS,
@@ -18,11 +19,8 @@ import {
   HtmlSafety,
   isWriteTarget,
   type ModuleBinding,
-  propertyKey,
-  propertyName,
   returnedExpression,
   staticString,
-  unwrap,
 } from '../html-safety';
 import { callArguments, flowSteps } from '../value-flow';
 
@@ -282,39 +280,6 @@ function buildsMarkup(node: TSESTree.Node, depth = 0): boolean {
     default:
       return false;
   }
-}
-
-/** Every expression a function returns: its expression body, or each `return` outside nested functions. */
-function returnedExpressions(fn: FunctionLike): TSESTree.Node[] {
-  if (fn.body.type !== AST_NODE_TYPES.BlockStatement) {
-    return [fn.body];
-  }
-  const found: TSESTree.Node[] = [];
-  const walk = (node: TSESTree.Node): void => {
-    if (isFunction(node) || node.type === AST_NODE_TYPES.ClassBody) {
-      return;
-    }
-    if (node.type === AST_NODE_TYPES.ReturnStatement) {
-      if (node.argument !== null) {
-        found.push(node.argument);
-      }
-      return;
-    }
-    for (const [key, child] of Object.entries(node)) {
-      if (key === 'parent') {
-        continue;
-      }
-      for (const item of Array.isArray(child) ? child : [child]) {
-        if (item !== null && typeof item === 'object' && typeof (item as { type?: unknown }).type === 'string') {
-          walk(item as TSESTree.Node);
-        }
-      }
-    }
-  };
-  for (const statement of fn.body.body) {
-    walk(statement);
-  }
-  return found;
 }
 
 /** The text a `.replace` pattern matches, when it is a string or a regex of plain characters, and whether it is global. */
