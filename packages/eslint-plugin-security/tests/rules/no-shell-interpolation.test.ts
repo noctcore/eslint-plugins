@@ -2372,6 +2372,8 @@ ruleTester.run('no-shell-interpolation: runners in another module', noShellInter
       'const { powerShell: ps } = util; ps(`gci ${x}`);',
       'util.powerShell!(`gci ${x}`);',
       'util.powerShell.call(null, `gci ${x}`);',
+      'declare const command: string; util.powerShell(command.slice(0, -1));',
+      'util.powerShell(`gci ${x}`.trim());',
     ].map((use) => ({ code: `import * as util from './util'; ${use}`, ...POWERSHELL })),
     // A documented limit: a member called `exec` is read as `RegExp.prototype.exec`.
     { code: "import * as u from './util'; export const f = (x: string) => u.exec(`gci ${x}`);", ...EXEC },
@@ -2384,6 +2386,19 @@ ruleTester.run('no-shell-interpolation: runners in another module', noShellInter
     // One report for a call, also when both readings fail.
     { code: 'function powerShell(label: string, cmd: string) { return execSync(cmd); } export const f = (y: string) => powerShell(`l ${y}`, `gci ${y}`);', ...POWERSHELL, errors: error },
     { code: appended('command += `,${name}`;'), ...POWERSHELL, errors: error },
+    // A helper declared here that passes a later argument on to a call of a configured name. The
+    // second is a false alarm that comes with matching by name: `ctx.db.run` uses no shell.
+    { code: "import * as util from './util'; function powerShell(o: any, cmd: string) { return util.powerShell(cmd); } export const f = (y: string) => powerShell({}, `gci ${y}`);", ...POWERSHELL, errors: error },
+    { code: 'function run(ctx: any, sql: string) { return ctx.db.run(sql); } export const f = (ctx: any, id: string) => run(ctx, `load ${id}`);', options: [{ extraCallees: ['run'] }], filename: TS, errors: error },
+    // One report for each command argument.
+    { code: 'function powerShell(o: any, a: string, b: string) { execSync(a); execSync(b); } export const f = (y: string) => powerShell({}, `a ${y}`, `b ${y}`);', ...POWERSHELL, errors: [...error, ...error] },
+    // Call results that are read as the command.
+    ...[
+      "util.powerShell(['gci', x].join(' '));",
+      "util.powerShell('gci '.concat(x));",
+      'util.powerShell(String(`gci ${x}`));',
+      'const id = (v: string) => v; util.powerShell(id(`gci ${x}`));',
+    ].map((use) => ({ code: `import * as util from './util'; ${use}`, ...POWERSHELL, errors: error })),
     // Removing characters is not read as a check.
     { code: appended("command += `,${name.replace(/[^a-zA-Z0-9 _.\\-@]/g, '')}`;"), ...POWERSHELL, errors: error },
     ...[
