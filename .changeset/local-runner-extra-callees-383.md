@@ -4,7 +4,7 @@
 
 `no-shell-interpolation` keeps checking a helper declared in the file when its name is also in `extraCallees`.
 
-Behaviour change: with a helper's name in `extraCallees`, a call that passes built text to that helper after its first argument is reported when the helper hands that parameter on. A helper that hands it to a shell (`powerShell(opts, `gci ${dir}`)` into `execSync(cmd, opts)`) already reports without the option. A helper that passes it to a call matched by an `extraCallees` name (`util.powerShell(cmd)`, or a harmless `db.run(sql)` when `run` is listed) reports too, although it is silent without the option. `recommended` is unchanged, and a project with no `extraCallees` sees nothing new.
+Behaviour change: with a helper's name in `extraCallees`, a call that passes built text to that helper after its first argument is reported when the helper hands that parameter on. A helper that hands it to a shell (`powerShell(opts, `gci ${dir}`)` into `execSync(cmd, opts)`) already reports without the option, unless it shares its name with `exec`, `execSync`, `spawn`, `spawnSync`, `execFile` or `execFileSync`: without the option such a call is read as that `child_process` function, so it is newly reported too. A helper that passes it to a call matched by an `extraCallees` name (`util.powerShell(cmd)`, or a harmless `db.run(sql)` when `run` is listed) reports too, although it is silent without the option. `recommended` is unchanged, and a project with no `extraCallees` sees nothing new.
 
 The rule doc now has a section on runners in another module: which names `extraCallees` matches and which shapes it does not cover.
 

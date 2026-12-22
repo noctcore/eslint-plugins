@@ -271,10 +271,11 @@ A name in `extraCallees` matches:
 For a default import, list the local name. Matching is by name only, so prefer a specific name:
 `run` also matches `db.run(...)`.
 
-The first argument of a configured name is read, and it must be the command string itself. Text
-built by `join`, `concat` or `String()`, or passed through a local function that returns its
-argument, is read. The result of most other calls, such as
-`util.powerShell(command.slice(0, -1))`, is not.
+The first argument of a configured name is read, and it must be the command string itself. These
+call results are read: `join` with a quoted separator on an array written in place with no spread
+(`['gci', name].join(' ')`), `concat` on a string written in place (a literal, a template or a `+`
+with one), `String()` around built text, and a local function that returns its argument. The result
+of most other calls, such as `util.powerShell(command.slice(0, -1))`, is not.
 
 A helper declared in the linted file is also read at each parameter it hands to the shell, or
 passes on as the command of a call that matches a configured name. With `run` listed, a helper that
@@ -283,6 +284,9 @@ passes its parameter to `db.run` counts, whether or not `db` is a shell.
 These are not covered:
 
 - an imported helper that takes the command in another position, or inside an object or an array;
+- an array or a string held in a binding and then joined or concatenated, such as parts collected
+  with `push` (`util.powerShell(parts.join(' '))`), and a `join` with no separator or on an array
+  with a spread;
 - a second name given in the file (`const ps = util.powerShell`,
   `const { powerShell: ps } = util`, `promisify(util.powerShell)`);
 - a computed key (`util['powerShell']`), a cast or `!` around the callee, and `.call` and `.apply`;

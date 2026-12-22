@@ -2361,8 +2361,8 @@ ruleTester.run('no-shell-interpolation: runners in another module', noShellInter
       ...POWERSHELL,
     },
     { code: "function powerShell(bin: string, a: string) { return execFile(bin, [a]); } export const f = (y: string) => powerShell('x', `gci ${y}`);", ...POWERSHELL },
-    // Documented limits, not safe code: the command is not the first argument itself, or the
-    // helper goes by a name that is not matched.
+    // Documented limits, not safe code: the command is not the first argument itself, it is joined
+    // or concatenated in a form that is not read, or the helper goes by a name that is not matched.
     ...[
       'util.powerShell(o, `gci ${x}`);',
       'util.powerShell({ command: `gci ${x}` });',
@@ -2374,7 +2374,16 @@ ruleTester.run('no-shell-interpolation: runners in another module', noShellInter
       'util.powerShell.call(null, `gci ${x}`);',
       'declare const command: string; util.powerShell(command.slice(0, -1));',
       'util.powerShell(`gci ${x}`.trim());',
+      "const p = ['gci', x]; util.powerShell(p.join(' '));",
+      "const p = ['gci']; p.push(x); util.powerShell(p.join(' '));",
+      "const b = 'gci '; util.powerShell(b.concat(x));",
+      "util.powerShell(['gci', x].join());",
+      "util.powerShell(['gci', ...names].join(' '));",
+      "util.powerShell(names.map((n) => `gci ${n}`).join(';'));",
     ].map((use) => ({ code: `import * as util from './util'; ${use}`, ...POWERSHELL })),
+    // A helper declared here under a `child_process` name is read as that function without the
+    // option, so its later arguments are not read.
+    { code: "import { execSync } from 'child_process'; function exec(opts: any, cmd: string) { return execSync(cmd, opts); } export const f = (y: string) => exec({}, `gci ${y}`);", filename: TS },
     // A documented limit: a member called `exec` is read as `RegExp.prototype.exec`.
     { code: "import * as u from './util'; export const f = (x: string) => u.exec(`gci ${x}`);", ...EXEC },
   ],
@@ -2383,6 +2392,7 @@ ruleTester.run('no-shell-interpolation: runners in another module', noShellInter
     { code: SECOND_ARGUMENT, filename: TS, errors: error },
     { code: SECOND_ARGUMENT, ...POWERSHELL, errors: error },
     { code: "const powerShell = (o: any, cmd: string) => execSync(cmd, o); export const f = (y: string) => powerShell({}, 'gci ' + y);", ...POWERSHELL, errors: error },
+    { code: "import { execSync } from 'child_process'; function exec(opts: any, cmd: string) { return execSync(cmd, opts); } export const f = (y: string) => exec({}, `gci ${y}`);", ...EXEC, errors: error },
     // One report for a call, also when both readings fail.
     { code: 'function powerShell(label: string, cmd: string) { return execSync(cmd); } export const f = (y: string) => powerShell(`l ${y}`, `gci ${y}`);', ...POWERSHELL, errors: error },
     { code: appended('command += `,${name}`;'), ...POWERSHELL, errors: error },
