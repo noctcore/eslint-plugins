@@ -512,6 +512,53 @@ A check that runs after the call, tests another variable, uses a list the rule c
 (`list.includes(x)` on a parameter), or a regex that is unanchored (`/[a-z]+/`) or admits a
 metacharacter keeps the report.
 
+### A raw request value changed after its check
+
+A field of a request (`req.query.x`, `req.body.x`, a cookie, a field of `await req.json()`) may be
+an array or an object. A regex or a loose comparison (`==`) reads an array as its text, so the check
+passes, and a later `x.push(...)` changes what the command holds. When the checked value may be such
+a raw field, a call that receives it between the check and the use cancels the check, and so does a
+change in place, also of an element, through another name, through a holder or inside a helper of
+the file. That holds for every call the rule cannot read, a logger included (`logger.info(x)`): a
+name is not proof of what a function does. `console` methods, `String(x)`, `JSON.stringify(x)`,
+`encodeURIComponent(x)` and string methods that only read are not changes, and a helper of the file
+is read. A call before the check does not count.
+
+A value known to be a string cannot change in place. Put the proof in the check,
+`typeof x === 'string' && ...`, or read the field as text, `const x = String(req.query.x)`. An
+allowlist check (`includes` or `has` on literals, `===`) is such a proof too. A NestJS parameter of
+one field with no pipe (`@Query('ref') ref`) is raw as well.
+
+```ts bad
+// `ref` may be an array, and the helper may change it
+const REF = /^[a-z0-9][a-z0-9-]*$/;
+
+export function log(req, res) {
+  const ref = req.query.ref;
+  if (!REF.test(ref)) return res.status(400).end();
+  audit(ref);
+  exec(`git log ${ref}`, (error, out) => res.end(out));
+}
+```
+
+```ts good
+const REF = /^[a-z0-9][a-z0-9-]*$/;
+
+export function log(req, res) {
+  const ref = req.query.ref;
+  if (typeof ref !== 'string' || !REF.test(ref)) return res.status(400).end();
+  audit(ref);
+  exec(`git log ${ref}`, (error, out) => res.end(out));
+}
+```
+
+`if (typeof x !== 'string') x = '/'` and `Array.isArray(x)` are not read as the proof, and neither is
+a `typeof` test of the member when the value is read by destructuring afterwards
+(`const { next } = req.query`). Not seen as a change: a value stored on something that is not a local
+binding (`req.session.next = x`) and changed there, and the whole request or `req.body` handed to a
+call. Not known to be raw: a parameter of a function that is not a request handler, a named
+`props.searchParams`, `[].concat(req.query.x)` and `getAll()`.
+
 ### Values the operator sets
 
 A value read from `process.env` is reported by default. In CI some variables hold text an outsider
@@ -564,13 +611,14 @@ since no runtime key is written in the file: only the shapes listed above cancel
 
 A checked array changed in place after the check (`parts.push(y)`, `parts[0] = y`) cancels the
 check. Handing it to a function, or storing it in an array or object, after the check also cancels
-it when the function gave the binding an array, object or `new` value itself (`const parts =
-[x]`). A parameter that receives an array from the caller (an Express query string can produce
-one) and is then handed to a helper that changes it is not tracked; check the string you
-interpolate. In a sloppy-mode script, a parameter of a function that uses `arguments` is never
-treated as checked, since `arguments[0] = other` changes it; ES modules and TypeScript output are
-strict, where it does not. An imported binding (`import { mode } from './state'`) is never treated
-as checked: the other module can reassign it after the check.
+it when the function gave the binding an array, object or `new` value itself (`const parts = [x]`),
+or when the value may be a raw request field (see "A raw request value changed after its check"
+above). A plain parameter that receives an array from a caller and is then handed to a helper that
+changes it is not tracked; check the string you interpolate. In a sloppy-mode script, a parameter of
+a function that uses `arguments` is never treated as checked, since `arguments[0] = other` changes
+it; ES modules and TypeScript output are strict, where it does not. An imported binding (`import {
+mode } from './state'`) is never treated as checked: the other module can reassign it after the
+check.
 
 ## Options
 

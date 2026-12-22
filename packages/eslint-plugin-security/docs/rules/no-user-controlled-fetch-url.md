@@ -220,6 +220,52 @@ export function probe(input: string) {
 }
 ```
 
+### A raw request value changed after its check
+
+A field of a request (`req.query.x`, `req.body.x`, a cookie, a field of `await req.json()`) may be
+an array or an object. A regex or a loose comparison (`==`) reads an array as its text, so the check
+passes, and a later `x.push(...)` changes what the request receives. When the checked value may be
+such a raw field, a call that receives it between the check and the use cancels the check, and so
+does a change in place, also of an element, through another name, through a holder or inside a
+helper of the file. That holds for every call the rule cannot read, a logger included
+(`logger.info(x)`): a name is not proof of what a function does. `console` methods, `String(x)`,
+`JSON.stringify(x)`, `encodeURIComponent(x)` and string methods that only read are not changes, and
+a helper of the file is read. A call before the check does not count.
+
+A value known to be a string cannot change in place. Put the proof in the check,
+`typeof x === 'string' && ...`, or read the field as text, `const x = String(req.query.x)`. An
+allowlist check (`includes` or `has` on literals, `===`) is such a proof too.
+
+```ts bad
+// `url` may be an array, and the helper may change it
+const HOST = /^(api|assets)\.example\.com$/;
+
+export function probe(req, res) {
+  const url = req.query.url;
+  if (!HOST.test(new URL(url).hostname)) return res.status(400).end();
+  audit(url);
+  fetch(url).then(() => res.end());
+}
+```
+
+```ts good
+const HOST = /^(api|assets)\.example\.com$/;
+
+export function probe(req, res) {
+  const url = req.query.url;
+  if (typeof url !== 'string' || !HOST.test(new URL(url).hostname)) return res.status(400).end();
+  audit(url);
+  fetch(url).then(() => res.end());
+}
+```
+
+`if (typeof x !== 'string') x = '/'` and `Array.isArray(x)` are not read as the proof, and neither is
+a `typeof` test of the member when the value is read by destructuring afterwards
+(`const { next } = req.query`). Not seen as a change: a value stored on something that is not a local
+binding (`req.session.next = x`) and changed there, and the whole request or `req.body` handed to a
+call. Not known to be raw: a parameter of a function that is not a request handler, a named
+`props.searchParams`, `[].concat(req.query.x)` and `getAll()`.
+
 ### Limits
 
 A file counts as a classic script when its configured source type is `script`, even when it is
