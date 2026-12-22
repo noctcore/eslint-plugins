@@ -2344,6 +2344,13 @@ const appended = (value: string, list = ''): string =>
   `import * as util from './util'; ${list}export function services(names: string[]) { let command = 'Get-Service -Name Spooler'; names.forEach((name) => { ${value} }); return util.powerShell(command); }`;
 const SECOND_ARGUMENT = 'function powerShell(opts: any, cmd: string) { return execSync(cmd, opts); } export const f = (y: string) => powerShell({}, `gci ${y}`);';
 
+// A helper under the name of a `child_process` function that takes its arguments after the options.
+const namedSpawn = (params: string, call: string): string =>
+  `import { execSync } from 'child_process'; function spawn(${params}) { return execSync(cmd); } export const f = (y: string) => ${call};`;
+const SECOND_OF_SPAWN = namedSpawn('o: any, cmd: string', 'spawn({}, `gci ${y}`)');
+const THIRD_OF_SPAWN = namedSpawn('a: string, b: string[], cmd: string', "spawn('l', [], `gci ${y}`)");
+const SPAWN = { options: [{ extraCallees: ['spawn'] }], filename: TS };
+
 ruleTester.run('no-shell-interpolation: runners in another module', noShellInterpolationRule, {
   valid: [
     // The documented limit: without the option an imported helper is not a runner.
@@ -2384,6 +2391,9 @@ ruleTester.run('no-shell-interpolation: runners in another module', noShellInter
     // A helper declared here under a `child_process` name is read as that function without the
     // option, so its later arguments are not read.
     { code: "import { execSync } from 'child_process'; function exec(opts: any, cmd: string) { return execSync(cmd, opts); } export const f = (y: string) => exec({}, `gci ${y}`);", filename: TS },
+    // Without the option such a call is read as `spawn` itself, wherever the command is.
+    { code: SECOND_OF_SPAWN, filename: TS },
+    { code: THIRD_OF_SPAWN, filename: TS },
     // A documented limit: a member called `exec` is read as `RegExp.prototype.exec`.
     { code: "import * as u from './util'; export const f = (x: string) => u.exec(`gci ${x}`);", ...EXEC },
   ],
@@ -2393,6 +2403,10 @@ ruleTester.run('no-shell-interpolation: runners in another module', noShellInter
     { code: SECOND_ARGUMENT, ...POWERSHELL, errors: error },
     { code: "const powerShell = (o: any, cmd: string) => execSync(cmd, o); export const f = (y: string) => powerShell({}, 'gci ' + y);", ...POWERSHELL, errors: error },
     { code: "import { execSync } from 'child_process'; function exec(opts: any, cmd: string) { return execSync(cmd, opts); } export const f = (y: string) => exec({}, `gci ${y}`);", ...EXEC, errors: error },
+    // With the option the second argument is read as the args of `spawn`, and a later one as the
+    // parameter the helper hands to the shell.
+    { code: SECOND_OF_SPAWN, ...SPAWN, errors: error },
+    { code: THIRD_OF_SPAWN, ...SPAWN, errors: error },
     // One report for a call, also when both readings fail.
     { code: 'function powerShell(label: string, cmd: string) { return execSync(cmd); } export const f = (y: string) => powerShell(`l ${y}`, `gci ${y}`);', ...POWERSHELL, errors: error },
     { code: appended('command += `,${name}`;'), ...POWERSHELL, errors: error },
