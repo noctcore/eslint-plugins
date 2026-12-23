@@ -424,13 +424,26 @@ the file. That holds for every call the rule cannot read, a logger included (`lo
 name is not proof of what a function does. A method of an object that holds the value (`form.fill()`
 on `{ next: x }`) and a component that is given it (`<Item value={x} />`) count too.
 
-`String(x)`, `JSON.stringify(x)`, `encodeURIComponent(x)` and string methods that only read are not
-changes, and a helper of the file is read. `console` methods are not changes either, unless the file
-may replace them: it hands `console` itself to something (`createApp({ logger: console })`), assigns
-one of its methods, imports the `console` module, or passes the global object on. A call before the
-check does not count, unless it is a helper of the file that keeps the value and changes it later:
-in a timer, in an async helper that is not awaited, or through a binding the file changes after the
-check.
+`String(x)`, `JSON.stringify(x)`, `encodeURIComponent(x)`, string methods that only read, and the
+methods of a response that write a value out (`res.json(x)`, `res.cookie('next', x)`) are not
+changes, and a helper of the file is read. A response is a parameter named `res`, `response` or
+`reply`, or one known to be a response by its handler or type. `console` methods are not changes
+either, unless the file may replace them: it hands `console` itself to something
+(`createApp({ logger: console })`), assigns one of its methods, loads the `console` module, or
+passes the global object on. Reading a method (`start().catch(console.error)`) replaces nothing.
+
+An object that holds the value is followed through its names in the file (`form.next = x`, then
+`decode(form)`), and a list also after its elements moved (`list.shift()`). When the object comes
+from somewhere else (a parameter, an import, the result of a call), storing the value in it counts
+as a change.
+
+A call before the check does not count, unless it is a helper of the file that keeps the value and
+changes it later: in a timer, in an async helper that is not awaited where it is called, or through
+a binding the file changes after the check. A promise kept in a `const` and awaited later, one given
+to `Promise.race`, and a `Promise.all` whose error is caught count as not awaited. A value that only
+gets a new holder before the check (`const add = x.push.bind(x)`, `const get = () => x`,
+`items.push(x)`, a component) may be changed through it after the check, so that counts when the
+rule cannot follow the holder.
 
 A value known to be a string cannot change in place. Put the proof in the check,
 `typeof x === 'string' && ...`, or read the field as text, `const x = String(req.query.x)`. An
@@ -469,12 +482,18 @@ export function read(req, res) {
 
 `if (typeof x !== 'string') x = '/'`, `Array.isArray(x)` and `assert(typeof x === 'string')` are not
 read as the proof, and neither is a `typeof` test of the member when the value is read by
-destructuring afterwards (`const { next } = req.query`). Not seen as a change: a value stored on
-something that is not a local binding (`req.session.next = x`) and changed there, and the whole
-request or `req.body` handed to a call. Not known to be raw: a route parameter, a header, a
-parameter of a function that is not known to be a request handler (`search({ query, limit })`), a
-named `props.searchParams`, a copy such as `{ ...req.query }` or `[].concat(req.query.x)`,
-`getAll()`, and a destructured `let` that is later given any other value than a literal.
+destructuring afterwards (`const { next } = req.query`). A `typeof` test of a member
+(`typeof req.body.next === 'string'`) holds until the value is read, unless something can write the
+member in between: a call that is handed the request or the body, or another name for either.
+
+Not seen as a change: a value stored on the request, the response, `this` or a global the file does
+not declare (`req.session.next = x`) and changed there, and the whole request or `req.body` handed
+to a call. Not known to be raw: a route parameter, a header, a parameter of a function that is not
+known to be a request handler (`search({ query, limit })`), a named `props.searchParams`, a whole
+`@Query() query` object of NestJS, a copy such as `{ ...req.query }` or `[].concat(req.query.x)`,
+`getAll()`, a value that a callback or a function called on the spot returns
+(`await req.json().then((body) => body.next)`), and a destructured `let` that is later given any
+other value than a literal.
 
 A request member checked and used in place (`req.params.name`) is held to more: a write to it, or
 `req.params` handed on, cancels the check anywhere in the file. A loose comparison
