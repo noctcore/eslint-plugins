@@ -270,12 +270,19 @@ function allNames<T>(parts: readonly (readonly T[] | null)[]): T[] | null {
 /** The references of one binding, grouped by the first two keys read off it. */
 interface ReferenceIndex {
   readonly all: readonly Reference[];
-  /** References whose first or second key is not fixed, by the first key; `''` when that is not fixed either. */
+  /** References whose first or second key is not fixed, by the first key; `''` when that is not fixed either, or is a method called. */
   readonly open: ReadonlyMap<string, readonly Reference[]>;
   readonly byKeys: ReadonlyMap<string, readonly Reference[]>;
+  readonly byFirstKey: ReadonlyMap<string, readonly Reference[]>;
 }
 
 const REFERENCE_INDEX = new WeakMap<Variable, ReferenceIndex>();
+
+/** True for `form.fill` in `form.fill()`: a method reaches every member of its object, whatever its own name. */
+function mayBeCalled(member: TSESTree.MemberExpression): boolean {
+  const use = member.parent;
+  return use.type === AST_NODE_TYPES.CallExpression ? use.callee === member : peelChain(use) === member;
+}
 
 function referenceIndex(variable: Variable): ReferenceIndex {
   const known = REFERENCE_INDEX.get(variable);
@@ -284,23 +291,34 @@ function referenceIndex(variable: Variable): ReferenceIndex {
   }
   const open = new Map<string, Reference[]>();
   const byKeys = new Map<string, Reference[]>();
-  for (const reference of variable.references) {
-    const first = reference.identifier.parent;
-    const firstKey =
-      first?.type === AST_NODE_TYPES.MemberExpression && first.object === reference.identifier ? memberKey(first) : null;
-    const second = firstKey === null ? undefined : first?.parent;
-    const secondKey =
-      second?.type === AST_NODE_TYPES.MemberExpression && second.object === first ? memberKey(second) : null;
-    const [group, key] =
-      secondKey === null ? [open, firstKey ?? ''] : [byKeys, JSON.stringify([firstKey, secondKey])];
+  const byFirstKey = new Map<string, Reference[]>();
+  const put = (group: Map<string, Reference[]>, key: string, reference: Reference): void => {
     const list = group.get(key);
     if (list === undefined) {
       group.set(key, [reference]);
     } else {
       list.push(reference);
     }
+  };
+  for (const reference of variable.references) {
+    const first = reference.identifier.parent;
+    const firstKey =
+      first?.type === AST_NODE_TYPES.MemberExpression && first.object === reference.identifier && !mayBeCalled(first)
+        ? memberKey(first)
+        : null;
+    const second = firstKey === null ? undefined : first?.parent;
+    const secondKey =
+      second?.type === AST_NODE_TYPES.MemberExpression && second.object === first ? memberKey(second) : null;
+    if (secondKey === null) {
+      put(open, firstKey ?? '', reference);
+    } else {
+      put(byKeys, JSON.stringify([firstKey, secondKey]), reference);
+    }
+    if (firstKey !== null) {
+      put(byFirstKey, firstKey, reference);
+    }
   }
-  const index = { all: variable.references, open, byKeys };
+  const index = { all: variable.references, open, byKeys, byFirstKey };
   REFERENCE_INDEX.set(variable, index);
   return index;
 }
@@ -312,9 +330,12 @@ function referenceIndex(variable: Variable): ReferenceIndex {
  */
 function referencesTo(variable: Variable, path: HolderPath): readonly Reference[] {
   const [first, second] = path;
-  const { all, open, byKeys } = referenceIndex(variable);
-  if (typeof first !== 'string' || typeof second !== 'string') {
+  const { all, open, byKeys, byFirstKey } = referenceIndex(variable);
+  if (typeof first !== 'string') {
     return all;
+  }
+  if (typeof second !== 'string') {
+    return [...(open.get('') ?? []), ...(byFirstKey.get(first) ?? [])];
   }
   return [
     ...(open.get('') ?? []),

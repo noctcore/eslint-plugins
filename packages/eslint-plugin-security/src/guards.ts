@@ -2058,6 +2058,60 @@ function hasMemberTypeTest(root: Variable): boolean {
   return found;
 }
 
+/** What every member read off one object asks of it. */
+interface MemberRoot {
+  /** The reads that may lead to a member under this first key, those with a key not known included. */
+  readonly readsUnder: (source: Variable, key: string | undefined) => readonly Reference[];
+  readonly upstream: ReturnType<typeof upstreamMembers>;
+  /** True when every value of the binding is a part of the request, so that `upstream` is complete. */
+  readonly isPlain: boolean;
+}
+
+const MEMBER_ROOTS = new WeakMap<Variable, MemberRoot>();
+
+/** Kept per binding, so that a handler which proves many fields of one body does not read all its uses for each. */
+function memberRoot(root: Variable, sourceCode: SourceCode): MemberRoot {
+  const known = MEMBER_ROOTS.get(root);
+  if (known !== undefined) {
+    return known;
+  }
+  const givenBy = root.references.flatMap((reference) =>
+    reference.isWrite() && reference.writeExpr != null ? [reference.writeExpr] : [],
+  );
+  const isGiving = ({ identifier }: Reference): boolean =>
+    givenBy.some(({ range }) => identifier.range[0] >= range[0] && identifier.range[1] <= range[1]);
+  const indexes = new Map<Variable, Map<string | null, Reference[]>>();
+  const readsUnder = (source: Variable, key: string | undefined): readonly Reference[] => {
+    let index = indexes.get(source);
+    if (index === undefined) {
+      index = new Map();
+      for (const reference of source.references) {
+        if (source === root ? reference.isWrite() : isGiving(reference)) {
+          continue;
+        }
+        const read = outerObject(reference.identifier);
+        const use = read.parent;
+        const first = use?.type === AST_NODE_TYPES.MemberExpression && use.object === read ? stepName(use) : null;
+        const group = index.get(first);
+        if (group === undefined) {
+          index.set(first, [reference]);
+        } else {
+          group.push(reference);
+        }
+      }
+      indexes.set(source, index);
+    }
+    return [...(index.get(null) ?? []), ...(key === undefined ? [] : (index.get(key) ?? []))];
+  };
+  const found = {
+    readsUnder,
+    upstream: upstreamMembers(root, sourceCode),
+    isPlain: isGivenByRequest(root, sourceCode),
+  };
+  MEMBER_ROOTS.set(root, found);
+  return found;
+}
+
 /** Every guard asks about the same changes, so they are held against the read of the member once. */
 const MEMBER_REACH = new WeakMap<TSESTree.Node, Reach>();
 
@@ -2080,37 +2134,20 @@ function memberReach(
   if (known !== undefined) {
     return known;
   }
-  let reach = NEVER;
-  const count = (reference: Reference, way: readonly string[]): void => {
-    const change = memberChange(reference, way, sourceCode);
-    if (change !== null && !leavesMember(change, sourceCode)) {
-      reach = eitherReach(reach, reachOf(change.at, mayWriteLater(change, sourceCode), member, sourceCode));
-    }
-  };
-  const givenBy = root.references.flatMap((reference) =>
-    reference.isWrite() && reference.writeExpr != null ? [reference.writeExpr] : [],
-  );
-  const isGiving = ({ identifier }: Reference): boolean =>
-    givenBy.some(({ range }) => identifier.range[0] >= range[0] && identifier.range[1] <= range[1]);
-  for (const reference of root.references) {
-    if (!reference.isWrite()) {
-      count(reference, path);
-    }
-  }
-  for (const { root: source, path: way } of upstreamMembers(root, sourceCode)) {
-    const whole = [...way, ...path];
-    if (!whole.every((key): key is string => key !== null)) {
+  const { readsUnder, upstream, isPlain } = memberRoot(root, sourceCode);
+  let reach = isPlain ? NEVER : ALWAYS;
+  for (const { root: source, path: above } of isPlain ? [{ root, path: [] }, ...upstream] : []) {
+    const way = [...above, ...path];
+    if (!way.every((key): key is string => key !== null)) {
       reach = ALWAYS;
       break;
     }
-    for (const reference of source.references) {
-      if (!isGiving(reference)) {
-        count(reference, whole);
+    for (const reference of readsUnder(source, way[0])) {
+      const change = memberChange(reference, way, sourceCode);
+      if (change !== null && !leavesMember(change, sourceCode)) {
+        reach = eitherReach(reach, reachOf(change.at, mayWriteLater(change, sourceCode), member, sourceCode));
       }
     }
-  }
-  if (!isGivenByRequest(root, sourceCode)) {
-    reach = ALWAYS;
   }
   MEMBER_REACH.set(member, reach);
   return reach;

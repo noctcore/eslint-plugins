@@ -641,6 +641,8 @@ ruleTester.run('no-user-controlled-redirect: a raw value kept in another object'
       `const [a, b] = [y, x]; b.${PUSH}`,
     ]),
 
+    afterCheck('a method of an object that holds it two levels down', `const form = { a: { b: x }, fill() { this.a.b.${PUSH} } }; form.fill();`),
+
     // An object that only has the name of a response.
     ...eachAfterCheck('', [
       "const response = new Map(); response.set('next', x); decode(response);",
