@@ -439,6 +439,81 @@ where a false alarm ends up once its rule is fixed, so it does not fail, but a m
 Any other difference makes the record out of date, which fails `--check` too. Time per rule is in the report and never
 compared: it depends on the machine.
 
+## Comparison with other tools
+
+A nightly run puts our security rules next to the community `eslint-plugin-security`, Semgrep and CodeQL on the same
+cases, and lists the cases they answer differently. It is a signal, never a gate, and no side is the truth: a
+disagreement is something to look at, and may end as a corpus case, a rule issue, or a wrong label.
+
+```sh
+bun run build
+bun run bench:compare                        # ours, community and semgrep: write out/compare/report.md and report.json
+bun run bench:compare --tools ours,codeql    # CodeQL only when named: a 136 MB download, 6 GB of memory, an x64 container
+bun run bench:compare fetch                  # one step, as the jobs of the workflow run them
+bun run bench:compare scan|report [--tools ...]
+```
+
+Docker must be running. The `bench compare` workflow runs all four tools and uploads both reports as the
+`bench-compare` artifact. It fails when a tool did not run or an input set is empty, never because of a score.
+
+**The tools.** Ours run twice: the `recommended` preset, and every rule. Each tool runs with its defaults, so the numbers
+of our corpus differ from the Benchmark page, where a category can set options. All ignore suppression comments in the
+code. Semgrep's current rules are licensed for internal business use only, so its engine runs with `opengrep/opengrep-rules`, an
+archived copy of an earlier public set; it is **not shown at its best**, and the report says so. CodeQL runs its
+`security-extended` suite. Versions, commits and hashes are pinned in `compare/inputs.json` and `src/compare/tools.ts`.
+
+**The inputs**, each with its own tables:
+
+| Input | What counts |
+| --- | --- |
+| our corpus | each vulnerable file is a flaw, each safe twin a safe case. We wrote it, so it favours us |
+| the replayed advisories | the side before the fix is a flaw, the side after it a safe case; for every tool only a finding near the fix counts |
+| [BenchProctor](https://github.com/TheAuditorTool/BenchProctor) (Apache-2.0) | one file per case, for the six classes our rules cover |
+| [CodeQL's query tests](https://github.com/github/codeql/tree/main/javascript/ql/test/query-tests/Security) (MIT) | the lines marked `$ Alert`. No safe twins, so only what each tool finds is counted, without J |
+
+CodeQL's terms allow it on code under an OSI-approved licence only, so advisories of repositories where GitHub reports
+none (`advisoryLicenses`) are laid out apart, never mounted for CodeQL, and shown in a table of their own. After adding an advisory of a
+new repository, add its licence there; a test fails until it is.
+
+**Matching.** A finding belongs to a class by the CWE its rule declares, and members of one CWE family count as one class
+(`src/compare/classes.ts`, with a short table for rules that declare none or another). A class a tool has no rule for
+shows `-`, not a zero. Where a finding must start is the same for every tool, and the report says it for each input:
+
+- Our corpus: anywhere in the file, vulnerable or safe, and each file is one case. Our labels sit where our rules anchor, so
+  asking about the labelled line would count other tools' reports of the same flaw as misses.
+- CodeQL's tests: it answers the nearest mark, if that is within two lines, because tools anchor one flaw on different
+  nodes. Those files hold unmarked flaws too, so a finding further away is counted as "other".
+- BenchProctor: anywhere in the file, as in its own scorer. The advisories: near the fix.
+
+**The same code for every tool.** Each result carries a hash of the files the tool was given, and `report` does not
+score one whose files differ from its own: a file a tool never saw would read as its silence. A pinned file that could
+not be fetched, helper files included, is listed under "Not compared". So is a file that a tool was given but, by its
+own account, did not read: the cases in it are not scored for that tool. A file that a tool could not parse, or not
+wholly, is listed there too, but its cases are still scored, so a silence there may come from the parse error. A tool
+that names no file as read counts as not run. The workflow fetches in one job and hands the files on through the cache,
+stored under a hash of the files themselves: a later run fetches what a stored set lacks and stores the fuller one.
+Downloads are stored under their commit.
+
+**Semgrep's numbers can move a little on a slow machine.** It gives each rule 30 seconds per file, and on a loaded one a
+few findings went missing. The report lists the files where a rule was cut short, but some went missing without any error, so
+compare Semgrep's numbers between runs on GitHub, not with a local one.
+
+**Isolation.** The runner only downloads, by the replay's rules; CodeQL's bundle must match its pinned SHA-256. Each tool,
+and the step that scores, runs in a container without network, with read-only sources and one writable folder. Raw tool
+output stays in `out/compare/raw/`: it quotes other people's rule texts. Only rule ids and places leave it
+(`out/compare/tools/`), and nothing is sent to code scanning.
+
+**Disagreements** are listed by kind: `missed-by-us`, `false-alarm-by-us`, `only-we-catch`, `only-we-are-silent`, and
+`label-doubt` when every tool contradicts the label. One that was looked at goes to `compare/triage.json`, and later runs
+leave it out:
+
+```json
+{ "id": "benchproctor/javascript/express/BenchmarkTest00002#false-alarm-by-us", "decision": "rule-issue", "link": "https://..." }
+```
+
+`id` is the case as listed, `#`, and the kind; `decision` is `rule-issue`, `corpus-case`, `out-of-scope` or `label-error`;
+`link` may be null.
+
 ## Adding another plugin
 
 The scorer is not security-specific. A plugin joins the corpus by having a folder and a dependency (the precision

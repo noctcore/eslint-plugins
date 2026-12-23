@@ -1,0 +1,147 @@
+name: bench compare
+
+# Runs our security rules, eslint-plugin-security, Semgrep and CodeQL over the
+# same cases (our corpus, the replayed advisories, two external benchmarks) and
+# writes the scores side by side with a list of the cases they answer
+# differently: on the run's summary page and as the `bench-compare` artifact.
+#
+# Nightly and on demand only, and a signal rather than a gate: it fails when a
+# tool did not run, never because of a score. Every tool runs in a container
+# with no network and read-only sources. Nothing goes to code scanning, and the
+# artifacts hold rule ids and places, never the text of another tool's rules.
+#
+# Every action is pinned to a full commit SHA with its version beside it.
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# One run at a time; a newer run waits rather than cancelling one part way.
+concurrency:
+  group: bench-compare-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Fetches once and hands the files on through the cache: every tool and the
+  # report must work from the same ones, and a tool that did not is not scored.
+  inputs:
+    name: bench · compare inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      cache-key: ${{ steps.pins.outputs.key }}${{ steps.fetch.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      # The start of the key is what decides the content of a stored file: the
+      # pins and the code that downloads. The rest is a hash of the files that are
+      # there after the fetch, so a set that grew, or that lacked a file the last
+      # time, is stored anew. The last set is the start of the next one.
+      - id: pins
+        run: echo "key=bench-compare-${{ hashFiles('bench/compare/inputs.json', 'bench/advisories/manifest.json', 'bench/src/compare/inputs.ts', 'bench/src/replay/fetch.ts', 'bench/src/download.ts') }}-" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            bench/out/compare-cache
+            bench/out/replay-cache
+          key: ${{ steps.pins.outputs.key }}
+          restore-keys: ${{ steps.pins.outputs.key }}
+      - id: fetch
+        run: bun run bench:compare fetch
+      - if: steps.cache.outputs.cache-matched-key != format('{0}{1}', steps.pins.outputs.key, steps.fetch.outputs.digest)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            bench/out/compare-cache
+            bench/out/replay-cache
+          key: ${{ steps.pins.outputs.key }}${{ steps.fetch.outputs.digest }}
+
+  scan:
+    name: bench · compare ${{ matrix.tool }}
+    needs: inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [ours, community, semgrep, codeql]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            bench/out/compare-cache
+            bench/out/replay-cache
+          key: ${{ needs.inputs.outputs.cache-key }}
+          fail-on-cache-miss: true
+      # The bundle's version and hash are in the inputs file.
+      - if: matrix.tool == 'codeql'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: bench/out/codeql-bundle
+          key: bench-compare-codeql-${{ hashFiles('bench/compare/inputs.json') }}
+      - run: bun run bench:compare scan --tools ${{ matrix.tool }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-compare-tool-${{ matrix.tool }}
+          path: bench/out/compare/tools/${{ matrix.tool }}.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  report:
+    name: bench · compare report
+    needs: [inputs, scan]
+    # A tool that failed is named in the report beside the ones that ran.
+    if: ${{ !cancelled() && needs.inputs.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            bench/out/compare-cache
+            bench/out/replay-cache
+          key: ${{ needs.inputs.outputs.cache-key }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: bench-compare-tool-*
+          path: bench/out/compare/tools
+          merge-multiple: true
+      # Fails when a tool or an input set is missing from the report.
+      - run: bun run bench:compare report --tools ours,community,semgrep,codeql
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-compare
+          path: |
+            bench/out/compare/report.md
+            bench/out/compare/report.json
+          if-no-files-found: warn
+          retention-days: 30

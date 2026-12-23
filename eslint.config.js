@@ -15,7 +15,8 @@ const SOURCE = ['packages/*/src/**/*.ts', 'scripts/**/*.ts', 'bench/src/**/*.ts'
 
 export default [
   {
-    ignores: ['**/dist/**', '**/node_modules/**', 'site/**', '**/*.d.ts'],
+    // `bench/out` holds fetched third-party code, some of it under its real file names.
+    ignores: ['**/dist/**', '**/node_modules/**', 'site/**', '**/*.d.ts', 'bench/out/**'],
   },
   {
     files: ['packages/*/src/**/*.ts', 'packages/*/tests/**/*.ts', 'scripts/**/*.ts', 'bench/**/*.ts'],
