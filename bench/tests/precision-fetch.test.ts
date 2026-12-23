@@ -5,8 +5,8 @@ import { gzipSync } from 'node:zlib';
 
 import { describe, expect, it } from 'vitest';
 
-import { archiveUrl } from '../src/archive';
-import type { Fetcher } from '../src/download';
+import { archiveUrl, ARCHIVE_TIMEOUT_MS } from '../src/archive';
+import { MAX_ATTEMPTS, type Fetcher } from '../src/download';
 import { fetchedFile, fetchProject, fetchProjects, projectRoot, readIndex } from '../src/precision/fetch';
 import { isWritablePath, pathClass, selectFile } from '../src/precision/files';
 import { ECOSYSTEMS, PrecisionManifestError, parsePrecisionManifest, readPrecisionManifest, type PrecisionProject } from '../src/precision/manifest';
@@ -154,6 +154,10 @@ describe('choosing files', () => {
     ['src/node_modules/m/a.js', 'built-or-vendored'],
     ['src/a\\b.ts', 'unsafe-name'],
     ['src/a\u001b[2J.ts', 'unsafe-name'],
+    ['src/csi\u009b31mX.ts', 'unsafe-name'],
+    ['src/bidi\u202etxt.ts', 'unsafe-name'],
+    ['src/line\u2028break.ts', 'unsafe-name'],
+    ['src/RUN.JS', 'source'],
     ['package.json', 'manifest'],
     ['apps/web/package.json', 'manifest'],
     ['src/pkg/package.json', 'manifest'],
@@ -289,6 +293,33 @@ describe('fetching a project', () => {
     expect(readIndex(root, demo)).not.toBeNull();
   });
 
+  it('keeps its index apart from the files, whatever an archive calls them', async () => {
+    const root = freshRoot();
+    const everything = parsed({ paths: ['.'] });
+    const items = [{ name: `${TOP}/index.json/b.ts`, content: 'b' }, { name: `${TOP}/${SHA}.json/c.ts`, content: 'c' }];
+    expect(await fetchProject(everything, root, { fetcher: () => Promise.resolve(answer(archive(items))), wait })).toBeNull();
+    expect(readIndex(root, everything)?.sources).toEqual([`${SHA}.json/c.ts`, 'index.json/b.ts']);
+  });
+
+  it.each<[string, TarItem[], RegExp]>([
+    ['a file named like a folder', [{ name: `${TOP}/src/a.ts`, content: '1' }, { name: `${TOP}/src/a.ts.fetched/b.ts`, content: '1' }], /^could not store src\/a\.ts\.fetched\/b\.ts: /u],
+    ['a name too long for the disk', [{ name: `${TOP}/src/${'x'.repeat(300)}.ts`, content: '1' }], /^could not store src\/x+\.ts: /u],
+  ])('reports %s once, without downloading again', async (_name, items, reason) => {
+    let calls = 0;
+    const fetcher: Fetcher = () => {
+      calls++;
+      return Promise.resolve(answer(archive(items)));
+    };
+    expect(await fetchProject(demo, freshRoot(), { fetcher, wait })).toMatchObject({ repo: 'owner/demo', reason: expect.stringMatching(reason) as string });
+    expect(calls).toBe(1);
+  });
+
+  it('leaves the nightly job most of its time when one download stalls on every try', () => {
+    const workflow = readFileSync(join(import.meta.dirname, '..', '..', '.github', 'workflows', 'bench-precision.yml'), 'utf8');
+    const minutes = Number(/timeout-minutes: (\d+)/u.exec(workflow)?.[1]);
+    expect((MAX_ATTEMPTS * ARCHIVE_TIMEOUT_MS) / 60_000).toBeLessThanOrEqual(minutes / 3);
+  });
+
   it('builds URLs and cache paths only from validated parts', () => {
     expect(() => archiveUrl('owner/demo', 'main')).toThrow();
     expect(() => archiveUrl('evil.com/x/y', SHA)).toThrow();
@@ -296,7 +327,7 @@ describe('fetching a project', () => {
     expect(() => fetchedFile('/cache', demo, '../../x.ts')).toThrow();
   });
 
-  it('fetches again when a folder has no index', async () => {
+  it('fetches again when the index is of another selection', async () => {
     const root = freshRoot();
     let calls = 0;
     const fetcher: Fetcher = () => {
@@ -304,7 +335,7 @@ describe('fetching a project', () => {
       return Promise.resolve(answer(archive(good)));
     };
     await fetchProject(demo, root, { fetcher });
-    writeFileSync(join(projectRoot(root, demo), 'index.json'), JSON.stringify({ selection: 'older' }));
+    writeFileSync(`${projectRoot(root, demo)}.json`, JSON.stringify({ selection: 'older' }));
     await fetchProject(demo, root, { fetcher });
     expect(calls).toBe(2);
   });

@@ -8,7 +8,7 @@
 export type Fetcher = (url: URL, init: RequestInit) => Promise<Response>;
 
 /** Tries per file: the first and two more, for a failure that a moment later may not be one. */
-const MAX_ATTEMPTS = 3;
+export const MAX_ATTEMPTS = 3;
 /** The wait before the second try; each later one waits twice as long. */
 const RETRY_BASE_MS = 500;
 

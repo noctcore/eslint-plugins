@@ -3,25 +3,24 @@
  * run lints, and nothing else, into
  * `<cache>/<owner>__<name>/<sha>/<path>.fetched`. The suffix keeps the repo's
  * own `eslint .` and code scanners off them; the lint gives them their real
- * names back inside the container. `index.json` beside them lists what was
- * kept and counts what was skipped, and is written last: a folder without one
- * is an interrupted fetch.
+ * names back inside the container. `<sha>.json` beside that folder, where no
+ * archive entry can be written, lists what was kept and counts what was
+ * skipped. It is written last: a folder without one is an interrupted fetch.
  *
  * Commits are immutable, so a cached project is not fetched again unless its
  * paths or the selection rules changed.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 
 import { fetchArchive, withoutTopFolder, type ArchiveOptions } from '../archive';
-import { runLimited } from '../download';
+import { RefusedDownload, runLimited } from '../download';
 import { isCommitSha, isRepo } from '../replay/manifest';
 import type { TarHandlers } from '../tar';
 import { isWritablePath, selectFile, SELECTION_RULES, type SkipReason } from './files';
 import type { PrecisionProject } from './manifest';
 
-const INDEX = 'index.json';
 const CONCURRENCY = 3;
 
 export type SkipCounts = Readonly<Partial<Record<SkipReason, number>>>;
@@ -65,13 +64,26 @@ export function fetchedFile(root: string, project: Pick<PrecisionProject, 'repo'
   return pathInside(projectRoot(root, project), `${path}.fetched`);
 }
 
+function indexFile(root: string, project: Pick<PrecisionProject, 'repo' | 'commit'>): string {
+  return `${projectRoot(root, project)}.json`;
+}
+
+/** Runs one write to the cache. A name the disk refuses is refused on every try, so it is not taken for a network error. */
+function storing(path: string, write: () => void): void {
+  try {
+    write();
+  } catch (error) {
+    throw new RefusedDownload(`could not store ${path}: ${(error as Error).message}`);
+  }
+}
+
 function selectionOf(project: PrecisionProject): string {
   return createHash('sha256').update(JSON.stringify([project.paths, project.exclude, SELECTION_RULES])).digest('hex');
 }
 
 /** The index of a completely fetched project, or null when it has to be fetched (again). */
 export function readIndex(root: string, project: PrecisionProject): ProjectIndex | null {
-  const path = join(projectRoot(root, project), INDEX);
+  const path = indexFile(root, project);
   if (!existsSync(path)) return null;
   const index = JSON.parse(readFileSync(path, 'utf8')) as ProjectIndex;
   return index.selection === selectionOf(project) ? index : null;
@@ -89,8 +101,11 @@ export async function fetchProject(project: PrecisionProject, root: string, opti
   };
   const begin = (): TarHandlers => {
     // Each try starts from an empty folder: a stale file must not outlive the index that listed it.
-    rmSync(base, { recursive: true, force: true });
-    mkdirSync(base, { recursive: true });
+    storing('the project', () => {
+      rmSync(indexFile(root, project), { force: true });
+      rmSync(base, { recursive: true, force: true });
+      mkdirSync(base, { recursive: true });
+    });
     sources.length = 0;
     manifests.length = 0;
     for (const reason of Object.keys(skipped) as SkipReason[]) delete skipped[reason];
@@ -115,9 +130,12 @@ export async function fetchProject(project: PrecisionProject, root: string, opti
         return true;
       },
       file: (entry, bytes) => {
-        const target = fetchedFile(root, project, withoutTopFolder(entry.name) ?? '');
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, bytes);
+        const path = withoutTopFolder(entry.name) ?? '';
+        const target = fetchedFile(root, project, path);
+        storing(path, () => {
+          mkdirSync(dirname(target), { recursive: true });
+          writeFileSync(target, bytes);
+        });
       },
     };
   };
@@ -130,7 +148,7 @@ export async function fetchProject(project: PrecisionProject, root: string, opti
     manifests: [...manifests].sort(),
     skipped: Object.fromEntries(Object.entries(skipped).sort(([a], [b]) => (a < b ? -1 : 1))),
   };
-  writeFileSync(join(base, INDEX), `${JSON.stringify(index, null, 2)}\n`);
+  writeFileSync(indexFile(root, project), `${JSON.stringify(index, null, 2)}\n`);
   return null;
 }
 

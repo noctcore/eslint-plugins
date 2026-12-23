@@ -14,6 +14,7 @@ import tsParser from '@typescript-eslint/parser';
 import type { Linter, Rule } from 'eslint';
 
 import { eslintRuleId, loadPlugin, type LoadedPlugin } from '../score';
+import { isSourceName } from './files';
 
 const PLUGIN_PREFIX = 'eslint-plugin-';
 const MESSAGE_LIMIT = 200;
@@ -100,7 +101,8 @@ export function precisionRules(plugins: readonly LoadedPlugin[]): PrecisionRules
   );
   const config: Linter.Config[] = [
     {
-      files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
+      // ESLint takes a predicate here, which its types leave out. A glob would miss `run.JS`.
+      files: [isSourceName as unknown as string],
       languageOptions: {
         parser: tsParser,
         ecmaVersion: 'latest',

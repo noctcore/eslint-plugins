@@ -14,7 +14,8 @@ import { isCommitSha, isRepo } from './replay/manifest';
 import { readTar, type TarHandlers } from './tar';
 
 const ARCHIVE_HOST = 'codeload.github.com';
-const TIMEOUT_MS = 10 * 60_000;
+/** Per try. All the tries of one stalled project together must leave the nightly job time to finish and report. */
+export const ARCHIVE_TIMEOUT_MS = 3 * 60_000;
 const MAX_COMPRESSED_BYTES = 200 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 1024 * 1024 * 1024;
 
@@ -44,7 +45,7 @@ export async function fetchArchive(repo: string, commit: string, begin: () => Ta
   const maxBytes = options.maxCompressedBytes ?? MAX_COMPRESSED_BYTES;
   const result = await download(
     archiveUrl(repo, commit),
-    { host: ARCHIVE_HOST, maxBytes, timeoutMs: TIMEOUT_MS },
+    { host: ARCHIVE_HOST, maxBytes, timeoutMs: ARCHIVE_TIMEOUT_MS },
     async (response) => {
       const handlers = begin();
       let comment: string | null = null;

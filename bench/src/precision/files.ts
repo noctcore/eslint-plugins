@@ -15,17 +15,34 @@ const SKIPPED_FOLDERS: ReadonlySet<string> = new Set(['node_modules', 'dist', 'b
 /** Why a source file under a project's paths is not linted. */
 export type SkipReason = 'excluded' | 'declaration' | 'minified' | 'built-or-vendored' | 'too-large' | 'link' | 'unsafe-name' | 'case-collision';
 
+/** Whether a path names a JavaScript or TypeScript file, in any case. Fetching and linting both ask this, so no file is counted that no rule reads. */
+export function isSourceName(path: string): boolean {
+  return SOURCE.test(path);
+}
+
+/** What a terminal obeys or hides instead of showing: C0 and C1 controls, line separators and bidirectional controls. */
+const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u;
+/** What Windows reads as something else in a file name. */
+const RESERVED = /[\\:*?"<>|]/u;
+
+/** Third-party text for one line of a terminal: what it would not show as itself becomes `?`. Tabs stay. */
+export function printable(text: string): string {
+  return text.replace(new RegExp(`(?!\\t)${UNPRINTABLE.source}`, 'gu'), '?');
+}
+
 /** Everything the choice depends on besides the project, so a cache made under another version is fetched again. */
-export const SELECTION_RULES = [SOURCE.source, DECLARATION.source, MINIFIED.source, GENERATED.source, [...SKIPPED_FOLDERS].join(), MAX_SOURCE_BYTES, 'v1'].join('|');
+export const SELECTION_RULES = [
+  SOURCE.source, DECLARATION.source, MINIFIED.source, GENERATED.source, UNPRINTABLE.source, RESERVED.source, [...SKIPPED_FOLDERS].join(), MAX_SOURCE_BYTES, 'v2',
+].join('|');
 
 /**
  * Whether a repository path may be written to disk. Brackets, parentheses,
  * spaces and `@` are ordinary (Next.js routes use them) and the path never
  * enters a URL; what is refused is anything that climbs, and the characters
- * Windows or a terminal reads as something else.
+ * Windows or a terminal reads as something else (`sample` prints the path).
  */
 export function isWritablePath(path: string): boolean {
-  return path.length <= 400 && isContainedPath(path) && !/[\u0000-\u001f\u007f\\:*?"<>|]/u.test(path);
+  return path.length <= 400 && isContainedPath(path) && !UNPRINTABLE.test(path) && !RESERVED.test(path);
 }
 
 function isUnder(path: string, folder: string): boolean {
@@ -48,7 +65,7 @@ export function selectFile(project: Pick<PrecisionProject, 'paths' | 'exclude'>,
     const above = project.paths.some((folder) => isUnder(folder, folders.join('/')) || folders.length === 0);
     return !isLink && !skippedFolder && (inScope || above) && size <= MAX_SOURCE_BYTES && isWritablePath(path) ? 'manifest' : null;
   }
-  if (!inScope || !SOURCE.test(path)) return null;
+  if (!inScope || !isSourceName(path)) return null;
   if (isLink) return 'link';
   if (project.exclude.some((excluded) => isUnder(path, excluded))) return 'excluded';
   if (skippedFolder || GENERATED.test(path)) return 'built-or-vendored';

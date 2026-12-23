@@ -7,9 +7,12 @@
  * the whole sample.
  */
 import type { Location } from './baseline';
-import { pathClass, sourceLines } from './files';
+import { pathClass, printable, sourceLines } from './files';
 
-/** Findings judged per rule; a rule with no more than this is judged in full. */
+/**
+ * The most findings judged per rule. A rule with no more than this is judged in
+ * full; one with more can get fewer, when its findings sit in few projects.
+ */
 export const SAMPLE_SIZE = 30;
 /** Of those, at most this many from one project. */
 export const PER_PROJECT = 5;
@@ -39,8 +42,7 @@ export function excerpt(source: string, line: number, context: number): string {
   const width = String(to).length;
   return Array.from({ length: to - from + 1 }, (_, i) => {
     const number = from + i;
-    // Third-party text goes to a terminal: control characters would be read as commands there.
-    const text = (lines[number - 1] ?? '').slice(0, 400).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu, '?');
+    const text = printable((lines[number - 1] ?? '').slice(0, 400));
     return `${number === line ? '>' : ' '} ${String(number).padStart(width)} | ${text}`;
   }).join('\n');
 }
