@@ -91,6 +91,7 @@ const handedOn = [
   handler('var run = patch; run(el); var run = function (node) { return node; };'),
   handler('var run = (node) => node; for (var run of [patch]) { run(el); }'),
   handler('declare function run(node: object): void; run(el);'),
+  handler('declare class Page { constructor(node: object); } new Page(el);'),
   // A key known only at run time may be the markup prop.
   handler('patch(el.props[key]);'),
 ];

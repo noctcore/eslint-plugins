@@ -133,7 +133,8 @@ const DECLARED_HERE = new WeakMap<TSESLint.Scope.Variable, boolean>();
 /**
  * True for a function or class written in this file, which is not followed, and
  * for a state setter. Every declaration of the name has to be one, apart from
- * those that hold no code of their own: overloads, interfaces and namespaces.
+ * those that hold no code of their own: overloads, ambient declarations,
+ * interfaces and namespaces.
  */
 function isDeclaredHere(callee: TSESTree.Node, sourceCode: SourceCode): boolean {
   if (callee.type !== AST_NODE_TYPES.Identifier) {
@@ -147,7 +148,10 @@ function isDeclaredHere(callee: TSESTree.Node, sourceCode: SourceCode): boolean 
   if (declared === undefined) {
     const defs = variable.defs.filter(
       ({ type, node }) =>
-        type !== 'Type' && type !== 'TSModuleName' && node.type !== AST_NODE_TYPES.TSDeclareFunction,
+        type !== 'Type' &&
+        type !== 'TSModuleName' &&
+        node.type !== AST_NODE_TYPES.TSDeclareFunction &&
+        !(node.type === AST_NODE_TYPES.ClassDeclaration && node.declare),
     );
     declared = defs.length > 0 && neverReassigned(variable) && defs.every((def) => declaresFunction(def, sourceCode));
     DECLARED_HERE.set(variable, declared);
