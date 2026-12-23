@@ -14040,11 +14040,11 @@
     "security/no-unescaped-html-response": {
       "tp": 552,
       "fn": 37,
-      "fp": 8,
-      "tn": 648,
+      "fp": 6,
+      "tn": 650,
       "detection": 0.9372,
-      "falseAlarm": 0.0122,
-      "j": 0.925,
+      "falseAlarm": 0.0091,
+      "j": 0.9281,
       "transforms": {
         "arrow-to-function": {
           "variants": 59,
@@ -14181,9 +14181,9 @@
         },
         "via-destructuring": {
           "variants": 78,
-          "holds": 75,
+          "holds": 77,
           "missed": 0,
-          "falseAlarms": 3,
+          "falseAlarms": 1,
           "gained": 0
         },
         "via-helper": {
@@ -21063,7 +21063,7 @@
     "security/server-side-xss/express-search-echo.safe.js.case~string-concat-method#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-array#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-array#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo.safe.js.case~via-destructuring#security/no-unescaped-html-response": "FP",
+    "security/server-side-xss/express-search-echo.safe.js.case~via-destructuring#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-destructuring#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-helper#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-helper#security/require-sanitized-html": "TN",
@@ -21598,7 +21598,7 @@
     "security/server-side-xss/koa-search-body.safe.js.case~string-concat-method#security/require-sanitized-html": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-array#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-array#security/require-sanitized-html": "TN",
-    "security/server-side-xss/koa-search-body.safe.js.case~via-destructuring#security/no-unescaped-html-response": "FP",
+    "security/server-side-xss/koa-search-body.safe.js.case~via-destructuring#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-destructuring#security/require-sanitized-html": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-helper#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-helper#security/require-sanitized-html": "TN",
