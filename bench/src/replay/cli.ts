@@ -20,11 +20,11 @@
  *
  * Run `bun run build` first: the security plugin is imported from its dist/.
  */
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { BUN_IMAGE, hostUser, runDocker } from '../container';
 import { loadCorpus } from '../corpus';
 import { loadPlugin } from '../score';
 import { collect } from './collect';
@@ -50,8 +50,6 @@ const CACHE = join(BENCH_DIR, 'out', 'replay-cache');
 const OUT = join(BENCH_DIR, 'out', 'replay');
 const RESULTS = 'results.json';
 
-/** oven/bun at the repo's Bun version, pinned by digest. */
-const IMAGE = 'oven/bun:1.4.2@sha256:9114c058aeae42162ee16dd5084b95fe9473970bb6bcb5b232ab1630f0546895';
 const IN_CONTAINER = 'BENCH_REPLAY_CONTAINER';
 
 interface Flags {
@@ -114,15 +112,7 @@ async function lint(sources: string, out: string): Promise<number> {
 function lintInContainer(): number {
   mkdirSync(CACHE, { recursive: true });
   mkdirSync(OUT, { recursive: true });
-  const user = typeof process.getuid === 'function' && typeof process.getgid === 'function' ? `${process.getuid()}:${process.getgid()}` : null;
-  const args = lintContainerArgs({ repoRoot: REPO_ROOT, cache: CACHE, out: OUT }, { image: IMAGE, marker: IN_CONTAINER, user });
-  // An argument list and no shell: a host path with spaces or quotes reaches docker as one argument on every platform.
-  const result = spawnSync('docker', args, { stdio: 'inherit' });
-  if (result.error !== undefined) {
-    console.error(`docker could not start: ${result.error.message}`);
-    return 1;
-  }
-  return result.status ?? 1;
+  return runDocker(lintContainerArgs({ repoRoot: REPO_ROOT, cache: CACHE, out: OUT }, { image: BUN_IMAGE, marker: IN_CONTAINER, user: hostUser() }));
 }
 
 /** Fetches every pinned file into the cache, and lists and counts what could not be fetched. */
