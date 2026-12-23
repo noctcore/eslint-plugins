@@ -304,7 +304,7 @@ export function constDeclarator(variable: Variable): TSESTree.VariableDeclarator
  * True when `node` is assigned to by a destructuring pattern it sits in:
  * `({ a: holder.x } = src)`, `[holder.x = 'd'] = src`, `[...holder.x] = src`.
  */
-function isPatternTarget(node: TSESTree.Node): boolean {
+export function isPatternTarget(node: TSESTree.Node): boolean {
   let child: TSESTree.Node = node;
   for (let parent = node.parent; parent != null; child = parent, parent = parent.parent) {
     switch (parent.type) {

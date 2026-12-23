@@ -3,6 +3,7 @@ import path from 'node:path';
 import { findVariable } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
+import { elementHandedOn } from './element-hand-offs';
 import { type GuardContext, isProvenSafeValue } from './guards';
 import { type HtmlContext, isUrlAttribute } from './html-context';
 import { withMayShadow } from './utils';
@@ -2290,11 +2291,12 @@ export class HtmlSafety {
   /**
    * `{ __html: value }` whose value is safe as element text: the literal
    * itself, or one reached through exact moves (`./value-flow`), so a `const`
-   * holding it counts only while nothing can change it.
+   * holding it counts only while nothing can change it. The element it is
+   * rendered on holds it too (`./element-hand-offs`).
    */
   private innerHtmlSafe(node: TSESTree.Node, sink: TSESTree.Node): boolean {
     const object = markupObjectAt(node, this.sourceCode);
-    if (object === null) {
+    if (object === null || elementHandedOn(node, this.sourceCode)) {
       return false;
     }
     return object.properties.every((property) => {
