@@ -396,6 +396,11 @@ sit in few projects gets fewer than 30: one project's habits should not decide f
 something next to the number decided. A rule gets an issue below 80% with at least 10 decided, or, with fewer, below 80%
 with at least three false alarms.
 
+The site's [Benchmark](https://noctcore.github.io/eslint-plugins/bench/) page shows all of it under "False alarms on
+real projects", built from `precision/baseline.json` and `precision/triage.json` (`site/scripts/bench.ts`): every rule's
+counts and precision, who judged and how often two agreed, and the projects. Fewer than 10 decided findings is marked
+as thin there.
+
 **The ratchet.** `--check` fails, and `--update` refuses without `--allow-regressions`, on:
 
 - a rule that throws (it goes quiet for that file, the other rules carry on, and the crash is reported by name);
