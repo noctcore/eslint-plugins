@@ -2,11 +2,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, win32 } from 'node:path';
 
-import { Linter } from 'eslint';
+import { Linter, type Rule } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
 import { loadCorpus } from '../src/corpus';
-import { categoryConfig, eslintRuleId, loadPlugin } from '../src/score';
+import { categoryConfig, eslintRuleId, loadPlugin, type LoadedPlugin } from '../src/score';
 import { fixCommitOf, sourceFiles } from '../src/replay/collect';
 import { bindMount, CONTAINER_CLI, CONTAINER_OUT, CONTAINER_REPO, CONTAINER_SOURCES, lintContainerArgs } from '../src/replay/container';
 import { cachePath, fetchManifest, fetchOne, fetchSummary, rawUrl, readCapped, type Fetcher } from '../src/replay/fetch';
@@ -526,6 +526,33 @@ describe('replaying an advisory', () => {
       'GHSA-2222-3333-4444/after/lib/run.js': after,
     });
     expect(result.rules['security/no-shell-interpolation']).toEqual({ before: 'TP', after: 'TN' });
+  });
+
+  // ESLint counts columns from 1 and the AST from 0: one column off, a report on the last character of a
+  // function falls outside it. The rule here reports a one-character name, so that character is the report.
+  it('places a report by the column the AST gives it, not the one ESLint prints', () => {
+    const source = (first: string): string => `export const run = (a, p) =>\n  ${first} +\n  a +\n  a +\n  a +\n  a +\n  p;\n`;
+    const real = { meta: {}, create: (context: Rule.RuleContext): Rule.RuleListener => ({ 'BinaryExpression > Identifier[name="p"]': (node: Rule.Node) => context.report({ node, message: 'p' }) }) };
+    const rules = { 'noctcore-security/no-shell-interpolation': 'error' };
+    const plugin: LoadedPlugin = {
+      short: 'security',
+      packageName: '@noctcore/eslint-plugin-security',
+      namespace: 'noctcore-security',
+      plugin: {
+        rules: { 'no-shell-interpolation': real },
+        configs: { recommended: { plugins: { 'noctcore-security': { rules: { 'no-shell-interpolation': real } } }, rules } },
+      },
+      recommended: new Set(['no-shell-interpolation']),
+    };
+    const corpusRoot = writeCorpus({ 'security/demo/category.json': SHELL_CATEGORY });
+    const [parsed] = parseManifest({ entries: [entry()] }).entries as [ManifestEntry];
+    const files = { [`${parsed.id}/before/lib/run.js`]: source('a.old'), [`${parsed.id}/after/lib/run.js`]: source('a.new') };
+    const category = categoryForCwe(loadCorpus(corpusRoot).categories, 'CWE-78');
+    const result = replayEntry(parsed, category, plugin, writeCache(files), new Linter({ cwd: corpusRoot }), corpusRoot);
+    expect(result.reports).toEqual([
+      expect.objectContaining({ side: 'before', line: 7, related: true }),
+      expect.objectContaining({ side: 'after', line: 7, related: true }),
+    ]);
   });
 
   it('leaves an advisory without an outcome when a file is missing or does not parse', async () => {
