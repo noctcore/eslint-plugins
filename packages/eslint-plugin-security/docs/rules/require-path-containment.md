@@ -613,6 +613,43 @@ export async function clearSprite(settings) {
 }
 ```
 
+What naming a source does, and where it stops:
+
+- **Parameters of exported functions are not a source.** Most of them are directories and file names
+  the calling code chose: naming every one as a source reports safe code in dozens of places in this
+  repository's own sources. Name the one that carries user input in `requestObjects`.
+- **A call between the source and the sink.** At an `fs` call the result of an unknown call is
+  followed (`fs.readFileSync('/srv/' + parse(req.body.url).filepath)` is reported). A value the call
+  passes to its own callback (`parse(req.body.url, (err, parsed) => ...)`) or writes into another
+  argument (`fill(out, req.body.url)`) is not. A `join` or `resolve` that reaches no `fs` call is
+  judged on the value as it is moved, so any call ends the flow there.
+- **A value handed to the code on an object**, such as the input of an action handler: take the value
+  out and name it.
+
+```ts bad options={"requestObjects":["repoUrl"],"sanitizers":["resolveSafeChildPath"]}
+import fs from 'node:fs';
+
+export async function handler(ctx) {
+  const { repoUrl } = ctx.input;
+  await fs.promises.mkdir(`${ctx.workspacePath}/${parseGitUrl(repoUrl).filepath}`);
+}
+```
+
+```ts good options={"requestObjects":["repoUrl"],"sanitizers":["resolveSafeChildPath"]}
+import fs from 'node:fs';
+
+export async function handler(ctx) {
+  const { repoUrl } = ctx.input;
+  await fs.promises.mkdir(resolveSafeChildPath(ctx.workspacePath, parseGitUrl(repoUrl).filepath));
+}
+```
+
+- **A name covers every member of its object.** `requestObjects: ['ctx']` also reports
+  `${ctx.workspacePath}/docs`, although the handler's host chose that directory. A dotted name such as
+  `'ctx.input'` matches nothing.
+- **A value that crosses modules.** This rule reads one file. Name the parameter in the module that
+  owns the sink, or check the value there.
+
 ## Options
 
 | Option | Type | Default | Meaning |
@@ -624,7 +661,7 @@ export async function clearSprite(settings) {
 ```js
 'noctcore-security/require-path-containment': [
   'error',
-  { requestObjects: ['req', 'request', 'ctx'], containmentGuards: ['assertInside'], sanitizers: ['toSafeName'] },
+  { requestObjects: ['req', 'request', 'repoUrl'], containmentGuards: ['assertInside'], sanitizers: ['toSafeName'] },
 ]
 ```
 
