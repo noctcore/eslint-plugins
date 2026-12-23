@@ -256,14 +256,20 @@ destructured to be an array, a string, a `Map` or a `Set`: an array, string or t
 awaited or not (`const rows = await db.all(); const { length } = rows`), and all of this holds:
 
 - the function is an import, a `require`, an undeclared name, or a member of one of these, and the file
-  uses that name once: in this call. An import or `require` must be the only name the file takes from its
-  module, and the path of the module must be written once. Any other string with the same last part
-  (`'db'` or `'../other/db'` beside `'./db'`) counts as a second writing. For an undeclared name the file
-  may not use the global object other than to read it, nor write that name as a word within a string;
+  writes that name once besides its import: in this call. Any other writing keeps the report, also as a
+  member of another object (`container.db`), a local name, a tag, or a word within a string, because it may
+  put request data into the object (`container.queue.push(req.body)`). An import or `require` must be the
+  only name the file takes from its module, and the path of the module must be written once. Any other
+  string with the same last part (`'db'` or `'../other/db'` beside `'./db'`) counts as a second writing;
+- a whole module (`import db from './db'`, `import * as db from './db'`, `const db = require('./db')`) has
+  the name its path gives it: `db` for `./db`, `jobQueue` for `./job-queue`. Under another name
+  (`import db from './database'`) the report stays. Beside a name taken out of a module
+  (`import { last } from './queue'`), the file has no variable, member or key with the name its path gives (`queue`);
+- for an undeclared name, the file does not use the global object other than to read it;
 - each member name in the call (`users` and `all` in `db.users.all()`), and a name taken out of its module
   (`all` in `import { all } from './db'` and `const { all } = require('./db')`), is written nowhere else in
   the file, and is no word within a string or template, a text of the page included. The path of an
-  `import` does not count. A second writing may replace the function through another reference
+  `import` or a `require` does not count. A second writing may replace the function through another reference
   (`container.db.all = ...`);
 - the file computes no key anywhere: `container.db[name] = ...` may replace the function, and an escaper
   that reads `MAP[char]` keeps the report too. An index written as a literal (`rows[0]`) is not computed;
@@ -279,8 +285,9 @@ awaited or not (`const rows = await db.all(); const { length } = rows`), and all
 - the `const` that holds the result is only read: its members, `for...of`, a spread, `.map(...)`,
   `.filter(...)` and other methods that read a list, given only literals and arrow functions of at most
   two parameters (the third is the list itself). A member run as a tag or with `new` keeps the report;
-- the file has no `eval`, `Function`, `with`, `import()` or `createRequire`, and does not use `require` for anything but
-  loading modules by a fixed path other than its own.
+- the file does not write `eval`, `Function` or `createRequire`, also as a member (`window.eval`) or a word
+  within a string, has no `with` or `import()`, and does not use `require` for anything but loading modules
+  by a fixed path other than its own.
 
 A second use of the called object keeps the report because it may put request data in or replace the
 function (`queue.push(req.body)` before `queue.shift()`). An object the file makes (`new Pool()`) keeps

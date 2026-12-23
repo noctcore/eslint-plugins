@@ -1586,13 +1586,16 @@ export class HtmlSafety {
         case AST_NODE_TYPES.Identifier:
         case AST_NODE_TYPES.JSXIdentifier:
           count(node.name);
+          // A tag (`<found.Fill />`) uses the name, and ESLint 9 may record no reference for it.
+          count(node.type === AST_NODE_TYPES.JSXIdentifier && node.parent.type !== AST_NODE_TYPES.JSXAttribute ? `<${node.name}` : '');
           break;
         case AST_NODE_TYPES.Literal:
         case AST_NODE_TYPES.TemplateLiteral:
           count(moduleWord(staticString(node) ?? ''));
-          if (node.parent.type !== AST_NODE_TYPES.ImportDeclaration) {
+          // The path of an import or a `require` names a module, not a member.
+          if (node.parent.type !== AST_NODE_TYPES.ImportDeclaration && !(node.parent.type === AST_NODE_TYPES.CallExpression && this.isGlobal(node.parent.callee, 'require'))) {
             const parts = node.type === AST_NODE_TYPES.Literal ? [staticString(node)] : node.quasis.map(({ value }) => value.cooked);
-            parts.join(' ').split(/[^\w$]+/u).forEach((word) => texts.add(word));
+            parts.join(' ').split(/[^\p{ID_Continue}$\u200c\u200d]+/u).forEach((word) => texts.add(word));
           }
           break;
         default:
@@ -2736,10 +2739,11 @@ export class HtmlSafety {
     const inner = peelTypes(node);
     const variable = inner.type === AST_NODE_TYPES.Identifier ? this.variableOf(inner) : null;
     const compute = (): boolean => {
-      const { dynamicCode, dynamicImport, moduleRegistry, selfLoad, words } = this.fileFacts();
-      const hidden = dynamicCode || dynamicImport || moduleRegistry || selfLoad || words.has('[]') || words.has('createRequire') || words.has("'createRequire");
+      const { dynamicCode, dynamicImport, moduleRegistry, selfLoad, words, texts } = this.fileFacts();
+      const unprovable = ['[]', 'eval', 'Function', 'createRequire'].some((word) => words.has(word) || texts.has(word));
+      const hidden = dynamicCode || dynamicImport || moduleRegistry || selfLoad || unprovable;
       const init = inner.type === AST_NODE_TYPES.Identifier ? this.constInit(inner) : inner;
-      const read = variable?.references.every((reference) => reference.init === true || onlyReadsList(reference.identifier)) !== false;
+      const read = !words.has(`<${variable?.name ?? ''}`) && variable?.references.every((reference) => reference.init === true || onlyReadsList(reference.identifier)) !== false;
       return !hidden && init !== null && read && (variable === null || !isReachableElsewhere(variable)) && this.isOutsideCall(init);
     };
     const outside = this.outsideResults.get(variable ?? inner) ?? compute();
@@ -2786,7 +2790,9 @@ export class HtmlSafety {
 
   /**
    * True for the one use of a name that is all the file takes from a module, whose path is written once, with no reader word in
-   * either. A name taken out of the module is written nowhere else, because `other.all = f` may replace the function.
+   * either. Neither the name nor what it is called in the module is written anywhere else, because `other.all = f` may replace
+   * the function and `other.queue.push(x)` may fill the object. The name the path gives the module counts too, and a whole
+   * module goes by no other.
    */
   private isSoleImport(name: TSESTree.Identifier): boolean {
     const { words, texts } = this.fileFacts();
@@ -2798,10 +2804,14 @@ export class HtmlSafety {
     }
     const { module, imported } = binding;
     const taken = this.sourceCode.getDeclaredVariables(def.type === 'ImportBinding' ? def.parent : def.node);
-    const uses = variable.references.length - (variable.references[0]?.init === true ? 1 : 0);
+    const written = (word: string, times: number): boolean => words.get(word) === times && !texts.has(word);
+    const whole = imported === '*' || imported === 'default';
     // `import { all }` writes the name as the export and as the binding, and the call writes it again.
-    const again = imported !== '*' && imported !== 'default' && (texts.has(imported) || words.get(imported) !== (imported === name.name ? 3 : 1));
-    const once = taken.length === 1 && uses === 1 && words.get(moduleWord(module)) === 1 && !again;
+    const same = imported === name.name;
+    // The name the path gives the module: `jobQueue` for `./job-queue`.
+    const pathName = moduleWord(module).slice(1).replace(/[^\p{ID_Continue}$]+(.)/gu, (_match, next: string) => next.toUpperCase());
+    const known = (whole || same || written(imported, 1)) && (pathName === name.name || (!whole && !words.has(pathName)));
+    const once = taken.length === 1 && words.get(moduleWord(module)) === 1 && written(name.name, same ? 3 : 2) && known;
     return once && !namesReader(module) && !namesReader(imported);
   }
 
@@ -3230,7 +3240,7 @@ interface NamedAccess {
 
 interface FileFacts {
   readonly accesses: readonly NamedAccess[];
-  /** How often the file writes each identifier, each string (`moduleWord`) and, as `[]`, a computed key. */
+  /** How often the file writes each identifier, each name in a tag (`<Db`), each string (`moduleWord`) and, as `[]`, a computed key. */
   readonly words: ReadonlyMap<string, number>;
   /** Every word within a string or a fixed part of a template, other than an import path. */
   readonly texts: ReadonlySet<string>;

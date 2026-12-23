@@ -1,4 +1,7 @@
+import { createRequire } from 'node:module';
+
 import { ruleTester } from '@noctcore/eslint-test-utils';
+import { expect, it } from 'vitest';
 
 import { noUnescapedHtmlResponseRule } from '../../src/rules/no-unescaped-html-response';
 
@@ -95,8 +98,12 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     ts(nest('const { length } = await this.search.find(tags);', 'Number(length)')),
     // The name of the called function as a part of a longer word.
     ts(handler("const { length } = await db.all(); res.set('x-note', 'small/overall');", 'length', DB)),
-    // An import path is not a second writing of it.
-    ts(handler('const { length } = await db.all();', 'length', "import db from './all'; import x from 'lib/all/y';")),
+    // The path of an import or a `require` is not a second writing of it.
+    ts(handler('const { length } = await db.all();', 'length', `${DB} import x from 'lib/all/y';`)),
+    ts(handler('const { length } = await db.all();', 'length', `${DB} const x = require('lib/all/y');`)),
+    // A whole module goes by the name its path gives it.
+    ts(handler('const { length } = await searchIndex.all();', 'length', "import searchIndex from '../lib/search-index.js';")),
+    ts(handler('const { length } = await db.all();', 'length', "import { default as db } from './db';")),
     // A function taken by name, also under another one.
     ts(handler('const { length } = await all();', 'length', "import { all } from './db';")),
     ts(handler('const { length } = await every();', 'length', "import { all as every } from './db';")),
@@ -226,6 +233,29 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
       ["import { put, last } from './queue';", 'put(req.body);', 'last()'],
       ["import config from './config';", 'config.all().length = req.body.n;', 'config.all()'],
     ].map(([head, puts = '', takes = '']) => reported(handler(`${puts} const { length } = ${takes};`, 'length', head))),
+    // The called object is filled or replaced by a line that names it, whatever way the file loads it.
+    ...["import queue from './queue';", "import * as queue from './queue';", "const queue = require('./queue');", "import { queue } from './queue';", ''].flatMap((head) =>
+      [
+        'container.queue.push(req.body);',
+        "container['queue'].push(req.body);",
+        "_.get(container, 'jobs.queue').push(req.body);",
+        'const { queue: other } = container; other.push(req.body);',
+        'Object.assign(container.queue, fakes(req.body));',
+        'sinon.stub(container.queue).returns(req.body);',
+      ].map((line) => reported(handler(`${line} const { length } = queue.shift();`, 'length', head))),
+    ),
+    reported(handler('const { length } = queue.shift();', 'length', "import queue from './queue'; export function put(req) { req.app.queue.push(req.body); }")),
+    // A module under another name than its path gives it may be named by that one.
+    ...["import { default as q } from './queue';", "import q from './queue';", "import * as q from './queue';", "const q = require('./queue');"].map((head) =>
+      reported(handler('container.queue.push(req.body); const { length } = q.shift();', 'length', head)),
+    ),
+    reported(handler('container.queue.push(req.body); const { length } = last();', 'length', "import { last } from './queue';")),
+    reported(handler('container.jobQueue.push(req.body); const { length } = last();', 'length', "import { last } from './job-queue';")),
+    // A name with letters outside ASCII, in a string.
+    ...["container.db['tâches'] = async () => req.body;", "sinon.stub(container.db, 'tâches').returns(req.body);"].flatMap((line) => [
+      reported(handler(`${line} const { length } = await db.tâches();`, 'length', DB)),
+      reported(handler(`${line} const { length } = await tâches();`, 'length', "import { tâches } from './db';")),
+    ]),
     // The module is loaded a second time, by any pattern or spelling of its path.
     ...[
       "const { users = {} } = require('./db');",
@@ -284,6 +314,43 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     reported(handler('const { length = req.query.n } = await db.all();', 'length')),
     reported(handler('let { length } = await db.all(); length = req.query.n;', 'length')),
     // Code run from text.
-    reported(handler('const { length } = await db.all(); eval(req.body.code);', 'length')),
+    ...['eval(req.body.code);', 'window.eval(req.body.code);', "window['eval'](req.body.code);", 'window.Function(req.body.code)();'].map((line) =>
+      reported(handler(`${line} const { length } = await db.all();`, 'length')),
+    ),
   ],
+});
+
+// ESLint 9 records no reference for a name used as a tag with its own parser. The linter is the one `ruleTester` runs, which
+// the ESLint 9 run of the tests replaces.
+const { Linter } = createRequire(createRequire(import.meta.url).resolve('@typescript-eslint/rule-tester'))('eslint') as typeof import('eslint');
+const lintJsx = (code: string): number =>
+  new Linter({ configType: 'flat' }).verify(
+    code,
+    [
+      {
+        files: ['**/*.jsx'],
+        languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+        plugins: { s: { rules: { html: noUnescapedHtmlResponseRule } } },
+        rules: { 's/html': 'error' },
+      },
+    ] as never,
+    'src/x.jsx',
+  ).length;
+
+it.each([
+  ["import Db from './Db';", 'Db', '<Db.Fill rows={req.body} />'],
+  ["import * as Db from './Db';", 'Db', '<Db rows={req.body} />'],
+  ["const Db = require('./Db');", 'Db', '<Db.Fill rows={req.body} />'],
+  ["import { Db } from './db';", 'Db', '<Db.Fill rows={req.body} />'],
+  ["import { Db as Rows } from './db';", 'Rows', '<Rows.Fill rows={req.body} />'],
+])('counts a tag as a use of the called import with the default parser: %s', (head, name, tag) => {
+  const reports = (line: string): number => lintJsx(handler(`${line} const { length } = await ${name}.all();`, 'length', head));
+  expect(reports('')).toBe(0);
+  expect(reports(`render(${tag});`)).toBe(1);
+});
+
+it.each(['<found.Fill rows={req.body} />', '<b><found.Fill rows={req.body} /></b>'])('counts a tag as a use of the result with the default parser: %s', (tag) => {
+  const reports = (line: string): number => lintJsx(handler(`const found = await db.all(); ${line} const { length } = found;`, 'length', DB));
+  expect(reports('render(<b />);')).toBe(0);
+  expect(reports(`render(${tag});`)).toBe(1);
 });
