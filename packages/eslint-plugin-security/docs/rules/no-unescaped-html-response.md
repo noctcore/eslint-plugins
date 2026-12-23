@@ -539,8 +539,11 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   this file that returns its parameter unchanged, a property or element read by a fixed key from an
   object or array literal (`holder.value`, `items[0]`), a `const` destructuring of one
   (`const { name } = safe`, `const [first] = items`, with no default value or rest element on the
-  way), the one parameter of a callback that runs in place
-  (`[x].forEach((v) => ...)`, `Promise.resolve(x).then((v) => ...)`), and a `let` declared empty
+  way), the one parameter of a callback that is not `async` and runs in place
+  (`[x].forEach((v) => ...)`, `Promise.resolve(x).then((v) => ...)`), that of an `async` one when it
+  is handed text, such as `escapeHtml(String(x))` (the callbacks and values are listed under
+  [no-user-controlled-redirect](./no-user-controlled-redirect.md#values-in-an-async-callback)),
+  and a `let` declared empty
   and assigned once by a statement before the read. An object or array held in a binding is read
   only as a `const` literal of plain data (fixed keys; no method, getter, setter, function value,
   spread or hole; no `__proto__`, `constructor` or `prototype` key) that is not exported, not
@@ -567,25 +570,8 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   the way is assigned after its declaration and the checked binding is not a `var`. The result of
   the check may pass through such a function inside the test (`if (!forward(ok)) return;`) or reach
   the call inside a callback run where it is passed (`[ok].forEach((relay) => { if (!relay) return;
-  ... })`, one parameter), for a checked binding that is never written or changed after
+  ... })`, one parameter, not `async`), for a checked binding that is never written or changed after
   its declaration.
-
-An `async` callback counts the same way (`Promise.resolve(x).then(async (v) => ...)`,
-`[x].map(async (v) => ...)`), before and after an `await` in it, when it is written in place without
-a name, as the only argument of the call, with exactly one parameter that it never writes. A `.then`
-also needs a file that leaves the global `Promise` alone, as
-[no-shell-interpolation](./no-shell-interpolation.md#where-the-command-is-read) describes.
-Other code can run while the callback waits, so the value must be one nothing can change: text
-(`String(x)`, a template, `url.searchParams.get('next')`, or such text through an HTML escaper:
-`escapeHtml(x)`, `encodeHtml(x)`, `htmlEscape(x)` or `sanitizeHtml(x)` that is imported or declared
-at the top of the file, or `purify.sanitize(x)` and `_.escape(x)` on an import) or a value proven a
-string before the call (`typeof x === 'string'`, `LIST.includes(x)`). Any other value, also a
-parameter typed `string`, may be an array at run time and keeps the report: convert it with
-`String(...)` first. When the result of a check is handed in, this holds for the checked value.
-
-A callback of either kind that uses its own name (`function next(v) { ...; next(other); }`) is not
-trusted, and a change made through its parameter (`v[0] = y`) or a type assertion
-(`(x as T)[0] = y`) is a change of the value.
 
 ```ts good
 export function list(req, res) {

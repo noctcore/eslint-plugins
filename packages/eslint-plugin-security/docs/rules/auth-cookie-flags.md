@@ -159,13 +159,6 @@ unread, so the write is reported. `await Promise.resolve({ ... })` is that same 
 file cannot add `then`. A trusted name after `await` still counts in that file, and does not when
 the file can add `then`.
 
-Flags spread from the parameter of a callback written in place that receives such a literal
-(`Promise.resolve({ ... }).then((o) => { res.cookie(name, value, { ...o }); })`) are read too. A
-callback that uses its own name (`function next(o) { ...; next(other); }`) is not trusted, so its
-write is reported. An `async` callback counts under the conditions of
-[no-user-controlled-redirect](./no-user-controlled-redirect.md#what-it-does-not-flag), when that
-spread is the only use of its parameter.
-
 A file counts as a classic script when its configured source type is `script`, even when it is
 plainly CommonJS (`module.exports = h`): its top-level bindings are then not trusted, and checks on
 them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `script` unless

@@ -204,24 +204,12 @@ undici's `new Client(origin)` and `new Pool(origin)` (imported from `undici`) by
   `const relay = host; if (!HOSTS.has(relay)) return;`. The result of the check may pass through
   such a function inside the test (`if (!forward(ok)) return;`) or reach the request inside a
   callback run where it is passed (`[ok].forEach((relay) => { if (!relay) return; fetch(u); })`,
-  one parameter), for a URL that is never written or changed after its declaration.
-
-An `async` callback counts the same way (`Promise.resolve(x).then(async (v) => ...)`,
-`[x].map(async (v) => ...)`), before and after an `await` in it, when it is written in place without
-a name, as the only argument of the call, with exactly one parameter that it never writes. A `.then`
-also needs a file that leaves the global `Promise` alone, as
-[no-shell-interpolation](./no-shell-interpolation.md#where-the-command-is-read) describes.
-Other code can run while the callback waits, so the value must be one nothing can change: text
-(`String(x)`, a template, `url.searchParams.get('next')`) or a value proven a string before the call
-(`typeof x === 'string'`, `LIST.includes(x)`). Any other value, also a parameter typed `string`, may
-be an array at run time and keeps the report: convert it with `String(...)` first. When the result
-of a check is handed in, this holds for the checked value. A `new URL(...)` object that is handed in
-counts when the callback passes its parameter straight to the request and every other use of the
-object reads a member (`url.hostname`).
-
-A callback of either kind that uses its own name (`function next(v) { ...; next(other); }`) is not
-trusted, and a change made through its parameter (`v[0] = y`) or a type assertion
-(`(x as T)[0] = y`) is a change of the value.
+  one parameter, not `async`), for a URL that is never written or changed after its declaration.
+- A checked URL handed to an `async` callback keeps its check when it is text:
+  `Promise.resolve(url.href).then(async (href) => fetch(href))`. A `new URL(...)` object handed on
+  itself is reported, because other code can change it while the callback waits.
+  [no-user-controlled-redirect](./no-user-controlled-redirect.md#values-in-an-async-callback)
+  lists the callbacks and values that count.
 
 ```ts good
 // only two hosts get past the check
