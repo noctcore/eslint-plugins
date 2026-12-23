@@ -10,7 +10,7 @@ import { loadPlugin } from '../src/score';
 import { fixCommitOf, sourceFiles } from '../src/replay/collect';
 import { bindMount, CONTAINER_CLI, CONTAINER_OUT, CONTAINER_REPO, CONTAINER_SOURCES, lintContainerArgs } from '../src/replay/container';
 import { cachePath, fetchManifest, fetchOne, fetchSummary, rawUrl, readCapped, type Fetcher } from '../src/replay/fetch';
-import { nearTouched, touchedLines } from '../src/replay/locate';
+import { functionSpans, nearTouched, touchedLines } from '../src/replay/locate';
 import { isRepo, isSafeRelativePath, ManifestError, parseManifest, readManifest, type ManifestEntry } from '../src/replay/manifest';
 import {
   buildReplayBaseline,
@@ -364,14 +364,55 @@ describe('locating the fix', () => {
 
   it('counts a report in the changed function, not in an untouched one', () => {
     const spans = [
-      [1, 10],
-      [12, 20],
-    ] as const;
+      { start: { line: 1, column: 0 }, end: { line: 10, column: 1 } },
+      { start: { line: 12, column: 0 }, end: { line: 20, column: 1 } },
+    ];
     const touched = new Set([3]);
-    expect(nearTouched(8, spans, touched)).toBe(true);
-    expect(nearTouched(15, spans, touched)).toBe(false);
-    expect(nearTouched(30, spans, new Set([28]))).toBe(true);
-    expect(nearTouched(30, spans, new Set([20]))).toBe(false);
+    expect(nearTouched({ line: 8, column: 0 }, spans, touched)).toBe(true);
+    expect(nearTouched({ line: 15, column: 0 }, spans, touched)).toBe(false);
+    expect(nearTouched({ line: 30, column: 0 }, spans, new Set([28]))).toBe(true);
+    expect(nearTouched({ line: 30, column: 0 }, spans, new Set([20]))).toBe(false);
+  });
+
+  // A callback passed to the sink starts on the sink's own line, so the line alone cannot tell the two apart.
+  const CALLBACK_ON_SINK_LINE = [
+    'const writeJson = (file, content) => {',
+    '  let out = dir',
+    '  out += `/${file}.json`',
+    '  fs.writeFileSync(out, content, (error) => {',
+    '    if (error) throw error',
+    '  })',
+    '}',
+  ].join('\n');
+
+  it('gives a sink on the line its callback starts on to the outer function', () => {
+    const spans = functionSpans(CALLBACK_ON_SINK_LINE, 'a.js');
+    const column = '  fs.writeFileSync('.length;
+    expect(nearTouched({ line: 4, column }, spans, new Set([3]))).toBe(true);
+  });
+
+  it('keeps a report inside that callback in the callback', () => {
+    const spans = functionSpans(CALLBACK_ON_SINK_LINE, 'a.js');
+    expect(nearTouched({ line: 5, column: 4 }, spans, new Set([3]))).toBe(false);
+  });
+
+  it('keeps a one-line callback and a module-level report as they are', () => {
+    const source = "import fs from 'fs';\nconst root = '/srv';\nconst names = list(root);\nnames.forEach((n) => fs.unlinkSync(n));\n";
+    const spans = functionSpans(source, 'a.js');
+    const n = 'names.forEach((n) => fs.unlinkSync('.length;
+    expect(nearTouched({ line: 4, column: n }, spans, new Set([2]))).toBe(false);
+    expect(nearTouched({ line: 3, column: 0 }, spans, new Set([1]))).toBe(true);
+    expect(nearTouched({ line: 12, column: 0 }, spans, new Set([2]))).toBe(false);
+  });
+
+  it('takes the start of a function as inside it and the end as outside', () => {
+    const spans = [{ start: { line: 2, column: 4 }, end: { line: 2, column: 12 } }];
+    const far = new Set([20]);
+    expect(nearTouched({ line: 2, column: 4 }, spans, new Set([2]))).toBe(true);
+    // Outside the function, the module-level radius applies.
+    expect(nearTouched({ line: 2, column: 12 }, spans, new Set([4]))).toBe(true);
+    expect(nearTouched({ line: 2, column: 4 }, spans, new Set([4]))).toBe(false);
+    expect(nearTouched({ line: 2, column: 4 }, spans, far)).toBe(false);
   });
 });
 

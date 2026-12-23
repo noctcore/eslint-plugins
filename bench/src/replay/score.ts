@@ -131,7 +131,7 @@ export function replayEntry(
           const ranges = side === 'before' ? file.lines : undefined;
           const related =
             ranges === undefined
-              ? nearTouched(m.line, spans, changed)
+              ? nearTouched({ line: m.line, column: m.column - 1 }, spans, changed)
               : ranges.some(([from, to]) => m.line >= from && m.line <= to);
           reports.push({ rule, side, path: file.path, line: m.line, message: m.message, related });
         }

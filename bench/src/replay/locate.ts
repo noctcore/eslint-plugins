@@ -5,7 +5,7 @@
  * client with forty configured endpoints, of which one took a user value.
  * Counting every report in the file would credit a rule for the other
  * thirty-nine before the fix and charge it for them after. So a report counts
- * only when it is **near the fix**: inside the innermost function that holds a
+ * only when it is **near the fix**: the innermost function around it holds a
  * line the fix changed on that side (a module-level report: within
  * {@link MODULE_LEVEL_RADIUS} lines of one). A guard added at the top of a
  * function therefore ties the sink further down to the fix, while a sink in an
@@ -95,20 +95,42 @@ export function touchedLines(beforeText: string, afterText: string): Touched {
   return { before, after };
 }
 
-/** The line spans of every function in a source, for {@link nearTouched}. */
-export function functionSpans(source: string, lintPath: string): (readonly [number, number])[] {
-  return parseSource(source, lintPath)
-    .nodes.filter(isFunctionNode)
-    .map((node) => [node.loc.start.line, node.loc.end.line] as const);
+/** A place in a source: a 1-based line and a 0-based column, as the AST gives them. */
+export interface Position {
+  readonly line: number;
+  readonly column: number;
 }
 
-/** Whether a report on `line` is near a touched line: same innermost function, or close at module level. */
-export function nearTouched(line: number, spans: readonly (readonly [number, number])[], touched: ReadonlySet<number>): boolean {
-  let region: readonly [number, number] | null = null;
+/** The text of one function: from `start`, up to and not including `end`. */
+export interface Span {
+  readonly start: Position;
+  readonly end: Position;
+}
+
+/** The spans of every function in a source, outer before inner, for {@link nearTouched}. */
+export function functionSpans(source: string, lintPath: string): Span[] {
+  return parseSource(source, lintPath)
+    .nodes.filter(isFunctionNode)
+    .map((node) => ({ start: node.loc.start, end: node.loc.end }));
+}
+
+function isBefore(a: Position, b: Position): boolean {
+  return a.line < b.line || (a.line === b.line && a.column < b.column);
+}
+
+/**
+ * Whether a report at `position` is near a touched line: same innermost function, or close at module level.
+ * The function is chosen by position, so a sink on the line where its own callback starts stays in the outer
+ * function; the touched lines are then compared by line. `spans` lists an outer function before the ones in it,
+ * so the last that holds the position is the innermost.
+ */
+export function nearTouched(position: Position, spans: readonly Span[], touched: ReadonlySet<number>): boolean {
+  let region: Span | null = null;
   for (const span of spans) {
-    if (span[0] <= line && line <= span[1] && (region === null || span[1] - span[0] < region[1] - region[0])) region = span;
+    if (!isBefore(position, span.start) && isBefore(position, span.end)) region = span;
   }
-  const [from, to] = region ?? [line - MODULE_LEVEL_RADIUS, line + MODULE_LEVEL_RADIUS];
+  const from = region?.start.line ?? position.line - MODULE_LEVEL_RADIUS;
+  const to = region?.end.line ?? position.line + MODULE_LEVEL_RADIUS;
   for (const t of touched) if (t >= from && t <= to) return true;
   return false;
 }
