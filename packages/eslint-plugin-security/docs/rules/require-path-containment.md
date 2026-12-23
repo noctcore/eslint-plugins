@@ -660,14 +660,20 @@ check ran. This covers a `const` taken as it is from `req.query`, `req.body` or 
 `db.find({ x })`, an imported `isSafe(x)`, or the same through a `const` object or array that holds
 it. Test `typeof x === 'string'` in the check, or take `String(...)` of the value: a string cannot
 change. The test has to be written on the name itself, in the condition: a loose `x == 'a'` proves
-nothing, since an array can pass it. `console` methods, conversions such as `Number(x)`, the global
-`fetch`, functions of an imported or required `node:path` and literal regexes only read the value.
+nothing, since an array can pass it. Some calls only read the value: `console.log(x)`, `fetch(x)`,
+`String(x)` and `Number(x)` written with the bare global name (not `globalThis.fetch(x)`), literal
+regexes, and functions called on an import or `require` of `node:path`.
 A function declaration or `const` function of the same file called by its name, a value nested deeper
 in an argument and one copied to another name first are not followed, so the check still counts there.
 Any other call counts, also a method or class of the same file and an earlier use in an `fs` call.
 So does a call in a branch that leaves, unless the last statement of that branch is itself a
-`return`, `throw`, `break` or `continue`. TypeScript's `import path = require('path')` is not read as
-`node:path` here, so a second `path.join` with the same name reports.
+`return`, `throw`, `break` or `continue`.
+
+For `node:path`, the call has to be made on the import or `require` binding itself: `path.join`,
+`path.posix.join`, or `join` from `import { join }` or `const { join } = require('path')`. Any other
+spelling counts as a call that receives the value, so a second join with the same name reports: a
+function or namespace taken from `path` by another `const` (`const { join } = path`), an inline
+`require('path').join`, `await import('node:path')`, and TypeScript's `import path = require('path')`.
 
 ```ts bad
 import fs from 'node:fs';

@@ -610,8 +610,9 @@ check ran. This covers a `const` taken as it is from `req.query`, `req.body` or 
 `db.find({ x })`, an imported `isSafe(x)`, or the same through a `const` object or array that holds
 it. Test `typeof x === 'string'` in the check, or take `String(...)` of the value: a string cannot
 change. The test has to be written on the name itself, in the condition: a loose `x == 'a'` proves
-nothing, since an array can pass it. `console` methods, conversions such as `Number(x)`, the global
-`fetch`, functions of an imported or required `node:path` and literal regexes only read the value.
+nothing, since an array can pass it. Some calls only read the value: `console.log(x)`, `fetch(x)`,
+`String(x)` and `Number(x)` written with the bare global name (not `globalThis.fetch(x)`), literal
+regexes, and functions called on an import or `require` of `node:path`.
 A function declaration or `const` function of the same file called by its name, a value nested deeper
 in an argument and one copied to another name first are not followed, so the check still counts there.
 Any other call counts, also a method or class of the same file and an earlier use in `execFile`.
