@@ -1,0 +1,382 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+
+import type { Rule } from 'eslint';
+import { describe, expect, it } from 'vitest';
+
+import { offlineContainerArgs } from '../src/container';
+import { buildRecord, locations, serialize, type Location, type PrecisionBaseline, type PrecisionRecord, type RecordedFindings } from '../src/precision/baseline';
+import { fetchProject } from '../src/precision/fetch';
+import { findingKeys, lintProject, type Finding, type ProjectResult } from '../src/precision/lint';
+import { readPrecisionManifest, type PrecisionProject } from '../src/precision/manifest';
+import { comparePrecision, judgePrecision, type PrecisionComparison } from '../src/precision/ratchet';
+import { renderPrecisionMarkdown } from '../src/precision/report';
+import { loadPrecisionRules, pluginNames, precisionRules } from '../src/precision/rules';
+import { excerpt, PER_PROJECT, SAMPLE_SIZE, sampleRule } from '../src/precision/sample';
+import { countVerdicts, needsIssue, parseTriage, readTriage, settle, TriageError, type TriageEntry, type Verdict } from '../src/precision/triage';
+import type { LoadedPlugin } from '../src/score';
+import { archive, SHA, TOP } from './tar-fixture';
+
+const REPO_ROOT = join(import.meta.dirname, '..', '..');
+
+function projectNamed(repo: string, commit = SHA): PrecisionProject {
+  return { repo, commit, license: 'MIT', ecosystems: ['express'], paths: ['src'], exclude: [], note: 'A demo.' };
+}
+
+const DEMO = projectNamed('owner/demo');
+
+/** Puts files in a fresh cache through the real fetch. */
+async function cached(files: Record<string, string>): Promise<string> {
+  const root = mkdtempSync(join(tmpdir(), 'noctcore-precision-'));
+  const bytes = gzipSync(archive(Object.entries(files).map(([path, content]) => ({ name: `${TOP}/${path}`, content }))));
+  expect(await fetchProject(DEMO, root, { fetcher: () => Promise.resolve(new Response(Uint8Array.from(bytes))) })).toBeNull();
+  return root;
+}
+
+function scratch(): string {
+  return mkdtempSync(join(tmpdir(), 'noctcore-precision-work-'));
+}
+
+/** A plugin of throwaway rules, all in its `recommended` preset. */
+function pluginOf(rules: Record<string, Rule.RuleModule['create']>): LoadedPlugin {
+  return {
+    short: 'demo',
+    packageName: 'demo',
+    namespace: 'noctcore-demo',
+    plugin: { rules: Object.fromEntries(Object.entries(rules).map(([name, create]) => [name, { meta: { schema: [] }, create }])) as LoadedPlugin['plugin']['rules'], configs: {} },
+    recommended: new Set(Object.keys(rules)),
+  };
+}
+
+const reportIdentifiers: Rule.RuleModule['create'] = (context) => ({
+  Identifier(node) {
+    context.report({ node, message: 'an identifier' });
+  },
+});
+
+describe('linting a project', () => {
+  it('records a throw in create and in a visitor, and keeps the other rules on the file', async () => {
+    const root = await cached({ 'src/bad.ts': 'boom;\nother;\n', 'src/good.ts': 'fine;\n' });
+    let calls = 0;
+    const rules = precisionRules([
+      pluginOf({
+        'all-names': reportIdentifiers,
+        'in-create': (context) => {
+          if (context.filename.endsWith('bad.ts')) throw new Error('no create\nsecond line');
+          return reportIdentifiers(context);
+        },
+        'in-visitor': (context) => ({
+          Identifier(node) {
+            calls++;
+            context.report({ node, message: 'before the throw' });
+            if ('name' in node && node.name === 'boom') throw new TypeError('no visitor');
+          },
+        }),
+      }),
+    ]);
+    const result = lintProject(DEMO, root, scratch(), rules) as ProjectResult;
+    expect(result.crashes).toEqual([
+      { rule: 'demo/in-create', path: 'src/bad.ts', message: 'no create' },
+      { rule: 'demo/in-visitor', path: 'src/bad.ts', message: 'no visitor' },
+    ]);
+    // Off for the rest of the file that broke it, on again for the next.
+    expect(calls).toBe(2);
+    expect(result.findings.map((f) => `${f.rule} ${f.path}:${f.line}`)).toEqual([
+      'demo/all-names src/bad.ts:1',
+      'demo/all-names src/bad.ts:2',
+      'demo/all-names src/good.ts:1',
+      'demo/in-create src/good.ts:1',
+      'demo/in-visitor src/good.ts:1',
+    ]);
+    expect([...rules.monitor.milliseconds.keys()].sort()).toEqual(['demo/all-names', 'demo/in-create', 'demo/in-visitor']);
+  });
+
+  it('ignores inline config without taking its notice for a parse failure, and lists a real one', async () => {
+    const root = await cached({
+      'src/a.ts': '/* eslint-disable */\nname;\n// eslint-disable-next-line demo/all-names\nother;',
+      'src/broken.ts': 'const = ;\nconst b = 1;\n',
+      'src/app/(main)/[id]/page.tsx': 'export default () => <p />;\n',
+    });
+    const result = lintProject(DEMO, root, scratch(), precisionRules([pluginOf({ 'all-names': reportIdentifiers })])) as ProjectResult;
+    expect(result.parseFailures).toEqual([{ path: 'src/broken.ts', message: expect.stringMatching(/^1: Parsing error/u) as string }]);
+    expect(result.findings.filter((f) => f.path === 'src/a.ts').map((f) => f.line)).toEqual([2, 4]);
+    // The file that does not parse is counted as a file and adds no lines.
+    expect(result).toMatchObject({ files: 3, lines: 5, productionLines: 5 });
+  });
+
+  it('gives rules the files around the linted one, and leaves nothing behind', async () => {
+    const root = await cached({ 'src/a.ts': 'x;', 'src/b.ts': 'y;', 'package.json': '{}' });
+    const seen: string[] = [];
+    const work = scratch();
+    lintProject(DEMO, root, work, precisionRules([pluginOf({ look: (context) => {
+      seen.push(...readdirSync(dirname(context.filename)), ...readdirSync(context.cwd));
+      return {};
+    } })]));
+    expect(new Set(seen)).toEqual(new Set(['a.ts', 'b.ts', 'src', 'package.json', '.git']));
+    expect(readdirSync(work)).toEqual([]);
+  });
+
+  it('has no result for a project that was not fetched', () => {
+    expect(lintProject(DEMO, scratch(), scratch(), precisionRules([]))).toBeNull();
+  });
+
+  it('measures every recommended rule of every plugin, and names the plugins that enable none', async () => {
+    const rules = await loadPrecisionRules(REPO_ROOT);
+    const short = pluginNames(REPO_ROOT);
+    expect(rules.notMeasured).toEqual(['architecture', 'dates', 'monorepo']);
+    expect(new Set([...rules.rules.map((r) => r.split('/')[0]), ...rules.notMeasured])).toEqual(new Set(short));
+    const root = await cached({ 'src/run.js': "const { exec } = require('child_process');\nexports.run = (req) => exec(`ls ${req.query.dir}`);\n" });
+    const result = lintProject(DEMO, root, scratch(), rules) as ProjectResult;
+    expect(result.crashes).toEqual([]);
+    expect(result.findings.map((f) => f.rule)).toContain('security/no-shell-interpolation');
+  });
+});
+
+describe('finding keys', () => {
+  const keys = (lines: string[], ...at: number[]): string[] => findingKeys('owner/demo', 'src/a.ts', lines, at.map((line) => ({ rule: 'demo/x', line })));
+
+  it('tells equal lines apart, and two reports on one line', () => {
+    expect(new Set(keys(['log(a);', '  log(a);'], 1, 2)).size).toBe(2);
+    expect(new Set(keys(['log(a);'], 1, 1)).size).toBe(2);
+  });
+
+  it('survives a line moving or being indented, and not a change to its text', () => {
+    expect(keys(['', '', '    log(a);'], 3)).toEqual(keys(['log(a);'], 1));
+    expect(keys(['log(b);'], 1)).not.toEqual(keys(['log(a);'], 1));
+  });
+
+  it('depends on the project, the rule and the path', () => {
+    const one = (repo: string, path: string, rule: string): string => findingKeys(repo, path, ['x'], [{ rule, line: 1 }])[0] ?? '';
+    expect(new Set([one('a/b', 'c', 'd/e'), one('a/x', 'c', 'd/e'), one('a/b', 'x', 'd/e'), one('a/b', 'c', 'd/x')]).size).toBe(4);
+  });
+});
+
+function location(n: number, project = 'owner/demo', path = 'src/a.ts'): Location {
+  // Spread the keys, so their order is not the order they were made in.
+  return { key: ((n * 2654435761) >>> 0).toString(16).padStart(16, '0'), project, rule: 'demo/x', path, line: n + 1 };
+}
+
+describe('sampling', () => {
+  it('judges a rule with few findings in full, production code first', () => {
+    const findings = Array.from({ length: SAMPLE_SIZE }, (_, i) => location(i, 'owner/demo', i % 2 === 0 ? 'test/a.ts' : 'src/a.ts'));
+    const sample = sampleRule(findings);
+    expect(sample).toHaveLength(SAMPLE_SIZE);
+    expect(sample.map((l) => l.path)).toEqual([...Array<string>(15).fill('src/a.ts'), ...Array<string>(15).fill('test/a.ts')]);
+  });
+
+  it('holds the caps and does not depend on the order it is given', () => {
+    const findings = Array.from({ length: 400 }, (_, i) => location(i, `owner/p${i % 10}`, i % 3 === 0 ? 'src/a.ts' : 'test/a.ts'));
+    const sample = sampleRule(findings);
+    expect(sample).toHaveLength(SAMPLE_SIZE);
+    expect(sampleRule([...findings].reverse())).toEqual(sample);
+    for (const project of new Set(sample.map((l) => l.project))) expect(sample.filter((l) => l.project === project).length).toBeLessThanOrEqual(PER_PROJECT);
+    expect(sample.every((l) => l.path === 'src/a.ts')).toBe(true);
+    // One project cannot fill the sample, even when it has every finding.
+    expect(sampleRule(findings.map((l) => ({ ...l, project: 'owner/one' })))).toHaveLength(PER_PROJECT);
+  });
+
+  it('marks the reported line and strips control characters', () => {
+    expect(excerpt('one\ntwo\u001b[2J\nthree\nfour', 2, 1)).toBe('  1 | one\n> 2 | two?[2J\n  3 | three');
+  });
+});
+
+function entry(l: Location, judged: TriageEntry['judged'], overrides: Record<string, unknown> = {}): TriageEntry {
+  return { ...l, verdict: settle(judged), reason: 'Read the code.', reviewer: 'agent', judged, ...overrides } as TriageEntry;
+}
+
+describe('triage', () => {
+  const problems = (...entries: unknown[]): readonly string[] => {
+    try {
+      parseTriage({ entries });
+      return [];
+    } catch (error) {
+      return (error as TriageError).problems;
+    }
+  };
+
+  it('takes what two judges agree on, else the third, else debatable', () => {
+    expect(settle(['true', 'true'])).toBe('true');
+    expect(settle(['true', 'false-alarm'])).toBe('debatable');
+    expect(settle(['true', 'false-alarm', 'false-alarm'])).toBe('false-alarm');
+  });
+
+  it('names every problem of an entry', () => {
+    const good = entry(location(1), ['true', 'true']);
+    expect(problems(good)).toEqual([]);
+    expect(problems(good, good)).toEqual([expect.stringContaining('judged twice')]);
+    expect(problems({ ...good, verdict: 'false-alarm' })).toEqual([expect.stringContaining('"verdict" must be true')]);
+    expect(problems({ ...good, judged: ['true'] })).toEqual([expect.stringContaining('"judged" must hold')]);
+    expect(problems({ ...good, judged: ['true', 'toString'] })).toEqual([expect.stringContaining('"judged" must hold')]);
+    expect(problems({ ...good, reviewer: 'owner', reason: '', key: 'x', line: 0 })).toHaveLength(4);
+  });
+
+  it('reads the committed file', () => {
+    expect(() => readTriage(join(REPO_ROOT, 'bench', 'precision', 'triage.json'))).not.toThrow();
+  });
+
+  it.each([
+    [8, 2, false],
+    [7, 3, true],
+    [9, 0, false],
+    [6, 3, true],
+    [5, 2, false],
+    [0, 2, false],
+    [0, 3, true],
+    // 79.99% rounds to 80% and is still below it.
+    [15999, 4001, true],
+    [0, 0, false],
+  ])('%i true and %i false alarms: issue %s', (yes, no, issue) => {
+    const verdicts = (count: number, verdict: Verdict): { verdict: Verdict }[] => Array.from({ length: count }, () => ({ verdict }));
+    const counts = countVerdicts([...verdicts(yes, 'true'), ...verdicts(no, 'false-alarm'), ...verdicts(50, 'debatable')]);
+    expect(counts.decided).toBe(yes + no);
+    expect(needsIssue(counts)).toBe(issue);
+  });
+});
+
+describe('the ratchet', () => {
+  const finding = (l: Location): Finding => ({ key: l.key, rule: l.rule, path: l.path, line: l.line, message: 'm' });
+  const result = (repo: string, at: readonly Location[], overrides: Partial<ProjectResult> = {}): ProjectResult => ({
+    repo, commit: SHA, files: 3, lines: 1000, productionLines: 500, skipped: {}, parseFailures: [], crashes: [], findings: at.map(finding), ...overrides,
+  });
+  interface Run {
+    readonly projects?: readonly PrecisionProject[];
+    readonly results: readonly ProjectResult[];
+    readonly unfetched?: readonly string[];
+    readonly triage?: readonly TriageEntry[];
+    readonly rules?: readonly string[];
+  }
+  const OTHER = projectNamed('owner/other');
+  const record = ({ projects = [DEMO, OTHER], results, triage = [], rules = ['demo/x'] }: Run, committed: PrecisionRecord | null): PrecisionRecord =>
+    buildRecord({ projects, results, rules, notMeasured: [], triage, committed });
+  const compare = (before: Run | null, now: Run): PrecisionComparison => {
+    const committed = before === null ? null : record(before, null);
+    return comparePrecision({
+      projects: now.projects ?? [DEMO, OTHER],
+      results: now.results,
+      unfetched: (now.unfetched ?? []).map((repo) => ({ repo, reason: 'HTTP 503' })),
+      triage: now.triage ?? [],
+      committed,
+      current: record(now, committed),
+    });
+  };
+  const CHECK = { check: true, update: false, allowRegressions: false };
+  const UPDATE = { check: false, update: true, allowRegressions: false };
+  const base = [location(1), location(2)];
+  const others = [location(3, 'owner/other')];
+  const before: Run = { results: [result('owner/demo', base), result('owner/other', others)] };
+  const now = (at: readonly Location[], overrides: Partial<ProjectResult> = {}): Run => ({ results: [result('owner/demo', at, overrides), result('owner/other', others)] });
+
+  it('passes an identical run', () => {
+    const comparison = compare(before, now(base));
+    expect(comparison).toMatchObject({ blockers: [], gained: [], lost: [], upToDate: true });
+    expect(judgePrecision(comparison, CHECK).ok).toBe(true);
+  });
+
+  it('fails a stale record, and lets --update write it', () => {
+    const comparison = compare(before, now([location(1)]));
+    expect(comparison.blockers).toEqual([]);
+    expect(judgePrecision(comparison, CHECK)).toMatchObject({ ok: false, write: false });
+    expect(judgePrecision(comparison, UPDATE)).toMatchObject({ ok: true, write: true });
+    expect(judgePrecision(comparison, { ...CHECK, check: false }).ok).toBe(true);
+    // The same number of findings in other places is stale too.
+    expect(compare(before, now([location(1), location(9)])).upToDate).toBe(false);
+  });
+
+  it.each<[string, () => PrecisionComparison, string]>([
+    ['a lost true finding', () => compare(before, { ...now([location(1)]), triage: [entry(location(2), ['true', 'true'])] }), 'true finding lost: demo/x at owner/demo/src/a.ts:3'],
+    ['a false alarm that came back', () => compare(before, { ...now([...base, location(9)]), triage: [entry(location(9), ['false-alarm', 'false-alarm'])] }), 'false alarm returned'],
+    ['a crash', () => compare(before, now(base, { crashes: [{ rule: 'demo/x', path: 'src/b.ts', message: 'boom' }] })), 'crash: demo/x threw on owner/demo/src/b.ts: boom'],
+    ['a new parse failure', () => compare(before, now(base, { parseFailures: [{ path: 'src/b.ts', message: '1: no' }] })), 'parse failure: owner/demo/src/b.ts'],
+    ['six findings nobody judged', () => compare(before, now([...base, ...[11, 12, 13, 14, 15, 16].map((n) => location(n))])), 'demo/x gained 6 findings'],
+    ['six swapped for as many', () => compare({ results: [result('owner/demo', [21, 22, 23, 24, 25, 26].map((n) => location(n))), result('owner/other', others)] }, now([11, 12, 13, 14, 15, 16].map((n) => location(n)))), 'demo/x gained 6 findings'],
+    ['fewer files at the same commit', () => compare(before, now(base, { files: 2 })), 'fewer files linted: owner/demo had 3, now 2'],
+    ['a dropped project', () => compare(before, { projects: [DEMO], results: [result('owner/demo', base)] }), 'project dropped: owner/other'],
+    ['two projects not fetched', () => compare(before, { results: [], unfetched: ['owner/demo', 'owner/other'] }), '2 projects could not be fetched'],
+    ['an unfetched project with nothing recorded', () => compare({ projects: [DEMO], results: [result('owner/demo', base)] }, { results: [result('owner/demo', base)], unfetched: ['owner/other'] }), 'has no recorded values'],
+    ['a verdict that names another place', () => compare(before, { ...now(base), triage: [entry(location(1), ['true', 'true'], { path: 'src/b.ts' })] }), 'but the finding is'],
+  ])('blocks %s, unless it is recorded on purpose', (_name, comparison, blocker) => {
+    const compared = comparison();
+    expect(compared.blockers).toEqual([expect.stringContaining(blocker)]);
+    expect(judgePrecision(compared, CHECK).ok).toBe(false);
+    expect(judgePrecision(compared, UPDATE)).toMatchObject({ ok: false, write: false });
+    expect(judgePrecision(compared, { ...UPDATE, allowRegressions: true })).toMatchObject({ ok: true, write: true });
+  });
+
+  it('does not block five new findings, a false alarm that went away, or a known parse failure', () => {
+    expect(compare(before, now([...base, ...[11, 12, 13, 14, 15].map((n) => location(n))])).blockers).toEqual([]);
+    expect(compare(before, { ...now([location(1)]), triage: [entry(location(2), ['false-alarm', 'false-alarm'])] }).blockers).toEqual([]);
+    const failing = { parseFailures: [{ path: 'src/b.ts', message: '1: no' }] };
+    expect(compare(now(base, failing), now(base, failing))).toMatchObject({ blockers: [], upToDate: true });
+  });
+
+  it('counts only gains where the same rule read the same code before', () => {
+    const many = [11, 12, 13, 14, 15, 16].map((n) => location(n));
+    const moved = { projects: [projectNamed('owner/demo', 'b'.repeat(40)), OTHER], results: [result('owner/demo', many, { commit: 'b'.repeat(40) }), result('owner/other', others)] };
+    expect(compare(before, moved).blockers).toEqual([]);
+    const joined = many.map((l) => ({ ...l, rule: 'demo/new' }));
+    expect(compare(before, { ...now([...base, ...joined]), rules: ['demo/new', 'demo/x'] }).blockers).toEqual([]);
+    expect(compare(null, now(many)).blockers).toEqual([]);
+  });
+
+  it('keeps the recorded values of one project that was not fetched, totals included', () => {
+    const run: Run = { results: [result('owner/demo', base)], unfetched: ['owner/other'] };
+    const comparison = compare(before, run);
+    expect(comparison).toMatchObject({ blockers: [], upToDate: true, carried: ['owner/other'] });
+    expect(judgePrecision(comparison, CHECK).lines[0]).toContain('owner/other');
+  });
+
+  it('records counts, rates and verdicts per rule, only for findings still reported', () => {
+    const support = location(4, 'owner/demo', 'test/a.ts');
+    const triage = [entry(base[0] as Location, ['true', 'true']), entry(support, ['false-alarm', 'false-alarm']), entry(location(99), ['false-alarm', 'false-alarm'])];
+    const { baseline, findings } = record({ ...now([...base, support]), triage, rules: ['demo/silent', 'demo/x'] }, null);
+    expect(baseline.rules['demo/x']).toEqual({
+      findings: 4, production: 3, perThousandLines: 2, productionPerThousandLines: 3, projects: 2, crashes: 0, true: 1, falseAlarm: 1, debatable: 0, decided: 2, precision: 0.5,
+    });
+    expect(baseline.rules['demo/silent']).toMatchObject({ findings: 0, precision: null });
+    expect(locations(findings).map((l) => l.key).sort()).toEqual([...base, support, ...others].map((l) => l.key).sort());
+  });
+
+  it('renders one row per rule with findings, with no raw markup from a project', () => {
+    const run = now(base, { crashes: [{ rule: 'demo/x', path: 'src/<b>|.ts', message: 'a\n[x](http://e)' }] });
+    const current = record(run, null);
+    const markdown = renderPrecisionMarkdown({
+      baseline: current.baseline, projects: [DEMO, OTHER], results: run.results, milliseconds: { 'demo/x': 10 }, triage: [entry(base[0] as Location, ['true', 'false-alarm'])], comparison: compare(before, run),
+    });
+    expect(markdown).toContain('| `demo/x` | 3 | 3 |');
+    expect(markdown).toContain('no person reviewed them, and the two judges agreed on 0%');
+    expect(markdown).toContain('src/\\<b\\>\\|.ts: a \\[x\\](http://e)');
+  });
+});
+
+describe('the committed record', () => {
+  const read = <T,>(name: string): T => JSON.parse(readFileSync(join(REPO_ROOT, 'bench', 'precision', name), 'utf8')) as T;
+
+  it('agrees with the manifest and with itself', () => {
+    const baseline = read<PrecisionBaseline>('baseline.json');
+    const findings = read<RecordedFindings>('findings.json');
+    const manifest = readPrecisionManifest(join(REPO_ROOT, 'bench', 'precision', 'manifest.json'));
+    expect(Object.entries(baseline.projects).map(([repo, p]) => [repo, p.commit]).sort()).toEqual(manifest.map((p) => [p.repo, p.commit]).sort());
+    const all = locations(findings);
+    expect(all).toHaveLength(baseline.totals.findings);
+    expect(new Set(all.map((l) => l.key)).size).toBe(all.length);
+    expect(readFileSync(join(REPO_ROOT, 'bench', 'precision', 'findings.json'), 'utf8')).toBe(serialize(findings));
+  });
+});
+
+describe('the precision container', () => {
+  it('has no network and one writable mount', () => {
+    const args = offlineContainerArgs({
+      image: 'oven/bun:pinned', marker: 'M', user: null, repoRoot: '/r', sources: { source: '/c', target: '/precision/sources' }, out: { source: '/o', target: '/precision/out' }, tmpMegabytes: 256, command: ['bun', 'x'],
+    });
+    expect(args.slice(args.indexOf('--network'), args.indexOf('--network') + 2)).toEqual(['--network', 'none']);
+    expect(args).toContain('/tmp:rw,noexec,nosuid,size=256m');
+    expect(args.filter((arg) => arg.startsWith('type=bind,') && !arg.endsWith(',readonly'))).toEqual(['type=bind,source=/o,target=/precision/out']);
+    expect(args.slice(-3)).toEqual(['oven/bun:pinned', 'bun', 'x']);
+  });
+
+  it('names a CLI that exists', () => {
+    expect(existsSync(join(REPO_ROOT, 'bench', 'src', 'precision', 'cli.ts'))).toBe(true);
+  });
+});
