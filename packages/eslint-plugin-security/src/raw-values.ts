@@ -211,7 +211,10 @@ function handOffsOf(variable: Variable, sourceCode: SourceCode, reads: (call: Ca
   const keys = (name && requestPath(name, sourceCode)) ?? [];
   // `ctx.request.query` is the query of the request the context holds.
   const [field, key] = keys[0] === 'request' ? keys.slice(1) : keys;
-  const raw = field !== undefined && key !== undefined && PARSED_FIELDS.has(field);
+  // A copy of another name (`const y = x`) is not followed.
+  const { id, init } = constDeclarator(variable) ?? {};
+  const copied = id === name && init != null && peel(init).type === AST_NODE_TYPES.Identifier;
+  const raw = !copied && field !== undefined && key !== undefined && PARSED_FIELDS.has(field);
   const holders = new Map<Variable, Set<string | null>>();
   for (const { identifier } of raw ? variable.references : []) {
     receive(identifier);

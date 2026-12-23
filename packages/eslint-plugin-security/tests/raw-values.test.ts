@@ -18,6 +18,15 @@ const LOCAL = String.raw`const LOCAL = /^\/[a-z]+$/; const NAME = /^[a-z]+$/; co
 const redirect = (after: string, declared = 'const x = req.query.next;', check = 'if (!LOCAL.test(x)) return;') =>
   `${LOCAL} app.get('/', async (req, res) => { ${declared} ${check} ${after} res.redirect(x); });`;
 
+const HOST = 'const host = new URL(x).hostname; if (!HOSTS.includes(host)) return;';
+const INLINE_HOST = 'if (!HOSTS.includes(new URL(x).hostname)) return;';
+/** Ways to bind `x` to a raw value that already has a name. */
+const COPIES = [
+  'const first = req.query.next; const x = first;',
+  'const { next } = req.query; const x = next as string;',
+  'const { next } = req.query; const x = next!;',
+];
+
 const error = { messageId: 'userControlledRedirect' } as const;
 const reported = (code: string) => ({ code, errors: [error] });
 
@@ -68,6 +77,8 @@ ruleTester.run('no-user-controlled-redirect: a raw value handed on', noUserContr
     // A call in a function that holds neither the check nor the redirect is not followed.
     redirect('await db.$transaction(async (tx) => { await tx.log.create({ x }); });'),
     redirect('sinks.forEach((sink) => sink.write(x));'),
+    // A copy under another name, checked as text or by its host.
+    ...COPIES.flatMap((copy) => [redirect('logger.info(x);', copy), redirect('logger.info(x);', copy, INLINE_HOST)]),
   ],
   invalid: [
     // The three shapes of the issue.
@@ -154,10 +165,8 @@ ruleTester.run('no-user-controlled-redirect: a raw value handed on', noUserContr
   ],
 });
 
-const fetched = (check: string, after: string) =>
-  `${LOCAL} app.get('/', async (req, res) => { const x = req.query.url; ${check} ${after} await fetch(x); });`;
-const HOST = 'const host = new URL(x).hostname; if (!HOSTS.includes(host)) return;';
-const INLINE_HOST = 'if (!HOSTS.includes(new URL(x).hostname)) return;';
+const fetched = (check: string, after: string, declared = 'const x = req.query.url;') =>
+  `${LOCAL} app.get('/', async (req, res) => { ${declared} ${check} ${after} await fetch(x); });`;
 
 ruleTester.run('no-user-controlled-fetch-url: a raw value handed on', noUserControlledFetchUrlRule, {
   valid: [
@@ -167,6 +176,8 @@ ruleTester.run('no-user-controlled-fetch-url: a raw value handed on', noUserCont
     fetched(HOST, `await fetch(x, { method: 'HEAD' });`),
     fetched(INLINE_HOST, 'const first = await fetch(x); if (first.ok) return;'),
     fetched(`if (typeof x !== 'string') return; ${HOST}`, 'logger.info(x);'),
+    // A copy under another name.
+    ...COPIES.flatMap((copy) => [fetched(HOST, 'logger.info(x);', copy), fetched(INLINE_HOST, 'logger.info(x);', copy)]),
   ],
   invalid: [
     fetched(HOST, 'mutate(x);'),
