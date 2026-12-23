@@ -210,12 +210,16 @@ An `async` callback counts the same way (`Promise.resolve(x).then(async (v) => .
 `[x].map(async (v) => ...)`), before and after an `await` in it, when it is written in place without
 a name, as the only argument of the call, with exactly one parameter that it never writes. A `.then`
 also needs a file that leaves the global `Promise` alone, as
-[no-shell-interpolation](./no-shell-interpolation.md#where-the-command-is-read) describes. Other
-code can run while the callback waits, so the value must be text (`String(x)`, a template) or reach
-nothing else anywhere in the function: `log(x)`, `save({ x })` or a second use of the parameter in
-another call keeps the report. Comparisons, `x.length`, `new URL(x)`, `console.log(x)`, `fetch(x)`
-and a check against a regex, an array literal or a `new Set(...)` of the same file only read it. A
-callback of either kind that uses its own name (`function next(v) { ...; next(other); }`) is not
+[no-shell-interpolation](./no-shell-interpolation.md#where-the-command-is-read) describes.
+Other code can run while the callback waits, so the value must be one nothing can change: text
+(`String(x)`, a template, `url.searchParams.get('next')`) or a value proven a string before the call
+(`typeof x === 'string'`, `LIST.includes(x)`). Any other value, also a parameter typed `string`, may
+be an array at run time and keeps the report: convert it with `String(...)` first. When the result
+of a check is handed in, this holds for the checked value. A `new URL(...)` object that is handed in
+counts when the callback passes its parameter straight to the request and every other use of the
+object reads a member (`url.hostname`).
+
+A callback of either kind that uses its own name (`function next(v) { ...; next(other); }`) is not
 trusted, and a change made through its parameter (`v[0] = y`) or a type assertion
 (`(x as T)[0] = y`) is a change of the value.
 
