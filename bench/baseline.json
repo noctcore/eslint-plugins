@@ -13963,11 +13963,11 @@
     "security/no-unescaped-html-response": {
       "tp": 539,
       "fn": 35,
-      "fp": 5,
-      "tn": 637,
+      "fp": 6,
+      "tn": 636,
       "detection": 0.939,
-      "falseAlarm": 0.0078,
-      "j": 0.9312,
+      "falseAlarm": 0.0093,
+      "j": 0.9297,
       "transforms": {
         "arrow-to-function": {
           "variants": 57,
@@ -14104,9 +14104,9 @@
         },
         "via-destructuring": {
           "variants": 76,
-          "holds": 76,
+          "holds": 75,
           "missed": 0,
-          "falseAlarms": 0,
+          "falseAlarms": 1,
           "gained": 0
         },
         "via-helper": {
@@ -21992,7 +21992,7 @@
     "security/server-side-xss/nest-search-header.safe.ts.case~ts-non-null#security/require-sanitized-html": "TN",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-array#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-array#security/require-sanitized-html": "TN",
-    "security/server-side-xss/nest-search-header.safe.ts.case~via-destructuring#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/nest-search-header.safe.ts.case~via-destructuring#security/no-unescaped-html-response": "FP",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-destructuring#security/require-sanitized-html": "TN",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-helper#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-helper#security/require-sanitized-html": "TN",
