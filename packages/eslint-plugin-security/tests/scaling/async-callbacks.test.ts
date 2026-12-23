@@ -38,6 +38,12 @@ describe('no-user-controlled-fetch-url: many sinks behind async callbacks', () =
     scales((count) => handler(many(count, () => 'await Promise.resolve(u).then(async (r) => { await fetch(r); });')), () => 0, 15, 120);
   }, 60_000);
 
+  // Each element is a name of the value, and each of them reads every use of the parameter.
+  it('stays near-linear in one array that lists the value many times', () => {
+    const listed = (count: number): string => `[${many(count, () => 'u,')}].forEach((v) => { ${many(count, () => 'log(v);')} }); fetch(u);`;
+    scales((count) => handler(listed(count)), () => 0, 100, 800);
+  }, 60_000);
+
   // Past the number of moves the walk follows, so the call reports.
   it('stays near-linear in nested callbacks', () => {
     const nested = (count: number): string =>

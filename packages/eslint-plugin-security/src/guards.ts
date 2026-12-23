@@ -837,10 +837,10 @@ function writtenOnlyBefore(
 
 /**
  * True when the reference is read as a direct argument of the sink call, or
- * as an element of an array literal spread into it (`fetch(...[u])`). Also
- * when an argument of the sink holds it through exact moves (`fetch(forward(u))`, `holder.value`, a callback's value; see
- * `./value-flow`) and each binding on the way is read only there, so the
- * value reaches nothing else that could change it.
+ * as an element of an array literal spread into it (`fetch(...[u])`). Also when
+ * an argument of the sink holds it through exact moves (`fetch(forward(u))`,
+ * `holder.value`, a callback's value; see `./value-flow`) and each binding on
+ * the way is read only there, so nothing else can change the value.
  */
 function isSinkArgument(
   reference: Reference,
@@ -1037,20 +1037,23 @@ function readsUrlStrings(reference: Reference): boolean {
   );
 }
 
-const CONTENT_CHANGES = new WeakMap<Reference, readonly Reference[] | null>();
+const CONTENT_CHANGES = new WeakMap<Reference | Variable, (readonly Reference[] | null)[]>();
 
 /**
- * {@link findContentChanges}, kept per reference: many sinks behind one
- * callback ask it for the same value, and each answer reads every use of the
- * callback's parameter.
+ * {@link findContentChanges} for one reference, or for every reference to
+ * another name of the value, kept per depth: many sinks, and many elements of
+ * one array, ask for the same one.
  */
-function contentChanges(reference: Reference, sourceCode: SourceCode): readonly Reference[] | null {
-  let known = CONTENT_CHANGES.get(reference);
-  if (known === undefined) {
-    known = findContentChanges(reference, sourceCode, 0);
-    CONTENT_CHANGES.set(reference, known);
+function contentChanges(of: Reference | Variable, sourceCode: SourceCode, depth = 0): readonly Reference[] | null {
+  const known = CONTENT_CHANGES.get(of) ?? [];
+  CONTENT_CHANGES.set(of, known);
+  if (known[depth] === undefined && 'references' in of) {
+    const each = of.references.map((reference) => contentChanges(reference, sourceCode, depth));
+    known[depth] = each.includes(null) ? null : [...new Set(each.flatMap((changes) => changes ?? []))];
+  } else if (known[depth] === undefined) {
+    known[depth] = findContentChanges(of as Reference, sourceCode, depth);
   }
-  return known;
+  return known[depth];
 }
 
 /**
@@ -1067,7 +1070,7 @@ function contentChanges(reference: Reference, sourceCode: SourceCode): readonly 
  * when it cannot be told. A checked array changed after the check no longer
  * holds the checked text.
  */
-function findContentChanges(reference: Reference, sourceCode: SourceCode, depth: number): Reference[] | null {
+function findContentChanges(reference: Reference, sourceCode: SourceCode, depth: number): readonly Reference[] | null {
   if (depth > MAX_DEPTH) {
     return null;
   }
@@ -1111,15 +1114,7 @@ function findContentChanges(reference: Reference, sourceCode: SourceCode, depth:
   if (alias === null) {
     return named === null ? [] : null;
   }
-  const out: Reference[] = [];
-  for (const aliasReference of alias.references) {
-    const changes = findContentChanges(aliasReference, sourceCode, depth + 1);
-    if (changes === null) {
-      return null;
-    }
-    out.push(...changes);
-  }
-  return out;
+  return contentChanges(alias, sourceCode, depth + 1);
 }
 
 /** The initializer of a `const` declared once with a plain identifier, else null. */
