@@ -439,6 +439,9 @@ fails there and not on the PR.
 The Benchmark page shows that record with the verdicts in `bench/precision/triage.json`: findings and precision per rule
 on real projects. Agents write the verdicts, and `bun run bench:precision sample` lists what is still to be judged.
 
+A nightly run also puts the security rules next to other tools on the same cases (`bun run bench:compare`). It gates
+nothing; its list of disagreements is a source of new corpus cases and rule issues.
+
 ## Changesets
 
 Every change to a published package needs a changeset in `.changeset/`. `bun run changeset` walks

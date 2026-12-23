@@ -95,6 +95,17 @@ export async function loadPlugin(short: string): Promise<LoadedPlugin> {
   return { short, packageName, namespace, plugin, recommended };
 }
 
+/** How every linted file is parsed. */
+export const LANGUAGE: Linter.Config = {
+  files: FILES,
+  languageOptions: {
+    parser: tsParser,
+    ecmaVersion: 'latest',
+    sourceType: 'module',
+    parserOptions: { ecmaFeatures: { jsx: true } },
+  },
+};
+
 /** The flat config a category is linted with. */
 export function categoryConfig(category: Category, plugin: LoadedPlugin): Linter.Config[] {
   const overrides: Record<string, RuleEntry> = {};
@@ -102,15 +113,7 @@ export function categoryConfig(category: Category, plugin: LoadedPlugin): Linter
     overrides[eslintRuleId(rule)] = entry;
   }
   return [
-    {
-      files: FILES,
-      languageOptions: {
-        parser: tsParser,
-        ecmaVersion: 'latest',
-        sourceType: 'module',
-        parserOptions: { ecmaFeatures: { jsx: true } },
-      },
-    },
+    LANGUAGE,
     { files: FILES, ...(plugin.plugin.configs.recommended as Linter.Config) },
     { files: FILES, rules: overrides as Linter.RulesRecord },
   ];

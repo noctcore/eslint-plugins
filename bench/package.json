@@ -10,6 +10,7 @@
     "bench": "bun src/cli.ts",
     "bench:replay": "bun src/replay/cli.ts",
     "bench:precision": "bun src/precision/cli.ts",
+    "bench:compare": "bun src/compare/cli.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -35,6 +36,7 @@
     "@typescript-eslint/parser": "^8.74.0",
     "@typescript-eslint/utils": "^8.74.0",
     "eslint": "^10.15.0",
+    "eslint-plugin-security": "4.2.1",
     "typescript": "^5.6.0",
     "vitest": "^5"
   }
