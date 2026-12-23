@@ -1,0 +1,161 @@
+import { ruleTester } from '@noctcore/eslint-test-utils';
+
+import { noUnescapedHtmlResponseRule } from '../../src/rules/no-unescaped-html-response';
+
+const errors = [{ messageId: 'unescapedHtmlResponse' as const }];
+const DB = "import db from './db';";
+const SERVICE = "import { SearchService } from './search.service';";
+
+/** An Express handler that runs `body` and sends `count`. */
+const handler = (body: string, count: string, head = ''): string =>
+  `${head}\nexport async function h(req, res, rows) { ${body} res.send(\`<p>\${${count}}</p>\`); }`;
+/** A Koa handler that does the same. */
+const koa = (body: string, count: string): string => `export async function h(ctx, rows) { ${body} ctx.body = \`<p>\${${count}}</p>\`; }`;
+/** A Nest controller over an injected service. */
+const nest = (body: string, { head = SERVICE, param = "@Query('q') q = ''", property = 'private readonly search: SearchService' } = {}): string =>
+  `${head}\nexport class C { constructor(${property}) {} find(q) { return q; } async page(${param}, @Res() res) { ${body} res.send(\`<p>\${length}</p>\`); } }`;
+
+const ts = (code: string): { code: string; filename: string } => ({ code, filename: 'handler.ts' });
+const reported = (code: string): { code: string; filename: string; errors: typeof errors } => ({ ...ts(code), errors });
+
+// A member count is a number unless the object it is read from may be one the
+// requester sent.
+ruleTester.run('no-unescaped-html-response (a member count of request data)', noUnescapedHtmlResponseRule, {
+  valid: [
+    ts(handler('', 'rows.length')),
+    ts(handler('const { items } = rows;', 'items.length')),
+    ts(handler('', '(rows || []).length')),
+    ts(handler('', '(rows ? rows : []).size')),
+    ts(handler('', 'JSON.parse(rows).length')),
+    ts(handler('', 'Number((req.query.tags || []).length)')),
+    // `a && b` is `a` only when `a` is falsy.
+    ts(handler('', '(req.body && rows).length')),
+    // A field that holds no input, a local `JSON`.
+    ts(handler('const { app } = req;', 'app.size')),
+    ts(handler('', 'JSON.parse(req.body.raw).length', 'const JSON = { parse: () => [] };')),
+    // Flow the rule does not follow.
+    ts(handler('let body; body = req.body;', 'body.size')),
+    ts(handler('const [first] = rows;', 'first.size')),
+  ],
+  invalid: [
+    // A name a `const` takes from the request.
+    reported(handler('const { body } = req;', 'body.size')),
+    reported(handler('const { query: q } = req;', 'q.length')),
+    reported(handler("const { ['query']: q } = req;", 'q.length')),
+    reported(handler('const { body: { items = [] } = {} } = req;', 'items.length')),
+    reported(handler('const { body } = req; const { items } = body; const list = items;', 'list.length')),
+    reported(handler('const { body } = req;', 'body.items.length')),
+    reported(handler('const { body } = req;', '(body as string[])!.length')),
+    reported('export function h(request, res) { const { body } = request; res.send(`<p>${body.size}</p>`); }'),
+    reported(koa('const { query } = ctx;', 'query.tags.length')),
+    reported(koa('const { request } = ctx;', 'request.body.size')),
+    // `||`, `??`, `&&`, `?:`.
+    reported(handler('', '(req.query || rows).length')),
+    reported(handler('', '(rows ?? req.body).size')),
+    reported(handler('', '(rows && req.body).size')),
+    reported(handler('', '(rows ? rows : req.body).size')),
+    reported(handler('const { body } = req;', '(body || {}).size')),
+    reported(koa('', '(rows || ctx.query).length')),
+    // `JSON.parse` of request text.
+    reported(handler('', 'JSON.parse(req.body.raw).length')),
+    reported(handler('const { body } = req;', "JSON.parse(body.raw || '[]').length")),
+    reported(koa('', 'JSON.parse(ctx.request.body).length')),
+    // The body of a Koa request.
+    reported(koa('', 'ctx.request.body.size')),
+    reported(koa('', 'ctx.request.body.items.length')),
+    reported(koa('const { body } = ctx.request;', 'body.size')),
+    reported(koa('const { request: { body: sent } } = ctx;', 'sent.size')),
+    reported(koa('const sent = ctx.request.body;', 'sent.size')),
+    // Reported although the value is a real list or string, as when it is spelled out on `req`.
+    reported(handler('const { file } = req;', 'file.size')),
+    reported(handler('const { headers } = req;', 'headers.accept.length')),
+    reported(handler('', '(Array.isArray(req.query.tags) ? req.query.tags : []).length')),
+    reported(handler('const { body } = req;', 'Array.isArray(body.items) ? body.items.length : 0')),
+  ],
+});
+
+// `const { length } = rows` is a count, as `rows.length` is, when `rows` came
+// from a call outside the file that was given no request object.
+ruleTester.run('no-unescaped-html-response (a destructured length of a call result)', noUnescapedHtmlResponseRule, {
+  valid: [
+    ts(handler('const rows = await db.all();', 'rows.length')),
+    ts(handler('const found = await db.all(); const { length } = found;', 'length')),
+    ts(handler('const { length } = await db.all();', 'length')),
+    ts(handler('const { length: n } = (await db.all())!;', 'n', DB)),
+    ts(handler('const { length } = await db.users.all();', 'length', "const db = require('./db');")),
+    ts(handler('const { length } = all();', 'length', "const { all } = require('./db');")),
+    // An object made by an import.
+    ts(handler("const { length } = await pool.all('select 1', [1, 2]);", 'length', "import { Pool } from 'pg'; const pool = new Pool({ max: 3 });")),
+    ts(handler('const { length } = await sql.all();', 'length', "import connect from 'sql'; const sql = connect('app.db');")),
+    // Author data, numbers, and text for a function that looks records up.
+    ts(handler('const { length } = await db.users.findMany({ where: { active: true }, take: Number(req.query.n) });', 'length', DB)),
+    ts(handler('const { length } = await db.all(SQL, `${1}`);', 'length', `${DB} const SQL = 'select 1';`)),
+    ts(handler("const q = String(req.query.q ?? ''); const hits = await searchProducts(q); const { length } = hits;", 'length', "import { searchProducts } from './catalog';")),
+    ts(handler('const { length } = await db.find({ name: `%${req.query.q}%` });', 'length', DB)),
+    ts(nest('const hits = await this.search.find(q); const { length } = hits;')),
+    ts(nest('const { length } = await this.search.all();')),
+    // The list is only read.
+    ts(handler('const found = await db.all(); for (const row of found) log(row); log(...found, found[0], found.map((row) => row.id)); const { length } = found;', 'length', DB)),
+  ],
+  invalid: [
+    // An argument that may bring the request, or that the rule cannot judge.
+    reported(handler('const { length } = await load(req);', 'length')),
+    reported(handler('const { length } = await db.find(req.body);', 'length')),
+    reported(handler('const { length } = await db.find({ where: req.body });', 'length', DB)),
+    reported(handler('const where = {}; where.name = req.body; const { length } = await db.find(where);', 'length', DB)),
+    reported(handler('const { length } = await db.find(...rows);', 'length', DB)),
+    reported(handler('const { length } = await db.find(rows);', 'length', DB)),
+    reported(handler('const { length } = await db.all(() => req.body);', 'length', DB)),
+    reported(handler('const { length } = await db.all(mine);', 'length', `${DB} function mine() {}`)),
+    reported(handler('const { length } = unpack(String(req.body.raw));', 'length', "import { unpack } from './unpack';")),
+    reported(handler('const { length } = find(String(req.body.raw));', 'length', "import { unpack as find } from './unpack';")),
+    reported(nest('const { length } = await this.search.find(q);', { param: '@Body() q' })),
+    reported(nest('const { length } = await this.search.find(q);', { param: '@Query() q' })),
+    reported(nest('q = JSON.parse(q); const { length } = await this.search.find(q);')),
+    reported(nest('const { length } = await this.search.load(q);')),
+    // A reader, a parser or a keeper of state, by any name in the call or its import.
+    reported(handler('const { length } = parse(req.body.raw);', 'length')),
+    reported(handler("const { length } = find('a');", 'length', "import { safeParse as find } from './x';")),
+    reported(handler("const { length } = find('a');", 'length', "import { find } from 'querystring';")),
+    reported(handler("const { length } = await db.query('select 1');", 'length', DB)),
+    reported(handler("const { length } = db.get('a');", 'length', DB)),
+    reported(handler('const { length } = als.getStore();', 'length', "import { als } from './als';")),
+    reported(handler('const { length } = await request.all();', 'length')),
+    // Not outside the file.
+    reported(handler("const { length } = JSON.parse('[]');", 'length')),
+    reported(handler('const { length } = Object.keys(rows);', 'length')),
+    reported(handler('const { length } = all();', 'length', 'function all() { return load(); }')),
+    reported(handler('const { length } = mine.all();', 'length', 'const mine = { all: () => load() };')),
+    reported(handler('const { length } = rows.all();', 'length')),
+    reported(handler('const { length } = client.all();', 'length', "import { make } from './x'; let client = make();")),
+    reported(handler('const { length } = client.all();', 'length', "import { make } from './x'; const client = make(() => 1);")),
+    reported(handler('const { length } = db[rows]();', 'length', DB)),
+    reported(handler('const { length } = db?.all();', 'length', DB)),
+    reported(nest('const { length } = await this.find(q);')),
+    reported(nest('const { length } = await this.search.find(q);', { head: 'class SearchService { find(q) { return q; } }' })),
+    reported(nest('const { length } = await this.search.find(q);', { property: 'private search: SearchService' })),
+    // The object called is changed or handed on.
+    reported(handler('const { length } = await db.all();', 'length', `${DB} db.all = () => load();`)),
+    reported(handler('db.cache.rows = req.body; const { length } = await db.all();', 'length', DB)),
+    reported(handler('Object.assign(db, req.body); const { length } = await db.all();', 'length', DB)),
+    reported(handler('all = () => req.body; const { length } = await all();', 'length')),
+    reported(nest('this.search.find = () => q; const { length } = await this.search.find(q);')),
+    reported(nest('Object.assign(this.search, q); const { length } = await this.search.all();')),
+    // The result is changed or handed on.
+    reported(handler('const found = await db.all(); fill(found, req.body); const { length } = found;', 'length')),
+    reported(handler('const found = await db.all(); found.length = req.body.n; const { length } = found;', 'length')),
+    reported(handler('const found = await db.all(); [found.length] = req.body.n; const { length } = found;', 'length')),
+    reported(handler('const found = await db.all(); found.push(req.body); const { length } = found;', 'length')),
+    reported(handler('const found = await db.all(); const other = found; other.length = req.body.n; const { length } = found;', 'length')),
+    reported(`${DB}\nexport const found = await db.all(); ${handler('const { length } = found;', 'length').trim()}`),
+    // Only a `length` alone.
+    reported(handler('const found = await db.all(); const { size } = found;', 'size')),
+    reported(handler('const { size } = await db.all();', 'size')),
+    reported(handler('const found = await db.all(); const { length, 0: first } = found;', 'length')),
+    reported(handler('const { length, ...others } = await db.all();', 'length')),
+    reported(handler('const { length = req.query.n } = await db.all();', 'length')),
+    reported(handler('let { length } = await db.all(); length = req.query.n;', 'length')),
+    // Code run from text.
+    reported(handler('const { length } = await db.all(); eval(req.body.code);', 'length')),
+  ],
+});
