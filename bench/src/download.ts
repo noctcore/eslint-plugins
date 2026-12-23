@@ -81,15 +81,16 @@ function isRedirectError(error: unknown): boolean {
   return [code, message, cause?.message].some((part) => typeof part === 'string' && /redirect/iu.test(part));
 }
 
+/** An HTTP error as a failed try: a rate limit or a server error may be gone the next time, any other status will not. */
+export function failedStatus(status: number): Attempt<never> {
+  return { reason: `HTTP ${status}`, transient: status === 429 || status >= 500 };
+}
+
 /**
  * Only a failure that says nothing about the file is transient: a network
  * error or timeout, a rate limit (429) or a server error (5xx). A redirect, any
  * other status and a refused body are answers, and stay answers.
  */
-export function failedStatus(status: number): Attempt<never> {
-  return { reason: `HTTP ${status}`, transient: status === 429 || status >= 500 };
-}
-
 async function attempt<T>(url: URL, limits: DownloadLimits, fetcher: Fetcher, read: (response: Response) => Promise<T>): Promise<Attempt<T>> {
   const refused = (reason: string): Attempt<T> => ({ reason, transient: false });
   try {
