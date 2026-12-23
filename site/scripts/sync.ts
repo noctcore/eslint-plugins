@@ -33,7 +33,7 @@ import {
   type RuleDetails,
   type RuleEntry,
 } from './inventory';
-import { readBenchBaseline, renderBenchPage } from './bench';
+import { readBenchBaseline, readPrecision, renderBenchPage } from './bench';
 import { MESSAGES_BEGIN, MESSAGES_END, deprecationSentence, stripRuleHeader } from './readmes';
 import { DIAGRAM_IMAGE, diagramFigure, escapeHtml } from '../src/lib/diagrams';
 import { HERO } from '../src/lib/stacks';
@@ -567,8 +567,8 @@ async function main(): Promise<void> {
   };
   writeFileSync(HERO_OUT, `${JSON.stringify(hero, null, 2)}\n`);
 
-  // The benchmark page, from the baseline CI's ratchet holds the tree to.
-  writeFileSync(BENCH_OUT, renderBenchPage(readBenchBaseline()));
+  // The benchmark page, from the baseline CI's ratchet holds the tree to and the precision record.
+  writeFileSync(BENCH_OUT, renderBenchPage(readBenchBaseline(), readPrecision()));
 
   const counts = inventory.map((pkg) => `${pkg.short}=${pkg.rules.length}`).join(' ');
   console.log(`sync: ${docs.length} rule pages, ${inventory.length} packages (${counts})`);

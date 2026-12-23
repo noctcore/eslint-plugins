@@ -1896,6 +1896,22 @@
   margin-top: 0.375rem;
 }
 
+/* The precision table has one column of long rule ids and seven of numbers: ids
+   and headers wrap, so precision and its decided count stay beside the rule. */
+.sl-markdown-content .precision-table :is(th, td) {
+  padding-inline: 0.375rem;
+}
+.sl-markdown-content .precision-table th {
+  white-space: normal;
+  letter-spacing: 0;
+}
+.sl-markdown-content .precision-table td:first-child {
+  min-width: 11rem;
+}
+.sl-markdown-content .precision-table td:first-child code {
+  white-space: normal;
+}
+
 /* Options tables: a type or default never splits inside a word. */
 .sl-markdown-content td:is(:nth-child(2), :nth-child(3)) code:not(:where(.not-content *)) {
   overflow-wrap: normal;

@@ -330,9 +330,10 @@ although it may be right.
 
 ## Precision run
 
-The corpus and the replay are mostly vulnerable code; real projects are mostly safe code. The precision run lints
-open-source projects with **every** plugin's `recommended` preset and records what each rule reports there, so its
-false alarms can be counted.
+The corpus and the replay are built around security flaws: the corpus pairs each vulnerable case with a safe twin,
+and the replay lints each advisory before and after its fix. Real projects are mostly safe code. The precision run
+lints open-source projects with **every** plugin's `recommended` preset and records what each rule reports there, so
+its false alarms can be counted.
 
 ```sh
 bun run build
@@ -414,6 +415,11 @@ sit in few projects gets fewer than 30: one project's habits should not decide f
 **Precision** is true findings over true findings and false alarms, with the debatable ones beside it, and only means
 something next to the number decided. A rule gets an issue below 80% with at least 10 decided, or, with fewer, below 80%
 with at least three false alarms.
+
+The site's [Benchmark](https://noctcore.github.io/eslint-plugins/bench/) page shows all of it under "False alarms on
+real projects", built from `precision/baseline.json` and `precision/triage.json` (`site/scripts/bench.ts`): every rule's
+counts and precision, who judged and how often two agreed, and the projects. Fewer than 10 decided findings is marked
+as thin there.
 
 **The ratchet.** `--check` fails, and `--update` refuses without `--allow-regressions`, on:
 

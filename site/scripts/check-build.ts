@@ -27,7 +27,9 @@
  * 10. Nothing emitted loads Google Fonts: every font is self-hosted, and each
  *     of the three families ships its woff2 files.
  * 11. The benchmark page exists and has a row for every rule measured in
- *     bench/baseline.json (check 3 already walks its links to rule pages).
+ *     bench/baseline.json, and under "False alarms on real projects" a row for
+ *     every rule and a commit link for every project of
+ *     bench/precision/baseline.json (check 3 already walks its links to rule pages).
  * 12. The changelog page holds an anchor for every published version and
  *     defines no id twice (changelog-checks.ts).
  */
@@ -35,7 +37,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { readBenchBaseline } from './bench';
+import { readBenchBaseline, readPrecision } from './bench';
 import { changelogProblems } from './changelog-checks';
 import { distPath, isRulePage } from './dist-paths';
 import { SITE_BASE, SITE_ORIGIN, listRuleDocs, loadInventory } from './inventory';
@@ -262,9 +264,10 @@ const NOT_FOUND = join(DIST, '404.html');
 if (!existsSync(NOT_FOUND)) failures.push('dist/404.html was not emitted');
 else if (!readFileSync(NOT_FOUND, 'utf8').includes('class="not-found')) failures.push('dist/404.html is not the site\'s own 404 page');
 
-// 11. The benchmark page, rendered from bench/baseline.json.
+// 11. The benchmark page, rendered from bench/baseline.json and bench/precision/.
 const BENCH_PAGE = join(DIST, 'bench', 'index.html');
 let benchRules = 0;
+let precisionRows = 0;
 if (!existsSync(BENCH_PAGE)) failures.push('dist/bench/index.html was not emitted');
 else {
   const html = readFileSync(BENCH_PAGE, 'utf8');
@@ -272,6 +275,20 @@ else {
     benchRules++;
     const [short, name] = rule.split('/');
     if (!html.includes(`href="${SITE_BASE}/rules/${short}/${name}/"`)) failures.push(`bench page: no row linking ${rule}`);
+  }
+  // The corpus tables link rules too, so only what follows the section's heading counts.
+  const start = html.indexOf('id="false-alarms-on-real-projects"');
+  if (start === -1) failures.push('bench page: no "False alarms on real projects" section');
+  else {
+    const section = html.slice(start);
+    const { baseline } = readPrecision();
+    for (const rule of Object.keys(baseline.rules)) {
+      precisionRows++;
+      if (!section.includes(`href="${SITE_BASE}/rules/${rule}/"`)) failures.push(`bench page: no precision row linking ${rule}`);
+    }
+    for (const [repo, { commit }] of Object.entries(baseline.projects)) {
+      if (!section.includes(`href="https://github.com/${repo}/tree/${commit}"`)) failures.push(`bench page: no commit link for ${repo}`);
+    }
   }
 }
 
@@ -307,7 +324,7 @@ console.log(
     `search palette on ${pagesWithPalette} pages, ${rulePagesFramed} rule page frames checked, ` +
     `strict offered on ${strictFound.length} package pages, ` +
     `${textFilesScanned} text files free of Google Fonts, ${fontFiles} woff2 fonts, ` +
-    `bench page with ${benchRules} measured rules`,
+    `bench page with ${benchRules} measured rules and ${precisionRows} precision rows`,
 );
 if (failures.length > 0) {
   const unique = [...new Set(failures)];

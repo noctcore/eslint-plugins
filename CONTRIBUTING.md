@@ -436,6 +436,9 @@ A change to any rule in a plugin's `recommended` preset can also change what the
 their diff lists every place that newly reports or went quiet. Only a nightly job checks them, so a forgotten update
 fails there and not on the PR.
 
+The Benchmark page shows that record with the verdicts in `bench/precision/triage.json`: findings and precision per rule
+on real projects. Agents write the verdicts, and `bun run bench:precision sample` lists what is still to be judged.
+
 ## Changesets
 
 Every change to a published package needs a changeset in `.changeset/`. `bun run changeset` walks

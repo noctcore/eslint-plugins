@@ -18,6 +18,11 @@ on:
       - 'changelog/**'
       - '.noctcore/release-notes.json'
       - 'bench/baseline.json'
+      # The Benchmark page's false alarms on real projects, and the sampling and threshold it states.
+      - 'bench/precision/baseline.json'
+      - 'bench/precision/triage.json'
+      - 'bench/src/precision/sample.ts'
+      - 'bench/src/precision/triage.ts'
       - 'package.json'
       - 'bun.lock'
       - '.github/workflows/docs.yml'
@@ -29,6 +34,11 @@ on:
       - 'changelog/**'
       - '.noctcore/release-notes.json'
       - 'bench/baseline.json'
+      # The Benchmark page's false alarms on real projects, and the sampling and threshold it states.
+      - 'bench/precision/baseline.json'
+      - 'bench/precision/triage.json'
+      - 'bench/src/precision/sample.ts'
+      - 'bench/src/precision/triage.ts'
       - 'package.json'
       - 'bun.lock'
       - '.github/workflows/docs.yml'
