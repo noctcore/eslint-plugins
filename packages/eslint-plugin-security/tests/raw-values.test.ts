@@ -65,6 +65,9 @@ ruleTester.run('no-user-controlled-redirect: a raw value handed on', noUserContr
     redirect('', undefined, 'if (!hasOwnProperty.call(ROUTES, x) || !LOCAL.test(x)) return;'),
     // Nested deeper in what the call receives.
     redirect('db.find({ where: { x } });'),
+    // A call in a function that holds neither the check nor the redirect is not followed.
+    redirect('await db.$transaction(async (tx) => { await tx.log.create({ x }); });'),
+    redirect('sinks.forEach((sink) => sink.write(x));'),
   ],
   invalid: [
     // The three shapes of the issue.
@@ -140,6 +143,8 @@ ruleTester.run('no-user-controlled-redirect: a raw value handed on', noUserContr
     reported(redirect('if (save) { try { store({ x }); return; } catch { return; } }')),
     // A method of this file is not a function called by its name.
     reported(`const helpers = { audit(v) { console.log(v); } }; ${redirect('helpers.audit(x);')}`),
+    // A function with overloads has more than one definition.
+    reported(`function audit(v: string): void; function audit(v: unknown): void { console.log(v); } ${redirect('audit(x);')}`),
     // The type test has to sit in the condition.
     reported(redirect('mutate(x);', `const x = req.query.next; const isStr = typeof x === 'string';`, 'if (!isStr || !LOCAL.test(x)) return;')),
     // These prove nothing about the type of the bare value.
@@ -163,9 +168,14 @@ ruleTester.run('no-user-controlled-fetch-url: a raw value handed on', noUserCont
     fetched(INLINE_HOST, 'const first = await fetch(x); if (first.ok) return;'),
     fetched(`if (typeof x !== 'string') return; ${HOST}`, 'logger.info(x);'),
   ],
-  invalid: [fetched(HOST, 'mutate(x);'), fetched(INLINE_HOST, 'mutate(x);'), fetched(INLINE_HOST, 'await got(x);'), fetched('if (!hasOwnProperty.call(HOSTS, x)) return;', '')].map(
-    (code) => ({ code, errors: [{ messageId: 'userControlledFetchUrl' }] }),
-  ),
+  invalid: [
+    fetched(HOST, 'mutate(x);'),
+    fetched(INLINE_HOST, 'mutate(x);'),
+    fetched(INLINE_HOST, 'await got(x);'),
+    fetched('if (!hasOwnProperty.call(HOSTS, x)) return;', ''),
+    // An imported `fetch` is another client.
+    `import fetch from 'node-fetch'; ${fetched(INLINE_HOST, `await fetch(x, { method: 'HEAD' });`)}`,
+  ].map((code) => ({ code, errors: [{ messageId: 'userControlledFetchUrl' }] })),
 });
 
 const ran = (after: string, check = 'if (!NAME.test(x)) return;') =>
@@ -193,13 +203,14 @@ ruleTester.run('require-path-containment: a raw value handed on', requirePathCon
     `const { join } = require('path'); ${read(`const other = join('/tmp', x);`)}`,
   ],
   invalid: [
-    'mutate(x);',
-    'if (!hasOwnProperty.call(FILES, x)) return;',
-    // A function of `node:path` counts as a reader only on the import or `require` binding itself.
-    `const { join } = path; const other = join('/tmp', x);`,
-    `const other = require('path').join('/tmp', x);`,
-  ].map((after) => ({
-    code: read(after),
+    read('mutate(x);'),
+    read('if (!hasOwnProperty.call(FILES, x)) return;'),
+    // A function of `node:path` counts as a reader only on the import, or on a `const` bound to `require`.
+    read(`const { join } = path; const other = join('/tmp', x);`),
+    read(`const other = require('path').join('/tmp', x);`),
+    `var p2 = require('path'); ${read(`const other = p2.join('/tmp', x);`)}`,
+  ].map((code) => ({
+    code,
     errors: [{ messageId: 'unguardedPathJoin' }],
   })),
 });
