@@ -61,6 +61,12 @@ describe('false alarms on real projects', () => {
     expect(order).toEqual(['noisy', 'good', 'thin-noisy', 'thin-zero', 'silent']);
   });
 
+  test('describes the corpus as vulnerable cases with safe twins', () => {
+    const prose = page.slice(page.indexOf('## False alarms on real projects')).replace(/\s+/g, ' ');
+    expect(prose).toContain('The corpus above pairs each vulnerable case with a safe twin');
+    expect(prose).not.toContain('mostly vulnerable');
+  });
+
   test('puts the decided count beside every precision, debatable apart', () => {
     // precision, decided, debatable, judged, findings, per 1,000 lines, issue
     expect(row(page, 'noisy')).toEqual(['**60%**', '10', '2', '12', '40', '4.000', 'yes']);
@@ -81,7 +87,7 @@ describe('false alarms on real projects', () => {
     expect(prose).toContain('at most 30');
     expect(prose).toContain('at most 5 from one project');
     expect(prose).toContain('3 of the 4 rules with findings are under 80% precision');
-    expect(prose).toContain('2 of them meet the bar');
+    expect(prose).toContain('2 of those 3 rules meet the bar');
   });
 
   test('links each project at its commit and names what is not measured', () => {
