@@ -162,7 +162,7 @@ function readsArguments(fn: TSESTree.Node, sourceCode: SourceCode): boolean {
 const NEVER_REASSIGNED = new WeakMap<Variable, boolean>();
 
 /** True when nothing assigns the variable after its declaration. */
-function neverReassigned(variable: Variable): boolean {
+export function neverReassigned(variable: Variable): boolean {
   const cached = NEVER_REASSIGNED.get(variable);
   if (cached !== undefined) {
     return cached;
@@ -1646,7 +1646,7 @@ export interface ImportedBinding {
 }
 
 /** The module a `require('m')` call names, through type wrappers, else null. */
-function requiredModule(node: TSESTree.Node, sourceCode: SourceCode): string | null {
+export function requiredModule(node: TSESTree.Node, sourceCode: SourceCode): string | null {
   const call = peelTypeWrappers(node);
   const [first] = call.type === AST_NODE_TYPES.CallExpression ? call.arguments : [];
   return call.type === AST_NODE_TYPES.CallExpression &&

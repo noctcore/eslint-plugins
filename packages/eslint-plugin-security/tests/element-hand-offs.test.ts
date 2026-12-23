@@ -12,7 +12,7 @@ import { requireSanitizedHtmlRule } from '../src/rules/require-sanitized-html';
 const filename = 'page.tsx';
 const IMPORTS = `
   import DOMPurify from 'isomorphic-dompurify';
-  import React, { cloneElement, isValidElement, useState } from 'react';
+  import React, { cloneElement, isValidElement, useCallback, useState } from 'react';
   import { createPortal } from 'react-dom';
   import { createRoot } from 'react-dom/client';
   import { renderToString } from 'react-dom/server';
@@ -23,7 +23,7 @@ const ELEMENT = 'const el = <div dangerouslySetInnerHTML={markup} />;';
 
 /** A handler that runs `body` on a safe element, then sends `sent`. */
 const handler = (body: string, sent = 'el', element = ELEMENT): string => `${IMPORTS}
-  export function page(req, res) {
+  export async function page(req, res) {
     const raw = req.query.raw;
     const markup = { __html: DOMPurify.sanitize(raw) };
     ${element}
@@ -70,6 +70,17 @@ const handedOn = [
   handler('const console = patch; console.log(el);'),
   handler('const React = patch; React.wrap(el);'),
   handler('const [setUp] = patch(raw); setUp(el);'),
+  // A parameter, a reassigned function and a hook that returns unknown code are not functions of this file.
+  handler('const run = (patch) => patch(el); run(raw);'),
+  handler('const run = ({ onBuild }) => { onBuild(el); }; run(raw);'),
+  handler('const run = (Layout) => new Layout(el); run(raw);'),
+  handler('const done = new Promise((resolve) => { resolve(el); });'),
+  handler('let run = (node) => node; run = patch; run(el);'),
+  handler('const run = useCallback(patch, []); run(el);'),
+  handler('const [run] = useState(() => patch); run(el);'),
+  // Loaded, but not from React.
+  handler('const { wrap } = await import("./layout"); wrap(el);'),
+  handler('require("./layout").wrap(el);'),
 ];
 
 const unchanged = [
@@ -85,6 +96,11 @@ const unchanged = [
   handler('const { cloneElement: clone } = React; clone(el);'),
   handler('const root = createRoot(node); root.render(el); createRoot(node).render(el);'),
   handler('const [body, setBody] = useState(null); setBody(el);'),
+  handler('const { prerender } = await import("react-dom/static"); prerender(el);'),
+  handler('const { renderToStaticMarkup: toHtml } = await import("react-dom/server"); toHtml(el);'),
+  handler('const S = (await import("react-dom/server")).default; S.renderToPipeableStream(el);'),
+  handler('require("react-dom/client").hydrateRoot(node, el);'),
+  `import R = require('react');${handler('R.cloneElement(el, {});')}`,
   handler('const onChange = React.useCallback((next) => next, []); onChange(el);'),
   // Reads.
   handler('patch(el.props.children, el.key, el.props.dangerouslySetInnerHTML.__html);'),
@@ -98,9 +114,13 @@ const unchanged = [
   handler('log(el);'),
   handler('const wrap = (node) => node; wrap(el); ((node) => node)(el);'),
   handler('class Page { constructor(node) { this.node = node; } } new Page(el);'),
-  // No markup on the element, or an element that is not bound to a variable.
+  handler('function wrap(node: string): string; function wrap(node: object): object; function wrap(node) { return node; } wrap(el);'),
+  // No markup on the element, or an element that is not the initial value of a variable declared once.
   handler('patch(el);', 'el', 'const el = <div title={raw} />;'),
   handler('patch(<div dangerouslySetInnerHTML={markup} />);', '<p />', ''),
+  handler('patch(el);', 'el', 'let el; el = <div dangerouslySetInnerHTML={markup} />;'),
+  handler('patch(el);', 'el', 'const el = raw ? <div dangerouslySetInnerHTML={markup} /> : null;'),
+  handler('patch(el);', 'el', 'var el = <div dangerouslySetInnerHTML={markup} />; var el = <p />;'),
 ];
 
 ruleTester.run('require-sanitized-html: an element handed on', requireSanitizedHtmlRule, {

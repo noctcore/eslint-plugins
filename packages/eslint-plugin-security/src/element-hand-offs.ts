@@ -10,14 +10,16 @@ import {
   isPatternTarget,
   MAX_FLOW_DEPTH,
   memberKey,
+  neverReassigned,
   patternPath,
   peelTypeWrappers,
+  requiredModule,
 } from './value-flow';
 
 /*
  * A JSX element is a value that holds the markup object it is rendered with:
  * `el.props.dangerouslySetInnerHTML.__html = raw` changes markup that was safe
- * where it was written. Only an element bound to a variable is read, and only
+ * where it was written. Only an element a variable starts with is read, and only
  * a write through it or a direct hand-off to a call; any other use (returned,
  * rendered, a prop, put in a list or an object) keeps the answer of the markup.
  */
@@ -38,16 +40,38 @@ const KEEPING_CALLS: ReadonlySet<string> = new Set([
   'push',
   'unshift',
 ]);
-/** React functions whose result is a state setter or a function written in this file. */
-const REACT_CALLBACKS: ReadonlySet<string> = new Set(['useState', 'useCallback']);
 
-/** True for a function of React or Preact: imported, or `React.x` / `ReactDOM.x` with no binding of that name. */
+/** The module that `await import('m')`, `require('m')` or the right side of `import x = require('m')` loads, else null. */
+function loadedModule(node: TSESTree.Node, sourceCode: SourceCode): string | null {
+  const source =
+    node.type === AST_NODE_TYPES.AwaitExpression && node.argument.type === AST_NODE_TYPES.ImportExpression
+      ? node.argument.source
+      : node.type === AST_NODE_TYPES.TSExternalModuleReference
+        ? node.expression
+        : null;
+  return source?.type === AST_NODE_TYPES.Literal && typeof source.value === 'string'
+    ? source.value
+    : requiredModule(node, sourceCode);
+}
+
+/** What a `const` or an `import x = require('m')` binds, else null. */
+function boundTo(variable: TSESLint.Scope.Variable): TSESTree.Node | null {
+  const node = variable.defs[0]?.node;
+  return node?.type === AST_NODE_TYPES.TSImportEqualsDeclaration
+    ? node.moduleReference
+    : (constDeclarator(variable)?.init ?? null);
+}
+
+/** True for a function of React or Preact: from a loaded module, or `React.x` / `ReactDOM.x` with no binding of that name. */
 function isFromReact(node: TSESTree.Node, sourceCode: SourceCode, depth = 0): boolean {
   let root = peelTypeWrappers(node);
   while (root.type === AST_NODE_TYPES.MemberExpression) {
     root = peelTypeWrappers(root.object);
   }
-  if (root.type !== AST_NODE_TYPES.Identifier || depth > MAX_FLOW_DEPTH) {
+  if (root.type !== AST_NODE_TYPES.Identifier) {
+    return REACT_MODULE.test(loadedModule(root, sourceCode) ?? '');
+  }
+  if (depth > MAX_FLOW_DEPTH) {
     return false;
   }
   if (isGlobal(root, 'React', sourceCode) || isGlobal(root, 'ReactDOM', sourceCode)) {
@@ -59,8 +83,8 @@ function isFromReact(node: TSESTree.Node, sourceCode: SourceCode, depth = 0): bo
   }
   // `const { cloneElement } = React`
   const variable = findVariable(sourceCode.getScope(root), root);
-  const init = variable === null ? null : constDeclarator(variable)?.init;
-  return init != null && isFromReact(init, sourceCode, depth + 1);
+  const init = variable === null ? null : boundTo(variable);
+  return init !== null && isFromReact(init, sourceCode, depth + 1);
 }
 
 /** The name a callee is called by: `render` for `root.render`, `useState` for `import { useState as s }`. */
@@ -83,21 +107,32 @@ function isFunctionOrClass(node: TSESTree.Node | null | undefined): boolean {
   );
 }
 
-/** True for a function or class of this file, which is not followed, and for a state setter. */
+/**
+ * True for a function or class written in this file, which is not followed, and
+ * for a state setter. A parameter is neither: the caller chooses it. Of several
+ * declarations the last one counts, which is the body of an overloaded function.
+ */
 function isDeclaredHere(callee: TSESTree.Node, sourceCode: SourceCode): boolean {
   if (callee.type !== AST_NODE_TYPES.Identifier) {
     return isFunctionOrClass(callee);
   }
   const variable = findVariable(sourceCode.getScope(callee), callee);
-  return (variable?.defs ?? []).some(({ node }) => {
-    if (node.type !== AST_NODE_TYPES.VariableDeclarator || node.init === null) {
-      return isFunctionOrClass(node);
-    }
-    const init = peelTypeWrappers(node.init);
-    return init.type === AST_NODE_TYPES.CallExpression
-      ? REACT_CALLBACKS.has(calledName(init.callee, sourceCode) ?? '') && isFromReact(init.callee, sourceCode)
-      : isFunctionOrClass(init);
-  });
+  const def = variable?.defs.at(-1);
+  if (variable === null || def === undefined || !neverReassigned(variable)) {
+    return false;
+  }
+  if (def.type !== 'Variable') {
+    return def.type !== 'Parameter' && isFunctionOrClass(def.node);
+  }
+  const { id } = def.node;
+  const init = def.node.init === null ? null : peelTypeWrappers(def.node.init);
+  if (init?.type !== AST_NODE_TYPES.CallExpression) {
+    return id.type === AST_NODE_TYPES.Identifier && isFunctionOrClass(init);
+  }
+  const hook = isFromReact(init.callee, sourceCode) ? calledName(init.callee, sourceCode) : null;
+  return id.type === AST_NODE_TYPES.ArrayPattern
+    ? hook === 'useState' && id.elements[1] === def.name
+    : hook === 'useCallback' && isFunctionOrClass(init.arguments[0]);
 }
 
 /** True when `argument` is handed to a call that is not known to leave an element as it is. */
@@ -197,7 +232,10 @@ export function elementHandedOn(markup: TSESTree.Node, sourceCode: SourceCode): 
   if (cached !== undefined) {
     return cached;
   }
-  const held = sourceCode.getDeclaredVariables(declarator).flatMap((variable) => readsOf(variable, 0));
+  // A `var` declared again holds one element after the other and is not followed.
+  const held = sourceCode
+    .getDeclaredVariables(declarator)
+    .flatMap((variable) => (variable.defs.length === 1 ? readsOf(variable, 0) : []));
   let found = false;
   for (let next = held.pop(); next !== undefined && !found; next = held.pop()) {
     found = letsGo(next, held, sourceCode);
