@@ -540,7 +540,11 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   object or array literal (`holder.value`, `items[0]`), a `const` destructuring of one
   (`const { name } = safe`, `const [first] = items`, with no default value or rest element on the
   way), the one parameter of a callback that is not `async` and runs in place
-  (`[x].forEach((v) => ...)`, `Promise.resolve(x).then((v) => ...)`), and a `let` declared empty
+  (`[x].forEach((v) => ...)`, `Promise.resolve(x).then((v) => ...)`), that of an `async` one when it
+  is handed text, such as `escapeHtml(String(x))` with an imported `escapeHtml` (the callbacks and
+  values are listed under
+  [no-user-controlled-redirect](./no-user-controlled-redirect.md#values-in-an-async-callback)),
+  and a `let` declared empty
   and assigned once by a statement before the read. An object or array held in a binding is read
   only as a `const` literal of plain data (fixed keys; no method, getter, setter, function value,
   spread or hole; no `__proto__`, `constructor` or `prototype` key) that is not exported, not
@@ -596,8 +600,10 @@ argument, one copied to another name first, and a call written inside another fu
 check or the response is directly in that same function.
 Other calls count when the rule cannot tell that they only read, also a method or class of the same
 file and an earlier use in `res.send`.
-So does a call in a branch that leaves, unless the last statement of that branch is itself a
-`return`, `throw`, `break` or `continue`.
+So does a call in a branch that leaves, unless that branch is an arm of an `if`, a `case` or a
+`catch` block whose last statement is itself a `return`, `throw`, `break` or `continue`. A `try` or
+`finally` block and a loop body that end that way still count:
+`try { return res.send(await cache.get(x)); } catch {}`.
 
 ```ts bad
 export function handler(req, res) {

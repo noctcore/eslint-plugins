@@ -1,6 +1,9 @@
 import { findVariable, variableOf } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
+import { promiseUntouched } from './global-reach';
+// `./guards` reads this module too: neither calls the other while it loads.
+import { isNewUrl, isProvenString } from './guards';
 import { closesRuntimeKey, withMayShadow } from './utils';
 
 /*
@@ -35,7 +38,9 @@ import { closesRuntimeKey, withMayShadow } from './utils';
  *     (see `patternReadsOnly`): any write, at any depth, ends the trust;
  *   - a `let` written once counts only when that write runs unconditionally
  *     before the read, earlier in the same statement list;
- *   - a callback value counts only for a callback with exactly one parameter;
+ *   - a callback value counts only for a callback with exactly one parameter,
+ *     and for an `async` one only when it is a primitive (see `isAsyncMove`),
+ *     which moves the sink to where the value was handed over;
  *   - a move that lands on a binding written again after its declaration
  *     (`const box = [u]; u = other`) moves the sink to where the value was
  *     taken, so a check on `u` before the sink does not count for `box[0]`;
@@ -1178,15 +1183,23 @@ export function isImmediateCallback(fn: TSESTree.Node, sourceCode: SourceCode): 
   );
 }
 
+type CallbackFunction = TSESTree.ArrowFunctionExpression | TSESTree.FunctionExpression;
+
 /**
  * For the first parameter of a callback that receives one known value, that
  * value: `x` for `v` in `[x].forEach((v) => ...)` or
  * `Promise.resolve(x).then((v) => ...)`. Null otherwise. A proof walk also
  * needs the callback to take exactly one parameter, so no second name (the
  * index, the array itself: `(o, i, arr) => { arr[0].x = y }`) reaches the
- * value, and to be neither async nor a generator.
+ * value, not to be a generator, and to hand on exactly when it is `async` (see
+ * {@link isAsyncMove}).
  */
-function callbackValue(variable: Variable, sourceCode: SourceCode, mode: FlowMode): TSESTree.Node | null {
+function callbackValue(
+  variable: Variable,
+  sourceCode: SourceCode,
+  mode: FlowMode,
+  depth = 0,
+): TSESTree.Node | null {
   const def = variable.defs[0];
   if (variable.defs.length !== 1 || def?.type !== 'Parameter' || !neverReassigned(variable)) {
     return null;
@@ -1196,10 +1209,22 @@ function callbackValue(variable: Variable, sourceCode: SourceCode, mode: FlowMod
     (fn.type !== AST_NODE_TYPES.ArrowFunctionExpression && fn.type !== AST_NODE_TYPES.FunctionExpression) ||
     fn.params[0] !== def.name ||
     readsArguments(fn, sourceCode) ||
-    (mode === 'proof' && (fn.params.length !== 1 || fn.async || fn.generator))
+    (mode === 'proof' && (fn.params.length !== 1 || fn.generator))
   ) {
     return null;
   }
+  const value = handedValue(fn, sourceCode);
+  return value !== null && mode === 'proof' && fn.async && !isAsyncMove(fn, value, sourceCode, depth) ? null : value;
+}
+
+/** True for a parameter of an `async` function. */
+function isAsyncParameter(variable: Variable): boolean {
+  const fn = variable.defs[0]?.node;
+  return fn !== undefined && 'async' in fn && fn.async;
+}
+
+/** The one value the call around the callback `fn` hands to its first parameter, or null. */
+function handedValue(fn: CallbackFunction, sourceCode: SourceCode): TSESTree.Node | null {
   const call = fn.parent;
   if (
     call.type !== AST_NODE_TYPES.CallExpression ||
@@ -1221,6 +1246,267 @@ function callbackValue(variable: Variable, sourceCode: SourceCode, mode: FlowMod
   }
   const [element] = array.elements;
   return element == null || element.type === AST_NODE_TYPES.SpreadElement ? null : element;
+}
+
+/**
+ * True when the parameter of the `async` callback `fn` is an exact move of
+ * `value`. Other code can run while the callback waits, so the value must be a
+ * primitive, which nothing can change. The callback must also have no name to
+ * be called by again and be the only argument of the call, and a `.then` needs
+ * a file that leaves `Promise` alone.
+ */
+function isAsyncMove(fn: CallbackFunction, value: TSESTree.Node, sourceCode: SourceCode, depth: number): boolean {
+  const call = fn.parent;
+  return (
+    fn.id === null &&
+    call.type === AST_NODE_TYPES.CallExpression &&
+    call.arguments.length === 1 &&
+    !call.optional &&
+    call.callee.type === AST_NODE_TYPES.MemberExpression &&
+    !call.callee.optional &&
+    (memberKey(call.callee) !== 'then' || promiseUntouched(sourceCode)) &&
+    isPrimitive(value, sourceCode, depth) &&
+    namesHold(value, sourceCode, depth)
+  );
+}
+
+/** Longest value, in tokens, whose names {@link namesHold} looks up: each of them may read every statement before it. */
+const MAX_VALUE_TOKENS = 500;
+
+/** The answers of {@link namesHold}, by value and depth. */
+const NAMES_HOLD = new WeakMap<TSESTree.Node, boolean[]>();
+
+/**
+ * True when every name read in `value` holds a primitive. Any other name may
+ * hold an array, which can change between its check and the moment `value` was
+ * made from it: with `const t = String(raw)`, a check of `raw` says nothing
+ * about `t`. The same goes for a function of the file (`label()`), which may
+ * read such a name itself. A member (`q.next`) may stay, because no check of `q`
+ * speaks for it, unless the file makes `q` itself (a literal, `new URL(x)`), and
+ * so may an import or a global, because no check of those counts.
+ */
+function namesHold(value: TSESTree.Node, sourceCode: SourceCode, depth: number): boolean {
+  if (depth > MAX_FLOW_DEPTH) {
+    return false;
+  }
+  const answers = NAMES_HOLD.get(value) ?? [];
+  NAMES_HOLD.set(value, answers);
+  return (answers[depth] ??=
+    sourceCode.getTokens(value).length <= MAX_VALUE_TOKENS && readsHold(value, sourceCode, depth));
+}
+
+/** The walk of {@link namesHold} over one value and its operands. */
+function readsHold(node: TSESTree.Node, sourceCode: SourceCode, depth: number): boolean {
+  const inner = peelTypeWrappers(node);
+  if (inner.type === AST_NODE_TYPES.CallExpression && isEscaperCall(inner, sourceCode)) {
+    // No check of the text counts for what an imported function returns, so that text may be older than one.
+    return true;
+  }
+  const isCallee = inner.parent?.type === AST_NODE_TYPES.CallExpression && inner.parent.callee === inner;
+  let parts: (TSESTree.Node | null)[];
+  if (inner.type === AST_NODE_TYPES.Identifier) {
+    const variable = variableOf(inner, sourceCode);
+    const def = variable?.defs[0];
+    return (
+      variable === null ||
+      def === undefined ||
+      def.type === 'ImportBinding' ||
+      namesPrimitive(inner, sourceCode, depth)
+    );
+  }
+  if (inner.type === AST_NODE_TYPES.MemberExpression) {
+    if (!isCallee && holdsMade(inner.object, sourceCode)) {
+      const url = ownUrl(inner.object, sourceCode);
+      return url !== null && namesHold(url, sourceCode, depth + 1);
+    }
+    const isRead = inner.object.type === AST_NODE_TYPES.Identifier && (!isCallee || memberKey(inner) === 'get');
+    parts = [...(isRead ? [] : [inner.object]), ...(inner.computed ? [inner.property] : [])];
+  } else if (inner.type === AST_NODE_TYPES.ConditionalExpression) {
+    parts = [inner.consequent, inner.alternate];
+  } else {
+    parts = (sourceCode.visitorKeys[inner.type] ?? []).flatMap(
+      (key) => (inner as unknown as Record<string, TSESTree.Node | null>)[key] ?? [],
+    );
+  }
+  return parts.every((part) => part === null || readsHold(part, sourceCode, depth));
+}
+
+/** True for an object the file makes itself (a literal, `new X()`), or a name that holds one. */
+function holdsMade(node: TSESTree.Node, sourceCode: SourceCode): boolean {
+  return flowSteps(node, node, sourceCode, 'taint').some((step) => {
+    const held = peelTypeWrappers(step.node);
+    return isContainer(held) || held.type === AST_NODE_TYPES.NewExpression;
+  });
+}
+
+/** The initializer of a plain declaration, or the value a callback receives, else null. */
+function givenValue(variable: Variable, sourceCode: SourceCode, depth: number): TSESTree.Node | null {
+  const def = variable.defs[0];
+  if (def?.type === 'Variable') {
+    return def.node.id.type === AST_NODE_TYPES.Identifier ? def.node.init : null;
+  }
+  return def?.type === 'Parameter' ? callbackValue(variable, sourceCode, 'proof', depth + 1) : null;
+}
+
+/**
+ * True when the value at `node` is a primitive for certain, by a closed list
+ * of expressions and names, up to {@link MAX_FLOW_DEPTH} of them deep.
+ */
+function isPrimitive(node: TSESTree.Node, sourceCode: SourceCode, depth: number): boolean {
+  if (depth > MAX_FLOW_DEPTH) {
+    return false;
+  }
+  const inner = peelTypeWrappers(node);
+  return inner.type === AST_NODE_TYPES.Identifier
+    ? namesPrimitive(inner, sourceCode, depth)
+    : givesPrimitive(inner, sourceCode, depth);
+}
+
+/** True for a name never assigned again that is given a primitive, or that a check before `name` proves a string. */
+function namesPrimitive(name: TSESTree.Identifier, sourceCode: SourceCode, depth: number): boolean {
+  const variable = variableOf(name, sourceCode);
+  const def = variable?.defs[0];
+  if (
+    variable === null ||
+    mayChange(variable) ||
+    withMayShadow(name, variable) ||
+    (def?.type === 'Parameter' ? readsArguments(def.node, sourceCode) : def?.type !== 'Variable')
+  ) {
+    return false;
+  }
+  const given = givenValue(variable, sourceCode, depth);
+  if (given !== null) {
+    return (
+      namesHold(given, sourceCode, depth + 1) &&
+      (isPrimitive(given, sourceCode, depth + 1) || isProvenString(variable, name, sourceCode))
+    );
+  }
+  // `const { v } = { v: String(raw) }` hides what `v` was made from.
+  const isPattern = def?.type === 'Variable' && def.node.id.type !== AST_NODE_TYPES.Identifier;
+  return !(isPattern && def.node.init !== null && holdsMade(def.node.init, sourceCode)) && isProvenString(variable, name, sourceCode);
+}
+
+/** True for an expression that gives a primitive whatever it reads, or that hands on only primitives. */
+function givesPrimitive(node: TSESTree.Node, sourceCode: SourceCode, depth: number): boolean {
+  switch (node.type) {
+    case AST_NODE_TYPES.Literal:
+      return !('regex' in node);
+    case AST_NODE_TYPES.TemplateLiteral:
+    case AST_NODE_TYPES.BinaryExpression:
+    case AST_NODE_TYPES.UnaryExpression:
+      return true;
+    case AST_NODE_TYPES.LogicalExpression:
+      return isPrimitive(node.left, sourceCode, depth + 1) && isPrimitive(node.right, sourceCode, depth + 1);
+    case AST_NODE_TYPES.ConditionalExpression:
+      return isPrimitive(node.consequent, sourceCode, depth + 1) && isPrimitive(node.alternate, sourceCode, depth + 1);
+    case AST_NODE_TYPES.MemberExpression:
+      return memberKey(node) === 'href' && ownUrl(node.object, sourceCode) !== null;
+    case AST_NODE_TYPES.CallExpression: {
+      if (isEscaperCall(node, sourceCode)) {
+        return node.arguments[0] !== undefined && isPrimitive(node.arguments[0], sourceCode, depth + 1);
+      }
+      const read = node.callee.type === AST_NODE_TYPES.MemberExpression ? node.callee : null;
+      const query = read === null ? null : peelTypeWrappers(read.object);
+      return (
+        ['String', 'encodeURIComponent'].some((name) => isGlobal(node.callee, name, sourceCode)) ||
+        // `url.searchParams.get(k)`: a string or null.
+        (read !== null &&
+          memberKey(read) === 'get' &&
+          query?.type === AST_NODE_TYPES.MemberExpression &&
+          memberKey(query) === 'searchParams' &&
+          ownUrl(query.object, sourceCode) !== null) ||
+        isStringValued(node, sourceCode, 0)
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+/** The answers of {@link ownUrl} for a name. */
+const OWN_URL = new WeakMap<Variable, TSESTree.Node | null>();
+
+/**
+ * The `new URL(...)` that `node` holds, written there or in a `const` of a
+ * function that is only used to read a property (`url.href`) or
+ * `url.searchParams.get(k)`. Null when anything else happens to the name,
+ * because the object may then be changed after its check.
+ */
+function ownUrl(node: TSESTree.Node, sourceCode: SourceCode): TSESTree.Node | null {
+  const inner = peelTypeWrappers(node);
+  if (inner.type !== AST_NODE_TYPES.Identifier) {
+    return isNewUrl(inner, sourceCode) ? inner : null;
+  }
+  const variable = variableOf(inner, sourceCode);
+  if (variable === null) {
+    return null;
+  }
+  const known = OWN_URL.get(variable);
+  if (known !== undefined) {
+    return known;
+  }
+  const init = constDeclarator(variable)?.init ?? null;
+  const isOwn =
+    variable.identifiers[0]?.parent.type === AST_NODE_TYPES.VariableDeclarator &&
+    variable.scope.block.type !== AST_NODE_TYPES.Program &&
+    isNewUrl(init, sourceCode) &&
+    variable.references.every((reference) => reference.init === true || onlyReadsUrl(reference.identifier));
+  const url = isOwn && init !== null ? peelTypeWrappers(init) : null;
+  OWN_URL.set(variable, url);
+  return url;
+}
+
+/** True for `url` in `url.href` or `url.searchParams.get(k)`, where nothing is written. */
+function onlyReadsUrl(name: TSESTree.Node): boolean {
+  const read = name.parent;
+  if (read?.type !== AST_NODE_TYPES.MemberExpression || read.object !== name || read.computed) {
+    return false;
+  }
+  const use = read.parent;
+  if (memberKey(read) === 'searchParams') {
+    return use.type === AST_NODE_TYPES.MemberExpression && use.object === read && memberKey(use) === 'get';
+  }
+  let outer: TSESTree.Node = read;
+  while (outer.parent !== undefined && peelTypeWrappers(outer.parent) === read) {
+    outer = outer.parent;
+  }
+  return !isWrittenHere(outer);
+}
+
+/** HTML escapers and sanitizers, named for the text they return. */
+const HTML_ESCAPER = /^(?:(?:escape|encode|sanitize)html|htmlescape)$/iu;
+
+/**
+ * True for `escapeHtml(x)` or `DOMPurify.sanitize(x)` on an import, with
+ * literal options. A function of the same file may hand back a value of its
+ * own, whatever its name.
+ */
+function isEscaperCall(call: TSESTree.CallExpression, sourceCode: SourceCode): boolean {
+  const { callee } = call;
+  const [root, name] =
+    callee.type === AST_NODE_TYPES.MemberExpression ? [callee.object, memberKey(callee) ?? ''] : [callee, null];
+  return (
+    root.type === AST_NODE_TYPES.Identifier &&
+    importedBinding(root, sourceCode) !== null &&
+    (/^(?:escape|sanitize)$/u.test(name ?? '') || HTML_ESCAPER.test(name ?? root.name)) &&
+    call.arguments.slice(1).every(isFixedLiteral)
+  );
+}
+
+/** True for a literal, or an object or array literal that holds only literals, at any depth. */
+function isFixedLiteral(node: TSESTree.Node | null): boolean {
+  switch (node?.type) {
+    case AST_NODE_TYPES.Literal:
+      return true;
+    case AST_NODE_TYPES.ArrayExpression:
+      return node.elements.every(isFixedLiteral);
+    case AST_NODE_TYPES.ObjectExpression:
+      return node.properties.every(
+        (property) => property.type === AST_NODE_TYPES.Property && !property.computed && isFixedLiteral(property.value),
+      );
+    default:
+      return false;
+  }
 }
 
 /**
@@ -1516,7 +1802,10 @@ function moveBack(
       // so checks before that call still count at the sink inside it.
       const received = callbackValue(variable, sourceCode, mode);
       if (received !== null) {
-        return { node: received, sink };
+        // An `async` one may wait, and what the value was made from may change
+        // meanwhile, so only a check before the call counts.
+        const waits = mode === 'proof' && isAsyncParameter(variable);
+        return { node: received, sink: waits ? received : sink };
       }
       // A write may sit in a nested function: a proof must hold where it was written.
       const written = singleWriteValue(variable, node, mode);

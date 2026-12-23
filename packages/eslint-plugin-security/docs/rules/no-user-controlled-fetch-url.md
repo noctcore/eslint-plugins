@@ -205,6 +205,11 @@ undici's `new Client(origin)` and `new Pool(origin)` (imported from `undici`) by
   such a function inside the test (`if (!forward(ok)) return;`) or reach the request inside a
   callback run where it is passed (`[ok].forEach((relay) => { if (!relay) return; fetch(u); })`,
   one parameter, not `async`), for a URL that is never written or changed after its declaration.
+- A checked URL handed to an `async` callback keeps its check when it is text:
+  `Promise.resolve(url.href).then(async (href) => fetch(href))`. A `new URL(...)` object handed on
+  itself is reported, because other code can change it while the callback waits.
+  [no-user-controlled-redirect](./no-user-controlled-redirect.md#values-in-an-async-callback)
+  lists the callbacks and values that count.
 
 ```ts good
 // only two hosts get past the check
@@ -238,8 +243,10 @@ argument, one copied to another name first, and a call written inside another fu
 check or the request is directly in that same function.
 Other calls count when the rule cannot tell that they only read, also a method or class of the same
 file and an earlier use in an HTTP client other than the global `fetch` (an imported `fetch` counts).
-So does a call in a branch that leaves, unless the last statement of that branch is itself a
-`return`, `throw`, `break` or `continue`.
+So does a call in a branch that leaves, unless that branch is an arm of an `if`, a `case` or a
+`catch` block whose last statement is itself a `return`, `throw`, `break` or `continue`. A `try` or
+`finally` block and a loop body that end that way still count:
+`try { return res.send(await cache.get(x)); } catch {}`.
 
 ```ts bad
 const HOSTS = ['api.example.com'];

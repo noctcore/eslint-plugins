@@ -280,7 +280,10 @@ The flow stops at:
   the check may pass through such a function inside the test (`if (!forward(ok)) return;`) or reach
   the fs call inside a callback run where it is passed (`[ok].forEach((relay) => { if (!relay)
   return; ... })`, one parameter, not `async`), for a checked binding that is never written or
-  changed after its declaration;
+  changed after its declaration. A checked name handed to an `async` callback
+  (`Promise.resolve(name).then(async (n) => ...)`) keeps its check when it is text, such as
+  `String(req.query.name)`: [no-user-controlled-redirect](./no-user-controlled-redirect.md#values-in-an-async-callback)
+  lists the callbacks and values that count;
 - `path.basename(x)` stored in a binding that is refused as both `.` and `..` before the call
   (`if (name === '.' || name === '..') return`, `if (name.startsWith('.')) return`,
   `if (['.', '..'].includes(name)) return`, or a regex test that matches both), and as `''` too
@@ -671,8 +674,10 @@ argument, one copied to another name first, and a call written inside another fu
 same function holds the check or builds the path directly.
 Other calls count when the rule cannot tell that they only read, also a method or class of the same
 file and an earlier use in an `fs` call.
-So does a call in a branch that leaves, unless the last statement of that branch is itself a
-`return`, `throw`, `break` or `continue`.
+So does a call in a branch that leaves, unless that branch is an arm of an `if`, a `case` or a
+`catch` block whose last statement is itself a `return`, `throw`, `break` or `continue`. A `try` or
+`finally` block and a loop body that end that way still count:
+`try { return res.send(await cache.get(x)); } catch {}`.
 
 For `node:path`, the call has to be made on the import, or on a `const` bound to `require('path')`:
 `path.join`, `path.posix.join`, or `join` from `import { join }` or `const { join } = require('path')`.

@@ -314,3 +314,13 @@ export function closesRuntimeKey(token: TSESTree.Token, sourceCode: Readonly<TSE
 function isLiteralKey(key: TSESTree.Node): boolean {
   return key.type === AST_NODE_TYPES.Literal && (typeof key.value === 'string' || typeof key.value === 'number');
 }
+
+/** The name a member reads: `a.push`, `a['push']`; else null. */
+export function memberKey(member: TSESTree.MemberExpression): string | null {
+  if (!member.computed) {
+    return member.property.type === AST_NODE_TYPES.Identifier ? member.property.name : null;
+  }
+  return member.property.type === AST_NODE_TYPES.Literal && typeof member.property.value === 'string'
+    ? member.property.value
+    : null;
+}

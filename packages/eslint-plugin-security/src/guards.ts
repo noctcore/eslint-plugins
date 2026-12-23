@@ -1820,7 +1820,7 @@ const PROVEN_STRINGS = new WeakMap<TSESTree.Node, boolean>();
  * '/a'` is true) or a literal list that holds it, or `x.startsWith(...)`,
  * which throws on an array.
  */
-function isProvenString(variable: Variable, read: TSESTree.Node, sourceCode: SourceCode): boolean {
+export function isProvenString(variable: Variable, read: TSESTree.Node, sourceCode: SourceCode): boolean {
   const bare = (node: TSESTree.Node): boolean => readsBare(node, variable, sourceCode);
   const subject: Subject = (node) => {
     const test = outermost(node).parent;
@@ -3648,8 +3648,8 @@ function urlObjectOf(node: TSESTree.Node): TSESTree.Node {
   return node;
 }
 
-/** True when a fresh global `new URL(...)` is all the binding is ever set to. */
-function isNewUrl(node: TSESTree.Node | null | undefined, sourceCode: SourceCode): boolean {
+/** True for a fresh global `new URL(...)`. */
+export function isNewUrl(node: TSESTree.Node | null | undefined, sourceCode: SourceCode): boolean {
   const created = node == null ? null : unwrap(node);
   return (
     created?.type === AST_NODE_TYPES.NewExpression && isGlobal(created.callee, 'URL', sourceCode)

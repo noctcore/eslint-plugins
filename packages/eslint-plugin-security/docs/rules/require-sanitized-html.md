@@ -129,6 +129,11 @@ plainly CommonJS (`module.exports = h`): its top-level bindings are then not tru
 them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `script` unless
 `sourceType` is set. Configure such files as `sourceType: 'commonjs'` (or `'module'`).
 
+Sanitized HTML handed to an `async` callback stays sanitized when the sanitizer is imported and is
+given text: `Promise.resolve(DOMPurify.sanitize(String(bio))).then(async (html) => ...)`.
+[no-user-controlled-redirect](./no-user-controlled-redirect.md#values-in-an-async-callback)
+lists the callbacks and values that count.
+
 The rule does not know which document an element belongs to, so a write to a detached, inert
 document is reported like any other:
 

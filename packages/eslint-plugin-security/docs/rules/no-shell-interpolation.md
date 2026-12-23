@@ -573,7 +573,10 @@ is assigned after its declaration and the checked binding is not a `var`. The re
 may pass through such a function inside the test (`if (!forward(ok)) return;`) or reach the call
 inside a callback run where it is passed (`[ok].forEach((relay) => { if (!relay) return; ... })`,
 one parameter, not `async`), for a checked binding that is never written or changed after its
-declaration.
+declaration. A checked value handed to an `async` callback
+(`Promise.resolve(host).then(async (h) => ...)`) keeps its check when it is text, such as
+`String(req.query.host)`: [no-user-controlled-redirect](./no-user-controlled-redirect.md#values-in-an-async-callback)
+lists the callbacks and values that count.
 
 ```ts bad
 // the check does not stop the call: it only logs
@@ -621,8 +624,10 @@ argument, one copied to another name first, and a call written inside another fu
 check or the command is directly in that same function.
 Other calls count when the rule cannot tell that they only read, also a method or class of the same
 file and an earlier use in `execFile`.
-So does a call in a branch that leaves, unless the last statement of that branch is itself a
-`return`, `throw`, `break` or `continue`.
+So does a call in a branch that leaves, unless that branch is an arm of an `if`, a `case` or a
+`catch` block whose last statement is itself a `return`, `throw`, `break` or `continue`. A `try` or
+`finally` block and a loop body that end that way still count:
+`try { return res.send(await cache.get(x)); } catch {}`.
 
 ```ts bad
 import { exec } from 'node:child_process';
