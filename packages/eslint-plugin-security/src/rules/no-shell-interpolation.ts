@@ -2239,6 +2239,9 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
         );
         if (failed !== undefined) {
           report(failed.reportAt, runner.direct.name);
+        } else if (extra.includes(runner.direct.name)) {
+          // A configured name is read by its first argument. A helper declared here may take the command elsewhere.
+          checkLocalRunner(node);
         }
       },
     };

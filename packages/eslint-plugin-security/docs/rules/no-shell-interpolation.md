@@ -201,8 +201,97 @@ export function tag(ref: string) {
 ```
 
 Only one level is followed: a helper that calls another helper is not a runner, and neither is a
-method (`this.run(cmd)`) or a function kept in an object. A runner in another module is not seen;
-name it in `extraCallees`.
+method (`this.run(cmd)`) or a function kept in an object. Naming such a helper in `extraCallees`
+has its calls checked too, by their first argument. For a helper imported from another file, see
+[Runners in another module](#runners-in-another-module).
+
+### Runners in another module
+
+The rule reads only the file being linted. A helper imported from another module that hands its
+argument to a shell is not seen, and its callers are silent by default. In
+[GHSA-3f7j-7jwc-fxfj](https://github.com/advisories/GHSA-3f7j-7jwc-fxfj) (`systeminformation`),
+service names went into a PowerShell command passed to `util.powerShell`, which is defined in
+another file. `extraCallees: ['powerShell']` has such calls checked:
+
+```ts bad options={"extraCallees":["powerShell"]}
+import * as util from './util';
+
+export function services(names: string[]) {
+  let command = 'Get-Service -Name Spooler';
+  names.forEach((name) => {
+    command += `,${name}`;
+  });
+  return util.powerShell(command);
+}
+```
+
+Text appended to a binding is proven by a literal allowlist:
+
+```ts good options={"extraCallees":["powerShell"]}
+import * as util from './util';
+
+const SERVICES = ['Spooler', 'W32Time'];
+
+export function services(names: string[]) {
+  let command = 'Get-Service -Name Spooler';
+  names.forEach((name) => {
+    if (!SERVICES.includes(name)) return;
+    command += `,${name}`;
+  });
+  return util.powerShell(command);
+}
+```
+
+When the names are not known up front, check each one and run one command for it:
+
+```ts good options={"extraCallees":["powerShell"]}
+import * as util from './util';
+
+export function services(names: string[]) {
+  return names.map((name) => {
+    if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) throw new Error('bad service name');
+    return util.powerShell(`Get-Service -Name ${name}`);
+  });
+}
+```
+
+Removing characters is not read as a check. The upstream fix,
+`name.replace(/[^a-zA-Z0-9 _.\-@]/g, '')` on text that is appended to the command, still reports with
+the option, and so does a template that holds text cut with `slice`. Check each value against an
+anchored pattern before a single template, or against a literal allowlist when text is appended in
+a loop.
+
+A name in `extraCallees` matches:
+
+- the name as called (`powerShell(...)`);
+- a member of any object (`util.powerShell`, `this.util.powerShell`, `util?.powerShell`);
+- the module's own name behind a renamed import or require (`import { powerShell as ps }`,
+  `const { powerShell: ps } = require('./util')`).
+
+For a default import, list the local name. Matching is by name only, so prefer a specific name:
+`run` also matches `db.run(...)`.
+
+The first argument of a configured name is read, and it must be the command string itself. These
+call results are read: `join` with a quoted separator on an array written in place with no spread
+(`['gci', name].join(' ')`), `concat` on a string written in place (a literal, a template or a `+`
+with one), `String()` around built text, and a local function that returns its argument. The result
+of most other calls, such as `util.powerShell(command.slice(0, -1))`, is not.
+
+A helper declared in the linted file is also read at each parameter it hands to the shell, or
+passes on as the command of a call that matches a configured name. With `run` listed, a helper that
+passes its parameter to `db.run` counts, whether or not `db` is a shell.
+
+These are not covered:
+
+- an imported helper that takes the command in another position, or inside an object or an array;
+- an array or a string held in a binding and then joined or concatenated, such as parts collected
+  with `push` (`util.powerShell(parts.join(' '))`), and a `join` with no separator or on an array
+  with a spread;
+- a second name given in the file (`const ps = util.powerShell`,
+  `const { powerShell: ps } = util`, `promisify(util.powerShell)`);
+- a computed key (`util['powerShell']`), a cast or `!` around the callee, and `.call` and `.apply`;
+- a member called `exec` on an object that is not `child_process`, which is read as
+  `RegExp.prototype.exec`. Import such a wrapper by name, or rename it.
 
 ### Promisified runners
 
@@ -253,7 +342,9 @@ imported `exec(...)`.
 
 An options object passed by name (`spawn(cmd, options)`) is not followed, so its `shell` value is
 not seen. A runner wrapped some other way than `promisify` (a hand-written `new Promise` around
-`exec`) is not followed either; name the wrapper in `extraCallees`.
+`exec`) is not followed either; name the wrapper in `extraCallees`. A wrapper imported from another
+file is not seen either unless it is named there (see
+[Runners in another module](#runners-in-another-module)).
 
 A fully static command is not flagged either: `exec('ls -la')`, a template literal with no
 expressions, or a `+` of literals only (`'ls ' + '-la'`). Neither is a part that is an in-file
@@ -546,6 +637,9 @@ export function status() {
 
 ### What the rule does not see
 
+A helper imported from another module is a runner only when it is named in `extraCallees` (see
+[Runners in another module](#runners-in-another-module)).
+
 A wrapper command that is not on the list above is not seen. A shell program whose args come from a
 call (`spawn('sh', buildArgs())`), `env -S`, PowerShell without `-Command` (a script text given
 as a plain argument, `-EncodedCommand`, `-File`), and a POSIX shell whose command is the first
@@ -576,7 +670,7 @@ as checked: the other module can reassign it after the check.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `extraCallees` | `string[]` | `[]` | Extra callee names to treat as always-shell command runners (checked like `exec`). |
+| `extraCallees` | `string[]` | `[]` | Extra callee names to treat as always-shell command runners (checked like `exec`). This is the option for a [runner in another module](#runners-in-another-module), matched by name. |
 | `trustEnvironment` | `boolean` | `false` | Do not report values read from `process.env` with a fixed key. Their text is still unknown, so values after one, up to the next separator, are read as program words. Off by default because CI variables such as `GITHUB_HEAD_REF` hold outside input. |
 
 ```js
