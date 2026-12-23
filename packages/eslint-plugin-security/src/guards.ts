@@ -2,6 +2,7 @@ import { findVariable } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { publicSuffixLabels } from './public-suffixes';
+import { changedAfterCheck, changeOf, enclosingFunction, exitsBlock } from './raw-values';
 import { withMayShadow } from './utils';
 import {
   type FlowStep,
@@ -960,44 +961,6 @@ function argumentsAliased(variable: Variable): boolean {
   return args !== undefined && args.references.length > 0;
 }
 
-/** Methods that change an array, `Set` or `Map` in place. */
-const MUTATING_METHODS: ReadonlySet<string> = new Set([
-  'push',
-  'pop',
-  'shift',
-  'unshift',
-  'splice',
-  'fill',
-  'sort',
-  'reverse',
-  'copyWithin',
-  'set',
-  'add',
-  'delete',
-  'clear',
-]);
-
-/** `Object.<name>` / `Reflect.<name>` functions that change their first argument. */
-const OBJECT_WRITERS: Readonly<Record<string, ReadonlySet<string>>> = {
-  Object: new Set(['assign', 'defineProperty', 'defineProperties', 'setPrototypeOf']),
-  Reflect: new Set(['set', 'defineProperty', 'deleteProperty', 'setPrototypeOf']),
-};
-
-/** True for a call such as `Object.assign(x, ...)` whose first argument is `node`. */
-function isObjectWriterTarget(node: TSESTree.Node, call: TSESTree.Node | undefined): boolean {
-  if (
-    call?.type !== AST_NODE_TYPES.CallExpression ||
-    call.arguments[0] !== node ||
-    call.callee.type !== AST_NODE_TYPES.MemberExpression ||
-    call.callee.computed ||
-    call.callee.object.type !== AST_NODE_TYPES.Identifier ||
-    call.callee.property.type !== AST_NODE_TYPES.Identifier
-  ) {
-    return false;
-  }
-  return OBJECT_WRITERS[call.callee.object.name]?.has(call.callee.property.name) === true;
-}
-
 /**
  * True when the binding was given an array, object or `new` value somewhere
  * (`const parts = [x]`): a container whose contents a helper can change.
@@ -1093,23 +1056,11 @@ function contentChanges(reference: Reference, depth = 0): Reference[] | null {
   }
   const identifier = reference.identifier;
   const parent = identifier.parent;
-  if (parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === identifier) {
-    const use = parent.parent;
-    const changes =
-      (use.type === AST_NODE_TYPES.AssignmentExpression && use.left === parent) ||
-      (use.type === AST_NODE_TYPES.UpdateExpression && use.argument === parent) ||
-      (use.type === AST_NODE_TYPES.UnaryExpression &&
-        use.operator === 'delete' &&
-        use.argument === parent) ||
-      (use.type === AST_NODE_TYPES.CallExpression &&
-        use.callee === parent &&
-        !parent.computed &&
-        parent.property.type === AST_NODE_TYPES.Identifier &&
-        MUTATING_METHODS.has(parent.property.name));
-    return changes ? [reference] : [];
-  }
-  if (isObjectWriterTarget(identifier, parent)) {
+  if (changeOf(identifier) !== null) {
     return [reference];
+  }
+  if (parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === identifier) {
+    return [];
   }
   if (readsUrlStrings(reference)) {
     return [];
@@ -1661,37 +1612,7 @@ function holdsOnlyIfChecked(
   });
 }
 
-function exitsBlock(node: TSESTree.Statement): boolean {
-  switch (node.type) {
-    case AST_NODE_TYPES.ReturnStatement:
-    case AST_NODE_TYPES.ThrowStatement:
-    case AST_NODE_TYPES.BreakStatement:
-    case AST_NODE_TYPES.ContinueStatement:
-      return true;
-    case AST_NODE_TYPES.BlockStatement: {
-      const last = node.body.at(-1);
-      return last !== undefined && exitsBlock(last);
-    }
-    default:
-      return false;
-  }
-}
-
 type GuardTest = (test: TSESTree.Expression, negated: boolean) => boolean;
-
-/** The nearest function around `node`, or null at the top level. */
-function enclosingFunction(node: TSESTree.Node): TSESTree.Node | null {
-  for (let current = node.parent; current != null; current = current.parent) {
-    if (
-      current.type === AST_NODE_TYPES.FunctionDeclaration ||
-      current.type === AST_NODE_TYPES.FunctionExpression ||
-      current.type === AST_NODE_TYPES.ArrowFunctionExpression
-    ) {
-      return current;
-    }
-  }
-  return null;
-}
 
 /**
  * True when `name` is the one parameter of `fn`, a callback run where it is
@@ -1808,25 +1729,37 @@ function expandTest(
  * also read through `!` and a `const` boolean (`const ok = re.test(x)`).
  * `writesEndBefore(position, scope)` says whether the checked bindings are no
  * longer written after a guard at `position`, for a guard and sink that run
- * in the function scope `scope`.
+ * in the function scope `scope`. `changedAfter` says whether the checked value
+ * may have changed once a check ran (see {@link rawValueChanges}).
  */
 function guardedBefore(
   sink: TSESTree.Node,
   isGuard: GuardTest,
   writesEndBefore: (position: number, scope: Scope | null) => boolean,
   sourceCode?: SourceCode,
+  changedAfter?: (ran: TSESTree.Node) => boolean,
 ): boolean {
   // The function scope the guard and the sink share (see `writtenOnlyBefore`).
   const scope = sourceCode === undefined ? null : sourceCode.getScope(sink).variableScope;
+  // Of the terms of a test, code that runs after the one that checks counts: `!re.test(x) || !isSafe(x)`.
+  const stays = (test: TSESTree.Expression, negated: boolean): boolean => {
+    const terms = changedAfter === undefined ? [] : flattenLogical(test, negated ? '||' : '&&');
+    const checks = terms.filter((term) => isGuard(term as TSESTree.Expression, negated));
+    return checks.length === 0 || checks.some((check) => changedAfter?.(check) === false);
+  };
   const passes = (test: TSESTree.Expression, negated: boolean, at: TSESTree.Node): boolean => {
-    if (writesEndBefore(at.range[0], scope) && isGuard(test, negated)) {
+    if (changedAfter?.(test) === true) {
+      return false;
+    }
+    if (writesEndBefore(at.range[0], scope) && isGuard(test, negated) && stays(test, negated)) {
       return true;
     }
     const expanded = sourceCode === undefined ? null : expandTest(test, negated, at, sourceCode);
     return (
       expanded !== null &&
       writesEndBefore(expanded.position, scope) &&
-      isGuard(expanded.test, expanded.negated)
+      isGuard(expanded.test, expanded.negated) &&
+      stays(expanded.test, expanded.negated)
     );
   };
   let child: TSESTree.Node = sink;
@@ -1880,6 +1813,50 @@ function guardedBefore(
 }
 
 /**
+ * True when a guard before `read` proves the bare `x` a string, which nothing
+ * can change: `typeof x === 'string'`, a literal it equals or a literal list
+ * that holds it, or `x.startsWith(...)`, which throws on an array.
+ */
+function isProvenString(variable: Variable, read: TSESTree.Node, sourceCode: SourceCode): boolean {
+  const bare = (node: TSESTree.Node): boolean => readsBare(node, variable, sourceCode);
+  const subject: Subject = (node) =>
+    node.type === AST_NODE_TYPES.UnaryExpression && node.operator === 'typeof'
+      ? bare(node.argument) &&
+        node.parent.type === AST_NODE_TYPES.BinaryExpression &&
+        [node.parent.left, node.parent.right].some((side) => literalString(side, sourceCode) === 'string')
+      : bare(node);
+  return guardedBefore(
+    read,
+    (test, negated) =>
+      (negated ? failsUnlessChecked : holdsOnlyIfChecked)(test, subject, () => false, sourceCode) ||
+      flattenLogical(test, negated ? '||' : '&&').some((term) => {
+        const call = term.type === AST_NODE_TYPES.UnaryExpression ? term.argument : term;
+        const receiver = methodReceiver(call, 'startsWith');
+        return receiver !== null && bare(receiver);
+      }),
+    () => true,
+    sourceCode,
+  );
+}
+
+/**
+ * Tells whether other code may have changed the raw request value of
+ * `variable`, read at `read`, after a check ran (`./raw-values`).
+ */
+function rawValueChanges(
+  variable: Variable,
+  read: TSESTree.Node,
+  sourceCode: SourceCode,
+): ((ran: TSESTree.Node) => boolean) | undefined {
+  const changedAfter = changedAfterCheck(variable, read, sourceCode, (call) =>
+    isCheck(call, () => true, () => true, sourceCode) ||
+    regexOf(methodReceiver(call, 'exec') ?? call, sourceCode) !== null,
+  );
+  let isString: boolean | undefined;
+  return changedAfter && ((ran) => changedAfter(ran) && !(isString ??= isProvenString(variable, read, sourceCode)));
+}
+
+/**
  * True for an imported binding. An `import { cur }` is a live view of a
  * binding the other module can reassign at any time, so a check on it says
  * nothing about the value read later.
@@ -1888,10 +1865,10 @@ function isImportBinding(variable: Variable): boolean {
   return variable.defs.some((def) => def.type === 'ImportBinding');
 }
 
-/** True when `variable` holds a value checked against `judge` before `sink`. */
+/** True when `variable`, read at `read`, holds a value checked against `judge` before `sink`. */
 function variableGuarded(
   variable: Variable,
-  readAt: number,
+  read: TSESTree.Node,
   sink: TSESTree.Node,
   judge: RegexJudge,
   sourceCode: SourceCode,
@@ -1905,10 +1882,11 @@ function variableGuarded(
       negated
         ? failsUnlessChecked(test, variable, judge, sourceCode)
         : holdsOnlyIfChecked(test, variable, judge, sourceCode),
-    // The value read at `readAt` is the checked one only if nothing wrote it
+    // The value read at `read` is the checked one only if nothing wrote it
     // after the check or after the read (`const copy = x; x = y; check(x)`).
-    (position, scope) => writtenOnlyBefore(variable, Math.min(position, readAt), scope),
+    (position, scope) => writtenOnlyBefore(variable, Math.min(position, read.range[0]), scope),
     sourceCode,
+    rawValueChanges(variable, read, sourceCode),
   );
 }
 
@@ -2833,7 +2811,7 @@ function provenSafe(
     }
     if (
       isConfinedDestructuredField(variable, judge, sourceCode) ||
-      variableGuarded(variable, node.range[0], sink, judge, sourceCode) ||
+      variableGuarded(variable, node, sink, judge, sourceCode) ||
       isConfinedValidateValue(variable, sink, judge, sourceCode)
     ) {
       return true;
@@ -2996,15 +2974,15 @@ export function hostFieldSubject(
 
 /**
  * The bindings that hold `new URL(<variable>).hostname`: every write to such a
- * binding is that read or a literal (`let host = ''`). Returns each with the
- * position of its URL read.
+ * binding is that read or a literal (`let host = ''`). Returns each with its
+ * URL read.
  */
 function hostBindingsOf(
   variable: Variable,
   sourceCode: SourceCode,
   fields: ReadonlySet<string>,
-): { binding: Variable; readEnd: number }[] {
-  const found: { binding: Variable; readEnd: number }[] = [];
+): { binding: Variable; read: TSESTree.Node }[] {
+  const found: { binding: Variable; read: TSESTree.Node }[] = [];
   for (const reference of variable.references) {
     if (!reference.isRead()) {
       continue;
@@ -3056,7 +3034,7 @@ function hostBindingsOf(
       );
     });
     if (onlyThisOrLiterals) {
-      found.push({ binding, readEnd: field.range[1] });
+      found.push({ binding, read: field });
     }
   }
   return found;
@@ -3126,6 +3104,7 @@ function hostPinned(
     const subject = hostFieldSubject(peelStringWrappers(candidate, sourceCode), fields);
     return subject !== null && subjectVariable(subject, sourceCode) === variable;
   };
+  const changedAfter = rawValueChanges(variable, node, sourceCode);
   const inlineGuarded = guardedBefore(
     sink,
     (test, negated) =>
@@ -3134,11 +3113,16 @@ function hostPinned(
         : holdsOnlyIfChecked(test, inlineHost, regexPinsHost, sourceCode),
     (position, scope) => writtenOnlyBefore(variable, position, scope),
     sourceCode,
+    changedAfter,
   );
   if (inlineGuarded) {
     return true;
   }
-  for (const { binding, readEnd } of hostBindingsOf(variable, sourceCode, fields)) {
+  for (const { binding, read } of hostBindingsOf(variable, sourceCode, fields)) {
+    // The check on the host is about the URL as it was when the host was read.
+    if (changedAfter?.(read) === true) {
+      continue;
+    }
     const guarded = guardedBefore(
       sink,
       (test, negated) =>
@@ -3147,7 +3131,7 @@ function hostPinned(
           : holdsOnlyIfChecked(test, binding, regexPinsHost, sourceCode),
       (position, scope) =>
         writtenOnlyBefore(binding, position, scope) &&
-        writtenOnlyBefore(variable, Math.min(position, readEnd), scope),
+        writtenOnlyBefore(variable, Math.min(position, read.range[1]), scope),
       sourceCode,
     );
     if (guarded) {
@@ -3471,6 +3455,7 @@ export function isSameSitePath(
       (test, negated) => isLocalPathGuard(test, negated, variable, sourceCode),
       (position, scope) => writtenOnlyBefore(variable, Math.min(position, inner.range[0]), scope),
       sourceCode,
+      rawValueChanges(variable, inner, sourceCode),
     )
   ) {
     return true;
@@ -3863,7 +3848,7 @@ function isAllowlisted(node: TSESTree.Node, sink: TSESTree.Node, sourceCode: Sou
   }
   const variable = variableOf(inner, sourceCode);
   return (
-    variable !== null && variableGuarded(variable, inner.range[0], sink, () => false, sourceCode)
+    variable !== null && variableGuarded(variable, inner, sink, () => false, sourceCode)
   );
 }
 
@@ -3933,6 +3918,7 @@ function startsWithSlash(
         : flattenLogical(test, '&&').some(slashTerm),
     (position, scope) => writtenOnlyBefore(variable, Math.min(position, inner.range[0]), scope),
     sourceCode,
+    rawValueChanges(variable, inner, sourceCode),
   );
   if (guarded) {
     return true;
@@ -4549,6 +4535,7 @@ export function isDotSegmentRefused(
       ),
     (position, scope) => writtenOnlyBefore(variable, Math.min(position, node.range[0]), scope),
     sourceCode,
+    rawValueChanges(variable, node, sourceCode),
   );
 }
 

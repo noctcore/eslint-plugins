@@ -603,6 +603,40 @@ A check that runs after the call, tests another variable, uses a list the rule c
 (`list.includes(x)` on a parameter), or a regex that is unanchored (`/[a-z]+/`) or admits a
 metacharacter keeps the report.
 
+A check on a raw request value stops counting once other code receives the value. A query, body or
+cookie value may be an array (`?name[]=a`), which the code that receives it can change after the
+check ran. This covers a `const` taken as it is from `req.query`, `req.body` or `req.cookies` (also
+`ctx.request.body` or `await request.json()`), then passed to a call before the command: `logger.info(x)`,
+`db.find({ x })`, an imported `isSafe(x)`, or the same through a `const` object or array that holds
+it. Test `typeof x === 'string'` in the check, or take `String(...)` of the value: a string cannot
+change. `console` methods, conversions such as `Number(x)`, `node:path` functions and literal regexes
+only read the value. A function declared in the same file, a value nested deeper in an argument and
+one copied to another name first are not followed, so the check still counts there.
+
+```ts bad
+import { exec } from 'node:child_process';
+
+export function handler(req, res) {
+  const dir = req.query.dir;
+  // `logger.info` receives dir, which may be an array
+  if (!/^[a-z]+$/.test(dir)) return res.status(400).end();
+  logger.info(dir);
+  exec(`ls /srv/${dir}`);
+}
+```
+
+```ts good
+import { exec } from 'node:child_process';
+
+export function handler(req, res) {
+  const dir = req.query.dir;
+  // a string cannot change after the check
+  if (typeof dir !== 'string' || !/^[a-z]+$/.test(dir)) return res.status(400).end();
+  logger.info(dir);
+  exec(`ls /srv/${dir}`);
+}
+```
+
 ### Values the operator sets
 
 A value read from `process.env` is reported by default. In CI some variables hold text an outsider

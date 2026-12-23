@@ -488,6 +488,36 @@ export function list(req, res) {
 }
 ```
 
+A check on a raw request value stops counting once other code receives the value. A query, body or
+cookie value may be an array (`?name[]=a`), which the code that receives it can change after the
+check ran. This covers a `const` taken as it is from `req.query`, `req.body` or `req.cookies` (also
+`ctx.request.body` or `await request.json()`), then passed to a call before the response: `logger.info(x)`,
+`db.find({ x })`, an imported `isSafe(x)`, or the same through a `const` object or array that holds
+it. Test `typeof x === 'string'` in the check, or take `String(...)` of the value: a string cannot
+change. `console` methods, conversions such as `Number(x)`, `node:path` functions and literal regexes
+only read the value. A function declared in the same file, a value nested deeper in an argument and
+one copied to another name first are not followed, so the check still counts there.
+
+```ts bad
+export function handler(req, res) {
+  const name = req.query.name;
+  // `logger.info` receives name, which may be an array
+  if (!/^[a-z]+$/.test(name)) return res.status(400).end();
+  logger.info(name);
+  res.send(`<p>${name}</p>`);
+}
+```
+
+```ts good
+export function handler(req, res) {
+  const name = req.query.name;
+  // a string cannot change after the check
+  if (typeof name !== 'string' || !/^[a-z]+$/.test(name)) return res.status(400).end();
+  logger.info(name);
+  res.send(`<p>${name}</p>`);
+}
+```
+
 ## What it does not flag
 
 `res.json` / `res.jsonp`, a body that is not built with markup in this file (`res.send(data)`, an

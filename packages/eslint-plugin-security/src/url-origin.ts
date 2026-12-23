@@ -656,6 +656,9 @@ interface SourceWalk {
   readonly seen: Set<TSESLint.Scope.Variable>;
 }
 
+/** What reading one call needs of a walk. */
+type CallWalk = Pick<SourceWalk, 'sourceCode'> & Partial<Pick<SourceWalk, 'trust'>>;
+
 /** Objects an undeclared global is also a property of. */
 const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(['globalThis', 'global', 'window', 'self']);
 
@@ -982,8 +985,8 @@ function aliasLetsGo(variable: TSESLint.Scope.Variable, walk: SourceWalk): boole
 }
 
 /** True for a call that only reads its arguments: one the rule itself reads, or a known reader. */
-function onlyReads(call: TSESTree.CallExpression | TSESTree.NewExpression, walk: SourceWalk): boolean {
-  if (walk.trust.readsSource?.(call) === true) {
+export function onlyReads(call: TSESTree.CallExpression | TSESTree.NewExpression, walk: CallWalk): boolean {
+  if (walk.trust?.readsSource?.(call) === true) {
     return true;
   }
   const callee = unwrapChain(call.callee);
@@ -1011,7 +1014,7 @@ function onlyReads(call: TSESTree.CallExpression | TSESTree.NewExpression, walk:
  * an array, `null`, `undefined` when no binding of that name shadows it, or
  * `void` of a literal (`void 0`), which is `undefined` whatever is in scope.
  */
-function isNoReplacer(argument: TSESTree.CallExpressionArgument | undefined, walk: SourceWalk): boolean {
+function isNoReplacer(argument: TSESTree.CallExpressionArgument | undefined, walk: CallWalk): boolean {
   if (argument === undefined) {
     return true;
   }
@@ -1044,7 +1047,7 @@ function returnsParts(call: TSESTree.CallExpression | TSESTree.NewExpression, wa
   );
 }
 
-function isUnshadowedGlobal(identifier: TSESTree.Identifier, walk: SourceWalk): boolean {
+function isUnshadowedGlobal(identifier: TSESTree.Identifier, walk: CallWalk): boolean {
   const variable = findVariable(walk.sourceCode.getScope(identifier), identifier);
   return variable === null || variable.defs.length === 0;
 }
