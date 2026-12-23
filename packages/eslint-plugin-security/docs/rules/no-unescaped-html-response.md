@@ -541,7 +541,8 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   (`const { name } = safe`, `const [first] = items`, with no default value or rest element on the
   way), the one parameter of a callback that is not `async` and runs in place
   (`[x].forEach((v) => ...)`, `Promise.resolve(x).then((v) => ...)`), that of an `async` one when it
-  is handed text, such as `escapeHtml(String(x))` (the callbacks and values are listed under
+  is handed text, such as `escapeHtml(String(x))` with an imported `escapeHtml` (the callbacks and
+  values are listed under
   [no-user-controlled-redirect](./no-user-controlled-redirect.md#values-in-an-async-callback)),
   and a `let` declared empty
   and assigned once by a statement before the read. An object or array held in a binding is read

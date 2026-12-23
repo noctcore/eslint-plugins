@@ -400,20 +400,22 @@ values count, also through a name that is never assigned again:
 - `String(x)` and `encodeURIComponent(x)`;
 - `.href` and `.searchParams.get(k)` of a `new URL(...)`, written there or held by a `const`;
 - a name that a check before the call proves a string (`typeof x === 'string'`, `LIST.includes(x)`);
-- an HTML escaper given such a value: `escapeHtml(x)`, `encodeHtml(x)`, `sanitizeHtml(x)` or
-  `htmlEscape(x)`, imported or declared at the top of the file, or `sanitize(x)` / `escape(x)` on an
-  import, with literal options;
+- an imported HTML escaper given such a value: `escapeHtml(x)`, `encodeHtml(x)`, `sanitizeHtml(x)`,
+  `htmlEscape(x)`, or `sanitize(x)` / `escape(x)` on an import, with options that hold only literals;
 - `a || b`, `a ?? b`, `a && b` and `c ? a : b` when `a` and `b` both count.
 
-A value more than eight names and operands away from the call does not count.
+A value more than eight names and operands away from the call does not count, and neither does one
+longer than 500 tokens.
 
 Every name read in such a value has to count itself, also inside `String(...)` or a template, because
 an array it holds may have changed between its check and the moment the text was made.
 `String(req.query.next)` and `String(query.next)` count. `String(raw)` with
 `const raw = req.query.next` or `const { raw } = req.query` does not, in the call or in a name before
-it, unless `raw` was proven a string first. Convert the member itself: `String(req.query.next)`. Only
-the text given to an imported HTML escaper may be made from any name
-(`DOMPurify.sanitize(String(raw))`), because no check has to speak for what it returns.
+it, unless `raw` was proven a string first. Convert the member itself: `String(req.query.next)`. A
+call of a function or class of the same file does not count either (`String(label())`, or an
+`escapeHtml` declared there), because it may read such a name itself: import the function. Only the
+text given to an imported HTML escaper may be made from any name (`DOMPurify.sanitize(String(raw))`),
+because no check has to speak for what it returns.
 
 Check the value before the call that hands it on, or check the parameter inside the callback
 (`if (!LOCAL.test(target)) return;`). A check of the outer name inside the callback does not count:
