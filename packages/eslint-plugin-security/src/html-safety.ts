@@ -286,6 +286,8 @@ const READER_WORDS: ReadonlySet<string> = new Set(
 const LOOKUP_VERBS: ReadonlySet<string> = new Set(['search', 'find', 'list']);
 /** Undeclared names that hand back their argument, or stand for something of this file. */
 const NOT_OUTSIDE = new Set('JSON Object Array Reflect Promise arguments require module exports globalThis window self global'.split(' '));
+/** What gives code a `this` of its own. */
+const THIS_SCOPES: ReadonlySet<string> = new Set([AST_NODE_TYPES.FunctionExpression, AST_NODE_TYPES.FunctionDeclaration, AST_NODE_TYPES.ClassBody]);
 /** Methods that read a list and leave its count alone. */
 const LIST_READS = new Set('map filter slice some every find findIndex includes indexOf join forEach'.split(' '));
 /** The characters an escaper must encode for each coverage level. */
@@ -612,8 +614,8 @@ export class HtmlSafety {
   private globalUses: GlobalObjectUses | null = null;
   private readonly intact = new Map<string, boolean>();
   private facts: FileFacts | null = null;
-  private readonly countBindings = new Map<Variable, boolean>();
-  private readonly steadyNames = new Map<Variable, boolean>();
+  private readonly outsideResults = new Map<Variable | TSESTree.Node, boolean>();
+  private readonly fieldParameters = new Map<Variable, boolean>();
   private readonly outsideRoots = new Map<Variable | string, boolean>();
 
   constructor(
@@ -1507,6 +1509,7 @@ export class HtmlSafety {
       return this.facts;
     }
     const accesses: NamedAccess[] = [];
+    const usedModules = new Set<string | null>();
     let enumerates = false;
     let selfLoad = false;
     let moduleRegistry = false;
@@ -1583,6 +1586,9 @@ export class HtmlSafety {
         case AST_NODE_TYPES.CallExpression:
           if (node.callee.type === AST_NODE_TYPES.Identifier && node.callee.name === 'require') {
             loads(node.arguments[0] ?? node);
+            if (outerOf(node).parent?.type !== AST_NODE_TYPES.VariableDeclarator && !isOnlyCalled(node)) {
+              usedModules.add(staticString(node.arguments[0] ?? node));
+            }
           }
           break;
         default:
@@ -1624,8 +1630,13 @@ export class HtmlSafety {
         }
       }),
     );
+    const used = [...this.bindings].filter(([{ references }]) => !references.every(isCallOnly));
+    const onThis = (node: TSESTree.Node): boolean =>
+      node.type !== AST_NODE_TYPES.MemberExpression || unwrap(node.object).type === AST_NODE_TYPES.ThisExpression;
     this.facts = {
       accesses,
+      usedModules: new Set([...usedModules, ...used.map(([, { module }]) => module)]),
+      usedMembers: new Set(accesses.filter(({ name, node }) => (name === null ? onThis(node) : !isOnlyCalled(node))).map(({ name }) => name)),
       enumerates,
       dynamicCode: withStatement || this.globalReferences('eval').length > 0 || this.globalReferences('Function').length > 0,
       selfLoad,
@@ -2598,13 +2609,8 @@ export class HtmlSafety {
       case AST_NODE_TYPES.CallExpression: {
         const callee = unwrap(inner.callee);
         const [text] = inner.arguments;
-        return (
-          callee.type === AST_NODE_TYPES.MemberExpression &&
-          propertyName(callee) === 'parse' &&
-          this.isGlobal(unwrap(callee.object), 'JSON', false) &&
-          text !== undefined &&
-          next(text)
-        );
+        const parses = callee.type === AST_NODE_TYPES.MemberExpression && propertyName(callee) === 'parse';
+        return parses && this.isGlobal(unwrap(callee.object), 'JSON', false) && text !== undefined && next(text);
       }
       default: {
         const [field, below] = this.requestKeys(inner) ?? [];
@@ -2687,19 +2693,14 @@ export class HtmlSafety {
    * `size`, also renamed: `{ length: n }`) at the top of the pattern, with no
    * default value, and `list` is shown by this file to be an array, a string,
    * a `Map` or a `Set` (`isCollection`), whose `length` or `size` is a number.
-   * A `length` that is the only key may also come from a call outside the file
-   * (`isOutsideResult`). Any other source may be an object that holds a string
-   * under that name.
+   * A lone `length` may also come from outside the file (`isOutsideResult`).
+   * Any other source may be an object that holds a string under that name.
    */
   private isCountBinding(node: TSESTree.Identifier): boolean {
     const variable = this.variableOf(node);
-    return variable !== null && remembered(this.countBindings, variable, () => this.bindsCount(variable));
-  }
-
-  private bindsCount(variable: Variable): boolean {
-    const def = variable.defs[0];
+    const def = variable?.defs[0];
     if (
-      variable.defs.length !== 1 ||
+      variable?.defs.length !== 1 ||
       def?.type !== 'Variable' ||
       def.parent.kind !== 'const' ||
       def.node.init === null ||
@@ -2721,28 +2722,23 @@ export class HtmlSafety {
 
   /**
    * True when `node` is what a function outside this file returned, and the
-   * file shows no way for the requester to have filled it: a call or its
-   * awaited result, or a `const` bound to one that is only read. A file that
-   * runs code from text or has a `with` statement proves none of this.
+   * file shows no way for the requester to have filled it: a call, awaited or
+   * not, or a `const` bound to one that is only read. Code run from text, a
+   * `with` statement or an `import()` in the file proves none of this.
    */
   private isOutsideResult(node: TSESTree.Node): boolean {
-    if (this.fileFacts().dynamicCode) {
-      return false;
-    }
     const inner = peelTypes(node);
     const variable = inner.type === AST_NODE_TYPES.Identifier ? this.variableOf(inner) : null;
-    if (inner.type !== AST_NODE_TYPES.Identifier || variable === null) {
-      return this.isOutsideCall(inner);
-    }
-    return remembered(this.steadyNames, variable, () => {
+    const returned = (): boolean => {
+      if (inner.type !== AST_NODE_TYPES.Identifier || variable === null) {
+        return this.isOutsideCall(inner);
+      }
       const init = this.constInit(inner);
-      return (
-        init !== null &&
-        !isReachableElsewhere(variable) &&
-        this.isOutsideCall(init) &&
-        variable.references.every((reference) => reference.init === true || onlyReadsList(reference.identifier))
-      );
-    });
+      const read = variable.references.every((reference) => reference.init === true || onlyReadsList(reference.identifier));
+      return read && init !== null && !isReachableElsewhere(variable) && this.isOutsideCall(init);
+    };
+    const { dynamicCode, dynamicImport } = this.fileFacts();
+    return !dynamicCode && !dynamicImport && remembered(this.outsideResults, variable ?? inner, returned);
   }
 
   /** True for a call, or its awaited result, of a function outside this file that is given nothing it could hand back as an object. */
@@ -2770,51 +2766,62 @@ export class HtmlSafety {
 
   /**
    * True when the name is an import, a `require`, a global this file does not
-   * declare, or a `const` holding `new Imported(...)` or `imported(...)`, and
-   * the file only calls it and reads its members.
+   * set, or a `const` holding `new Imported(...)` or `imported(...)`, and the
+   * file only calls it or a member of it.
    */
   private isOutsideRoot(root: TSESTree.Identifier): boolean {
     const variable = this.variableOf(root);
-    return remembered(this.outsideRoots, variable ?? root.name, () => {
-      const declared = variable !== null && variable.defs.length > 0;
-      const made = peelTypes(this.constInit(root) ?? root);
-      const known = declared
-        ? this.isPlainImport(root) ||
-          ((made.type === AST_NODE_TYPES.NewExpression || made.type === AST_NODE_TYPES.CallExpression) &&
-            this.isPlainImport(made.callee) &&
-            made.arguments.every((arg) => this.isPlainArgument(arg, false)))
-        : !NOT_OUTSIDE.has(root.name);
-      const references = declared ? variable.references : this.globalReferences(root.name);
-      return (
-        known &&
-        !namesReader(root.name) &&
-        references.every((reference) => reference.init === true || (!reference.isWrite() && isOnlyUsed(reference.identifier)))
-      );
-    });
-  }
-
-  /** True for a name bound by an import or a `require` whose module and export do not name a reader or parser. */
-  private isPlainImport(name: TSESTree.Node): boolean {
-    const binding = name.type === AST_NODE_TYPES.Identifier ? importedBinding(name, this.sourceCode) : null;
-    return binding !== null && !namesReader(binding.module) && !namesReader(binding.imported);
+    const known = (): boolean => {
+      if (variable === null || variable.defs.length === 0) {
+        const { read, members } = this.globalObjectUses();
+        return read && !members.some(({ name }) => name === null || name === root.name) && this.globalReferences(root.name).every(isCallOnly);
+      }
+      const init = this.isPlainImport(root) ? root : peelTypes(this.constInit(root) ?? root);
+      const built = init.type === AST_NODE_TYPES.NewExpression || init.type === AST_NODE_TYPES.CallExpression ? init : null;
+      const plain = this.isPlainImport(built?.callee ?? root) && variable.references.every(isCallOnly);
+      return plain && (built === null || built.arguments.every((arg) => this.isPlainArgument(arg, false)));
+    };
+    return !NOT_OUTSIDE.has(root.name) && !namesReader(root.name) && remembered(this.outsideRoots, variable ?? root.name, known);
   }
 
   /**
-   * True for `this.search.find`: a member of a `readonly` constructor property
-   * of the class, typed by an import, that the file only calls and reads.
+   * True for a name bound by an import or a `require` whose module and export
+   * do not name a reader or parser, when the file only calls what it takes
+   * from that module, under any name.
+   */
+  private isPlainImport(name: TSESTree.Node): boolean {
+    const binding = name.type === AST_NODE_TYPES.Identifier ? importedBinding(name, this.sourceCode) : null;
+    return binding !== null && !this.fileFacts().usedModules.has(binding.module) && !namesReader(binding.module) && !namesReader(binding.imported);
+  }
+
+  /**
+   * True for `this.search.find` in a method of a class that holds `search` as a
+   * `readonly` constructor property typed by an import, when the file only calls
+   * it, does not name the class again and uses no `this` whole or by a computed key.
    */
   private isInjected(root: TSESTree.Node, [service, method]: readonly string[]): boolean {
     const around = root.type === AST_NODE_TYPES.ThisExpression ? this.sourceCode.getAncestors(root) : [];
-    const owner = around.filter((node) => node.type === AST_NODE_TYPES.ClassBody).at(-1);
-    const maker = owner?.body.find((member) => member.type === AST_NODE_TYPES.MethodDefinition && member.kind === 'constructor');
-    const parameters = maker?.type === AST_NODE_TYPES.MethodDefinition ? maker.value.params : [];
-    const typed = parameters.some((property) => {
-      const bound = property.type === AST_NODE_TYPES.TSParameterProperty && property.readonly ? property.parameter : null;
-      const type = bound?.type === AST_NODE_TYPES.Identifier && bound.name === service ? bound.typeAnnotation?.typeAnnotation : null;
-      return type?.type === AST_NODE_TYPES.TSTypeReference && this.isPlainImport(type.typeName);
-    });
-    const steady = (): boolean => this.fileFacts().accesses.every(({ name, node }) => name !== service || isOnlyUsed(node));
-    return typed && method !== undefined && remembered(this.outsideRoots, `this.${String(service)}`, steady);
+    const owner = around.filter(({ type }) => THIS_SCOPES.has(type)).at(-1)?.parent;
+    if (owner?.type !== AST_NODE_TYPES.MethodDefinition || owner.static || method === undefined) {
+      return false;
+    }
+    const { body, parent: holder } = owner.parent;
+    const maker = body.find((member) => member.type === AST_NODE_TYPES.MethodDefinition && member.kind === 'constructor');
+    const parameters = maker?.type === AST_NODE_TYPES.MethodDefinition ? this.sourceCode.getDeclaredVariables(maker.value) : [];
+    const held = parameters.find(({ name, references }) => name === service && references.length === 0);
+    const bound = held?.defs[0]?.name;
+    const type = bound?.type === AST_NODE_TYPES.Identifier ? bound.typeAnnotation?.typeAnnotation : null;
+    const { usedMembers } = this.fileFacts();
+    return (
+      holder.type === AST_NODE_TYPES.ClassDeclaration &&
+      this.sourceCode.getDeclaredVariables(holder).every(({ references }) => references.length === 0) &&
+      bound?.parent?.type === AST_NODE_TYPES.TSParameterProperty &&
+      bound.parent.readonly &&
+      !usedMembers.has(null) &&
+      !usedMembers.has(service ?? null) &&
+      type?.type === AST_NODE_TYPES.TSTypeReference &&
+      this.isPlainImport(type.typeName)
+    );
   }
 
   /**
@@ -2850,15 +2857,11 @@ export class HtmlSafety {
   /** True for a parameter that one decorator binds to one named field (`@Query('q') q`), never written. */
   private isFieldParameter(node: TSESTree.Node): boolean {
     const variable = node.type === AST_NODE_TYPES.Identifier ? this.variableOf(node) : null;
-    return (
-      variable?.defs[0]?.type === 'Parameter' &&
-      remembered(this.steadyNames, variable, () => {
-        const named = decoratorsOf(variable.defs[0]?.name ?? node).some(
-          ({ name, args }) => FIELD_DECORATORS.has(name) && args.length === 1 && args.every((key) => staticString(key) !== null),
-        );
-        return named && variable.references.every((reference) => !reference.isWrite() || reference.init === true);
-      })
-    );
+    const def = variable?.defs[0];
+    const bound = (): boolean =>
+      decoratorsOf(def?.name ?? node).some(({ name, args }) => FIELD_DECORATORS.has(name) && args.length === 1 && staticString(args[0] ?? node) !== null) &&
+      variable?.references.every((reference) => !reference.isWrite() || reference.init === true) === true;
+    return variable !== null && def?.type === 'Parameter' && remembered(this.fieldParameters, variable, bound);
   }
 
   /**
@@ -3104,11 +3107,7 @@ export class HtmlSafety {
 
 /** The value `cache` holds for `key`, computed once. */
 function remembered<K, V>(cache: Map<K, V>, key: K, compute: () => V): V {
-  const known = cache.get(key);
-  if (known !== undefined) {
-    return known;
-  }
-  const value = compute();
+  const value = cache.has(key) ? (cache.get(key) as V) : compute();
   cache.set(key, value);
   return value;
 }
@@ -3116,16 +3115,11 @@ function remembered<K, V>(cache: Map<K, V>, key: K, compute: () => V): V {
 /** The keys an object pattern reads down to the name it binds (none for a rest), or null through an array pattern. */
 function patternKeys(name: TSESTree.Node, pattern: TSESTree.Node): (string | null)[] | null {
   const keys: (string | null)[] = [];
-  let current = name;
-  while (current !== pattern) {
-    const parent: TSESTree.Node | undefined = current.parent;
-    if (parent === undefined || parent.type === AST_NODE_TYPES.ArrayPattern) {
+  for (let node: TSESTree.Node | undefined = name; node !== pattern; node = node.parent) {
+    if (node?.parent === undefined || node.parent.type === AST_NODE_TYPES.ArrayPattern) {
       return null;
     }
-    if (parent.type === AST_NODE_TYPES.Property) {
-      keys.unshift(propertyKey(parent));
-    }
-    current = parent;
+    keys.unshift(...(node.parent.type === AST_NODE_TYPES.Property ? [propertyKey(node.parent)] : []));
   }
   return keys;
 }
@@ -3158,18 +3152,21 @@ function isLoneLength(pattern: TSESTree.Node): boolean {
   return property?.type === AST_NODE_TYPES.Property && propertyKey(property) === 'length' && others.length === 0;
 }
 
-/** True when a use of a name or member calls it or reads members of it, and writes none of them, at any depth. */
-function isOnlyUsed(node: TSESTree.Node): boolean {
-  const use = outerOf(node);
+/** True when a use of a name or member calls it, or a member of it under fixed names: nothing is stored, passed on or written. */
+function isOnlyCalled(node: TSESTree.Node): boolean {
+  let use = outerOf(node);
+  for (; use.parent?.type === AST_NODE_TYPES.MemberExpression && use.parent.object === use; use = outerOf(use.parent)) {
+    if (PROTOTYPE_KEYS.has(propertyName(use.parent) ?? '__proto__')) {
+      return false;
+    }
+  }
   const parent = use.parent;
-  if (parent?.type !== AST_NODE_TYPES.MemberExpression || parent.object !== use) {
-    return (parent?.type === AST_NODE_TYPES.CallExpression || parent?.type === AST_NODE_TYPES.NewExpression) && parent.callee === use;
-  }
-  let member = outerOf(parent);
-  while (member.parent?.type === AST_NODE_TYPES.MemberExpression && member.parent.object === member) {
-    member = outerOf(member.parent);
-  }
-  return !isWriteTarget(member) && !isObjectWrite(member);
+  return (parent?.type === AST_NODE_TYPES.CallExpression || parent?.type === AST_NODE_TYPES.NewExpression) && parent.callee === use;
+}
+
+/** The same for every reference but the declaration and a type annotation. */
+function isCallOnly({ init, identifier }: TSESLint.Scope.Reference): boolean {
+  return init === true || identifier.parent.type === AST_NODE_TYPES.TSTypeReference || isOnlyCalled(identifier);
 }
 
 /** True when a use of a list can neither change it nor hand it on: a member read, `for...of`, a spread, a reading method. */
@@ -3297,6 +3294,9 @@ interface NamedAccess {
 
 interface FileFacts {
   readonly accesses: readonly NamedAccess[];
+  /** The modules and the member names the file does more with than call them (null: a `this` used whole or under a computed key). */
+  readonly usedModules: ReadonlySet<string | null>;
+  readonly usedMembers: ReadonlySet<string | null>;
   /** The file lists or copies the members of some object without naming them (`Object.values`, `for...in`, `{ ...x }`). */
   readonly enumerates: boolean;
   /** The file names `eval` or `Function`, or has a `with` statement. */

@@ -220,14 +220,16 @@ makes `req.query.q.length` a string. Request input is
 - `query`, `params`, `body`, `headers`, `cookies`, `file` or `files` of `req`, `request` or `ctx`,
   `ctx.request.body`, a member of one of these, or a parameter decorated `@Body()`, `@Query()`,
   `@Param()` or `@Headers()`;
-- a `const` bound to one of these, also by destructuring (`const { body } = req`);
+- a `const` bound to one of these, also by destructuring (`const { body } = req`), and a `let` whose
+  declaration starts from one of the first group (`let items = req.body.items`);
 - `a || b`, `a ?? b`, `a && b` or `c ? a : b` where a side that can be the value is one of these, and
   `JSON.parse(x)` of one of these.
 
 A check before the read is not followed: `Array.isArray(items) ? items.length : 0` over request
 input is reported, and so is the size of an uploaded file. `Number(items.length)` is the way out.
-Request data that reaches `x` any other way is not seen: through a `let`, a helper, or a `const`
-that holds the result of `JSON.parse` or `||`.
+Request data that reaches `x` any other way is not seen: through a `let` assigned after its
+declaration or taken out of `req` by a pattern, a helper, or a `const` that holds the result of
+`JSON.parse` or `||`.
 
 ```ts bad
 export function summary(req, res) {
@@ -253,10 +255,18 @@ destructured to be an array, a string, a `Map` or a `Set`: an array, string or t
 `length`, as the only key, is also a number when the value is the result of a call outside this file,
 awaited or not (`const rows = await db.all(); const { length } = rows`), and all of this holds:
 
-- the function is an import, a `require`, a name the file does not declare, a `const` made by an
-  imported function or class (`new Pool()`), or a member of one of these, or a method of a `readonly`
-  constructor property typed by an import (`this.search.find(q)`), and the file only calls that object
-  and reads its members;
+- the function is one of two kinds:
+  - an import, a `require`, a name the file neither declares nor may set on the global object, a
+    `const` made by an imported function or class, or a member of one of these. The arguments given to
+    that function or class must be literals, numbers, or objects and lists of those: `new Pool()` and
+    `new Pool({ max: 3 })` are accepted, `new Pool({ url: process.env.DB })` keeps the report;
+  - a method of a `readonly` constructor property typed by an import (`this.search.find(q)`), called in
+    a method of that class that is not static, in a file that does not name the class again
+    (`new Logger(SearchController.name)` keeps the report) and uses no `this` whole or under a computed
+    key;
+- the file only calls that object or property (and any member of the property's name) and whatever else
+  it takes from the same module. One that is stored, passed on, returned, exported or written keeps the
+  report (`const users = db.users`, `const db = require('./db').db`, `export { db }`);
 - no name in the call, nor the import behind it, has a word for reading input, parsing or keeping
   state (`parse`, `json`, `body`, `query`, `params`, `cookies`, `request`, `decode`, `store`, ...), and
   no name is `get`;
@@ -265,7 +275,7 @@ awaited or not (`const rows = await db.all(); const { length } = rows`), and all
   a template, and a parameter bound to one named field (`@Query('q') q`);
 - the `const` that holds the result is only read: its members, `for...of`, a spread, `.map(...)`,
   `.filter(...)` and other methods that read a list;
-- the file has no `eval`, `Function` or `with`.
+- the file has no `eval`, `Function`, `with` or `import()`.
 
 Anything else keeps the report: a parameter, a member (`req.body`, `ctx.request.body`), a function of
 this file, a call given an argument not named above (`await load(req)`, `await db.find(id)`), `||` /

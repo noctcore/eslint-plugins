@@ -15,6 +15,12 @@ const koa = (body: string, count: string): string => `export async function h(ct
 const nest = (body: string, { head = SERVICE, param = "@Query('q') q = ''", property = 'private readonly search: SearchService' } = {}): string =>
   `${head}\nexport class C { constructor(${property}) {} find(q) { return q; } async page(${param}, @Res() res) { ${body} res.send(\`<p>\${length}</p>\`); } }`;
 
+/** A Nest controller that counts the result of its search and reads the `length` of the `tags` it searched for. */
+const tagged = (sends: string): string =>
+  `${SERVICE}\nexport class C { constructor(private readonly search: SearchService) {} async page(@Query('tags') tags, @Res() res) { const hits = await this.search.find(tags); const { length: total } = hits; const { length } = tags; ${sends} } }`;
+/** The accepted controller with more code beside it. */
+const beside = (code: string): string => `${nest('const { length } = await this.search.find(q);')} ${code}`;
+
 const ts = (code: string): { code: string; filename: string } => ({ code, filename: 'handler.ts' });
 const reported = (code: string): { code: string; filename: string; errors: typeof errors } => ({ ...ts(code), errors });
 
@@ -94,6 +100,8 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     ts(handler('const { length } = await db.find({ name: `%${req.query.q}%` });', 'length', DB)),
     ts(nest('const hits = await this.search.find(q); const { length } = hits;')),
     ts(nest('const { length } = await this.search.all();')),
+    // The global object is used, but not to set the function.
+    ts(handler('const { length } = await load();', 'length', "const node = typeof window === 'undefined'; const site = globalThis.settings;")),
     // The list is only read.
     ts(handler('const found = await db.all(); for (const row of found) log(row); log(...found, found[0], found.map((row) => row.id)); const { length } = found;', 'length', DB)),
   ],
@@ -141,6 +149,52 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     reported(handler('all = () => req.body; const { length } = await all();', 'length')),
     reported(nest('this.search.find = () => q; const { length } = await this.search.find(q);')),
     reported(nest('Object.assign(this.search, q); const { length } = await this.search.all();')),
+    // A member of it, or its module, goes where a method can be replaced or a value put in.
+    reported(handler('const users = db.users; users.all = async () => req.body; const { length } = await db.users.all();', 'length', DB)),
+    reported(handler('const cache = db.tables; cache.rows = req.body.rows; const { length } = await db.tables.all();', 'length', DB)),
+    reported(handler('fill(db.users, req.body); const { length } = await db.users.all();', 'length', DB)),
+    reported(handler('other.users.all = () => req.body; const { length } = await db.users.all();', 'length', `${DB} import other from './db';`)),
+    reported(handler("require('./db').all = () => req.body; const { length } = await db.all();", 'length', "const db = require('./db');")),
+    reported(handler("(await import('./db')).default.all = () => req.body; const { length } = await db.all();", 'length', DB)),
+    reported(handler('Db.prototype.all = () => req.body; const { length } = db.all();', 'length', "import { Db } from './db'; const db = new Db();")),
+    reported(nest('const repo = this.search.repo; repo.find = () => q; const { length } = await this.search.repo.find(q);')),
+    reported(nest('SearchService.prototype.find = async (x) => x; const { length } = await this.search.find(q);')),
+    reported(handler('const { length } = await db.all();', 'length', `${DB} export { db };`)),
+    // A global the file sets through the global object.
+    ...[
+      'globalThis.load = async () => req.body;',
+      "globalThis['load'] = async () => req.body;",
+      'global.load = async () => req.body;',
+      'window[req.query.k] = async () => req.body;',
+      'Object.assign(globalThis, { load: () => req.body });',
+      "Object.defineProperty(globalThis, 'load', { value: () => req.body });",
+    ].map((set) => reported(handler(`${set} const { length } = await load();`, 'length'))),
+    reported(handler('globalThis.db = { all: () => req.body }; const { length } = await db.all();', 'length')),
+    reported(handler('globalThis.db.all = () => req.body; const { length } = await db.all();', 'length')),
+    // The injected property is replaced through `this`, the parameter or the class.
+    ...[
+      'Object.assign(this, { search: { find: () => q } });',
+      "Reflect.set(this, 'search', { find: () => q });",
+      "Object.defineProperty(this, 'search', { value: { find: () => q } });",
+      'this[q] = { find: () => q };',
+      'const self = this; self[q] = { find: () => q };',
+    ].map((set) => reported(nest(`${set} const { length } = await this.search.find(q);`))),
+    reported(
+      `${SERVICE}\nexport class C { constructor(private readonly search: SearchService) { search.find = async (x) => x; } async page(@Query('q') q, @Res() res) { const { length } = await this.search.find(q); res.send(\`<p>\${length}</p>\`); } }`,
+    ),
+    reported(beside('export function h(req, res) { new C({ find: () => req.body }).page(1, res); }')),
+    reported(beside('class D extends C { constructor(sent) { super({ find: () => sent }); } }')),
+    // `this` is not an instance of the class.
+    reported(
+      `${SERVICE}\nexport class C { constructor(private readonly search: SearchService) {} static search = { all: () => last }; static page(req, res) { last = req.body; const { length } = this.search.all(); res.send(\`<p>\${length}</p>\`); } }`,
+    ),
+    reported(nest('const view = { search: { find: () => q }, render() { const { length } = this.search.find(); res.send(`<p>${length}</p>`); } }; view.render(); const length = 1;')),
+    reported(nest('function render() { const { length } = this.search.find(); res.send(`<p>${length}</p>`); } render.call({ search: { find: () => q } }); const length = 1;')),
+    // A parameter given to a lookup is not itself the result of one, whichever is read first.
+    reported(tagged('res.send(`<p>${total} hits for ${length} tags</p>`);')),
+    reported(tagged('res.send(`<p>${length} tags, ${total} hits</p>`);')),
+    reported(tagged('if (total) { res.send(`<p>${total} hits</p>`); } else { res.send(`<p>${length} tags</p>`); }')),
+    reported(tagged('if (length) { res.send(`<p>${length} tags</p>`); } else { res.send(`<p>${total} hits</p>`); }')),
     // The result is changed or handed on.
     reported(handler('const found = await db.all(); fill(found, req.body); const { length } = found;', 'length')),
     reported(handler('const found = await db.all(); found.length = req.body.n; const { length } = found;', 'length')),
