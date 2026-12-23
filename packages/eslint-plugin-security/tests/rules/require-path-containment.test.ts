@@ -2015,6 +2015,9 @@ ruleTester.run('require-path-containment (a call between the source and the sink
     // Outside an fs call only an exact move of a request value is read, so no unknown call is looked through.
     "import path from 'node:path';\nexport function h(req) { return path.join('/srv', parseGitUrl(req.body.url).filepath); }",
     "import path from 'node:path';\nexport function h(req) { return path.join('/srv', toSafeName(req.params.file)); }",
+    // A same-file helper that does anything before it returns its argument is an unknown call too.
+    "import path from 'node:path';\nfunction id(x) { const y = x; return y; }\nexport function h(req) { return path.join('/srv', id(req.params.file)); }",
+    "import path from 'node:path';\nconst id = async (x) => x;\nexport async function h(req) { return path.join('/srv', await id(req.params.file)); }",
     // A value the call hands to its own callback, or writes into another argument, is not followed.
     "import fs from 'node:fs';\nexport function h(req) { parse(req.body.url, (err, g) => { fs.unlinkSync('/srv/' + g.filepath); }); }",
     "import fs from 'node:fs';\nexport function h(req) { const out = {}; fill(out, req.body.url); fs.unlinkSync('/srv/' + out.filepath); }",
@@ -2032,7 +2035,7 @@ ruleTester.run('require-path-containment (a call between the source and the sink
     },
   ],
   invalid: [
-    // A helper in the same file that returns its argument is a move, at a join too.
+    // A same-file helper whose whole body returns its argument is a move, at a join too.
     {
       code: "import path from 'node:path';\nconst id = (x) => x;\nexport function h(req) { return path.join('/srv', id(req.params.file)); }",
       errors: [{ messageId: 'unguardedPathJoin' }],
