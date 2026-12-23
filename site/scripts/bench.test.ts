@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { readBenchBaseline, renderBenchPage, type BenchBaseline } from './bench';
+import { readBenchBaseline, readPrecision, renderBenchPage, type BenchBaseline, type Precision } from './bench';
 
 const score = { tp: 1, fn: 1, fp: 1, tn: 1, detection: 0.5, falseAlarm: 0.5, j: 0 };
 
@@ -16,8 +16,83 @@ const SAMPLE: BenchBaseline = {
   },
 };
 
+const counts = (findings: number, right: number, wrong: number, debatable = 0) => ({
+  findings,
+  perThousandLines: findings / 10,
+  true: right,
+  falseAlarm: wrong,
+  debatable,
+  decided: right + wrong,
+  precision: right + wrong === 0 ? null : right / (right + wrong),
+});
+
+const agreed = { judged: ['true', 'true'] } as const;
+const settled = { judged: ['true', 'false-alarm', 'true'] } as const;
+
+const PRECISION: Precision = {
+  baseline: {
+    totals: { projects: 1, files: 3, lines: 10_000, findings: 59, parseFailures: 1 },
+    notMeasured: ['dates'],
+    projects: { 'owner/app': { commit: 'a'.repeat(40), files: 3, lines: 10_000, rules: { 'security/noisy': { findings: 59 } } } },
+    rules: {
+      'security/silent': counts(0, 0, 0),
+      'security/thin-zero': counts(2, 0, 2),
+      'security/noisy': counts(40, 6, 4, 2),
+      'security/good': counts(12, 9, 1),
+      'security/thin-noisy': counts(5, 1, 3),
+    },
+  },
+  triage: [agreed, agreed, agreed, settled],
+};
+
+/** The table row of a rule, as its cells after the rule's link. */
+function row(page: string, rule: string): string[] {
+  const section = page.slice(page.indexOf('## False alarms on real projects'));
+  const line = section.split('\n').find((l) => l.startsWith(`| [\`noctcore-security/${rule}\`]`)) ?? '';
+  return line.split(' | ').slice(1).map((cell) => cell.replace(/ ?\|$/, ''));
+}
+
+describe('false alarms on real projects', () => {
+  const page = renderBenchPage(SAMPLE, PRECISION);
+
+  test('lists the rules with findings first, most findings first', () => {
+    const section = page.slice(page.indexOf('### Every rule in a'));
+    const order = [...section.matchAll(/^\| \[`noctcore-security\/([a-z-]+)`\]/gm)].map((m) => m[1]);
+    expect(order).toEqual(['noisy', 'good', 'thin-noisy', 'thin-zero', 'silent']);
+  });
+
+  test('puts the decided count beside every precision, debatable apart', () => {
+    // precision, decided, debatable, judged, findings, per 1,000 lines, issue
+    expect(row(page, 'noisy')).toEqual(['**60%**', '10', '2', '12', '40', '4.000', 'yes']);
+    expect(row(page, 'good')).toEqual(['**90%**', '10', '0', '10', '12', '1.200', 'no']);
+    expect(row(page, 'silent')).toEqual(['-', '0', '0', '0', '0', '0.000', '-']);
+  });
+
+  test('marks thin evidence and keeps the zero rows', () => {
+    expect(row(page, 'thin-noisy')).toEqual(['**25%** (thin)', '4', '0', '4', '5', '0.500', 'yes']);
+    expect(row(page, 'thin-zero')).toEqual(['**0%** (thin)', '2', '0', '2', '2', '0.200', 'no']);
+  });
+
+  test('says who judged, how often two agreed and what a true finding means', () => {
+    const prose = page.replace(/\s+/g, ' ');
+    expect(prose).toContain('no person reviewed');
+    expect(prose).toContain('gave the same answer on 3 of 4 (75%)');
+    expect(prose).toContain('never that the project is vulnerable');
+    expect(prose).toContain('at most 30');
+    expect(prose).toContain('at most 5 from one project');
+    expect(prose).toContain('3 of the 4 rules with findings are under 80% precision');
+    expect(prose).toContain('2 of them meet the bar');
+  });
+
+  test('links each project at its commit and names what is not measured', () => {
+    expect(page).toContain(`[\`${'a'.repeat(8)}\`](https://github.com/owner/app/tree/${'a'.repeat(40)})`);
+    expect(page).toContain('dates');
+    expect(page).toContain('outside this measurement');
+  });
+});
+
 describe('the benchmark page', () => {
-  const page = renderBenchPage(SAMPLE);
+  const page = renderBenchPage(SAMPLE, PRECISION);
 
   test('has a row per exported rule, measured or not', () => {
     expect(page).toContain('| [`noctcore-security/measured-rule`](/eslint-plugins/rules/security/measured-rule/) | recommended | 1 | 1 | 1 | 1 | 2 | 50% | 50% | **0%** | 1 of 9 |');
@@ -37,8 +112,9 @@ describe('the benchmark page', () => {
   });
 
   test('renders the committed baseline', () => {
-    const real = renderBenchPage(readBenchBaseline());
+    const real = renderBenchPage(readBenchBaseline(), readPrecision());
     expect(real).toContain('## security');
+    expect(real).toContain('## False alarms on real projects');
     expect(real).toContain('noctcore-security/no-shell-interpolation');
   });
 });

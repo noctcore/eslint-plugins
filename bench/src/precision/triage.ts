@@ -113,9 +113,9 @@ export function countVerdicts(entries: readonly Pick<TriageEntry, 'verdict'>[]):
 /** Below this share of true findings a rule gets an issue. */
 export const PRECISION_FLOOR = 0.8;
 /** From this many decided findings on, precision alone decides. */
-const ENOUGH_DECIDED = 10;
+export const ENOUGH_DECIDED = 10;
 /** With fewer decided, this many false alarms are needed as well. */
-const FEW_FALSE_ALARMS = 3;
+export const FEW_FALSE_ALARMS = 3;
 
 /** Whether a rule is noisy enough on real code to get an issue. */
 export function needsIssue(counts: VerdictCounts): boolean {
