@@ -2012,7 +2012,7 @@ const REPO_URL = [{ requestObjects: ['repoUrl'], sanitizers: ['resolveSafeChildP
 
 ruleTester.run('require-path-containment (a call between the source and the sink)', requirePathContainmentRule, {
   valid: [
-    // Outside an fs call only an exact move of a request value is read, so no call is looked through.
+    // Outside an fs call only an exact move of a request value is read, so no unknown call is looked through.
     "import path from 'node:path';\nexport function h(req) { return path.join('/srv', parseGitUrl(req.body.url).filepath); }",
     "import path from 'node:path';\nexport function h(req) { return path.join('/srv', toSafeName(req.params.file)); }",
     // A value the call hands to its own callback, or writes into another argument, is not followed.
@@ -2032,6 +2032,11 @@ ruleTester.run('require-path-containment (a call between the source and the sink
     },
   ],
   invalid: [
+    // A helper in the same file that returns its argument is a move, at a join too.
+    {
+      code: "import path from 'node:path';\nconst id = (x) => x;\nexport function h(req) { return path.join('/srv', id(req.params.file)); }",
+      errors: [{ messageId: 'unguardedPathJoin' }],
+    },
     // At an fs call the result of an unknown call is followed.
     {
       code: "import fs from 'node:fs';\nexport function h(req, res) { res.send(fs.readFileSync(`/srv/${parseGitUrl(req.body.url).filepath}`)); }",

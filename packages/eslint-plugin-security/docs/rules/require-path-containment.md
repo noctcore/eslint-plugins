@@ -622,7 +622,8 @@ What naming a source does, and where it stops:
   followed (`fs.readFileSync('/srv/' + parse(req.body.url).filepath)` is reported). A value the call
   passes to its own callback (`parse(req.body.url, (err, parsed) => ...)`) or writes into another
   argument (`fill(out, req.body.url)`) is not. A `join` or `resolve` that reaches no `fs` call is
-  judged on the value as it is moved, so any call ends the flow there.
+  judged on the value as it is moved, so an unknown call ends the flow there (a helper in the same
+  file that returns its argument is still followed).
 - **A value handed to the code on an object**, such as the input of an action handler: take the value
   out and name it.
 
