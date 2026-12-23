@@ -393,8 +393,10 @@ file that leaves the global `Promise` alone, as
 [no-shell-interpolation](./no-shell-interpolation.md#where-the-command-is-read) describes. These
 values count, also through a name that is never assigned again:
 
-- a literal other than a regex, a template literal, the result of an operator (`'/' + x`), or a
-  string built by `join` or `concat`;
+- a literal other than a regex, a template literal, or the result of an operator (`'/' + x`);
+- a string built by `join` with a literal separator on an array written there
+  (`['/a', x].join('/')`), or by `concat` on a string literal or template (`'/'.concat(x)`). Any
+  other `join` or `concat` counts inside `String(...)`, within the limit on names below;
 - `String(x)` and `encodeURIComponent(x)`;
 - `.href` and `.searchParams.get(k)` of a `new URL(...)`, written there or held by a `const`;
 - a name that a check before the call proves a string (`typeof x === 'string'`, `LIST.includes(x)`);
@@ -404,6 +406,13 @@ values count, also through a name that is never assigned again:
 - `a || b`, `a ?? b`, `a && b` and `c ? a : b` when `a` and `b` both count.
 
 A value more than eight names and operands away from the call does not count.
+
+A name whose value is made from another name counts only when that other name counts too, because the
+other one may have changed before it was checked. `const next = String(req.query.next)` and
+`const next = String(query.next)` count. `const next = String(raw)` with `const raw = req.query.next`
+or `const { raw } = req.query` does not, unless `raw` was proven a string before that line. Convert
+the member itself, or hand on `String(raw)` in the call. In a loop, this also holds for the names in
+the value that the call hands on.
 
 Check the value before the call that hands it on, or check the parameter inside the callback
 (`if (!LOCAL.test(target)) return;`). A check of the outer name inside the callback does not count:
