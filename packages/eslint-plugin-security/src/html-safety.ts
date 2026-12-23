@@ -6,7 +6,8 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 import { propertyKey, propertyName, unwrap } from './expressions';
 import { type GuardContext, isProvenSafeValue } from './guards';
 import { type HtmlContext, isUrlAttribute } from './html-context';
-import { type CountKey, isRequestDecorated, RequestCounts } from './request-count';
+import { type CountKey, RequestCounts } from './request-count';
+import { isRequestDecorated } from './request-reads';
 import { withMayShadow } from './utils';
 import { flowStep, isReachableElsewhere, markupObjectAt, stringPieces, withArguments } from './value-flow';
 
@@ -2584,7 +2585,8 @@ export class HtmlSafety {
    * `size`, also renamed: `{ length: n }`) at the top of the pattern, with no
    * default value, and the source is one whose `length` or `size` is a number.
    * `{ length }` alone reads a list as `list.length` does and is judged as that
-   * read is (`isCount`). `size`, and `length` beside other keys, are as likely
+   * read is (`isCount`), and must also be out of reach of request data by any
+   * route the file shows (`RequestCounts.isApart`). `size`, and `length` beside other keys, are as likely
    * fields of a record (a shirt size, the dimensions of a box), so their source
    * must be shown by this file to be a collection (`isCollection`).
    */
@@ -2607,7 +2609,8 @@ export class HtmlSafety {
     }
     const key = propertyKey(property);
     if (key === 'length' && def.node.id.properties.length === 1) {
-      return this.isCount(def.node.init, key);
+      const { init } = def.node;
+      return this.isCollection(init, key) || (this.isCount(init, key) && this.requestCounts.isApart(init));
     }
     return (key === 'length' || key === 'size') && this.isCollection(def.node.init, key);
   }

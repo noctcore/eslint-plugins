@@ -51,7 +51,6 @@ ruleTester.run('no-unescaped-html-response (a count the requester cannot choose)
       ['list', 'const [body, list] = await Promise.all([req.json(), db.all()]);'],
       ['a', 'const [a, b] = [rows, req.body];'],
       ['found[0].items', 'const found = await Promise.all(req.body.ids.map((id) => db.find(id)));'],
-      ['copy.hits', 'const copy = JSON.parse(JSON.stringify({ hits: rows, q: req.query.q }));'],
       ['JSON.parse(await db.read(req.params.id)).items'],
       ['o', 'const o = { ...req.body, length: Number(req.body.length) };'],
       ['n.items', 'let n = rows; while (n.next) n = n.next;'],
@@ -73,7 +72,6 @@ ruleTester.run('no-unescaped-html-response (a count the requester cannot choose)
       ["ctx.req.queries('tag')"],
       ['req.body.items.slice(1)'],
       ['name', 'let name = ""; name += req.query.q;'],
-      ['url.parse(req.url).pathname'],
     ].flatMap(([object = '', before]) => lengthForms(object, before).map(ts)),
     // Fields of the request object the server fills.
     ...['req.session.cart', 'req.user.roles', 'req.url', 'req.path', 'res.locals.items', 'ctx.state.items', 'req.app.locals.items'].flatMap(
@@ -235,7 +233,6 @@ ruleTester.run('no-unescaped-html-response (a count followed back to the request
       // Text looked up under a key of the request is not the requester's.
       ['JSON.parse(await db.read(req.params.id)).items'],
       ['JSON.parse(await ctx.kv.get(req.params.id)).items'],
-      ['JSON.parse(await db.exec(req.params.id)).items'],
       ['JSON.parse(req.user.prefs.trim()).items'],
       ['JSON.parse(row.request).items'],
       ['Schema.parse(req).body.items'],
@@ -246,9 +243,7 @@ ruleTester.run('no-unescaped-html-response (a count followed back to the request
       ['req.body.items.reduce((ids, item) => { ids.push(item.id); return ids; }, [])'],
       // A copy, and a helper that fills another object, leave this one alone.
       ['o.items', 'const o = { items: rows }; const p = { ...o }; p.items = req.body.items;'],
-      ['a.items', 'const a = {}; const b = {}; function fill(t, s) { t.items = s.items; } fill(a, rows); fill(b, req.body);'],
       ['view.items', 'const view = { items: rows }; const page = { view, x: {} }; page.x.items = req.body.items;'],
-      ['view.items', 'const view = { items: rows }; const pair = [rows, view]; pair[0].items = req.body.items;'],
       ['await new Promise((resolve) => db.find(req.query, (error, found) => resolve(found)))'],
       ['rows', 'audit(rows, req.body); render(res, rows);'],
       // The bytes and the text of a body, and strings read by name.
@@ -256,11 +251,7 @@ ruleTester.run('no-unescaped-html-response (a count followed back to the request
       ['raw', "const raw = await rawBody(req, { limit: '1mb' });"],
       ['raw', 'const raw = await text(req);'],
       ['form.fields', 'const form = await getForm(req);'],
-      ['form.password', 'const form = Object.fromEntries(await req.formData());'],
-      ['message', 'const { message } = Object.fromEntries(await req.formData());'],
-      ['p.q', 'const p = Object.fromEntries(new URL(req.url).searchParams);'],
       ["ctx.req.param('slug')"],
-      ['cookie.parse(req.headers.cookie).cart'],
       // A check in the same expression, on a member too, and before the read of a name nothing writes again.
       ['items', 'const body = await req.json(); const items = Array.isArray(body?.items) ? body.items : [];'],
       ['items', 'const body = await req.json(); const items = Array.isArray(body.items) && body.items;'],
@@ -416,4 +407,188 @@ ruleTester.run('no-unescaped-html-response (a count followed back to the request
     // A check on a member stands further away than the read can rely on.
     bad(inRoute(`const body = await request.json(); if (!Array.isArray(body.items)) return new Response('no'); ${html('body.items.length')}`)),
   ],
+});
+
+/** Reads that are numbers although request data is close by. As a member they are trusted; see `ROUTES` for the pattern. */
+const NEAR_REQUEST: readonly (readonly [string, string?])[] = [
+  ['copy.hits', 'const copy = JSON.parse(JSON.stringify({ hits: rows, q: req.query.q }));'],
+  ['url.parse(req.url).pathname'],
+  ['JSON.parse(await db.exec(req.params.id)).items'],
+  ['a.items', 'const a = {}; const b = {}; function fill(t, s) { t.items = s.items; } fill(a, rows); fill(b, req.body);'],
+  ['view.items', 'const view = { items: rows }; const pair = [rows, view]; pair[0].items = req.body.items;'],
+  ['form.password', 'const form = Object.fromEntries(await req.formData());'],
+  ['message', 'const { message } = Object.fromEntries(await req.formData());'],
+  ['p.q', 'const p = Object.fromEntries(new URL(req.url).searchParams);'],
+  ['cookie.parse(req.headers.cookie).cart'],
+];
+
+/** Request data that reaches the object by a route only the coarse walk sees. The handler's own code comes last. */
+const ROUTES: readonly (readonly [string, string?, string?])[] = [
+  // A function called through a parameter, a factory, a nested object, a parent class or a pattern.
+  ['safe(() => JSON.parse(req.body.raw))', '', 'const safe = (fn) => { try { return fn(); } catch { return []; } };'],
+  [
+    'items',
+    'const [error, items] = await attempt(async () => (await req.json()).items);',
+    'async function attempt(fn) { try { return [null, await fn()]; } catch (e) { return [e, null]; } }',
+  ],
+  ['pluck(req, (b) => b.items)', '', 'const pluck = (r, get) => get(r.body);'],
+  ["form.list('items')", 'const form = reader(req);', 'function reader(r) { return { list: (key) => r.body[key] }; }'],
+  ["list('items')", 'const { list } = useForm(req);', 'function useForm(r) { return { list: (key) => r.body[key] }; }'],
+  ['parser.items(req)', '', 'function createParser() { return { items(r) { return r.body.items; } }; } const parser = createParser();'],
+  ['parser.items(req)', '', 'const parser = (() => { const items = (r) => r.body.items; return { items }; })();'],
+  ['read.form.items(req)', '', 'const read = { form: { items: (r) => r.body.items } };'],
+  ['items(req)', '', 'const read = { items: (r) => r.body.items }; const { items } = read;'],
+  ['read.items(req)', '', 'const read = Object.freeze({ items: (r) => r.body.items });'],
+  ['api.items(req)', '', 'const over = { items: (r) => r.body.items }; const api = { items: () => [], ...over };'],
+  ['api.items(req)', '', 'const api = {}; Object.assign(api, { items: (r) => r.body.items });'],
+  ['api[k](req)', '', "const api = {}; const k = pick(); api[k] = (r) => r.body.items;"],
+  ['handlers[0](req)', '', 'const handlers = [(r) => r.body.items];'],
+  ["table.get('a')(req)", '', "const table = new Map([['a', (r) => r.body.items]]);"],
+  ['await load(req)', '', 'const retry = (fn) => async (...args) => fn(...args); const load = retry(async (r) => r.json());'],
+  ['new Reader().items(req)', '', 'function Reader() {} Reader.prototype.items = function (r) { return r.body.items; };'],
+  ['Reflect.apply(get, null, [req])', '', 'const get = (r) => r.body.items;'],
+  ['get`${req}`', '', 'const get = (parts, r) => r.body.items;'],
+  ['Api.items(req)', '', 'namespace Api { export function items(r) { return r.body.items; } }'],
+  // A write through a fallback, a returned object, or a name kept in another object.
+  ['view.meta.items', 'const view = {}; (view.meta ??= {}).items = req.body.items;'],
+  ['by.a[0]', 'const by = {}; for (const x of req.body.list) (by[x.kind] ||= []).push(x);'],
+  ['view.items', 'const view = {}; const page = Object.assign(view, { a: 1 }); page.items = req.body.items;'],
+  ['view.items', 'const view = {}; const page = {}; page.view = view; page.view.items = req.body.items;'],
+  ['state.items', 'const state = {}; const getState = () => state; getState().items = req.body.items;'],
+  ['v.items', 'const v = {}; const id = (x) => x; const p = id(v); p.items = req.body.items;'],
+  ['v.items', 'const v = {}; (rows ? v : {}).items = req.body.items;'],
+  ['v.items', 'let v; (v = {}).items = req.body.items;'],
+  ['v.b.items', 'const v = { b: {} }; const copy = { ...v }; copy.b.items = req.body.items;'],
+  ['v.items', 'const v = {}; for (const x of new Set([v])) x.items = req.body.items;'],
+  // A list literal whose elements have moved.
+  ['lists[0]', 'const lists = [[1], req.body.items]; lists.shift();'],
+  ['lists[0]', 'const lists = [[1], req.body.items]; lists.reverse();'],
+  ['lists[1]', 'const lists = [req.body.items]; lists.unshift([1]);'],
+  // Other ways out of the request, a list and an error.
+  ['req.body.list[Symbol.iterator]().next().value'],
+  ['v', 'let v; try { throw req.body; } catch (e) { v = e; }'],
+  ['v', 'let v; _.each(req.body.list, (x) => { v = x; });'],
+  ['Array.prototype.map.call(req.body.list, (x) => x)[0]'],
+];
+
+const patternForm = ([object, before = '', outside = '']: readonly [string, string?, string?]): string =>
+  `${outside} ${inHandler(`${before} const { length } = ${object}; res.send(\`<p>\${length}</p>\`);`)}`;
+const memberForm = ([object, before = '', outside = '']: readonly [string, string?, string?]): string =>
+  `${outside} ${inHandler(`${before} res.send(\`<p>\${(${object}).length}</p>\`);`)}`;
+
+// `const { length } = x` is accepted only when the file shows no route at all from the request to `x`.
+ruleTester.run('no-unescaped-html-response (a destructured length and any route from the request)', noUnescapedHtmlResponseRule, {
+  valid: [
+    ...NEAR_REQUEST.map(memberForm).map(ts),
+    ...[
+      ['await search(req.query.q)', '', 'async function search(q) { return db.search(q); }'],
+      ['await search(req)', '', "async function search(r) { const { rows } = await pool.query('x', [r.query.q]); return rows; }"],
+      ['found', 'const found = await db.all(); const view = { found, q: req.query.q }; view.title = req.query.t; await db.log(req.body);'],
+      ['view.found', 'const view = {}; view.found = await db.all(); view.q = req.query.q;'],
+      ['found', 'const found = (await db.all()).filter((row) => row.name === req.query.q);'],
+      ['await client.find(req.query)', '', 'const client = createClient({ onError: (error) => log(error) });'],
+      ['cached', 'const cached = await cache.wrap(req.url, () => db.search(req.query.q));'],
+    ].map((parts) => ts(patternForm(parts as [string, string, string]))),
+    ts('class Page { constructor(service) { this.service = service; } async show(req, res) { const { length } = await this.service.list(req.query); res.send(`<p>${length}</p>`); } }'),
+  ],
+  invalid: [
+    ...NEAR_REQUEST.map(patternForm).map(bad),
+    ...ROUTES.map(patternForm).map(bad),
+    ...[
+      'class Base { items(r) { return r.body.items; } } class Page extends Base { show(req, res) { const { length } = this.items(req); res.send(`<p>${length}</p>`); } }',
+      'class Page { #items(r) { return r.body.items; } show(req, res) { const { length } = this.#items(req); res.send(`<p>${length}</p>`); } }',
+      "class Page { 'items'(r) { return r.body.items; } show(req, res) { const { length } = this.items(req); res.send(`<p>${length}</p>`); } }",
+      'class Page { show(req, res) { const { length } = this.items(req); res.send(`<p>${length}</p>`); } } class List extends Page { items(r) { return r.body.items; } }',
+      'function parse(raw, done) { done(null, JSON.parse(raw)); } export function h(req, res) { parse(req.body.raw, (e, v) => { const { length } = v; res.send(`<p>${length}</p>`); }); }',
+    ].map(bad),
+    // The stream of the request, through a transform or a method of its own.
+    ...[
+      ['v', collected('for await (const chunk of req.pipe(createGunzip())) raw += chunk;').replace('parsed', 'v')],
+      ['v', 'const v = JSON.parse(Buffer.concat(await req.toArray()).toString());'],
+      ['v', collected('for await (const chunk of req.iterator()) raw += chunk;').replace('parsed', 'v')],
+      ['v', "const v = JSON.parse(await req.reduce((all, chunk) => all + chunk, ''));"],
+    ].flatMap(([object = '', before]) => lengthForms(object, before).map(bad)),
+    // A check of a member the same test replaces.
+    ...[
+      ['w', 'const b = await req.json(); const w = Array.isArray(b.a) && (b.a = b.c) ? b.a : [];'],
+      ['w', 'const b = await req.json(); const w = Array.isArray(b.a) && Object.assign(b, { a: b.c }) && b.a;'],
+      ['w', 'const b = await req.json(); const w = Array.isArray(b.a) && swap(b) ? b.a : [];'],
+      ['w', 'const b = { get a() { return req.body[next()]; } }; const w = Array.isArray(b.a) ? b.a : [];'],
+    ].flatMap(([object = '', before]) => lengthForms(object, before).map(bad)),
+    // A decorator counts under the name the file uses and under the one it is exported as.
+    ...[
+      "import { TypedBody as Body } from '@nestia/core';",
+      "import { ZodBody as Body } from './zod';",
+      "const { TypedBody: Body } = require('@nestia/core');",
+      "import { Body } from './zod';",
+      "import Body from './zod';",
+    ].flatMap((imports) => nestForms('@Body() dto: any', 'dto.items', imports).map(bad)),
+    bad(nest('@Body() dto: any', 'dto.size', "import { TypedBody as Body } from '@nestia/core';")),
+  ],
+});
+
+/** Functions for the node types of a tree that hand the same state to each other. */
+const renderer = (types: number): string => {
+  const names = Array.from({ length: types }, (_, i) => `node${String(i)}`);
+  const cases = names.map((name) => `case '${name}': return ${name}(node, state);`).join(' ');
+  const functions = names.map((name) => `function ${name}(node, state) { return node.children.map((c) => render(c, state)).join(''); }`).join(' ');
+  return `function render(node, state) { switch (node.type) { ${cases} case 'note': state.notes.push(node); } return ''; } ${functions}`;
+};
+/** `layers` helpers that each pass their argument on twice. */
+const layered = (layers: number): string =>
+  Array.from({ length: layers }, (_, i) => `function f${String(i)}(d) { return f${String(i + 1)}(d) + f${String(i + 1)}(d); }`).join(' ') +
+  ` function f${String(layers)}(d) { return ''; }`;
+
+// Values that only look like the request's.
+ruleTester.run('no-unescaped-html-response (a count beside request data)', noUnescapedHtmlResponseRule, {
+  valid: [
+    // Helpers that hand an object to each other are walked once, not once per path.
+    `${renderer(10)} export async function h(req, res) { const state = { notes: [] }; render(await db.doc(), state); res.send(\`<p>\${state.notes.length}</p>\`); }`,
+    `${renderer(10)} export async function h(req, res) { const state = { notes: [] }; render(await db.doc(), state); const { length } = state.notes; res.send(\`<p>\${length}</p>\`); }`,
+    `${layered(12)} export async function h(req, res) { const data = { rows: await db.all() }; f0(data); res.send(\`<p>\${data.rows.length}</p>\`); }`,
+    // A piece of a split string is a string.
+    inHandler("const token = req.headers.authorization.split(' ')[1]; res.send(`<p>${token.length}</p>`);"),
+    inHandler("const [local] = req.body.email.split('@'); res.send(`<p>${local.length}</p>`);"),
+    inHandler('const words = req.body.text.split(/\\s+/); res.send(words.map((w) => `<li>${w.length}</li>`).join(""));'),
+    inHandler("const segments = req.params[0].split('/'); res.send(`<p>${segments.pop().length}</p>`);"),
+    // The answer of another server.
+    "export async function home(res) { const req = await fetch('https://api.example.com/posts'); const posts = await req.json(); res.send(`<p>${posts.length}</p>`); }",
+    'export async function home(res) { const request = await fetch(API); const { items } = await request.json(); res.send(`<p>${items.length}</p>`); }',
+    'async function load() { const req = await fetch(API); return req.json(); } export async function h(q, res) { const data = await load(); res.send(`<p>${data.items.length}</p>`); }',
+    'export async function h(q, res) { const data = await fetch(API).then((req) => req.json()); res.send(`<p>${data.items.length}</p>`); }',
+    'export async function h(q, res) { const request = await got(API); res.send(`<p>${JSON.parse(request.body).items.length}</p>`); }',
+    // Named fields of a query string are strings.
+    inHandler('const q = url.parse(req.url, true).query; res.end(`<p>${q.name.length}</p>`);'),
+    inHandler('const { query } = url.parse(req.url, true); res.end(`<p>${query.name.length}</p>`);'),
+    `const qs = require('querystring'); ${inHandler("let body = ''; for await (const c of req) body += c; const post = qs.parse(body); res.end(`<p>${post.name.length}</p>`);")}`,
+    // A record with a column called `request`.
+    inHandler('const call = await db.webhookCall.findFirst(); res.send(`<p>${call.request.body.length} bytes</p>`);'),
+    inHandler('const logs = await db.log.findMany(); res.send(logs.map((d) => `<li>${d.request.headers.length} ${d.request.body.length}</li>`).join(""));'),
+    inHandler('try { await db.go(); } catch (error) { res.send(`<p>${error.request.params.length}</p>`); }'),
+    // Files a form parser lists, and the fields of a parsed form.
+    `import { parseForm } from './form.js'; ${inHandler('const { fields, files } = await parseForm(req); res.send(`<p>${files.length}</p>`);')}`,
+    inHandler('const { file } = await parseFormData(req); res.send(`<p>${file.size}</p>`);'),
+    inHandler("const body = await ctx.req.parseBody(); const file = body['file']; res.send(`<p>${file.size} ${body.name.length}</p>`);"),
+    // Other spellings of the check.
+    ...['!(items instanceof Array)', 'Array.isArray(items) === false', 'Array.isArray(items) != true', "typeof items != 'string'"].flatMap((test) =>
+      lengthForms('items', `const { items } = await req.json(); if (${test}) return;`),
+    ),
+    inHandler('const b = await req.json(); const w = Array.isArray(b.a) && b.a.every(isText) ? b.a : []; res.send(`<p>${w.length}</p>`);'),
+    // Only the first argument of a decoder is decoded.
+    inHandler('const row = await db.note(req.params.id); const note = JSON.parse(decrypt(row.data, req.body.password)); res.send(`<p>${note.items.length}</p>`);'),
+    inHandler('let n = await db.tree(); while (n.more) { n = n.child || n.next || n.parent; } res.send(`<p>${n.items.length}</p>`);'),
+  ].map(ts),
+  invalid: [
+    inHandler('const { fields } = await parseForm(req); res.send(`<p>${fields.items.length}</p>`);'),
+    inHandler('const q = url.parse(req.url, true).query; res.end(`<p>${q.length}</p>`);'),
+    `import qs from 'qs'; ${inHandler('const q = qs.parse(await req.text()); res.end(`<p>${q.name.length}</p>`);')}`,
+    `const qs = require('node:querystring'); ${inHandler('const q = qs.parse(await req.text()); res.end(`<p>${q.length}</p>`);')}`,
+    inHandler('const items = req.body.items; if (Array.isArray(items) === true) return; const { length } = items; res.send(`<p>${length}</p>`);'),
+    inHandler('const { items } = await req.json(); if (items instanceof Array) return; res.send(`<p>${items.length}</p>`);'),
+    `class Array {} ${inHandler('const { items } = await req.json(); if (!(items instanceof Array)) return; res.send(`<p>${items.length}</p>`);')}`,
+    inHandler("const v = JSON.parse(decrypt(req.body.data, key)).items; res.send(`<p>${v.length}</p>`);"),
+    inHandler('const req2 = await req.clone(); res.send(`<p>${(await req2.json()).items.length}</p>`);'),
+    `${renderer(10)} ${inHandler('const state = { notes: [] }; render(await db.doc(), state); state.notes = req.body.notes; res.send(`<p>${state.notes.length}</p>`);')}`,
+    inHandler('let n = req.body; while (n.more) { n = n.child || n.next || n.parent; } res.send(`<p>${n.items.length}</p>`);'),
+  ].map(bad),
 });

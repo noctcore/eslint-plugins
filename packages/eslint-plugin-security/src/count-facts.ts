@@ -11,6 +11,7 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 
 import { calledName, type Key, memberKey, type Path, throughPattern } from './count-paths';
 import { outermost, propertyKey, returnedExpressions, unwrap, yieldedExpressions } from './expressions';
+import { REQUEST_HOPS, SAME_REQUEST } from './request-reads';
 import { ARRAY_WRITERS } from './request-taint';
 import { withMayShadow } from './utils';
 import { ELEMENT_CALLBACKS, handlerRole, isConstBinding } from './value-flow';
@@ -152,7 +153,9 @@ export function directCall(node: TSESTree.CallExpression | TSESTree.NewExpressio
 } {
   const callee = unwrap(node.callee);
   const method = callee.type === AST_NODE_TYPES.MemberExpression ? memberKey(callee) : null;
-  if (callee.type !== AST_NODE_TYPES.MemberExpression || (method !== 'call' && method !== 'apply')) {
+  const isReflect =
+    callee.type === AST_NODE_TYPES.MemberExpression && callee.object.type === AST_NODE_TYPES.Identifier && callee.object.name === 'Reflect';
+  if (callee.type !== AST_NODE_TYPES.MemberExpression || isReflect || (method !== 'call' && method !== 'apply')) {
     return { callee, args: argumentsOf(node.arguments), self: null };
   }
   const [self] = node.arguments;
@@ -161,6 +164,15 @@ export function directCall(node: TSESTree.CallExpression | TSESTree.NewExpressio
     args: method === 'call' ? argumentsOf(node.arguments.slice(1)) : appliedArguments(node.arguments[1]),
     self: self === undefined ? null : unwrap(self),
   };
+}
+
+/** The function whose `arguments` a node reads: the closest one around it that is not an arrow function. */
+export function argumentsOwner(node: TSESTree.Node): FunctionNode | null {
+  let fn = enclosingFunction(node);
+  while (fn?.type === AST_NODE_TYPES.ArrowFunctionExpression) {
+    fn = enclosingFunction(fn);
+  }
+  return fn;
 }
 
 /** The expression a value ends up in when it is one side of `||`, `??`, `&&` or `?:`, or the end of a sequence. */
@@ -198,7 +210,7 @@ function literalAround(node: TSESTree.Node): { readonly place: TSESTree.Node; re
 }
 
 /** The whole pattern a target sits in, or the target itself. */
-function patternTop(target: TSESTree.Node): TSESTree.Node {
+export function patternTop(target: TSESTree.Node): TSESTree.Node {
   let top = target;
   for (let parent = top.parent; parent != null; parent = top.parent) {
     if (
@@ -355,7 +367,52 @@ export class CountFacts {
       return REQUEST_NAMES.has(node.name);
     }
     return cached(this.requests, variable, () =>
-      REQUEST_NAMES.has(node.name) ? !this.isModuleValue(variable) : handlerRole(node, this.sourceCode) === 'request',
+      REQUEST_NAMES.has(node.name)
+        ? !this.isModuleValue(variable) && awaitedSource(variable) === null
+        : handlerRole(node, this.sourceCode) === 'request',
+    );
+  }
+
+  /** What the file waits for to get a value it calls `req`, `request` or `ctx`: `await fetch(url)`. Null for any other name. */
+  awaitedRequest(node: TSESTree.Identifier): TSESTree.Node | null {
+    const variable = REQUEST_NAMES.has(node.name) ? this.variable(node) : null;
+    return variable === null || this.isModuleValue(variable) ? null : awaitedSource(variable);
+  }
+
+  /** True for the request object itself: by name, at the end of a chain (`c.req`, `ctx.request`), or a copy of it. */
+  isRequestValue(node: TSESTree.Node): boolean {
+    if (node.type === AST_NODE_TYPES.MemberExpression) {
+      const key = memberKey(node) ?? '';
+      return REQUEST_HOPS.has(key) || (key === 'raw' && this.isRequestValue(unwrap(node.object)));
+    }
+    if (node.type === AST_NODE_TYPES.CallExpression) {
+      const callee = unwrap(node.callee);
+      return (
+        callee.type === AST_NODE_TYPES.MemberExpression &&
+        SAME_REQUEST.has(memberKey(callee) ?? '') &&
+        this.isRequestValue(unwrap(callee.object))
+      );
+    }
+    return this.isRequest(node);
+  }
+
+  /**
+   * True when a name may hold the object a request hangs off (`c.req`,
+   * `event.node.req`): one the file does not declare, or a parameter that no
+   * call and no list of the file fills. A record may have a column called
+   * `request`.
+   */
+  isContext(node: TSESTree.Identifier): boolean {
+    const variable = this.variable(node);
+    const def = variable?.defs[0];
+    if (variable === null || def === undefined) {
+      return true;
+    }
+    if (def.type !== 'Parameter' || !isFunctionNode(def.node)) {
+      return false;
+    }
+    return this.callSites(def.node).every(
+      (site) => site.kind === 'listener' || (site.kind === 'given' && site.method !== 'catch'),
     );
   }
 
@@ -851,6 +908,32 @@ export class CountFacts {
     }
     return this.members;
   }
+}
+
+/**
+ * The awaited call a binding is declared from, or the promise whose `then`
+ * hands it over. A value waited for is an answer, not the incoming request,
+ * unless it comes from the request itself (`await req.clone()`).
+ */
+function awaitedSource(variable: Variable): TSESTree.Node | null {
+  const def = variable.defs[0];
+  if (def?.type === 'Variable' && def.node.id === def.name && def.node.init !== null) {
+    const { init } = def.node;
+    const call = unwrap(init);
+    return init.type === AST_NODE_TYPES.AwaitExpression && call.type === AST_NODE_TYPES.CallExpression && !isRequestCopy(call) ? call : null;
+  }
+  if (def?.type !== 'Parameter' || !isFunctionNode(def.node) || def.node.params[0] !== def.name) {
+    return null;
+  }
+  const call = def.node.parent;
+  const callee = call?.type === AST_NODE_TYPES.CallExpression && call.arguments[0] === def.node ? unwrap(call.callee) : null;
+  return callee?.type === AST_NODE_TYPES.MemberExpression && memberKey(callee) === 'then' ? unwrap(callee.object) : null;
+}
+
+/** `req.clone()`, `ctx.request.clone()`. */
+function isRequestCopy(call: TSESTree.CallExpression): boolean {
+  const callee = unwrap(call.callee);
+  return callee.type === AST_NODE_TYPES.MemberExpression && SAME_REQUEST.has(memberKey(callee) ?? '');
 }
 
 /** True for `exports` and `module.exports`. */

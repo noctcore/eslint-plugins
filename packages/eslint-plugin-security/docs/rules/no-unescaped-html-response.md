@@ -216,24 +216,27 @@ A number (`Number()`, `parseInt`, `Math.*`, `.toFixed()`, arithmetic, `Date.now(
 
 `.length` and `.size` count as numbers unless the requester may have built the object they are read
 from: `?items[length]=<img ...>` makes `req.query.items.length` a string. `rows.length` and
-`const { length } = rows` get the same answer. A count is reported when its object is
+`const { length } = rows` are asked the same question, and the pattern one more (below). A count is
+reported when its object is
 
 - `query`, `params`, `body`, `headers` or `cookies` of the request (`ctx.request`, `c.req` and a
   `request.clone()` too), a value read from one of them, a parameter decorated `@Body()`, `@Query()`,
   `@Param()` or `@Headers()`, or what `req.json()`, `c.req.valid(...)`, `readBody(req)` or
-  `readBody(event)` returns (`req.file.size` and `req.files.length`, read straight off the request, are
-  reported too);
+  `readBody(event)` returns. The decorator may have that name in the file or where it is exported. The
+  files a form parser lists and the fields of `c.req.parseBody()` are not input, but `req.file.size` and
+  `req.files.length`, read straight off the request, are reported;
 - parsed from request text by a data parser: `JSON.parse(req.body.raw)`,
   `qs.parse(req.url.split('?')[1])`, `safeJsonParse(...)`. Text is followed through any method called
   on it (`x.toLowerCase()`, `x.match(re)[1]`), a decoder, the chunks of the request stream
   (`for await (const chunk of req)`, `req.on('data', ...)`) and the content of an uploaded file;
-- made by `Object.fromEntries(...)` or `cookie.parse(...)` from names the requester picks, or filled
-  under such names (`o[key] = value`). Only the count of that object itself is reported: a field of a
-  form or a search parameter is a string;
+- made by `Object.fromEntries(...)`, `cookie.parse(...)`, `url.parse(x, true).query` or Node's
+  `querystring.parse(...)` from names the requester picks, or filled under such names
+  (`o[key] = value`). Only the count of that object itself is reported: a field of a form, a cookie or a
+  search parameter is a string;
 - one of these reached through a binding, `||` / `??` / `?:`, a destructuring, a spread,
   `Object.assign` or a merge or clone helper, an array element, a write through another name of the
-  object, or a function of the same file (its parameters and what it returns), also a method of an
-  object or a class, and one called through `call`, `apply` or `bind`;
+  object, or a function of the same file (its parameters and what it returns) that is called by its
+  name, as a method of the object or class it is written in, or through `call`, `apply` or `bind`;
 - an object literal whose own `length` or `size` is not shown to be a number
   (`{ size: row.name }`), or one given such a `length` later (`o.length = row.bio`).
 
@@ -252,11 +255,18 @@ export async function results(req, res) {
 }
 ```
 
+`const { length } = x`, with `length` as the only key, is also reported when the file shows any route
+at all from the request to `x`, exact or not: a function called through a parameter, a factory or a
+parent class (`safe(() => JSON.parse(req.body.raw))`), a write through a fallback or a returned object
+(`(by[key] ||= []).push(x)`), an element of a list literal that may have moved, or a helper of the
+file that fills `x` from the request in one of its calls. `x.length` may stay quiet on such a route.
+
 Everything else is trusted, whatever request text went into it: `await db.search(req.query.q)`,
 `validate(req.body)`, a schema's `Body.parse(req.body)`, a parameter or an import, and so is a string
 or a new list made from request input (`String(req.query.q)`, `Object.keys(req.query)`), and the bytes
 of a body (`await getRawBody(req)`). `length` is also a number after a check that the value is an array
-or a string (`Array.isArray(v)`, `typeof v === 'string'`), where the rule can rely on it:
+or a string (`Array.isArray(v)`, `v instanceof Array`, `typeof v === 'string'`), where the rule can
+rely on it:
 
 - before the read, when `v` is a `const`, or a `let` or a parameter nothing writes again:
   `if (!Array.isArray(v)) return;`;
@@ -273,7 +283,8 @@ These stay reported although the code checked them:
   a validator that leaves its result on the request (`c.req.valid('json').items`);
 - an `if` that leaves through a function the rule does not know to throw (`ctx.throw(400)`).
 
-Where the rule cannot tell, `Number(x.length)` is accepted.
+A value that takes more than a few thousand steps to follow is reported as well. Where the rule cannot
+tell, `Number(x.length)` is accepted.
 
 A destructured `size`, and a destructured `length` beside other keys
 (`const { length, width } = await load()`), are held to more, because they are as often text fields
@@ -284,9 +295,9 @@ shows the source to be a collection: an array, string or template literal, `Arra
 annotation or a cast proves nothing in either form (`const tags: string[] = req.body.tags`).
 
 The rule does not follow request data that reaches a count through `this`, a class field,
-`res.locals`, `req.session`, `ctx.state`, a `Map` entry, `Reflect.get`, `Object.defineProperty`, a
-parser under another name (`const { parse } = JSON`), a function of another module that returns or
-fills its argument, a decorator of your own, or a lambda `event`.
+`res.locals`, `req.session`, `ctx.state`, a `Map` entry, an `eval`, `Reflect.get`,
+`Object.defineProperty`, a parser under another name (`const { parse } = JSON`), a function of another
+module that returns or fills its argument, a decorator of your own, or a lambda `event`.
 
 `JSON.stringify` inside a `<script>` is reported: a value of `</script><script>alert(1)//` closes
 the element. Use serialize-javascript or htmlescape there, as a JS expression, not inside a string:

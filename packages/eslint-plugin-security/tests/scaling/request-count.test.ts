@@ -5,14 +5,18 @@ import { describe, expect, it } from 'vitest';
 import { noUnescapedHtmlResponseRule } from '../../src/rules/no-unescaped-html-response';
 
 /*
- * A `.length` read asks what the object may be, over the bindings, calls and callers of the file.
- * Four shapes repeat that work: many reads of one parameter with many callers (every read visits
- * every caller unless the answer is kept per binding), a chain of bindings each read twice
- * (`const b = a || a`, exponential unless a binding is followed once), many reads of one binding
- * with many writes, and objects whose count is made of the counts of other objects (exponential
- * unless each is judged once and all of them share one budget of steps). Each sample lints a file that is already parsed, so it times the rule and not
- * the parser. The reads sit in one template, because the rule's own cost for many separate response
- * calls in one function is not linear.
+ * A `.length` read asks what the object may be, over the bindings, calls and
+ * callers of the file. These shapes repeat that work: many reads of one
+ * parameter with many callers (every read visits every caller unless the answer
+ * is kept per binding), a chain of bindings each read twice
+ * (`const b = a || a`, exponential unless a binding is followed once), many
+ * reads of one binding with many writes, objects whose count is made of the
+ * counts of other objects (exponential unless each is judged once and all of
+ * them share one budget of steps), and functions that hand an object to each
+ * other (exponential when every path of calls is walked). Each sample lints a
+ * file that is already parsed, so it times the rule and not the parser. The
+ * reads sit in one template, because the rule's own cost for many separate
+ * response calls in one function is not linear.
  */
 describe('no-unescaped-html-response: a count stays linear', () => {
   const linter = new Linter({ configType: 'flat' });
@@ -75,5 +79,25 @@ describe('no-unescaped-html-response: a count stays linear', () => {
     // The rule reads such a chain once per level, so the work grows with the cube of the depth (64 times
     // here). Without the shared budget it grows about threefold per level (some 20,000 times).
     expectLinearScaling(file(3), file(12), lintAny, { scale: 4, maxRatio: 200 });
+  }, 60_000);
+
+  it('follows an object through functions that hand it to each other', () => {
+    const file = (count: number): SourceCode =>
+      parsed(
+        `function render(node, state) { switch (node.type) { ${lines(count, (i) => `case ${String(i)}: return n${String(i)}(node, state);`)} } return ''; }
+        ${lines(count, (i) => `function n${String(i)}(node, state) { return node.children.map((c) => render(c, state)).join(''); }`)}
+        export function h(req, res, db) { const state = { notes: [] }; render(db.doc(), state); res.send(\`<p>\${state.notes.length}</p>\`); }`,
+      );
+    expectLinearScaling(file(8), file(64), lint);
+  }, 60_000);
+
+  it('asks for the routes from the request once per binding', () => {
+    const destructured = (count: number, before: string, object: (index: number) => string): SourceCode =>
+      parsed(
+        `export function h(req, res, db) { const rows = db.all(req.query.q); const view = {}; ${lines(count, (i) => `${before.replaceAll('$', String(i))} const { length: n${String(i)} } = ${object(i)};`)} res.send('<p>' + [${lines(count, (i) => `n${String(i)},`)}].join('') + '</p>'); }`,
+      );
+    expectLinearScaling(destructured(50, '', () => 'rows'), destructured(400, '', () => 'rows'), lint);
+    const kept = (count: number): SourceCode => destructured(count, 'view.k$ = db.one($);', (i) => `view.k${String(i)}`);
+    expectLinearScaling(kept(50), kept(400), lint);
   }, 60_000);
 });
