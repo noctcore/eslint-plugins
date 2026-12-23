@@ -9,7 +9,7 @@ import { CLASSES, classesOf, type ClassId } from './classes';
 import type { Finding } from './sarif';
 import { COLUMNS, type ColumnId, type ToolResult } from './tools';
 
-/** Per case id: whether the tool reported it, or null when it has no rule for the class or never saw the code. */
+/** Per case id: whether the tool reported it, or null when it has no rule for the class or did not read the code. */
 export type Answers = ReadonlyMap<string, boolean | null>;
 
 interface Label {
@@ -57,9 +57,11 @@ export function scoreTool(result: ToolResult, cases: readonly CompareCase[]): Sc
     }
   }
 
+  const unread = new Set(result.unread);
   const answers = new Map<string, boolean | null>();
   for (const c of cases) {
-    const unseen = result.column === 'codeql' && c.set === 'advisories-restricted';
+    const files = 'line' in c.target ? [c.target.file] : c.target.regions.map((region) => region.file);
+    const unseen = (result.column === 'codeql' && c.set === 'advisories-restricted') || files.some((file) => unread.has(file));
     if (unseen || !result.covers.includes(c.classId)) answers.set(c.id, null);
     else if ('line' in c.target) answers.set(c.id, answered.has(c.id));
     else answers.set(c.id, c.target.regions.some((region) => findingsIn(region.file, c.classId).some((f) => region.holds(f.line, f.column))));
@@ -81,7 +83,7 @@ export interface Cell extends Counts {
 export interface Row {
   readonly set: SetId;
   readonly classId: ClassId;
-  /** Null where the tool has no rule for the class or never saw the code: that is not a score of zero. */
+  /** Null where the tool has no rule for the class or did not read the code: that is not a score of zero. */
   readonly cells: Readonly<Partial<Record<ColumnId, Cell | null>>>;
 }
 

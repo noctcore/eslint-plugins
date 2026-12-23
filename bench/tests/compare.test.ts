@@ -16,7 +16,7 @@ import { communitySetups, lintSources, ourSetups } from '../src/compare/lint';
 import { buildReport, renderMarkdown } from '../src/compare/report';
 import { notifiedFiles, readSarif, sourcePath } from '../src/compare/sarif';
 import { findDisagreements, KINDS, parseTriage, scoreTool, tabulate, type Kind } from '../src/compare/score';
-import { codeqlArgs, semgrepArgs, semgrepErrors, semgrepRuleName, type ColumnId, type StoredResult, type ToolResult } from '../src/compare/tools';
+import { codeqlArgs, codeqlResult, ifItRead, semgrepArgs, semgrepErrors, semgrepResult, semgrepRuleName, type ColumnId, type StoredResult, type ToolResult } from '../src/compare/tools';
 import { loadCorpus } from '../src/corpus';
 import type { Fetcher } from '../src/download';
 import { readManifest } from '../src/replay/manifest';
@@ -42,11 +42,14 @@ function tool(column: ColumnId, overrides: Partial<ToolResult> = {}): ToolResult
     findings: [],
     unmapped: {},
     filesRead: 1,
+    unread: [],
     unparsed: [],
     unfinished: [],
     ...overrides,
   };
 }
+
+const notification = (id: string, uri: string) => ({ descriptor: { id }, locations: [{ physicalLocation: { artifactLocation: { uri } } }] });
 
 const SOURCES = 'the digest of what every tool was given';
 const stored = (results: readonly ToolResult[], sources = SOURCES): StoredResult[] => results.map((result) => ({ ...result, sources }));
@@ -129,7 +132,6 @@ describe('the SARIF reader', () => {
   });
 
   it('lists the files a notification points at, once each', () => {
-    const notification = (id: string, uri: string) => ({ descriptor: { id }, locations: [{ physicalLocation: { artifactLocation: { uri } } }] });
     const log = { runs: [{ invocations: [{ toolExecutionNotifications: [notification('read', 'b.js'), notification('read', 'a.js'), notification('read', 'b.js'), notification('error', 'c.js')] }] }] };
     expect(notifiedFiles(log, 'read', '/src')).toEqual(['a.js', 'b.js']);
   });
@@ -187,6 +189,13 @@ describe('matching', () => {
     const restricted: CompareCase = { ...whole('x', true), set: 'advisories-restricted' };
     expect(scoreTool(tool('codeql'), [restricted]).answers.get('x')).toBeNull();
     expect(scoreTool(tool('semgrep'), [restricted]).answers.get('x')).toBe(false);
+  });
+
+  it('a file the tool did not read has no answer, and neither has a case that spans it', () => {
+    const inLine: CompareCase = labelled(10);
+    const spanning: CompareCase = { ...whole('x', true), target: { regions: ['b.js', 'a.js'].map((file) => ({ file, holds: () => true })) } };
+    const { answers } = scoreTool(tool('codeql', { unread: ['a.js'], findings: [ssrf('b.js', 1)] }), [inLine, spanning, whole('b', true)]);
+    expect([...answers.values()]).toEqual([null, null, true]);
   });
 
   it('counts the four outcomes and J', () => {
@@ -550,6 +559,52 @@ describe('the errors of Semgrep', () => {
   });
 });
 
+describe('the files a tool read', () => {
+  const root = scratch();
+  const places = { repoRoot: '/r', sources: join(root, 'src'), raw: join(root, 'raw'), rules: '/rules', codeqlBundle: '/b', codeql: '/c' };
+  for (const file of ['open/test.jsx', 'open/test.ts', 'open/broken.js', 'open/types.d.ts', 'open/package.json', 'restricted/[id].ts']) {
+    mkdirSync(dirname(join(places.sources, file)), { recursive: true });
+    writeFileSync(join(places.sources, file), '');
+  }
+  mkdirSync(places.raw);
+
+  it('CodeQL: names an open file its log does not mention', () => {
+    const log = {
+      runs: [
+        {
+          invocations: [
+            {
+              toolExecutionNotifications: [
+                notification('js/diagnostics/successfully-extracted-files', 'open/test.ts'),
+                notification('js/diagnostics/successfully-extracted-files', 'open/package.json'),
+                notification('js/diagnostics/extraction-errors', 'open/broken.js'),
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    writeFileSync(join(places.raw, 'codeql.sarif'), JSON.stringify(log));
+    expect(codeqlResult(places, INPUTS)).toMatchObject({ filesRead: 1, unread: ['open/test.jsx'], unparsed: ['open/broken.js'] });
+  });
+
+  it('Semgrep: names a file that is not among the scanned ones', () => {
+    writeFileSync(join(places.raw, 'semgrep.sarif'), '{}');
+    writeFileSync(
+      join(places.raw, 'semgrep.json'),
+      JSON.stringify({ paths: { scanned: ['./open/test.jsx', 'open/types.d.ts', 'restricted/[id].ts'] }, errors: [{ type: 'Syntax error', path: 'open/broken.js' }] }),
+    );
+    expect(semgrepResult(places, INPUTS)).toMatchObject({ filesRead: 2, unread: ['open/test.ts'], unparsed: ['open/broken.js'] });
+  });
+});
+
+describe('a tool that names no file as read', () => {
+  it('counts as not run', () => {
+    expect(ifItRead(tool('codeql', { filesRead: 0, unread: ['a.js'] }))).toBeNull();
+    expect(ifItRead(tool('codeql'))).toHaveLength(1);
+  });
+});
+
 describe('the other tools', () => {
   const places = { repoRoot: '/r', sources: '/s', raw: '/o', rules: '/rules', codeqlBundle: '/b', codeql: '/c' };
   const all = [semgrepArgs(places, INPUTS), ...codeqlArgs(places)];
@@ -592,9 +647,14 @@ describe('the report', () => {
     expect(markdown).toContain('Semgrep stopped at least one rule early, at a limit or on an error, so it may have missed something in: `open/routes.js`.');
   });
 
-  it('claims that every input was read only when nothing is missing', () => {
+  it('names a file a tool did not read', () => {
+    const skipped = buildReport(cases, [], stored([tool('codeql', { unread: ['x.js'] })]), SOURCES, []);
+    expect(renderMarkdown(skipped, INPUTS)).toContain('CodeQL was given these files and did not read them, so the cases in them are not scored for it: `x.js`.');
+  });
+
+  it('claims that every input was fetched only when nothing is missing', () => {
     expect(markdown).not.toContain('Every pinned input');
-    expect(renderMarkdown({ ...report, missing: [] }, INPUTS)).toContain('Every pinned input was fetched and read.');
+    expect(renderMarkdown({ ...report, missing: [] }, INPUTS)).toContain('Every pinned input was fetched and laid out for the tools.');
   });
 
   it('lists each disagreement under its kind', () => {

@@ -311,6 +311,11 @@ export function filesUnder(root: string): string[] {
     .sort();
 }
 
+/** The JavaScript and TypeScript a tool is expected to read under `root`, relative to it. Declarations hold no code to report. */
+export function sourceFiles(root: string): string[] {
+  return filesUnder(root).filter((file) => /\.[cm]?[jt]sx?$/u.test(file) && !/\.d\.[cm]?ts$/u.test(file));
+}
+
 /** One hash over the names and the bytes of every laid-out file: two runs with the same one were given the same code. */
 export function sourcesDigest(root: string): string {
   const hash = createHash('sha256');

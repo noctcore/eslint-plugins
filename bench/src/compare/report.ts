@@ -74,7 +74,7 @@ function setNotes(inputs: CompareInputs): Readonly<Record<SetId, string>> {
       'Published npm vulnerabilities: the code before the fix holds the flaw, the code after it does not. Only a finding near the fix counts, for every tool. "In scope" was decided by reading each fix, for a rule that sees one file. Every tool gets only the files the fix touched, so CodeQL cannot follow a value through the rest of the package as it would in a real scan. Many of these packages are libraries, where the bad value is a parameter of an exported function: a tool that looks for a request as the source has nothing to start from.',
     'advisories-out': 'The same, for flaws that a rule reading one file cannot see in principle, for example because the value arrives through another file.',
     'advisories-restricted':
-      "GitHub reports no OSI-approved licence for these repositories, and CodeQL's terms allow it on code under such a licence only. They are kept apart, in scope or not, so that every other table holds the same cases for every tool.",
+      "GitHub reports no OSI-approved licence for these repositories, and CodeQL's terms allow it on code under such a licence only. They are kept apart, in scope or not, so that every other table holds the same cases for every tool, but for a file that a tool did not read (see \"Not compared\").",
     benchproctor: `[${benchproctor.repo}](https://github.com/${benchproctor.repo}/tree/${benchproctor.commit}) release ${benchproctor.release}, ${benchproctor.license}: generated Express, Koa and NestJS handlers of the six classes our rules cover, as many safe as vulnerable. Not our cases. One finding of the class anywhere in the file counts, as in its own scorer. Its authors say a release holds no case with an ineffective safeguard, so a tool that trusts any safeguard loses nothing here.`,
     codeql: `[${codeqlTests.repo}](https://github.com/${codeqlTests.repo}/tree/${codeqlTests.commit}/${codeqlTests.root}), ${codeqlTests.license}: the files CodeQL's authors test their queries with, so CodeQL is at home here. They mark flaws only, with no safe twins, so there is no J. A finding counts for the nearest mark, if it starts at most ${NEAR_LINES} lines from it, for every tool: the files hold unmarked flaws too. "Other" counts findings near no mark; some of those are right.`,
   };
@@ -97,7 +97,7 @@ function renderTools(report: ComparisonReport): string[] {
     COLUMNS.map(({ id, title }) => {
       const tool = report.tools.find((t) => t.column === id);
       if (tool === undefined) return [title, report.refused.includes(id) ? '**ran on other sources, not scored**' : '**did not run**', '-', '-', '-', '-', '-'];
-      return [title, tool.version, tool.setup, String(tool.rules), tool.filesRead === null ? 'not reported' : String(tool.filesRead), String(tool.unparsed.length), String(tool.unfinished.length)];
+      return [title, tool.version, tool.setup, String(tool.rules), String(tool.filesRead), String(tool.unparsed.length), String(tool.unfinished.length)];
     }),
   );
 }
@@ -137,16 +137,21 @@ function renderDisagreements(report: ComparisonReport): string[] {
   ];
 }
 
+const named = (files: readonly string[]): string => files.map((file) => `\`${file}\``).join(', ');
+
 function renderLeftOut(report: ComparisonReport): string[] {
   const lines = ['', '## Not compared', ''];
-  if (report.missing.length === 0) lines.push('Every pinned input was fetched and read.');
+  if (report.missing.length === 0) lines.push('Every pinned input was fetched and laid out for the tools.');
   else lines.push(...report.missing.map((m) => `- \`${m.input}\`: ${m.reason}`));
   for (const { id, title } of COLUMNS) {
     const tool = report.tools.find((t) => t.column === id);
     if (tool === undefined) continue;
-    if (tool.unparsed.length > 0) lines.push('', `${title} did not (wholly) parse: ${tool.unparsed.map((file) => `\`${file}\``).join(', ')}.`);
+    if (tool.unread.length > 0) {
+      lines.push('', `${title} was given these files and did not read them, so the cases in them are not scored for it: ${named(tool.unread)}.`);
+    }
+    if (tool.unparsed.length > 0) lines.push('', `${title} did not (wholly) parse: ${named(tool.unparsed)}.`);
     if (tool.unfinished.length > 0) {
-      lines.push('', `${title} stopped at least one rule early, at a limit or on an error, so it may have missed something in: ${tool.unfinished.map((file) => `\`${file}\``).join(', ')}.`);
+      lines.push('', `${title} stopped at least one rule early, at a limit or on an error, so it may have missed something in: ${named(tool.unfinished)}.`);
     }
     const others = Object.entries(tool.unmapped);
     if (others.length > 0) lines.push('', `${title}, findings of rules in no compared class: ${others.map(([rule, count]) => `\`${rule}\` ${count}`).join(', ')}.`);
@@ -164,7 +169,7 @@ export function renderMarkdown(report: ComparisonReport, inputs: CompareInputs):
     '',
     `**Semgrep is not shown at its best.** Its current rules are licensed for internal business use only, so it runs with [${repo}](https://github.com/${repo}/tree/${commit}), an archived copy of an earlier public set (${license}). A Semgrep user today has newer rules, and Semgrep's paid engine follows values across files.`,
     '',
-    'A finding belongs to a class by the CWE its rule declares. A `-` means that the tool has no rule for the class, or was not run on the code: it is not a zero. A tool can also have a rule for a class that looks for one shape of it only: the one XSS rule of eslint-plugin-security looks for disabled template escaping, the cookie rules of Semgrep read the options of express-session, and the cookie queries of CodeQL look at cookies whose name they take for sensitive. Only our plugin is scored twice, with the preset it recommends and with every rule on; the disagreements use the second.',
+    'A finding belongs to a class by the CWE its rule declares. A `-` means that the tool has no rule for the class, or did not read the code: it is not a zero. A tool can also have a rule for a class that looks for one shape of it only: the one XSS rule of eslint-plugin-security looks for disabled template escaping, the cookie rules of Semgrep read the options of express-session, and the cookie queries of CodeQL look at cookies whose name they take for sensitive. Only our plugin is scored twice, with the preset it recommends and with every rule on; the disagreements use the second.',
     '',
     '## Tools',
     '',

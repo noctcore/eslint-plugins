@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, posix } from 'node:path';
 
 import { BUN_IMAGE, CONTAINER_REPO, hostUser, isolatedContainerArgs, offlineContainerArgs, runDocker, type IsolatedContainer } from '../container';
-import { fetchCodeqlBundle, fetchSemgrepRules, semgrepRulesPath, type CompareInputs } from './inputs';
+import { fetchCodeqlBundle, fetchSemgrepRules, semgrepRulesPath, sourceFiles, type CompareInputs } from './inputs';
 import { notifiedFiles, readSarif, type SarifInput, type ToolLog } from './sarif';
 
 /** One `--tools` name. `ours` gives two results: the recommended preset, and every rule. */
@@ -29,8 +29,10 @@ export interface ToolResult extends ToolLog {
   readonly column: ColumnId;
   readonly version: string;
   readonly setup: string;
-  /** Source files the tool says it read, or null when it does not say. */
-  readonly filesRead: number | null;
+  /** How many of the source files it was given the tool says it read. */
+  readonly filesRead: number;
+  /** The ones it neither read nor names as unparsed. Its silence about them says nothing. */
+  readonly unread: readonly string[];
   /** Files it could not parse, or not wholly. */
   readonly unparsed: readonly string[];
   /** Files on which it gave up on a rule, for example at a time limit. */
@@ -159,8 +161,12 @@ export function semgrepRuleName(id: string): string {
   return id.replace(/^rules\./u, '');
 }
 
-/** What counts as a file read: JavaScript and TypeScript, declarations included. */
-export const SOURCE_FILE = /\.[cm]?[jt]sx?$/u;
+/** Holds the files a tool says it read against the ones it was given: it may leave one out without a word. */
+export function filesSeen(given: readonly string[], read: readonly string[], unparsed: readonly string[]): Pick<ToolResult, 'filesRead' | 'unread'> {
+  const seen = new Set(read);
+  const failed = new Set(unparsed);
+  return { filesRead: given.filter((file) => seen.has(file)).length, unread: given.filter((file) => !seen.has(file) && !failed.has(file)) };
+}
 
 function readJson<T>(path: string): T {
   return JSON.parse(readFileSync(path, 'utf8')) as T;
@@ -177,39 +183,53 @@ interface SemgrepError {
   readonly path?: string;
 }
 
+/** Semgrep's name of a file, relative to the sources folder. */
+function semgrepPath(path: string): string {
+  return path.replace(/^\.\//u, '');
+}
+
 /** The files Semgrep names in an error, apart by whether it could not read them or stopped a rule on them (time, memory, a crash). */
 export function semgrepErrors(errors: readonly SemgrepError[]): Pick<ToolResult, 'unparsed' | 'unfinished'> {
   const isParsing = ({ type }: SemgrepError): boolean => /syntax|lexical|parsing|AST builder/iu.test(String(Array.isArray(type) ? type[0] : type));
   const files = (list: readonly SemgrepError[]): string[] =>
-    [...new Set(list.flatMap(({ path }) => (path === undefined ? [] : [path.replace(/^\.\//u, '')])))].sort();
+    [...new Set(list.flatMap(({ path }) => (path === undefined ? [] : [semgrepPath(path)])))].sort();
   return { unparsed: files(errors.filter(isParsing)), unfinished: files(errors.filter((error) => !isParsing(error))) };
 }
 
-function semgrepResult(places: Places, inputs: CompareInputs): ToolResult {
+export function semgrepResult(places: Places, inputs: CompareInputs): ToolResult {
   const report = readJson<SemgrepJson>(join(places.raw, 'semgrep.json'));
   const { repo, commit } = inputs.semgrepRules;
+  const errors = semgrepErrors(report.errors ?? []);
   return {
     column: 'semgrep',
     version: SEMGREP_VERSION,
     setup: `the JavaScript and TypeScript rules of ${repo} at ${commit.slice(0, 7)}`,
     ...readSarif(readJson<SarifInput>(join(places.raw, 'semgrep.sarif')), { root: CONTAINER_SRC, ruleName: semgrepRuleName }),
-    filesRead: report.paths?.scanned?.filter((path) => SOURCE_FILE.test(path)).length ?? null,
-    ...semgrepErrors(report.errors ?? []),
+    ...filesSeen(sourceFiles(places.sources), (report.paths?.scanned ?? []).map(semgrepPath), errors.unparsed),
+    ...errors,
   };
 }
 
-function codeqlResult(places: Places, inputs: CompareInputs): ToolResult {
+export function codeqlResult(places: Places, inputs: CompareInputs): ToolResult {
   const log = readJson<SarifInput>(join(places.raw, 'codeql.sarif'));
-  const read = notifiedFiles(log, 'js/diagnostics/successfully-extracted-files', CONTAINER_SRC).filter((path) => SOURCE_FILE.test(path));
+  const given = sourceFiles(places.sources).filter((file) => file.startsWith('open/'));
+  const unparsed = notifiedFiles(log, 'js/diagnostics/extraction-errors', CONTAINER_SRC);
   return {
     column: 'codeql',
     version: inputs.codeql.version,
     setup: 'the security-extended query suite, one database over all files',
     ...readSarif(log, { root: CONTAINER_SRC }),
-    filesRead: read.length === 0 ? null : read.length,
-    unparsed: notifiedFiles(log, 'js/diagnostics/extraction-errors', CONTAINER_SRC),
+    ...filesSeen(given, notifiedFiles(log, 'js/diagnostics/successfully-extracted-files', CONTAINER_SRC), unparsed),
+    unparsed,
     unfinished: [],
   };
+}
+
+/** A log that names no file as read cannot tell silence from a skipped file, so it counts as no run. */
+export function ifItRead(result: ToolResult): ToolResult[] | null {
+  if (result.filesRead > 0) return [result];
+  console.error(`${result.column}: its output names none of the sources as read`);
+  return null;
 }
 
 /** Runs one tool; returns its results, or null when it did not run to its end. */
@@ -218,10 +238,10 @@ export function runTool(tool: Tool, inputs: CompareInputs, places: Places): Tool
   // An earlier run's output must not be read as this one's.
   const outputs = tool === 'ours' || tool === 'community' ? [`${tool}.json`] : [`${tool}.sarif`, `${tool}.json`];
   for (const output of outputs) rmSync(join(places.raw, output), { force: true });
-  if (tool === 'semgrep') return runDocker(semgrepArgs(places, inputs)) === 0 ? [semgrepResult(places, inputs)] : null;
+  if (tool === 'semgrep') return runDocker(semgrepArgs(places, inputs)) === 0 ? ifItRead(semgrepResult(places, inputs)) : null;
   if (tool === 'codeql') {
     if (unpackCodeql(places) !== 0) return null;
-    return codeqlArgs(places).every((args) => runDocker(args) === 0) ? [codeqlResult(places, inputs)] : null;
+    return codeqlArgs(places).every((args) => runDocker(args) === 0) ? ifItRead(codeqlResult(places, inputs)) : null;
   }
   const status = runDocker(ownContainerArgs(places, places.sources, places.raw, ['lint', '--tools', tool]));
   const result = join(places.raw, `${tool}.json`);

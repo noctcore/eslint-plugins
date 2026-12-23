@@ -118,7 +118,7 @@ async function scan(tools: readonly Tool[]): Promise<boolean> {
     const results = reason === null ? (runTool(tool, inputs, PLACES)?.map((result): StoredResult => ({ ...result, sources })) ?? null) : null;
     writeFileSync(join(RESULTS, `${tool}.json`), `${JSON.stringify(results ?? [])}\n`);
     ok &&= results !== null;
-    for (const r of results ?? []) console.log(`${r.column}: ${r.rules} rules, ${r.findings.length} findings in the compared classes, ${r.filesRead ?? 'an unknown number of'} files read`);
+    for (const r of results ?? []) console.log(`${r.column}: ${r.rules} rules, ${r.findings.length} findings in the compared classes, ${r.filesRead} files read, ${r.unread.length} left out`);
     if (results === null) console.error(`${tool}: did not run`);
   }
   return ok;

@@ -12,9 +12,9 @@ import formatSarif from '@noctcore/eslint-plugin-security/sarif';
 import { Linter, type ESLint } from 'eslint';
 
 import { LANGUAGE, loadPlugin } from '../score';
-import { filesUnder } from './inputs';
+import { sourceFiles } from './inputs';
 import { readSarif, type SarifInput } from './sarif';
-import { CONTAINER_SRC, SOURCE_FILE, type ColumnId, type ToolResult } from './tools';
+import { CONTAINER_SRC, type ColumnId, type ToolResult } from './tools';
 
 interface LintSetup {
   readonly column: ColumnId;
@@ -57,11 +57,6 @@ export async function communitySetups(repoRoot: string): Promise<LintSetup[]> {
   ];
 }
 
-/** Every file ESLint is given, relative to `root` and with `/`. Declarations hold no code to report. */
-export function lintedFiles(root: string): string[] {
-  return filesUnder(root).filter((file) => SOURCE_FILE.test(file) && !file.endsWith('.d.ts'));
-}
-
 export function lintSources(setup: LintSetup, root: string): ToolResult {
   const linter = new Linter({ cwd: root });
   const id = (rule: string): string => `${setup.namespace}/${rule}`;
@@ -74,7 +69,7 @@ export function lintSources(setup: LintSetup, root: string): ToolResult {
       linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'off' },
     },
   ];
-  const files = lintedFiles(root);
+  const files = sourceFiles(root);
   const unparsed: string[] = [];
   const results = files.map((file): ESLint.LintResult => {
     const filePath = join(root, file);
@@ -103,6 +98,7 @@ export function lintSources(setup: LintSetup, root: string): ToolResult {
     // The formatter describes only rules that reported, so the others are named here.
     ...readSarif(log, { root: CONTAINER_SRC, rulesRun: Object.entries(metas).map(([rule, meta]) => ({ id: rule, properties: { tags: meta.docs?.cwe ?? [] } })) }),
     filesRead: files.length,
+    unread: [],
     unparsed,
     unfinished: [],
   };
