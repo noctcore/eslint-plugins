@@ -209,9 +209,21 @@ Docker must be running: the lint step always runs in a container.
 package, the GitHub `owner/repo`, the CWE, the vulnerable commit (the fix commit's parent), the fix commit, the
 touched files (optionally with `lines`, 1-based ranges in the vulnerable file that a report must start in), a
 `scope` and a one-sentence `note` on the call and the flow. An entry may name `rules`, the category rules that
-model its sink, when not all of them do (a DOM `innerHTML` write is not a server response). `excluded` lists
+model its sink, when not all of them do (a DOM `innerHTML` write is not a server response), and `options` for an
+advisory whose source a rule only knows once a consumer names it (see **Configured detections**). `excluded` lists
 candidates that were read and left out, with the reason: the fix in the listed files is not a fix of the CWE's
 flaw (a version bump, an access control change filed under SSRF), or it duplicates another entry's commit.
+
+**Configured detections.** `options` maps a `security/<rule>` id to that rule's options object, for example
+`{ "security/require-path-containment": { "requestObjects": ["doc"] } }`. The advisory is linted a second time with
+them and the outcome is recorded and ratcheted apart (`configured` in the baseline), listed in the report under
+"Detected when the source is named" with every related report and its message, and never counted in the rates. The
+options replace the category's own options for that rule, they do not merge with them, and an entry with `scope:
+"out"` cannot carry any. Name the value that carries the attack, not an object around it, check that the report
+message names it (a report on a trusted value of the same object is a detection for the wrong reason), and list
+only the guards and sanitizers a consumer would really configure. Say in the `note` what the name stands for. A test
+lints every committed `options` through the rule's schema, so a misspelled option fails the pull request and not the
+nightly run.
 
 **Selection** is mechanical, so the sample is not picked by what the rules catch: `collect` takes reviewed npm
 advisories for the CWE from the GitHub Advisory Database, newest first, that link exactly one fix commit whose
@@ -254,8 +266,9 @@ parses the fetched files from strings (`Linter#verify`), with their inline confi
 
 **Scoring.** Each advisory is linted with the corpus category whose `category.json` names its CWE, with the same
 config the corpus uses (`recommended` plus the category's `overrides`). A file has more than one sink and most
-survive the fix untouched, so a report counts only when it is **near the fix**: in the innermost function that
-holds a line the fix changed on that side (a line diff of the two versions; an insertion also touches the old
+survive the fix untouched, so a report counts only when it is **near the fix**: in the innermost function around it
+(by line and column, so a sink on the line where its own callback starts belongs to the outer function), when that
+function holds a line the fix changed on that side (a line diff of the two versions; an insertion also touches the old
 lines around it), or within three lines of one at module level, or inside `lines` when the entry gives them.
 Per advisory and rule: the vulnerable side is **detected** (TP) when a rule reports near the fix, else missed
 (FN); the fixed side is a **false alarm** (FP) when a rule still reports near the fix, else clean (TN). A guard
@@ -292,7 +305,13 @@ these too without `--allow-regressions`, and `--check` fails on them:
   an FN or an FP lifts the rates. Only an outcome that was never linted (both sides empty) may go freely;
 - **a scope changed to `out`**, which takes the case out of the rates whatever its outcome. That holds from `in`
   and also when the baseline has outcomes for the advisory but no recorded scope, so deleting a `scopes` entry
-  (or the whole map) is not a way around it.
+  (or the whole map) is not a way around it;
+- **`options` that were dropped or changed** after their outcome was linted. A dropped one is a removed outcome. A
+  changed one is not compared with the recorded outcome, which was about other options (key order in an object is
+  not a change, array order is).
+
+A configured outcome is ratcheted like any other (TP to FN and TN to FP fail, its id ending in ` (configured)`), and
+for an advisory that could not be fetched it is kept only when it was recorded under the same options.
 
 Moving a case from `out` to `in` only makes the baseline out of date, and so does a baseline that lacks the scope
 of any advisory. The report lists every removed outcome and scope change.
