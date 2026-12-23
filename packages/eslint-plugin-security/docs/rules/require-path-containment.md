@@ -421,13 +421,22 @@ passes, and a later `x.push(...)` changes what the path holds. When the checked 
 raw field, a call that receives it between the check and the use cancels the check, and so does a
 change in place, also of an element, through another name, through a holder or inside a helper of
 the file. That holds for every call the rule cannot read, a logger included (`logger.info(x)`): a
-name is not proof of what a function does. `console` methods, `String(x)`, `JSON.stringify(x)`,
-`encodeURIComponent(x)` and string methods that only read are not changes, and a helper of the file
-is read. A call before the check does not count.
+name is not proof of what a function does. A method of an object that holds the value (`form.fill()`
+on `{ next: x }`) and a component that is given it (`<Item value={x} />`) count too.
+
+`String(x)`, `JSON.stringify(x)`, `encodeURIComponent(x)` and string methods that only read are not
+changes, and a helper of the file is read. `console` methods are not changes either, unless the file
+may replace them: it hands `console` itself to something (`createApp({ logger: console })`), assigns
+one of its methods, imports the `console` module, or passes the global object on. A call before the
+check does not count, unless it is a helper of the file that keeps the value and changes it later:
+in a timer, in an async helper that is not awaited, or through a binding the file changes after the
+check.
 
 A value known to be a string cannot change in place. Put the proof in the check,
 `typeof x === 'string' && ...`, or read the field as text, `const x = String(req.query.x)`. An
-allowlist check (`includes` or `has` on literals, `===`) is such a proof too.
+allowlist check (`includes` or `has` on literals, `===`) is such a proof too. The proof goes along
+with the value, so `const next = raw || '/'` after `if (typeof raw !== 'string') return` needs no
+second one.
 
 ```ts bad
 // `name` may be an array, and the helper may change it
@@ -458,17 +467,19 @@ export function read(req, res) {
 }
 ```
 
-`if (typeof x !== 'string') x = '/'` and `Array.isArray(x)` are not read as the proof, and neither is
-a `typeof` test of the member when the value is read by destructuring afterwards
-(`const { next } = req.query`). Not seen as a change: a value stored on something that is not a local
-binding (`req.session.next = x`) and changed there, and the whole request or `req.body` handed to a
-call. Not known to be raw: a parameter of a function that is not a request handler, a named
-`props.searchParams`, `[].concat(req.query.x)` and `getAll()`.
+`if (typeof x !== 'string') x = '/'`, `Array.isArray(x)` and `assert(typeof x === 'string')` are not
+read as the proof, and neither is a `typeof` test of the member when the value is read by
+destructuring afterwards (`const { next } = req.query`). Not seen as a change: a value stored on
+something that is not a local binding (`req.session.next = x`) and changed there, and the whole
+request or `req.body` handed to a call. Not known to be raw: a route parameter, a header, a
+parameter of a function that is not known to be a request handler (`search({ query, limit })`), a
+named `props.searchParams`, a copy such as `{ ...req.query }` or `[].concat(req.query.x)`,
+`getAll()`, and a destructured `let` that is later given any other value than a literal.
 
 A request member checked and used in place (`req.params.name`) is held to more: a write to it, or
 `req.params` handed on, cancels the check anywhere in the file. A loose comparison
-(`req.query.n != 'a'`) also stops counting when `req.query.n` itself is changed in place or handed
-to a call.
+(`req.query.n != 'a'`) of a raw field also stops counting when `req.query.n` itself is changed in
+place or handed to a call after it.
 
 ### Helpers
 
