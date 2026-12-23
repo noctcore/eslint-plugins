@@ -210,7 +210,20 @@ travel the same way:
 - the result of the check passes through such a function inside the test (`forward(ok) ? next :
   '/'`), or reaches the redirect inside a callback run where it is passed, for a target that is
   never written after its declaration (`[ok].forEach((relay) => { res.redirect(relay ? next :
-  '/'); })`, with one parameter, not `async`).
+  '/'); })`, with one parameter).
+
+An `async` callback counts the same way (`Promise.resolve(x).then(async (v) => ...)`,
+`[x].map(async (v) => ...)`), before and after an `await` in it, when it is written in place without
+a name, as the only argument of the call, with exactly one parameter that it never writes. A `.then`
+also needs a file that leaves the global `Promise` alone, as
+[no-shell-interpolation](./no-shell-interpolation.md#where-the-command-is-read) describes. Other
+code can run while the callback waits, so the value must be text (`String(x)`, a template) or reach
+nothing else anywhere in the function: `log(x)`, `save({ x })` or a second use of the parameter in
+another call keeps the report. Comparisons, `x.length`, `new URL(x)`, `console.log(x)`, `fetch(x)`
+and a check against a regex, an array literal or a `new Set(...)` of the same file only read it. A
+callback of either kind that uses its own name (`function next(v) { ...; next(other); }`) is not
+trusted, and a change made through its parameter (`v[0] = y`) or a type assertion
+(`(x as T)[0] = y`) is a change of the value.
 
 ```ts good
 const LOCAL = /^\/(?![\/\\])[\x21-\x7e]*$/;
@@ -534,7 +547,7 @@ Checks the rule does not read, so the redirect after them is still reported:
   a caller's fallback (`opts.fallback ?? '/'`);
 - a check on a method result of a holder entry (`holder.value.startsWith('/')`), a spread in the
   test (`LOCAL.test(...[next])`), and a check whose result reaches the redirect inside an `async`
-  callback, a callback with more than one parameter, a callback passed by name, or `.then(...)` on
+  callback other than those described above, a callback with more than one parameter, a callback passed by name, or `.then(...)` on
   anything but `Promise.resolve(...)`, and a result read inside a callback without being handed to
   it as its one parameter (`[1].forEach((v) => { if (!ok) return; ... })`);
 - inside a callback, a check on a `let` that is assigned after its declaration

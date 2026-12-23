@@ -1,0 +1,232 @@
+import { ruleTester } from '@noctcore/eslint-test-utils';
+
+import { authCookieFlagsRule } from '../src/rules/auth-cookie-flags';
+import { noShellInterpolationRule } from '../src/rules/no-shell-interpolation';
+import { noUnescapedHtmlResponseRule } from '../src/rules/no-unescaped-html-response';
+import { noUserControlledFetchUrlRule } from '../src/rules/no-user-controlled-fetch-url';
+import { noUserControlledRedirectRule } from '../src/rules/no-user-controlled-redirect';
+import { requirePathContainmentRule } from '../src/rules/require-path-containment';
+
+/*
+ * The parameter of a callback written in place is another name for the value
+ * handed to it. An `async` callback holds it across an `await`, while other
+ * code runs, so the value must be text or reach nothing else.
+ */
+
+const TS = 'handler.ts';
+const both = ['', 'async '];
+
+const HOSTS = `const HOSTS = ['a.example.com'];`;
+const CHECK = 'if (!HOSTS.includes(new URL(u).hostname)) return;';
+const RAW = 'const u = req.body.url;';
+const TEXT = 'const u = String(req.body.url);';
+
+/** A handler that binds `u`, checks its host and runs `body`. */
+const fetched = (body: string, declared = TEXT, check = CHECK): string =>
+  `${HOSTS} export async function h(req, evil) { ${declared} ${check} ${body} }`;
+const fetchError = [{ messageId: 'userControlledFetchUrl' }] as const;
+const relayed = 'await Promise.resolve(u).then(async (r) => { await 0; return fetch(r); });';
+const pending = 'const p = Promise.resolve(u).then(async (r) => { await 0; return fetch(r); });';
+
+/** Each way to bind the value that is not text. */
+const NOT_TEXT = [RAW, 'let u = req.body.url;', 'const { url: u } = req.body;', 'const u = evil.url;'];
+
+ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControlledFetchUrlRule, {
+  valid: [
+    ...[RAW, TEXT].flatMap((declared) =>
+      [
+        relayed,
+        'await Promise.resolve(u).then(async (r) => { return fetch(r); });',
+        'await Promise.resolve(u).then(async function (r) { await 0; return fetch(r); });',
+        'await Promise.all([u].map(async (r) => { await 0; return fetch(r); }));',
+        '[u].forEach(async (r) => { await 0; await fetch(r); });',
+        'await Promise.resolve(u).then(async (a) => Promise.resolve(a).then(async (b) => { await 0; return fetch(b); }));',
+        // A read is not a change.
+        'await Promise.resolve(u).then(async (r) => { log(r.length, r[0]); return fetch(r); });',
+        'console.log(u); await Promise.resolve(u).then(async (r) => { console.log(r); return fetch(r); });',
+        'return Promise.resolve(u).then(async (r) => { const x = await fetch(r); return x.json(); });',
+      ].map((body) => fetched(body, declared)),
+    ),
+    // The check inside the callback, on the outer name that never changes.
+    fetched(`await Promise.resolve(u).then(async (r) => { await 0; ${CHECK} return fetch(r); });`, RAW, ''),
+    fetched(`await Promise.resolve(ok).then(async (r) => { await 0; if (!r) return; return fetch(u); });`, RAW, 'const ok = HOSTS.includes(new URL(u).hostname);'),
+    // Nothing can change text.
+    fetched(`${pending} logger.info(u); await p;`),
+    fetched('await Promise.resolve(u).then(async (r) => { await save({ r }); return fetch(r); });'),
+    // A URL object that nothing else touches.
+    fetched('await Promise.resolve(o).then(async (r) => { await 0; return fetch(r); });', 'const o = new URL(req.body.url);', 'if (!HOSTS.includes(o.hostname)) return;'),
+    // A name that is never used cannot call the callback again.
+    fetched('[u].forEach(function next(r) { fetch(r); });'),
+  ].map((code) => ({ code, filename: TS })),
+  invalid: [
+    // A change through the parameter, a second name of it or a type assertion.
+    ...both.flatMap((kind) =>
+      ['r[0] = evil;', 'const s = r; s.push(evil);', '(r as any)[0] = evil;', 'r!.push(evil);'].flatMap((change) => [
+        fetched(`await Promise.resolve(u).then(${kind}(r) => { ${change} await0(); return fetch(r); });`, RAW),
+        fetched(`[u].map(${kind}(r) => { ${change} return fetch(r); });`, RAW),
+      ]),
+    ),
+    fetched('(u as any)[0] = evil; return fetch(u);', RAW),
+    // Other code receives the value while the callback waits.
+    ...NOT_TEXT.flatMap((declared) =>
+      [
+        'await Promise.resolve(u).then(async (r) => { await mutate(r); return fetch(r); });',
+        'await Promise.resolve(u).then(async (r) => { await mutate(r as any); return fetch(r); });',
+        'await Promise.resolve(u).then(async (r) => { r.items.push(evil); return fetch(r); });',
+        'await Promise.resolve(u).then(async (r) => { state.v = r; await 0; return fetch(r); });',
+        'await Promise.resolve(u).then(async (r) => { [r].forEach((s) => { mutate(s); }); return fetch(r); });',
+        `${pending} mutate(u); await p;`,
+        `mutate(u); ${relayed}`,
+        `later(() => mutate(u)); ${relayed}`,
+        `const w = u; ${pending} mutate(w); await p;`,
+        `const v = u; ${CHECK.replace('(u)', '(v)')} const p = Promise.resolve(v).then(async (r) => { await 0; return fetch(r); }); mutate(u); await p;`,
+      ].map((body) => fetched(body, declared)),
+    ),
+    // The result of the check is handed in, and the value goes elsewhere.
+    ...NOT_TEXT.flatMap((declared) =>
+      ['const ok = HOSTS.includes(new URL(u).hostname);', 'const host = new URL(u).hostname; const ok = HOSTS.includes(host);'].flatMap((check) => [
+        fetched('const p = Promise.resolve(ok).then(async (r) => { await 0; if (!r) return; return fetch(u); }); mutate(u); await p;', declared, check),
+        fetched('await Promise.resolve(ok).then(async (r) => { if (!r) return; await mutate(u); return fetch(u); });', declared, check),
+      ]),
+    ),
+    // The callback calls itself, or hands itself on, with another value.
+    ...both.flatMap((kind) =>
+      ['if (evil) next(evil);', 'next.bind(null, evil)();', 'setTimeout(next, 5, evil);'].flatMap((again) => [
+        fetched(`[u].forEach(${kind}function next(r) { fetch(r); ${again} });`),
+        fetched(`await Promise.resolve(u).then(${kind}function next(r) { fetch(r); ${again} });`),
+      ]),
+    ),
+    // Not the exact shape: a name, a generator, a second argument or parameter, another call or promise.
+    ...[
+      'await Promise.resolve(u).then(async function next(r) { await fetch(r); });',
+      'await Promise.resolve(u).then(async function* (r) { fetch(r); });',
+      'await Promise.resolve(u).then(async (r) => fetch(r), evil);',
+      'await Promise.resolve(u).then(async (r, x) => fetch(r));',
+      'await Promise.resolve(u).then(async (r = evil) => fetch(r));',
+      'await Promise.resolve(u).then(async function (r) { arguments[0] = evil; return fetch(r); });',
+      'await Promise.resolve(u).then(async function (r) { await fetch(r); arguments.callee(evil); });',
+      'await Promise.resolve(u).then(async (r) => { eval(evil); return fetch(r); });',
+      'let cb; await Promise.resolve(u).then(cb = async (r) => fetch(r)); cb(evil);',
+      'const cb = async (r) => fetch(r); await Promise.resolve(u).then(cb);',
+      'await Promise.resolve(u)?.then(async (r) => fetch(r));',
+      'await Promise.resolve(u).then(evil).then(async (r) => fetch(r));',
+      'await other.resolve(u).then(async (r) => fetch(r));',
+      '[u, evil].forEach(async (r) => { await fetch(r); });',
+      'await Promise.resolve(u).then(async (r) => { await 0; r = evil; return fetch(r); });',
+      'await Promise.resolve(u).then(async (r) => { later(() => { r = evil; }); await 0; return fetch(r); });',
+      'await Promise.resolve(u).then(async (r) => { setTimeout(() => fetch(r)); });',
+    ].map((body) => fetched(body)),
+    // No check, a check after the call, or a check on a name that is written again.
+    fetched(relayed, RAW, ''),
+    fetched(`${pending} ${CHECK} await p;`, RAW, ''),
+    fetched(`const p = Promise.resolve(u).then(async (r) => { await 0; ${CHECK} return fetch(r); }); u = 'https://a.example.com/'; await p;`, 'let u = String(req.body.url);', ''),
+    // A URL object changed inside the callback, after it, through another name or by other code.
+    ...[
+      ['', 'r.hostname = evil;', ''],
+      ['', '', 'o.hostname = evil;'],
+      ['const keep = o;', '', 'keep.hostname = evil;'],
+      ['const later = () => { o.hostname = evil; };', '', 'later();'],
+      ['', 'mutate(r);', ''],
+    ].map(([before, inside, after]) =>
+      fetched(
+        `${before} const p = Promise.resolve(o).then(async (r) => { ${inside} await 0; return fetch(r); }); ${after} o = null; await p;`,
+        'let o = new URL(req.body.url);',
+        'if (!HOSTS.includes(o.hostname)) return;',
+      ),
+    ),
+    // A file that may change what `Promise.resolve(x).then` does.
+    ...['Promise.resolve = fake;', 'String.prototype.then = fake;', `import Promise from 'bluebird';`, 'patch(table[key]);'].map(
+      (file) => `${file} ${fetched(relayed)}`,
+    ),
+  ].map((code) => ({ code, filename: TS, errors: fetchError })),
+});
+
+const LOCAL = String.raw`const LOCAL = /^\/(?![\/\\])[\x21-\x7e]*$/;`;
+const redirected = (body: string, declared = 'const x = req.query.next;'): string =>
+  `${LOCAL} export async function h(req, res, evil) { ${declared} const ok = LOCAL.test(x); ${body} }`;
+const whenOk = `await 0; res.redirect(relay ? x : '/');`;
+
+ruleTester.run('no-user-controlled-redirect: an async callback', noUserControlledRedirectRule, {
+  valid: [
+    redirected('if (!ok) return; await Promise.resolve(x).then(async (relay) => { await 0; res.redirect(relay); });'),
+    redirected(`await Promise.resolve(ok).then(async (relay) => { ${whenOk} });`),
+    redirected(`[ok].map(async (relay) => { ${whenOk} });`),
+    // The value changes nowhere, so a callback that only reads it leaves the check alone.
+    redirected('if (!ok) return; [x].forEach((relay) => { count(relay.length); }); res.redirect(x);'),
+  ].map((code) => ({ code, filename: TS })),
+  invalid: [
+    // Changed in one callback, used in it or after it.
+    ...both.flatMap((kind) => [
+      redirected(`if (!ok) return; await Promise.resolve(x).then(${kind}(relay) => { relay[0] = evil; res.redirect(relay); });`),
+      redirected(`if (!ok) return; [x].forEach(${kind}(relay) => { relay[0] = evil; }); res.redirect(x);`),
+      redirected(`if (!ok) return; [x].forEach(${kind}(relay, i) => { relay[0] = evil; }); res.redirect(x);`),
+    ]),
+    // The target changes while the callback waits.
+    ...['x[0] = evil;', 'const y = x; y[0] = evil;', 'mutate(x);'].map((after) =>
+      redirected(`const p = Promise.resolve(ok).then(async (relay) => { ${whenOk} }); ${after} await p;`),
+    ),
+    redirected(`const p = Promise.resolve(ok).then(async (relay) => { [1].forEach((n) => { res.redirect(relay ? x : '/'); }); }); mutate(x); await p;`, 'let x = req.query.next;'),
+    redirected(`const p = Promise.resolve(ok).then(async (relay) => { ${whenOk} }); x = evil; await p;`, 'let x = String(req.query.next);'),
+    // The callback calls itself with another result.
+    redirected('[ok].forEach(function again(relay) { if (!relay) { again(true); return; } res.redirect(x); });'),
+  ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'userControlledRedirect' }] })),
+});
+
+const ran = (body: string, check = 'if (!/^[a-z0-9]+$/.test(d)) return;'): string =>
+  `import { exec } from 'node:child_process'; export async function h(evil, d: string) { ${check} ${body} }`;
+
+ruleTester.run('no-shell-interpolation: an async callback', noShellInterpolationRule, {
+  valid: [
+    ran('await Promise.resolve(d).then(async (r) => { await 0; exec(`dig ${r}`); });'),
+    // A command is text: other code may receive it too.
+    ...['`dig ${d}`', `'dig ' + d`, `'dig '.concat(d)`, `['dig', d].join(' ')`, 'String(`dig ${d}`)'].map((command) =>
+      ran(`const cmd = ${command}; log(cmd); await Promise.resolve(cmd).then(async (c) => { await log(c); exec(c); });`),
+    ),
+  ].map((code) => ({ code, filename: TS })),
+  invalid: [
+    ran('await Promise.resolve(d).then(async (r) => { await 0; exec(`dig ${r}`); });', ''),
+    ...both.flatMap((kind) => [
+      ran(`await Promise.resolve(d).then(${kind}(r) => { r[0] = evil; exec(\`dig \${r}\`); });`),
+      ran(`await Promise.resolve(d).then(${kind}function next(r) { exec(\`dig \${r}\`); next(evil); });`),
+    ]),
+    ran('await Promise.resolve(d).then(async (r) => { await mutate(r); exec(`dig ${r}`); });'),
+  ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'shellInterpolation' }] })),
+});
+
+const flagged = (body: string, kind = 'async '): string =>
+  `export async function h(res, k, evil) { await Promise.resolve({ secure: true, httpOnly: true, sameSite: 'lax' }).then(${kind}${body}); }`;
+
+ruleTester.run('auth-cookie-flags: an async callback', authCookieFlagsRule, {
+  valid: [{ code: flagged(`(o) => { await 0; res.cookie('session', k, { ...o }); }`), filename: TS }],
+  invalid: [
+    ...['delete o.secure;', 'Object.assign(o, evil);', 'mutate(o);'].map((change) => ({
+      code: flagged(`(o) => { ${change} res.cookie('session', k, { ...o }); }`),
+      filename: TS,
+      errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] as const,
+    })),
+    {
+      code: flagged(`function next(o) { res.cookie('session', k, { ...o }); next({}); }`, ''),
+      filename: TS,
+      errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }],
+    },
+  ],
+});
+
+const sent = (value: string, html: string): string =>
+  `import { escapeHtml } from './escape'; export async function h(req, res) { await Promise.resolve(${value}).then(async (relay) => { await 0; res.send(\`${html}\`); }); }`;
+
+ruleTester.run('no-unescaped-html-response: an async callback', noUnescapedHtmlResponseRule, {
+  valid: [{ code: sent('escapeHtml(String(req.query.q))', '<p>${relay}</p>'), filename: TS }],
+  invalid: [
+    { code: sent('String(req.query.q)', '<p>${relay}</p>'), filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
+    { code: sent('escapeHtml(String(req.query.q))', '<script>${relay}</script>'), filename: TS, errors: [{ messageId: 'unsafeContext' }] },
+  ],
+});
+
+const read = (change: string): string =>
+  `import fs from 'node:fs'; import path from 'node:path'; export async function h(req, evil) { const x = req.query.name; if (!/^[a-z]+$/.test(x)) return; await Promise.resolve(x).then(async (r) => { ${change} fs.readFileSync(path.join('/srv', r)); }); }`;
+
+ruleTester.run('require-path-containment: an async callback', requirePathContainmentRule, {
+  valid: [{ code: read('await 0;'), filename: TS }],
+  invalid: [{ code: read('r.push(evil);'), filename: TS, errors: [{ messageId: 'unguardedPathJoin' }] }],
+});

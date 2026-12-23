@@ -279,7 +279,8 @@ The flow stops at:
   the way is assigned after its declaration and the checked binding is not a `var`. The result of
   the check may pass through such a function inside the test (`if (!forward(ok)) return;`) or reach
   the fs call inside a callback run where it is passed (`[ok].forEach((relay) => { if (!relay)
-  return; ... })`, one parameter, not `async`), for a checked binding that is never written or
+  return; ... })`, one parameter; an `async` one counts as
+  [no-user-controlled-redirect](./no-user-controlled-redirect.md) describes), for a checked binding that is never written or
   changed after its declaration;
 - `path.basename(x)` stored in a binding that is refused as both `.` and `..` before the call
   (`if (name === '.' || name === '..') return`, `if (name.startsWith('.')) return`,
