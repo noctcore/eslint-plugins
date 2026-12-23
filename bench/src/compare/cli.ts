@@ -28,7 +28,7 @@ import { runDocker } from '../container';
 import { fetchManifest } from '../replay/fetch';
 import { readManifest } from '../replay/manifest';
 import { allCases, SETS } from './cases';
-import { fetchBenchmarks, readInputs, sourcesDigest, writeSources, type SourcePlaces } from './inputs';
+import { cacheDigest, fetchBenchmarks, readInputs, sourcesDigest, writeSources, type SourcePlaces } from './inputs';
 import { communitySetups, lintSources, ourSetups } from './lint';
 import { buildReport, renderMarkdown, type ComparisonReport } from './report';
 import { parseTriage } from './score';
@@ -85,8 +85,8 @@ function env(name: string): string | undefined {
 
 /**
  * Downloads the inputs. One that fails is told and left out of the report, so it
- * is no failure here; the workflow reads `complete` before it keeps the files
- * for later runs.
+ * is no failure here. The workflow names its cache after `digest`, the hash of
+ * the files that are there now.
  */
 async function fetchSources(): Promise<void> {
   const inputs = readInputs(INPUTS);
@@ -98,7 +98,7 @@ async function fetchSources(): Promise<void> {
   const failed = advisories.length + benchmarks.length;
   console.log(`Fetched the inputs; ${failed} file(s) failed.`);
   const output = env('GITHUB_OUTPUT');
-  if (output !== undefined && output !== '') writeFileSync(output, `complete=${failed === 0}\n`, { flag: 'a' });
+  if (output !== undefined && output !== '') writeFileSync(output, `digest=${cacheDigest(places)}\n`, { flag: 'a' });
 }
 
 function layOutSources(): void {

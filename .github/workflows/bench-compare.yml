@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
-      cache-key: ${{ steps.store.outputs.key }}
+      cache-key: ${{ steps.pins.outputs.key }}${{ steps.fetch.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,34 +42,29 @@ jobs:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
       - run: bun run build
-      # Every input is pinned by commit, so it changes only with the manifests or
-      # with the code that chooses and writes the files.
-      - id: key
-        run: echo "key=bench-compare-${{ hashFiles('bench/compare/inputs.json', 'bench/advisories/manifest.json', 'bench/src/compare/inputs.ts', 'bench/src/replay/fetch.ts', 'bench/src/archive.ts', 'bench/src/tar.ts') }}" >> "$GITHUB_OUTPUT"
+      # The start of the key is what decides the content of a stored file: the
+      # pins and the code that downloads. The rest is a hash of the files that are
+      # there after the fetch, so a set that grew, or that lacked a file the last
+      # time, is stored anew. The last set is the start of the next one.
+      - id: pins
+        run: echo "key=bench-compare-${{ hashFiles('bench/compare/inputs.json', 'bench/advisories/manifest.json', 'bench/src/compare/inputs.ts', 'bench/src/replay/fetch.ts', 'bench/src/download.ts') }}-" >> "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             bench/out/compare-cache
             bench/out/replay-cache
-          key: ${{ steps.key.outputs.key }}
+          key: ${{ steps.pins.outputs.key }}
+          restore-keys: ${{ steps.pins.outputs.key }}
       - id: fetch
         run: bun run bench:compare fetch
-      # A saved cache is never replaced. One that lacks a file is therefore kept
-      # for this run only, or every later report would lack it too.
-      - id: store
-        env:
-          KEY: ${{ steps.key.outputs.key }}
-          COMPLETE: ${{ steps.fetch.outputs.complete }}
-        run: |
-          if [ "$COMPLETE" = true ]; then echo "key=$KEY"; else echo "key=$KEY-partial-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"; fi >> "$GITHUB_OUTPUT"
-      - if: steps.cache.outputs.cache-hit != 'true' || steps.fetch.outputs.complete != 'true'
+      - if: steps.cache.outputs.cache-matched-key != format('{0}{1}', steps.pins.outputs.key, steps.fetch.outputs.digest)
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             bench/out/compare-cache
             bench/out/replay-cache
-          key: ${{ steps.store.outputs.key }}
+          key: ${{ steps.pins.outputs.key }}${{ steps.fetch.outputs.digest }}
 
   scan:
     name: bench · compare ${{ matrix.tool }}

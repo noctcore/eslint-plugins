@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { alertLines, allCases, corpusCases, NEAR_LINES, type CompareCase } from '../src/compare/cases';
 import { CLASSES, classesOf, cwesInTags, RULE_CWES } from '../src/compare/classes';
 import {
-  advisorySource, answerKeyPath, corpusSource, fetchCodeqlBundle, fetchSemgrepRules, inputFiles, parseAnswerKey, parseInputs, readInputs, semgrepRulesPath, sourcesDigest, writeSources,
+  advisorySource, answerKeyPath, cacheDigest, corpusSource, fetchCodeqlBundle, fetchSemgrepRules, inputFiles, parseAnswerKey, parseInputs, readInputs, semgrepRulesPath, sourcesDigest, writeSources,
   type CompareInputs,
 } from '../src/compare/inputs';
 import { communitySetups, lintSources, ourSetups } from '../src/compare/lint';
@@ -393,6 +393,26 @@ describe('what a report was made from', () => {
     expect(digestOf({ 'b.js': '2', 'a.js': '1' })).toBe(digest);
     const others: Record<string, string>[] = [{ 'a.js': '1' }, { 'a.js': '1', 'c.js': '2' }, { 'a.js': '1', 'b.js': '3' }];
     for (const files of others) expect(digestOf(files)).not.toBe(digest);
+  });
+
+  it('has a cache digest that one more file in either folder changes, also when nothing was fetched', () => {
+    const root = scratch();
+    const places = { corpus: CORPUS, replayCache: join(root, 'replay'), compareCache: join(root, 'cache') };
+    const digests = [cacheDigest(places)];
+    for (const file of [join(places.replayCache, 'a.fetched'), join(places.compareCache, 'a.fetched'), join(places.compareCache, 'b.fetched')]) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'f();');
+      digests.push(cacheDigest(places));
+    }
+    expect(new Set(digests).size).toBe(4);
+    expect(cacheDigest(places)).toBe(digests.at(-1));
+  });
+
+  it('is handed on by the workflow under the digest of the files, not under a list of the code that chooses them', () => {
+    const workflow = readFileSync(join(CORPUS, '..', '..', '.github', 'workflows', 'bench-compare.yml'), 'utf8');
+    const key = 'key: ${{ steps.pins.outputs.key }}${{ steps.fetch.outputs.digest }}\n';
+    // Where it is saved, and what the other jobs restore.
+    expect(workflow.split(key)).toHaveLength(3);
   });
 
   it('keeps benchmark files of another commit apart', () => {

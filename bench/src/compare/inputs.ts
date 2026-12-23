@@ -317,3 +317,9 @@ export function sourcesDigest(root: string): string {
   for (const file of filesUnder(root)) hash.update(`${file}\0${createHash('sha256').update(readFileSync(join(root, file))).digest('hex')}\n`);
   return hash.digest('hex');
 }
+
+/** One hash over every file the download cache holds: it changes when a file was added, is missing or differs. */
+export function cacheDigest(places: SourcePlaces): string {
+  const folders = [places.replayCache, places.compareCache].map((root) => (existsSync(root) ? sourcesDigest(root) : ''));
+  return createHash('sha256').update(folders.join('\n')).digest('hex');
+}

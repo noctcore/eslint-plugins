@@ -488,7 +488,8 @@ shows `-`, not a zero. Where a finding must start is the same for every tool, an
 **The same code for every tool.** Each result carries a hash of the files the tool was given, and `report` does not score
 one whose files differ from its own: a file a tool never saw would read as its silence. A pinned file that could not be
 fetched, helper files included, is listed under "Not compared". The workflow fetches in one job and hands the files on
-through the cache; a set with a gap is kept for that run only. Downloads are stored under their commit.
+through the cache, stored under a hash of the files themselves: a later run fetches what a stored set lacks and stores the
+fuller one. Downloads are stored under their commit.
 
 **Semgrep's numbers can move a little on a slow machine.** It gives each rule 30 seconds per file, and on a loaded one a
 few findings went missing. The report lists the files where a rule was cut short, but some went missing without any error, so
