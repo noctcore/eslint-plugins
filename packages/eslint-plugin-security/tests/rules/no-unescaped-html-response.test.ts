@@ -1169,7 +1169,8 @@ ruleTester.run('no-unescaped-html-response (safe values that move)', noUnescaped
 });
 
 // `const { length } = x` and `const { size } = x` are counts only when the
-// file shows `x` to be an array, a string, a `Map` or a `Set`. An object the
+// file shows `x` to be an array, a string, a `Map` or a `Set`, or, for a
+// `length` alone, the result of a call outside the file. An object the
 // request fills can hold a string under either name.
 ruleTester.run('no-unescaped-html-response (a count only from a collection the file shows)', noUnescapedHtmlResponseRule, {
   valid: [
@@ -1186,10 +1187,19 @@ ruleTester.run('no-unescaped-html-response (a count only from a collection the f
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { size } = new Set(rows); res.send(`<p>${size}</p>`);\n}", filename: TS },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { size: n } = new Map(); res.send(`<p>${n}</p>`);\n}", filename: TS },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items = rows.filter(Boolean); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS },
+    // The result of a call outside the file, awaited or not, whatever its annotation.
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst found = await load(); const { length } = found; res.send(`<p>${length}</p>`);\n}", filename: TS },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = await load(); res.send(`<p>${length}</p>`);\n}", filename: TS },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = load(); res.send(`<p>${length}</p>`);\n}", filename: TS },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: string[] = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: ReadonlyArray<string> = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: readonly string[] = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length }: string[] = await load(); res.send(`<p>${length}</p>`);\n}", filename: TS },
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst name: string = await load(); const { length } = name; res.send(`<p>${length}</p>`);\n}", filename: TS },
   ],
   invalid: [
-    // Request data by any route, a parameter, a member, a call or awaited value the file does not
-    // show to be a collection, an annotated `const`, `||` / `?:`, a cast, a `let`, a shadowed
+    // Request data by any route, a parameter, a member, a method called on a parameter,
+    // an annotated `const`, `||` / `?:`, a cast, a `let`, a shadowed
     // `Map`, `Set` or `Array`.
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { size } = req.body || {}; res.send(`<p>${size}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { size } = req.body ?? {}; res.send(`<p>${size}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
@@ -1201,9 +1211,6 @@ ruleTester.run('no-unescaped-html-response (a count only from a collection the f
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport function h({ body }: any, res: any) { const { size } = body; res.send(`<p>${size}</p>`); }", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = rows; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = list; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst found = await load(); const { length } = found; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = await load(); res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = load(); res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = rows.items; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = rows as string[]; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = rows ? [1] : rows; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
@@ -1219,12 +1226,7 @@ ruleTester.run('no-unescaped-html-response (a count only from a collection the f
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nconst Array = { from: (x: any) => x };\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = Array.from(rows); res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: any = rows; const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length } = rows.slice(1); res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: string[] = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: ReadonlyArray<string> = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst items: readonly string[] = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst seen: Set<string> = await load(); const { size } = seen; res.send(`<p>${size}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst { length }: string[] = await load(); res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\n\nexport async function h(req: any, res: any, ctx: any, rows: any, list: string[]) {\nconst name: string = await load(); const { length } = name; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
   ],
 });
 
@@ -1236,15 +1238,16 @@ ruleTester.run('no-unescaped-html-response (a type annotation does not make a co
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst tags: string[] = String(req.query.tags).split(','); const { length } = tags; res.send(`<p>${length}</p>`);\n}", filename: TS },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst seen: Set<string> = new Set(rows); const { size } = seen; res.send(`<p>${size}</p>`);\n}", filename: TS },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst { length }: number[] = [1, 2]; res.send(`<p>${length}</p>`);\n}", filename: TS },
+    // Nor does it take one away: the call outside the file decides.
+    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst items: readonly string[] = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS },
   ],
   invalid: [
-    // An annotated or cast value from the request or from a call.
+    // An annotated or cast value from the request or from a parameter.
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst name: string = req.query.name; const { length } = name; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst tags: string[] = req.body.tags; const { length } = tags; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst { length }: string[] = req.body.tags; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst seen: Set<string> = req.body.seen; const { size } = seen; res.send(`<p>${size}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst tags: Array<string> = JSON.parse(req.body.raw); const { length } = tags; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
-    { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst items: readonly string[] = await load(); const { length } = items; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst { length } = rows as string[]; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: "import escapeHtml from \"escape-html\"; import he from \"he\";\nexport async function h(req: any, res: any, rows: any) {\nconst { length } = <string[]>rows; res.send(`<p>${length}</p>`);\n}", filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
   ],

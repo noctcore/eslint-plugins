@@ -14027,9 +14027,9 @@
         },
         "promise-then": {
           "variants": 38,
-          "holds": 34,
+          "holds": 32,
           "missed": 3,
-          "falseAlarms": 1,
+          "falseAlarms": 3,
           "gained": 0
         },
         "rename-locals": {
@@ -14104,9 +14104,9 @@
         },
         "via-destructuring": {
           "variants": 76,
-          "holds": 73,
+          "holds": 75,
           "missed": 0,
-          "falseAlarms": 3,
+          "falseAlarms": 1,
           "gained": 0
         },
         "via-helper": {
@@ -20916,7 +20916,7 @@
     "security/server-side-xss/express-search-echo.safe.js.case~import-namespace#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~promise-await#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~promise-await#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo.safe.js.case~promise-then#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-search-echo.safe.js.case~promise-then#security/no-unescaped-html-response": "FP",
     "security/server-side-xss/express-search-echo.safe.js.case~promise-then#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~rename-locals#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~rename-locals#security/require-sanitized-html": "TN",
@@ -20928,7 +20928,7 @@
     "security/server-side-xss/express-search-echo.safe.js.case~string-concat-method#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-array#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-array#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo.safe.js.case~via-destructuring#security/no-unescaped-html-response": "FP",
+    "security/server-side-xss/express-search-echo.safe.js.case~via-destructuring#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-destructuring#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-helper#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-helper#security/require-sanitized-html": "TN",
@@ -21451,7 +21451,7 @@
     "security/server-side-xss/koa-search-body.safe.js.case~import-namespace#security/require-sanitized-html": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~promise-await#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~promise-await#security/require-sanitized-html": "TN",
-    "security/server-side-xss/koa-search-body.safe.js.case~promise-then#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/koa-search-body.safe.js.case~promise-then#security/no-unescaped-html-response": "FP",
     "security/server-side-xss/koa-search-body.safe.js.case~promise-then#security/require-sanitized-html": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~rename-locals#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~rename-locals#security/require-sanitized-html": "TN",
@@ -21463,7 +21463,7 @@
     "security/server-side-xss/koa-search-body.safe.js.case~string-concat-method#security/require-sanitized-html": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-array#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-array#security/require-sanitized-html": "TN",
-    "security/server-side-xss/koa-search-body.safe.js.case~via-destructuring#security/no-unescaped-html-response": "FP",
+    "security/server-side-xss/koa-search-body.safe.js.case~via-destructuring#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-destructuring#security/require-sanitized-html": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-helper#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-helper#security/require-sanitized-html": "TN",

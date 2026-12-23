@@ -212,17 +212,101 @@ HTML (tags, attributes and their quoting, comments, and the elements whose conte
 
 A number (`Number()`, `parseInt`, `Math.*`, `.toFixed()`, arithmetic, `Date.now()`,
 `new Date().toISOString()`), a boolean, a literal, an in-file `const` literal and a value bound by
-`for (const x of LIST)` over a literal array nothing changes are safe anywhere. `.length` and
-`.size` count as numbers unless read from request input (`req.query.q.length` can be a string sent
-as `q[length]=...`). A name a `const` destructuring binds to one of them at the top of its pattern, with no default
-value (`const { length } = rows`, `const { size: n } = seen`), is a number only when this file
-shows the value destructured to be an array, a string, a `Map` or a `Set`: an array, string or
-template literal, `Array.from(...)`, `Array.of(...)`, `new Array(...)`, the result of `.map(...)`,
-`.filter(...)` or `.split(...)`, `new Map(...)` / `new Set(...)`, or a `const` declared once and
-bound to one of these. Anything else keeps the report, because an object the request fills can
-hold a string under either name: a parameter, a member (`req.body`, `ctx.request.body`), any other
-call or awaited value (`await load()`, `JSON.parse(x)`), `||` / `??` / `?:`, an import, a `let`.
-A type annotation or a cast proves nothing here (`const tags: string[] = req.body.tags`): only the
+`for (const x of LIST)` over a literal array nothing changes are safe anywhere.
+
+`x.length` and `x.size` count as numbers unless `x` is request input, because `?q[length]=<img ...>`
+makes `req.query.q.length` a string. Request input is
+
+- `query`, `params`, `body`, `headers`, `cookies`, `file` or `files` of `req`, `request` or `ctx`,
+  `ctx.request.body`, a member of one of these, or a parameter decorated `@Body()`, `@Query()`,
+  `@Param()` or `@Headers()`;
+- a `const` bound to one of these, also by an object pattern (`const { body } = req`), and a `let` whose
+  declaration starts from one of the first group (`let items = req.body.items`);
+- `a || b`, `a ?? b`, `a && b` or `c ? a : b` where a side that can be the value is one of these, and
+  `JSON.parse(x)` of one of these.
+
+A check before the read is not followed: `Array.isArray(items) ? items.length : 0` over request
+input is reported, and so is the size of an uploaded file. `Number(items.length)` is the way out.
+Request data that reaches `x` any other way is not seen: through a `let` assigned after its
+declaration or taken out of `req` by a pattern, a helper, an array pattern over a name
+(`const [first] = body.items`), or a `const` that holds the result of `JSON.parse` or `||`.
+
+```ts bad
+export function summary(req, res) {
+  const { body } = req;
+  res.send(`<p>${body.size} items</p>`);
+}
+```
+
+```ts good
+export async function results(req, res) {
+  const hits = await db.search(String(req.query.q));
+  const { length } = hits;
+  res.send(`<p>${length} results</p>`);
+}
+```
+
+A name a `const` destructuring binds to `length` or `size` at the top of its pattern, with no default
+value (`const { length } = rows`, `const { size: n } = seen`), is held to more, because an object the
+request fills can hold a string under either name. It is a number when this file shows the value
+destructured to be an array, a string, a `Map` or a `Set`: an array, string or template literal,
+`Array.from(...)`, `Array.of(...)`, `new Array(...)`, the result of `.map(...)`, `.filter(...)` or
+`.split(...)`, `new Map(...)` / `new Set(...)`, or a `const` declared once and bound to one of these.
+`length`, as the only key, is also a number when the value is the result of a call outside this file,
+awaited or not (`const rows = await db.all(); const { length } = rows`), and all of this holds:
+
+- the function is an import, a `require`, an undeclared name, or a member of one of these, and the file
+  writes that name once besides its import: in this call. Any other writing keeps the report, also as a
+  member of another object (`container.db`), a private field (`this.#db`), a local name, a tag, or a word
+  within a string, because it may put request data into the object (`container.queue.push(req.body)`). So
+  does the path of another module that ends in the name (`'./jobs/queue'` or `'#queue'` beside
+  `import { queue } from './jobs'`), because it may load the same object. An import or `require` must be the
+  only name the file takes from its module, and the path of the module must be written once. Any other
+  string with the same last part (`'db'` or `'../other/db'` beside `'./db'`) counts as a second writing;
+- a whole module (`import db from './db'`, `import * as db from './db'`, `const db = require('./db')`) has
+  the name its path gives it: `db` for `./db`, `jobQueue` for `./job-queue`. Under another name
+  (`import db from './database'`) the report stays. Beside a name taken out of a module
+  (`import { last } from './queue'`), the file has no variable, member or key with the name its path gives (`queue`),
+  and no string without a space holds it as a word (`_.get(container, 'jobs.queue')`). A text of several
+  words (`5 jobs in the queue`) does not count for this name;
+- for an undeclared name, the file does not use the global object other than to read it;
+- each member name in the call (`users` and `all` in `db.users.all()`), and a name taken out of its module
+  (`all` in `import { all } from './db'` and `const { all } = require('./db')`), is written nowhere else in
+  the file, and is no word within a string or template, a text of the page included. The path of an
+  `import` or a `require` does not count, unless it ends in the name taken out of the module. A second
+  writing may replace the function through another reference (`container.db.all = ...`);
+- the file computes no key anywhere: `container.db[name] = ...` may replace the function, and an escaper
+  that reads `MAP[char]` keeps the report too. An index written as a literal (`rows[0]`) is not computed;
+- no name in the call, nor the import behind it, has a word for reading input, parsing or keeping
+  state (`parse`, `json`, `body`, `query`, `params`, `cookies`, `request`, `decode`, `store`, ...), and
+  no name is `get`;
+- its arguments are literals, numbers, or objects and lists written in the call that hold only those. A
+  number here is a literal, a `const` holding a literal, or a direct call such as `Number(x)`,
+  `parseInt(x)` or `Math.max(a, b)`. Arithmetic, `-1`, `undefined` and a name holding a computed
+  number keep the report. A method, or a function imported by name, whose name starts with `search` or
+  `find` may also be given text as an argument of its own: `String(x)`, a template, or a `const`
+  holding one;
+- the `const` that holds the result is only read: its members, `for...of`, a spread, `.map(...)`,
+  `.filter(...)` and other methods that read a list, given only literals and arrow functions of at most
+  two parameters (the third is the list itself). A member run as a tag or with `new`, and an optional
+  read (`rows?.map(...)`), keep the report;
+- the file does not write `eval`, `Function` or `createRequire`, also as a member (`window.eval`) or a word
+  within a string, has no `with` or `import()`, and does not use `require` for anything but loading modules
+  by a fixed path other than its own.
+
+A second use of the called object keeps the report because it may put request data in or replace the
+function (`queue.push(req.body)` before `queue.shift()`). An object the file makes (`new Pool()`) keeps
+it too. A module that hands back request data by itself, or that got it through another module, is not
+seen, as it is not for `rows.length`. That includes a function from elsewhere that replaces the called
+one without its name in this file (`assign(container, fakes(req.body))`).
+
+The count of a service the class was handed (`const { length } = await this.search.find(q)`) keeps the
+report: read `rows.length` instead, or write `Number(length)`.
+
+Anything else keeps the report: a parameter, a member (`req.body`, `ctx.request.body`), a function of
+this file, a call given an argument not named above (`await load(req)`, `await db.find(id)`), `||` /
+`??` / `?:`, a `let`, a destructured `size` of a call's result, `length` beside other keys. A type
+annotation or a cast proves nothing here (`const tags: string[] = req.body.tags`): only the
 initializer counts.
 
 `JSON.stringify` inside a `<script>` is reported: a value of `</script><script>alert(1)//` closes
