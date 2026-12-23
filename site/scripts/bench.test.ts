@@ -90,8 +90,19 @@ describe('false alarms on real projects', () => {
     expect(prose).toContain('never that the project is vulnerable');
     expect(prose).toContain('at most 30');
     expect(prose).toContain('at most 5 from one project');
+    expect(prose).toContain('describes the judged findings');
     expect(prose).toContain('3 of the 4 rules with findings are under 80% precision');
     expect(prose).toContain('2 of those 3 rules meet the bar');
+  });
+
+  test('says how a sample is drawn, not that the table still matches one', () => {
+    // A rule that changed since it was judged: 3 of 20 findings have a verdict.
+    const rules = { ...PRECISION.baseline.rules, 'security/thin-noisy': { ...counts(5, 0, 3), findings: 20 } };
+    const moved = renderBenchPage(SAMPLE, { ...PRECISION, baseline: { ...PRECISION.baseline, rules } }).replace(/\s+/g, ' ');
+    expect(moved).not.toContain('was judged in full');
+    expect(moved).not.toContain('had at most');
+    expect(moved).toContain('A round of judging takes a rule with up to 30 findings in full');
+    expect(moved).toContain('a finding reported since has none until the next round');
   });
 
   test('links each project at its commit and names what is not measured', () => {
