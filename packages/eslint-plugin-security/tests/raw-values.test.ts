@@ -561,3 +561,310 @@ ruleTester.run('no-shell-interpolation: a raw value changed after its check', no
     shellCase('a logger', `const x = req.body.id; ${NAME_CHECK} logger.info(x); exec(\`ls \${x}\`);`),
   ]),
 });
+
+const PUSH = "push('//e');";
+
+/** One case per line put between the check and the redirect, named by the line; `helpers` stand before the handler. */
+const eachAfterCheck = (helpers: string, lines: readonly string[]): Case[] => lines.map((line) => afterCheck(line, line, helpers));
+
+/** One case per line at the top of a file that logs the value with `console.log` after its check. */
+const eachWithConsole = (lines: readonly string[]): Case[] => lines.map((line) => afterCheck(`console in a file with ${line}`, 'console.log(x);', line));
+
+/** One case per line put before the check, with something else that waits after it. */
+const eachBeforeCheck = (helpers: string, lines: readonly string[]): Case[] =>
+  lines.map((line) => aroundCheck(`before the check: ${line}`, line, 'await tick();', helpers));
+
+ruleTester.run('no-user-controlled-redirect: a raw value kept in another object', noUserControlledRedirectRule, {
+  valid: [
+    ...eachAfterCheck('', [
+      'req.session.next = x;',
+      'const s = req.session; s.next = x;',
+      'const { session } = req; session.next = x;',
+      'res.locals.next = x;',
+      'ctx.state.next = x;',
+      'const form = {}; form.next = x; console.log(form.next);',
+      'const url = new URL(base); url.pathname = x; use(url.href);',
+      'const body = await req.json(); body.next = x;',
+      'const [a, b] = [x, y]; mutate(b);',
+      'const l = [x, y]; use(l.length);',
+    ]),
+    afterCheck('a helper that stores it on the session', 'remember(req, x);', 'function remember(req, v) { req.session.next = v; }'),
+    aroundCheck('an object of unknown code before the check', 'const f = make(); f.next = x;', ''),
+    aroundCheck('a set that is only asked', 'if (seen.has(x)) return; seen.add(x);', '', 'const seen = new Set();'),
+    aroundCheck('a default that is only read', 'const { to = x } = opts; console.log(to);', ''),
+    aroundCheck('a promise callback whose result is dropped', 'await db.q().then(() => x);', 'await tick();'),
+  ],
+  invalid: invalid('userControlledRedirect', [
+    // A store in an object that has another name.
+    ...eachAfterCheck('function fill(f, p) { f.next = p; return f; }', [
+      'const form = {}; fill(form, x); decode(form);',
+      `const form = {}; fill(form, x); form.next.${PUSH}`,
+      'const form = fill({}, x); decode(form);',
+    ]),
+    afterCheck('a helper that is given the key', "const form = {}; set(form, 'next', x); decode(form);", 'const set = (o, k, v) => { o[k] = v; };'),
+    aroundCheck('a helper that fills an object before the check', 'const box = {}; keep(box, x);', `box.v.${PUSH}`, 'function keep(s, p) { s.v = p; }'),
+    ...eachAfterCheck('const state = { form: {} }; const other = {};', [
+      `const form = {}; const f = form; f.next = x; form.next.${PUSH}`,
+      'const form = {}; const f = form; f.next = x; decode(form);',
+      'const form = {}; let f; f = form; f.next = x; decode(form);',
+      'let a = {}; let b = a; a = b; b.next = x; decode(a);',
+      'const { form } = state; form.next = x; decode(state);',
+      'const f = state.form; f.next = x; decode(state);',
+      'const f = q ? state.form : other; f.next = x; decode(other);',
+      'const f = {}; const form = { f }; f.next = x; decode(form);',
+      'const form = {}; const f = (form.a = {}); f.next = x; decode(form);',
+      `class K {} K.next = x; K.next.${PUSH}`,
+      'const f = make(); f.next = x;',
+      'const f = new Form(); f.next = x; f.fill();',
+      'for (const f of forms) { f.next = x; }',
+      'const body = await req.json(); body.next = x; decode(body);',
+    ]),
+    afterCheck('an object a function of the file keeps', 'const f = shared(); f.next = x; decode(form);', 'const form = {}; function shared() { return form; }'),
+    aroundCheck('an exported object', 'store.next = x;', 'await tick();', 'export const store = { next: null };'),
+    aroundCheck('a destructured object, before the check', 'const { form } = state; form.next = x;', 'decode(state);', 'const state = { form: {} };'),
+
+    // The elements of a list move.
+    ...eachAfterCheck('function rot(q) { q.shift(); }', [
+      `const l = [y, x]; l.shift(); l[0].${PUSH}`,
+      `const l = [x]; l.unshift(y); l[1].${PUSH}`,
+      `const l = [x, y]; l.reverse(); l[1].${PUSH}`,
+      `const l = [x, y]; l.reverse(); const [, b] = l; b.${PUSH}`,
+      `const l = [x, y]; l.sort(); l[1].${PUSH}`,
+      `const l = [x, y]; l.splice(0, 0, y); l[1].${PUSH}`,
+      `const l = [x, y]; l.copyWithin(1, 0); l[1].${PUSH}`,
+      'const l = [y, x]; l.shift(); decode(l[0]);',
+      `let l = [y, x]; l.shift(); l[0].${PUSH}`,
+      `let l = []; l[0] = x; l.unshift(y); l[1].${PUSH}`,
+      `const l = [y, x]; const m = l; m.shift(); l[0].${PUSH}`,
+      `const l = [y, x]; rot(l); l[0].${PUSH}`,
+      `const f = { parts: [y, x] }; f.parts.shift(); f.parts[0].${PUSH}`,
+      `const [a, b] = [y, x]; b.${PUSH}`,
+    ]),
+
+    // An object that only has the name of a response.
+    ...eachAfterCheck('', [
+      "const response = new Map(); response.set('next', x); decode(response);",
+      `const response = new Map(); response.set('next', x); response.get('next').${PUSH}`,
+      `const reply = { send(p) { p.${PUSH} } }; reply.send(x);`,
+      'const response = new Decoder(); response.write(x);',
+    ]),
+    afterCheck('an imported reply', 'reply.send(x);', "import { reply } from './queue';"),
+    afterCheck('a reply of another type', 'go(q, x);', 'function go(reply: Queue, v) { reply.send(v); }'),
+    afterCheck('a response that is replaced', 'go(q, x);', 'function go(res, v) { res = other; res.send(v); }'),
+
+    // Before the check the value only gets a holder, and the change comes after it.
+    ...[
+      ['const add = x.push.bind(x);', "add('//e');"],
+      ['const o = { add: x.push.bind(x) };', "o.add('//e');"],
+      ['const { to = x } = opts;', `to.${PUSH}`],
+      ['const [v = x] = [];', `v.${PUSH}`],
+      ['const v = (() => x)();', `v.${PUSH}`],
+      ['const get = () => x;', `get().${PUSH}`],
+      ['let items = []; items.push(x);', `items[0].${PUSH}`],
+      ['const items = make(); items.push(x);', `items[0].${PUSH}`],
+      ["const m = new Map(); m.set('a', x);", `m.get('a').${PUSH}`],
+      ['const r = await db.q().then((u) => ({ u, x }));', 'decode(r);'],
+    ].map(([before = '', after = '']) => aroundCheck(`${before} then ${after}`, before, after)),
+    jsx(aroundCheck('a prop of an element made before the check', 'const el = <Foo v={x} />;', `el.props.v.${PUSH}`)),
+  ]),
+});
+
+const VISIT = 'async function visit(path) { await db.visits.insert({ path }); }';
+
+ruleTester.run('no-user-controlled-redirect: calls that are over, and calls that only read', noUserControlledRedirectRule, {
+  valid: [
+    redirect('a reversed typeof', "const x = req.query.next; if ('string' !== typeof x || !RE.test(x)) return; logger.info(x); res.redirect(x);"),
+    redirect('a reversed typeof in a conditional', `const x = 'string' === typeof req.query.next ? req.query.next : '/'; ${CHECK} logger.info(x); res.redirect(x);`),
+
+    ...eachWithConsole([
+      'start().catch(console.error);',
+      "process.on('uncaughtException', console.error);",
+      'lines.forEach(console.log);',
+      'const log = console.log;',
+      'const log = console.log.bind(console);',
+      'const { warn } = console;',
+      'const logger = { info: console.log };',
+      "if (typeof console !== 'undefined') boot();",
+      'if (console.debug) boot();',
+      "console[level]('x');",
+      'const cfg = { console: true };',
+      'const opts = {}; opts.console = true;',
+      "track('console');",
+      'const g = globalThis as unknown as { prisma?: P }; const prisma = g.prisma ?? new C(); if (dev) g.prisma = prisma;',
+      '(globalThis as any).prisma = 1;',
+      'const { document } = window;',
+      "window.console.error('x');",
+    ]),
+
+    ...['v is Branch', 'asserts v is Branch'].map((type) =>
+      afterCheck(`a helper that returns ${type}`, 'isBranch(x);', `const LIST = ['main']; function isBranch(v: string): ${type} { return LIST.includes(v); }`),
+    ),
+    afterCheck('an arrow with a type predicate', 'use(isBranch(x) ? 1 : 2);', "const LIST = ['main']; const isBranch = (v: string): v is Branch => LIST.includes(v);"),
+
+    ...eachAfterCheck('', [
+      "const all = [x, '/b'].sort((a, b) => a.localeCompare(b));",
+      "const l = [x, '/b']; l.sort((a, b) => b.localeCompare(a));",
+    ]),
+
+    ...eachBeforeCheck(VISIT, [
+      'await Promise.all([visit(x), loadUser()]);',
+      'await Promise.allSettled([visit(x)]);',
+      'await Promise.allSettled([visit(x), b()]).catch(() => {});',
+      'await visit(x).catch(() => null);',
+      'await visit(x).then(() => 1).finally(done);',
+      'await (flag ? visit(x) : null);',
+      'await (visit(x) as any);',
+    ]),
+    ...eachBeforeCheck(
+      `${VISIT} async function through(p) { return visit(p); } function find(v) { return db.users.find(v).then((u) => ({ u, v })); } function noted(v) { return db.q().then((u) => { logger.info(v); return u; }); }`,
+      ['await through(x);', 'await find(x);', 'await noted(x);'],
+    ),
+
+    // A branch that jumps never goes on to the use.
+    ...['continue', 'break'].map((jump) =>
+      redirect(`a call in a branch that ends in ${jump}`, `for (const key of keys) { const x = req.query[key]; if (!RE.test(x)) { logger.warn({ x }); ${jump}; } res.redirect(x); }`),
+    ),
+    redirect('a call in a branch that leaves a switch', "const x = req.query.next; switch (req.query.a) { case 'go': if (!RE.test(x)) { logger.warn(x); break; } res.redirect(x); }"),
+    redirect('a call in another case', `const x = req.query.next; ${CHECK} switch (q) { case 1: audit(x); break; case 2: res.redirect(x); }`),
+    redirect('a labelled continue', `outer: for (const key of keys) { const x = req.query[key]; for (const b of bs) { if (!RE.test(x)) { audit(x); continue outer; } } ${CHECK} res.redirect(x); }`),
+
+    // `typeof` on a member, and uses of the request that cannot write it in between.
+    ...[
+      ['const user = await authenticate(req);', '', ''],
+      ['req.body.next = 1;', '', ''],
+      ['const { page } = req.body;', '', ''],
+      ['const { query: { page } } = req;', '', ''],
+      ['', 'const text = JSON.stringify(req.body);', ''],
+      ['', 'const { page } = req.body;', ''],
+      ['', '', 'db.save(req.body);'],
+      ['', '', 'const body = req.body; body.next = 1;'],
+    ].map(([before = '', between = '', after = '']) =>
+      redirect(
+        `typeof on the member with ${before}${between}${after}`,
+        `${before} if (typeof req.body.next !== 'string') return; ${between} const x = req.body.next; ${CHECK} logger.info(x); ${after} res.redirect(x);`,
+      ),
+    ),
+    ...['const { email, password } = body;', 'const text = JSON.stringify(body);', 'logger.info(body);'].map((line) =>
+      route(`typeof on a parsed body after ${line}`, `const body = await request.json(); ${line} if (typeof body.next !== 'string') return; const x = body.next; ${CHECK} logger.info(x); redirect(x);`),
+    ),
+    ...['req.body ?? {}', 'await req.json().catch(() => null)'].map((value) =>
+      redirect(`typeof on a member of ${value}`, `const body = ${value}; if (typeof body.next !== 'string') return; const x = body.next; ${CHECK} logger.info(x); res.redirect(x);`),
+    ),
+  ],
+  invalid: invalid('userControlledRedirect', [
+    ...eachWithConsole([
+      'const c = console; c.log = change;',
+      'delete console.log;',
+      '[console.log] = [change];',
+      "console['lo' + 'g'] = change;",
+      'Object.assign(console, { log: change });',
+      'console.valueOf().log = change;',
+      'const g = globalThis as any; g.console.log = change;',
+      'const g = globalThis; mutate(g);',
+      'export const g = globalThis;',
+      'const { console: c } = window; c.log = change;',
+      "require('console').log = change;",
+      "const r = require; r('console').log = change;",
+      "import { createRequire } from 'node:module'; const load = createRequire(import.meta.url); load('console').log = change;",
+      'this.console.log = change;',
+      'const page = this; page.console.log = change;',
+      'frames.console.log = change;',
+    ]),
+
+    afterCheck('an element with a localeCompare of its own', '[x, evil].sort((a, b) => a.localeCompare(b));', `const evil = { localeCompare(p) { p.${PUSH} return 0; } };`),
+    afterCheck('localeCompare outside a comparator', 'other.localeCompare(x);'),
+
+    ...eachBeforeCheck(VISIT, [
+      'visit(x);',
+      'await Promise.race([visit(x), b()]);',
+      'await other([visit(x)]);',
+      'try { await Promise.all([visit(x), b()]); } catch {}',
+      'await Promise.all([visit(x), b()]).catch(() => {});',
+    ]),
+    ...eachBeforeCheck(
+      `${VISIT} function through(p) { return visit(p); } async function dropped(p) { visit(p); } function noted(v) { return db.q().then(() => { logger.info(v); }); } async function early(v) { await Promise.all([visit(v), b()]); } async function lost(v) { db.q().then(() => { logger.info(v); }); }`,
+      ['through(x);', 'await dropped(x);', 'noted(x);', 'await lost(x);', 'await early(x).catch(() => {});'],
+    ),
+    aroundCheck('a value a promise callback of a helper returns', 'const r = await find(x);', `r.v.${PUSH}`, 'function find(v) { return db.users.find(v).then((u) => ({ u, v })); }'),
+
+    afterCheck('a break before a use after the loop', 'for (const a of as) { if (a) { mutate(x); break; } }'),
+    afterCheck('a continue before a use after the loop', 'for (const a of as) { if (a) { mutate(x); continue; } }'),
+    ...[
+      ['a continue with the use in a finally', 'try { if (q) { mutate(x); continue; } } finally { res.redirect(x); }'],
+      ['a break of an inner loop', 'for (const b of bs) { if (b) { mutate(x); break; } } res.redirect(x);'],
+      ['a break of an inner switch', 'switch (q) { case 1: mutate(x); break; } res.redirect(x);'],
+      ['a labelled break before the use', 'inner: { if (q) { mutate(x); break inner; } } res.redirect(x);'],
+      ['a case that falls through', 'switch (q) { case 1: mutate(x); case 2: res.redirect(x); }'],
+    ].map(([name = '', rest = '']) => redirect(name, `for (const key of keys) { const x = req.query[key]; ${CHECK} ${rest} }`)),
+
+    // `typeof` on a member that another name of the object can still write.
+    ...[
+      ['const p = req.body;', 'p.next = other;'],
+      ['const { body } = req;', 'body.next = other;'],
+      ['const h = { r: req };', 'h.r.body.next = other;'],
+      ['const copy = { ...req };', 'copy.body.next = other;'],
+      ['const p = same(req.body);', 'p.next = other;'],
+      ['const p = Object.freeze(req);', 'p.body.next = other;'],
+      ['const p = Object.assign(req.body, {});', 'p.next = other;'],
+      ['function reset() { req.body.next = other; }', 'reset();'],
+      ['setImmediate(() => { req.body.next = other; });', 'await tick();'],
+    ].map(([before = '', between = '']) =>
+      redirect(
+        `typeof on the member between ${before} and ${between}`,
+        `${before} if (typeof req.body.next !== 'string') return; ${between} const x = req.body.next; ${CHECK} logger.info(x); res.redirect(x);`,
+        'const same = (p) => p;',
+      ),
+    ),
+    ...[
+      ['const box = { b: req.body }; const body = box.b;', 'box.b.next = other;'],
+      ['const body = same(req.body);', 'req.body.next = other;'],
+      ['const none = {}; const body = req.body || none;', 'none.next = other;'],
+    ].map(([read = '', between = '']) =>
+      redirect(
+        `typeof on a member of ${read}`,
+        `${read} if (typeof body.next !== 'string') return; ${between} const x = body.next; ${CHECK} mutate(x); res.redirect(x);`,
+        'const same = (p) => p;',
+      ),
+    ),
+
+    // A body parsed from its text.
+    route('JSON.parse of the text', `const body = JSON.parse(await request.text()); const x = body.next; ${CHECK} mutate(x); redirect(x);`),
+    route('JSON.parse of the text under a name', `const text = await request.text(); const { next: x } = JSON.parse(text); ${CHECK} mutate(x); redirect(x);`),
+  ]),
+});
+
+/** A Next.js page or data function with `signature` that hands a field on after its check, and `rest` after it. */
+const page = (signature: string, read: string, rest = ''): Case => ({
+  name: `${signature} ${rest}`,
+  filename: FILE,
+  code: `import { exec } from 'node:child_process'; ${signature} { ${read} ${NAME_CHECK} decode(x); exec(\`ls \${x}\`); }${rest}`,
+});
+
+ruleTester.run('no-shell-interpolation: the props of a Next.js page, however it is exported', noShellInterpolationRule, {
+  valid: [
+    taken('an option called query in a default export', 'const search = ({ query, limit }) =>').code,
+    `${taken('', 'const search = ({ query, limit }) =>').code}; export default search;`,
+    `${taken('', 'function search({ query, limit })').code} export { search as find };`,
+  ],
+  invalid: invalid('shellInterpolation', [
+    ...[
+      ['export async function getServerSideProps({ query })'],
+      ['export const getServerSideProps = async ({ query }) =>'],
+      ['export const getServerSideProps: GetServerSideProps = async ({ query }) =>'],
+      ['async function getServerSideProps({ query })', ' export { getServerSideProps };'],
+    ].map(([signature = '', rest]) => page(signature, 'const x = query.id;', rest)),
+    ...[
+      ['export const generateMetadata = async ({ searchParams }) =>'],
+      ['async function Page({ searchParams })', ' export default Page;'],
+      ['const Page = async ({ searchParams }: Props) =>', '; export default Page;'],
+      ['const Page = async ({ searchParams }: Props) =>', '; export { Page as default };'],
+    ].map(([signature = '', rest]) => page(signature, 'const { id: x } = await searchParams;', rest)),
+  ]),
+});
+
+ruleTester.run('require-path-containment: a raw value moved in a list after its check', requirePathContainmentRule, {
+  valid: [],
+  invalid: invalid('unguardedPathJoin', [
+    pathCase('an element behind an unshift', `const x = req.query.n; ${NAME_CHECK} const o = [x]; o.unshift('a'); o[1].push('../..'); fs.readFileSync(path.join('/srv', x));`),
+  ]),
+});

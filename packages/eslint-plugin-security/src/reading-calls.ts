@@ -1,15 +1,16 @@
 import { variableOf } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
-import { rootShadowedByWith } from './utils';
+import { isWriteTarget, rootShadowedByWith } from './utils';
 import {
-  handlerRole,
   importedBinding,
   isConstBinding,
   isGlobal,
+  isReachableElsewhere,
+  isResponseObject,
   memberKey,
   peelTypeWrappers,
-  RESPONSE_NAMES,
+  propertyKey,
   stringPieces,
 } from './value-flow';
 
@@ -194,7 +195,7 @@ export function peelChain(node: TSESTree.Node): TSESTree.Node {
 }
 
 /** True when `node` is a regex, a string, an array, or a `Set` or `Map` built here, in place or behind a `const`. */
-function isBuiltInHolder(node: TSESTree.Node, sourceCode: SourceCode): boolean {
+export function isBuiltInHolder(node: TSESTree.Node, sourceCode: SourceCode): boolean {
   let held = peelChain(node);
   for (let depth = 0; depth < MAX_DEPTH && held.type === AST_NODE_TYPES.Identifier; depth += 1) {
     const variable = variableOf(held, sourceCode);
@@ -232,87 +233,244 @@ function isBuiltInHolder(node: TSESTree.Node, sourceCode: SourceCode): boolean {
 /** Names that hold the global object, or run text as code. */
 const GLOBAL_REACH: ReadonlySet<string> = new Set(['globalThis', 'global', 'window', 'self', 'eval', 'Function']);
 
-/** The member read off `node` when the member itself is called: `console.log` in `console.log(x)`. */
-function isMethodCallOn(node: TSESTree.Node | null): boolean {
-  const member = node?.parent;
-  return (
-    member?.type === AST_NODE_TYPES.MemberExpression &&
-    member.object === node &&
-    memberKey(member) !== null &&
-    member.parent.type === AST_NODE_TYPES.CallExpression &&
-    member.parent.callee === member
+/** `node` with the type wrappers and optional chains around it. */
+function withWrappers(node: TSESTree.Node): TSESTree.Node {
+  let outer = node;
+  while (outer.parent !== undefined && peelChain(outer.parent) === peelChain(node)) {
+    outer = outer.parent;
+  }
+  return outer;
+}
+
+/** True where a value is only tested: `typeof x`, `x === undefined`, `if (x)`, `x && y`. */
+function isOnlyTested(node: TSESTree.Node, use: TSESTree.Node | undefined): boolean {
+  switch (use?.type) {
+    case AST_NODE_TYPES.UnaryExpression:
+    case AST_NODE_TYPES.BinaryExpression:
+    case AST_NODE_TYPES.ExpressionStatement:
+      return true;
+    case AST_NODE_TYPES.IfStatement:
+    case AST_NODE_TYPES.ConditionalExpression:
+      return use.test === node;
+    case AST_NODE_TYPES.LogicalExpression:
+      return use.operator === '&&' && use.left === node;
+    default:
+      return false;
+  }
+}
+
+/** The keys `const { a, b } = node` reads, or null for any other use or a key not known. */
+function destructuredKeys(node: TSESTree.Node, use: TSESTree.Node | undefined): readonly string[] | null {
+  if (
+    use?.type !== AST_NODE_TYPES.VariableDeclarator ||
+    use.init !== node ||
+    use.id.type !== AST_NODE_TYPES.ObjectPattern
+  ) {
+    return null;
+  }
+  const keys = use.id.properties.map((property) =>
+    property.type === AST_NODE_TYPES.Property ? propertyKey(property) : null,
   );
+  return keys.every((key) => key !== null) ? keys : null;
+}
+
+/**
+ * True for a use of the `console` object that cannot replace one of its
+ * methods: a test, a method called, or a method read as a value
+ * (`start().catch(console.error)`, `const { warn } = console`). Handing the
+ * object itself to anything, or writing one of its members, can.
+ */
+function keepsConsole(node: TSESTree.Node): boolean {
+  const outer = withWrappers(node);
+  const use = outer.parent;
+  if (use?.type === AST_NODE_TYPES.MemberExpression && use.object === outer) {
+    const member = withWrappers(use);
+    // `console.valueOf()` is the object again.
+    return memberKey(use) !== 'valueOf' && (member.parent === undefined || !isWriteTarget(member, member.parent));
+  }
+  if (use?.type === AST_NODE_TYPES.CallExpression && use.arguments[0] === outer) {
+    // `console.log.bind(console)` gives the object to its own method.
+    const callee = peelChain(use.callee);
+    const method = callee.type === AST_NODE_TYPES.MemberExpression ? peelChain(callee.object) : null;
+    const owner = method?.type === AST_NODE_TYPES.MemberExpression ? peelChain(method.object) : null;
+    return (
+      callee.type === AST_NODE_TYPES.MemberExpression &&
+      ['bind', 'call', 'apply'].includes(memberKey(callee) ?? '') &&
+      owner?.type === AST_NODE_TYPES.Identifier &&
+      owner.name === 'console'
+    );
+  }
+  return isOnlyTested(outer, use) || destructuredKeys(outer, use) !== null;
 }
 
 /**
  * True for a use of the global object, `eval` or `Function` that cannot
- * replace `console`: a test (`typeof window`, `window === undefined`), or a
- * read of a member by a fixed name that is none of these itself. A member
- * called `console` counts only as the object of a method call.
+ * replace `console`: a test (`typeof window`, `window === undefined`), a read
+ * or write of a member by a fixed name that is none of these itself, or a
+ * `const` name for the object that is used in no other way. A member called
+ * `console` is held to the same as `console` itself.
  */
-function leavesConsole(node: TSESTree.Node): boolean {
-  const use = node.parent;
-  if (use?.type === AST_NODE_TYPES.UnaryExpression || use?.type === AST_NODE_TYPES.BinaryExpression) {
-    return true;
+function leavesConsole(node: TSESTree.Node, sourceCode: SourceCode): boolean {
+  const outer = withWrappers(node);
+  const use = outer.parent;
+  if (use?.type === AST_NODE_TYPES.MemberExpression && use.object === outer) {
+    const key = memberKey(use);
+    if (key === 'console') {
+      const member = withWrappers(use);
+      return member.parent !== undefined && !isWriteTarget(member, member.parent) && keepsConsole(use);
+    }
+    return key !== null && (!GLOBAL_REACH.has(key) || leavesConsole(use, sourceCode));
   }
-  if (use?.type !== AST_NODE_TYPES.MemberExpression || use.object !== node) {
-    return false;
+  if (
+    use?.type === AST_NODE_TYPES.VariableDeclarator &&
+    use.init === outer &&
+    use.id.type === AST_NODE_TYPES.Identifier
+  ) {
+    const variable = variableOf(use.id, sourceCode);
+    return (
+      variable !== null &&
+      isConstBinding(variable) &&
+      !isReachableElsewhere(variable) &&
+      variable.references.every(
+        ({ identifier, init }) => init === true || leavesConsole(identifier, sourceCode),
+      )
+    );
   }
-  const key = memberKey(use);
-  return key !== null && (key === 'console' ? isMethodCallOn(use) : !GLOBAL_REACH.has(key) || leavesConsole(use));
+  return (
+    isOnlyTested(outer, use) ||
+    destructuredKeys(outer, use)?.every((key) => key !== 'console' && !GLOBAL_REACH.has(key)) === true
+  );
 }
 
-/** True for a string that names `console` as a key or an argument: `globals['console']`, `require('console')`. */
-function isConsoleName(node: TSESTree.Node | null): boolean {
-  const use = node?.parent;
+const RENAMED_LOADER = new WeakMap<TSESTree.Node, boolean>();
+
+/** True when the file may load modules under a name of its own: `const load = createRequire(url)`, `const r = require`. */
+function hasRenamedLoader(sourceCode: SourceCode): boolean {
+  let found = RENAMED_LOADER.get(sourceCode.ast);
+  if (found === undefined) {
+    found = sourceCode.ast.tokens.some(
+      (token, index, tokens) =>
+        token.type === 'Identifier' &&
+        (['createRequire', 'getBuiltinModule'].includes(token.value) ||
+          (token.value === 'require' && !['(', '.'].includes(tokens[index + 1]?.value ?? ''))),
+    );
+    RENAMED_LOADER.set(sourceCode.ast, found);
+  }
+  return found;
+}
+
+/** True for a string that may stand for the `console` module: imported, or given to `require` or a renamed one. */
+function loadsConsole(name: TSESTree.Node | null, sourceCode: SourceCode): boolean {
+  const use = name?.parent;
+  if (use?.type !== AST_NODE_TYPES.CallExpression) {
+    return use?.type === AST_NODE_TYPES.ImportDeclaration || use?.type === AST_NODE_TYPES.ImportExpression;
+  }
+  const callee = peelChain(use.callee);
   return (
-    (use?.type === AST_NODE_TYPES.MemberExpression && use.property === node) ||
-    use?.type === AST_NODE_TYPES.CallExpression ||
-    use?.type === AST_NODE_TYPES.ImportDeclaration ||
-    use?.type === AST_NODE_TYPES.ImportExpression
+    (callee.type === AST_NODE_TYPES.Identifier && callee.name === 'require') ||
+    (callee.type === AST_NODE_TYPES.MemberExpression && memberKey(callee) === 'require') ||
+    hasRenamedLoader(sourceCode)
+  );
+}
+
+/** True when `member`, called `console`, is read off something other than a binding of this file. */
+function isGlobalMember(member: TSESTree.MemberExpression, sourceCode: SourceCode): boolean {
+  let root = peelChain(member.object);
+  while (root.type === AST_NODE_TYPES.MemberExpression) {
+    root = peelChain(root.object);
+  }
+  const def = root.type === AST_NODE_TYPES.Identifier ? variableOf(root, sourceCode)?.defs[0] : undefined;
+  // In a script, `const page = this` names the global object.
+  return (
+    def === undefined ||
+    (def.type === 'Variable' && def.node.init !== null && peelChain(def.node.init).type === AST_NODE_TYPES.ThisExpression)
   );
 }
 
 const CONSOLE_MAY_CHANGE = new WeakMap<TSESTree.Node, boolean>();
 
 /**
- * True when the file may replace a `console` method: it uses `console` other
- * than to call one of its methods, names it as a key or an argument, or uses
- * the global object other than to test it or read another member by a fixed
- * name. When unsure it is true, and a `console` call then counts like any
- * other call.
+ * True when the file may replace a `console` method: it hands the `console`
+ * object on, writes one of its members, loads it as a module, or lets the
+ * global object out of sight. When unsure it is true, and a `console` call
+ * then counts like any other call.
  */
 function consoleMayChange(sourceCode: SourceCode): boolean {
   const known = CONSOLE_MAY_CHANGE.get(sourceCode.ast);
   if (known !== undefined) {
     return known;
   }
-  const named = sourceCode.ast.tokens.some((token) => {
-    if (token.type === 'String' || token.type === 'Template') {
-      if (!/^['"`](?:node:)?console['"`]$/u.test(token.value)) {
-        return false;
-      }
-      const node = sourceCode.getNodeByRangeIndex(token.range[0]);
-      return isConsoleName(node?.type === AST_NODE_TYPES.TemplateElement ? (node.parent ?? null) : node);
+  const named = sourceCode.ast.tokens.some((token, index, tokens) => {
+    const isText = token.type === 'String' || token.type === 'Template';
+    const isName = isText
+      ? /^['"`](?:node:)?console['"`]$/u.test(token.value)
+      : token.value === 'console' && ['.', '?.'].includes(tokens[index - 1]?.value ?? '');
+    if (!isName) {
+      return false;
     }
-    return (
-      token.type === 'Identifier' &&
-      token.value === 'console' &&
-      !isMethodCallOn(sourceCode.getNodeByRangeIndex(token.range[0]))
-    );
+    const found = sourceCode.getNodeByRangeIndex(token.range[0]);
+    const node = found?.type === AST_NODE_TYPES.TemplateElement ? (found.parent ?? null) : found;
+    const member = node?.parent;
+    // `frames.console`, `this['console']`: a member of what may be the global object.
+    if (member?.type === AST_NODE_TYPES.MemberExpression && member.property === node) {
+      return isGlobalMember(member, sourceCode) && !leavesConsole(member.object, sourceCode);
+    }
+    return isText && loadsConsole(node, sourceCode);
   });
   const globalScope = sourceCode.scopeManager?.globalScope;
+  const names = ['console', ...GLOBAL_REACH];
   const found =
     named ||
     [
       ...(globalScope?.through ?? []),
-      ...[...GLOBAL_REACH].flatMap((name) => globalScope?.set.get(name)?.references ?? []),
-    ].some(
-      ({ identifier, isTypeReference }) =>
-        GLOBAL_REACH.has(identifier.name as string) && isTypeReference !== true && !leavesConsole(identifier),
-    );
+      ...names.flatMap((name) => globalScope?.set.get(name)?.references ?? []),
+    ].some(({ identifier, isTypeReference }) => {
+      if (isTypeReference === true || !names.includes(identifier.name as string)) {
+        return false;
+      }
+      return identifier.name === 'console' ? !keepsConsole(identifier) : !leavesConsole(identifier, sourceCode);
+    });
   CONSOLE_MAY_CHANGE.set(sourceCode.ast, found);
   return found;
+}
+
+const OWN_LOCALE_COMPARE = new WeakMap<TSESTree.Node, boolean>();
+
+/** True when the file names `localeCompare` other than to call it, as it does to give an object one of its own. */
+function hasOwnLocaleCompare(sourceCode: SourceCode): boolean {
+  let found = OWN_LOCALE_COMPARE.get(sourceCode.ast);
+  if (found === undefined) {
+    found = sourceCode.ast.tokens.some(
+      (token, index, tokens) =>
+        /^['"`]?localeCompare['"`]?$/u.test(token.value) &&
+        !(['.', '?.'].includes(tokens[index - 1]?.value ?? '') && ['(', '?.'].includes(tokens[index + 1]?.value ?? '')),
+    );
+    OWN_LOCALE_COMPARE.set(sourceCode.ast, found);
+  }
+  return found;
+}
+
+/** `a.localeCompare(b)` in the comparator of a `sort`, where both are elements of the list. */
+export function comparesElements(
+  call: TSESTree.CallExpression | TSESTree.NewExpression,
+  sourceCode: SourceCode,
+): boolean {
+  const callee = peelChain(call.callee);
+  if (callee.type !== AST_NODE_TYPES.MemberExpression || memberKey(callee) !== 'localeCompare') {
+    return false;
+  }
+  let receiver = peelChain(callee.object);
+  while (receiver.type === AST_NODE_TYPES.MemberExpression) {
+    receiver = peelChain(receiver.object);
+  }
+  const def = receiver.type === AST_NODE_TYPES.Identifier ? variableOf(receiver, sourceCode)?.defs[0] : undefined;
+  const sort = def?.type === 'Parameter' ? def.node.parent : undefined;
+  return (
+    sort?.type === AST_NODE_TYPES.CallExpression &&
+    sort.callee.type === AST_NODE_TYPES.MemberExpression &&
+    ['sort', 'toSorted'].includes(memberKey(sort.callee) ?? '') &&
+    !hasOwnLocaleCompare(sourceCode)
+  );
 }
 
 /** True when `node` is a response object, or a chain of calls on one (`res.status(400)`). */
@@ -325,10 +483,7 @@ function isResponse(node: TSESTree.Node, sourceCode: SourceCode): boolean {
     }
     root = peelChain(callee.object);
   }
-  return (
-    root.type === AST_NODE_TYPES.Identifier &&
-    (RESPONSE_NAMES.has(root.name) || handlerRole(root, sourceCode) === 'response')
-  );
+  return root.type === AST_NODE_TYPES.Identifier && isResponseObject(root, sourceCode);
 }
 
 function isFromReadingModule(node: TSESTree.Node, sourceCode: SourceCode): boolean {

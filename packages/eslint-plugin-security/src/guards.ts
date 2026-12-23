@@ -2,9 +2,10 @@ import { findVariable } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { publicSuffixLabels } from './public-suffixes';
-import { type StringProofs, upstreamMembers } from './raw-evidence';
+import { isGivenByRequest, type StringProofs, upstreamMembers } from './raw-evidence';
 import { rawChangeBefore } from './raw-values';
-import { MUTATING_METHODS } from './reading-calls';
+import { MUTATING_METHODS, onlyReadsArguments } from './reading-calls';
+import { ALWAYS, eitherReach, NEVER, passesCheck, type Reach, reachOf } from './run-order';
 import { withMayShadow } from './utils';
 import {
   type FlowStep,
@@ -14,8 +15,10 @@ import {
   isConstBinding,
   isReachableElsewhere,
   isScriptGlobal,
+  localFunction,
   mayAddThen,
   neverReassigned,
+  propertyKey,
   stringPieces,
   takenAt,
 } from './value-flow';
@@ -1918,7 +1921,7 @@ const STRING_ONLY_METHODS: ReadonlySet<string> = new Set([
 /** Accepts the checks that compare without converting: `===`, and `includes`, `has` or `indexOf` on a list. */
 const STRICT_CHECKS: RegexJudge = Object.assign(() => false, { strict: true });
 
-/** `typeof x === 'string'`, or `!==` when `negated`, also behind a `!`. */
+/** `typeof x === 'string'`, or `!==` when `negated`, in either order, also behind a `!`. */
 function isStringTypeTest(
   node: TSESTree.Node,
   negated: boolean,
@@ -1928,15 +1931,19 @@ function isStringTypeTest(
   if (inner.type === AST_NODE_TYPES.UnaryExpression && inner.operator === '!') {
     return isStringTypeTest(inner.argument, !negated, isSubject);
   }
-  return (
-    inner.type === AST_NODE_TYPES.BinaryExpression &&
-    (negated ? ['!==', '!='] : ['===', '==']).includes(inner.operator) &&
-    inner.left.type === AST_NODE_TYPES.UnaryExpression &&
-    inner.left.operator === 'typeof' &&
-    isSubject(unwrap(inner.left.argument)) &&
-    inner.right.type === AST_NODE_TYPES.Literal &&
-    inner.right.value === 'string'
-  );
+  if (
+    inner.type !== AST_NODE_TYPES.BinaryExpression ||
+    !(negated ? ['!==', '!='] : ['===', '==']).includes(inner.operator)
+  ) {
+    return false;
+  }
+  const isPair = (type: TSESTree.Node, text: TSESTree.Node): boolean =>
+    type.type === AST_NODE_TYPES.UnaryExpression &&
+    type.operator === 'typeof' &&
+    isSubject(unwrap(type.argument)) &&
+    text.type === AST_NODE_TYPES.Literal &&
+    text.value === 'string';
+  return isPair(inner.left, inner.right) || isPair(inner.right, inner.left);
 }
 
 /**
@@ -2051,28 +2058,109 @@ function hasMemberTypeTest(root: Variable): boolean {
   return found;
 }
 
+/** Every guard asks about the same changes, so they are held against the read of the member once. */
+const MEMBER_REACH = new WeakMap<TSESTree.Node, Reach>();
+
 /**
- * True when nothing but an assignment of `root` itself can write the member at
- * `path` of the object it holds. The object may have been taken off the
- * request (`const body = req.body`, `const { body } = req`), so the places it
- * came from are held to the same, apart from the reads that hand it to `root`.
+ * The checks after which something may still write the member at `path` of the
+ * object `root` holds, before it is read at `member`. The object may have been
+ * taken off the request (`const body = req.body`, `const { body } = req`), so
+ * the places it came from are held to the same, apart from the reads that hand
+ * it to `root`. A string read from the member is safe from then on, and a call
+ * before the check is over by the time of the check. Another name for the
+ * object is not: a write through it can come at any time.
  */
-function memberUnwritten(root: Variable, path: readonly string[], sourceCode: SourceCode): boolean {
+function memberReach(
+  root: Variable,
+  path: readonly string[],
+  member: TSESTree.Node,
+  sourceCode: SourceCode,
+): Reach {
+  const known = MEMBER_REACH.get(member);
+  if (known !== undefined) {
+    return known;
+  }
+  let reach = NEVER;
+  const count = (reference: Reference, way: readonly string[]): void => {
+    const change = memberChange(reference, way, sourceCode);
+    if (change !== null && !leavesMember(change, sourceCode)) {
+      reach = eitherReach(reach, reachOf(change.at, mayWriteLater(change, sourceCode), member, sourceCode));
+    }
+  };
   const givenBy = root.references.flatMap((reference) =>
     reference.isWrite() && reference.writeExpr != null ? [reference.writeExpr] : [],
   );
   const isGiving = ({ identifier }: Reference): boolean =>
     givenBy.some(({ range }) => identifier.range[0] >= range[0] && identifier.range[1] <= range[1]);
+  for (const reference of root.references) {
+    if (!reference.isWrite()) {
+      count(reference, path);
+    }
+  }
+  for (const { root: source, path: way } of upstreamMembers(root, sourceCode)) {
+    const whole = [...way, ...path];
+    if (!whole.every((key): key is string => key !== null)) {
+      reach = ALWAYS;
+      break;
+    }
+    for (const reference of source.references) {
+      if (!isGiving(reference)) {
+        count(reference, whole);
+      }
+    }
+  }
+  if (!isGivenByRequest(root, sourceCode)) {
+    reach = ALWAYS;
+  }
+  MEMBER_REACH.set(member, reach);
+  return reach;
+}
+
+/** True for a use of an object that cannot write the member the path leads to: `JSON.stringify(body)`, `const { other } = body`. */
+function leavesMember({ at, rest }: MemberChange, sourceCode: SourceCode): boolean {
+  const use = at.parent;
+  if (use?.type === AST_NODE_TYPES.VariableDeclarator && use.init === at) {
+    return readsOtherKeys(use.id, rest);
+  }
+  if (use?.type !== AST_NODE_TYPES.CallExpression && use?.type !== AST_NODE_TYPES.NewExpression) {
+    return false;
+  }
+  // `Object.freeze(body)` gives the same object back.
+  return use.callee !== at && !isObjectWriterCall(use, sourceCode) && onlyReadsArguments(use, true, sourceCode);
+}
+
+/** True when a pattern takes neither the member at `path` apart from its value, nor an object on the way to it. */
+function readsOtherKeys(pattern: TSESTree.Node, path: readonly string[]): boolean {
+  if (pattern.type !== AST_NODE_TYPES.ObjectPattern) {
+    return path.length === 0;
+  }
+  return pattern.properties.every((property) => {
+    if (property.type !== AST_NODE_TYPES.Property) {
+      return false;
+    }
+    const key = propertyKey(property);
+    return key !== null && (key !== path[0] || readsOtherKeys(property.value, path.slice(1)));
+  });
+}
+
+/** A call of a static method of `Object`, which may write its argument or give it back. */
+function isObjectWriterCall(
+  call: TSESTree.CallExpression | TSESTree.NewExpression,
+  sourceCode: SourceCode,
+): boolean {
   return (
-    !root.references.some((reference) => !reference.isWrite() && changesMember(reference, path, sourceCode)) &&
-    upstreamMembers(root, sourceCode).every(({ root: source, path: way }) => {
-      const whole = [...way, ...path];
-      return (
-        whole.every((key): key is string => key !== null) &&
-        !source.references.some((reference) => !isGiving(reference) && changesMember(reference, whole, sourceCode))
-      );
-    })
+    call.callee.type === AST_NODE_TYPES.MemberExpression && isGlobal(call.callee.object, 'Object', sourceCode)
   );
+}
+
+/** False for a write, and for an object handed to a call of code outside the file, which are over once they ran. */
+function mayWriteLater({ at, writes }: MemberChange, sourceCode: SourceCode): boolean {
+  const use = at.parent;
+  const isCall = use?.type === AST_NODE_TYPES.CallExpression || use?.type === AST_NODE_TYPES.NewExpression;
+  if (!isCall) {
+    return !writes;
+  }
+  return isObjectWriterCall(use, sourceCode) || localFunction(use.callee, sourceCode) !== null;
 }
 
 const BODY_KEPT = new WeakMap<Variable, Map<string, boolean>>();
@@ -2093,13 +2181,12 @@ function rootKept(root: Variable, position: number, scope: Scope | null): boolea
 
 const STRING_MEMBERS = new WeakMap<TSESTree.Node, boolean>();
 
-/** True when `typeof` proved the request member read at `member` to be a string there, and nothing can write it. */
+/** True when `typeof` proved the request member read at `member` to be a string there, and nothing can write it in between. */
 function isStringMember(member: TSESTree.Node, sourceCode: SourceCode): boolean {
   let proven = STRING_MEMBERS.get(member);
   if (proven === undefined) {
     const root = memberPath(member)?.root;
     const variable = root === undefined ? null : variableOf(root, sourceCode);
-    let unwritten: boolean | null = null;
     proven =
       variable !== null &&
       hasMemberTypeTest(variable) &&
@@ -2108,10 +2195,9 @@ function isStringMember(member: TSESTree.Node, sourceCode: SourceCode): boolean 
         member,
         (isSame) => (test, negated) =>
           flattenLogical(test, negated ? '||' : '&&').some((term) => isStringTypeTest(term, negated, isSame)),
-        (path, position, scope) => {
-          unwritten ??= memberUnwritten(variable, path, sourceCode);
-          return unwritten && rootKept(variable, position, scope);
-        },
+        (path, position, scope) =>
+          !passesCheck(memberReach(variable, path, member, sourceCode), position) &&
+          rootKept(variable, position, scope),
         sourceCode,
       );
     STRING_MEMBERS.set(member, proven);
@@ -4520,25 +4606,43 @@ function changesMember(
   path: readonly string[],
   sourceCode: SourceCode,
 ): boolean {
+  return memberChange(reference, path, sourceCode) !== null;
+}
+
+/** Where a reference may change a member, as {@link changesMember} reads it. */
+interface MemberChange {
+  /** The object on the path that is written or handed on. */
+  readonly at: TSESTree.Node;
+  /** The keys from that object down to the member. */
+  readonly rest: readonly string[];
+  /** True for a write where it stands. */
+  readonly writes: boolean;
+}
+
+function memberChange(
+  reference: Reference,
+  path: readonly string[],
+  sourceCode: SourceCode,
+): MemberChange | null {
   if (reference.isWrite() && reference.init !== true) {
-    return true;
+    return { at: reference.identifier, rest: path, writes: false };
   }
   let current: TSESTree.Node = reference.identifier;
   for (let index = 0; ; index += 1) {
     current = outerObject(current);
     if (isWriteTarget(current, sourceCode)) {
-      return true;
+      return { at: current, rest: path.slice(index), writes: true };
     }
     const parent = current.parent;
     if (parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === current) {
       if (index >= path.length) {
         // A read inside the member's own value.
-        return false;
+        return null;
       }
       const name = stepName(parent);
       if (name !== null && name !== path[index]) {
         // Another branch of the object (`req.get(...)`, `req.params.other`).
-        return false;
+        return null;
       }
       // The same step, or a computed key that may name it (`req.params[k] = x`).
       current = parent;
@@ -4546,7 +4650,9 @@ function changesMember(
     }
     // Whoever receives the member itself cannot give the request another one. Changing it in
     // place is asked apart (see `isAllowlistedMember`).
-    return index < path.length && !onlyInspected(current);
+    return index < path.length && !onlyInspected(current)
+      ? { at: current, rest: path.slice(index), writes: false }
+      : null;
   }
 }
 

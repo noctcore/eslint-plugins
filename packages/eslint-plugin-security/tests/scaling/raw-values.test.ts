@@ -72,6 +72,25 @@ describe('no-user-controlled-redirect: the search for changes of a raw value sta
     expectLinear((count) => handler(`const body = req.body; ${times(count, field)}`), 8, () => 0);
   }, 60_000);
 
+  it('follows a store through a chain of names for one object, each with a store of its own', () => {
+    const name = (index: number): string => `const f${String(index + 1)} = f${String(index)}; f${String(index + 1)}.v = x;`;
+    expectLinear((count) => handler(`${checked} const f0 = {}; ${times(count, name)} res.redirect(x);`), 12, () => 0);
+  }, 60_000);
+
+  it('reads the console object once for many calls', () => {
+    const line = (index: number): string => `window.console.error('${String(index)}'); start().catch(console.error); console.log(x);`;
+    expectLinear((count) => handler(`${checked} ${times(count, line)} res.redirect(x);`), 25, () => 0);
+  }, 60_000);
+
+  it('holds many uses of a body against each proven field once', () => {
+    const field = (index: number): string => {
+      const name = `x${String(index)}`;
+      return `const { o${String(index)} } = body; save(body); if (typeof body.${name} !== 'string') return; const ${name} = body.${name}; if (!RE.test(${name})) return; logger.info(${name}); res.redirect(${name});`;
+    };
+    // Each field reads every use of the body, which is quadratic (64) at best.
+    expectLinear((count) => handler(`const body = req.body; ${times(count, field)}`), 6, () => 0, 100);
+  }, 60_000);
+
   it('reads many comparisons after a change', () => {
     expectLinear((count) => handler(`${checked} mutate(x); ${times(count, (index) => `if (x === y${String(index)}) return;`)} res.redirect(x);`), 12, () => 1);
   }, 60_000);

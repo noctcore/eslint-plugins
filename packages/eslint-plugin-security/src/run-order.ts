@@ -1,8 +1,15 @@
-import { isFunctionNode } from '@noctcore/eslint-utils';
+import { type FunctionNode, isFunctionNode } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { peelChain } from './reading-calls';
-import { ELEMENT_CALLBACKS, isImmediateCallback, localFunction, MAX_FLOW_DEPTH, memberKey } from './value-flow';
+import {
+  ELEMENT_CALLBACKS,
+  isGlobal,
+  isImmediateCallback,
+  localFunction,
+  MAX_FLOW_DEPTH,
+  memberKey,
+} from './value-flow';
 
 /*
  * Whether a change of a value can run after a check on it and before the value
@@ -187,19 +194,52 @@ function jumpsOut(node: TSESTree.Node, sourceCode: SourceCode): ReadonlySet<stri
   return found;
 }
 
-/** True when the statement, or a branch ending in it, leaves the function. */
-function leavesFunction(node: TSESTree.Node | undefined): boolean {
+/** True when nothing runs after the statement, or after a branch ending in it: it returns, throws or jumps. */
+function endsInExit(node: TSESTree.Node | undefined): boolean {
   switch (node?.type) {
     case AST_NODE_TYPES.ReturnStatement:
     case AST_NODE_TYPES.ThrowStatement:
+    case AST_NODE_TYPES.BreakStatement:
+    case AST_NODE_TYPES.ContinueStatement:
       return true;
     case AST_NODE_TYPES.BlockStatement:
-      return leavesFunction(node.body.at(-1));
+      return endsInExit(node.body.at(-1));
     case AST_NODE_TYPES.SwitchCase:
-      return leavesFunction(node.consequent.at(-1));
+      return endsInExit(node.consequent.at(-1));
     default:
       return false;
   }
+}
+
+/** The statement around `node` that a jump out of it ends, or starts the next round of. */
+function jumpTarget(node: TSESTree.Node, jump: string): TSESTree.Node | null {
+  for (let outer = node.parent; outer != null && !isFunctionNode(outer); outer = outer.parent) {
+    if (
+      outer.type === AST_NODE_TYPES.LabeledStatement
+        ? jump === `label ${outer.label.name}`
+        : !jump.startsWith('label ') &&
+          (LOOPS.has(outer.type) || (jump === 'break' && outer.type === AST_NODE_TYPES.SwitchStatement))
+    ) {
+      return outer;
+    }
+  }
+  return null;
+}
+
+/**
+ * True when a branch, once run, never goes on to a use after it: it returns or
+ * throws, or jumps out of a loop or switch that holds the use as well. A later
+ * round of that loop is a path of its own (see `reachOf`), which only a check
+ * inside the loop stops.
+ */
+function leavesBefore(branch: TSESTree.Node, use: TSESTree.Node, sourceCode: SourceCode): boolean {
+  return (
+    endsInExit(branch) &&
+    [...jumpsOut(branch, sourceCode)].every((jump) => {
+      const target = jumpTarget(branch, jump);
+      return target !== null && isInside(use, target);
+    })
+  );
 }
 
 /**
@@ -223,14 +263,145 @@ function runsInPlace(fn: TSESTree.Node, sourceCode: SourceCode): boolean {
   );
 }
 
-/** True when `node`, inside the function `fn`, can still run after a call of `fn` is over. */
-export function runsAfter(node: TSESTree.Node, fn: TSESTree.Node, sourceCode: SourceCode): boolean {
-  for (let home = homeOf(node); home !== fn && home.parent != null; home = homeOf(home)) {
-    if (!runsInPlace(home, sourceCode)) {
+const PROMISE_CALLBACKS: ReadonlySet<string> = new Set(['then', 'catch', 'finally']);
+
+/** `found.then(fn)` and the like, or null when `fn` is not handed to such a call. */
+export function promiseCallOf(fn: TSESTree.Node): TSESTree.CallExpression | null {
+  const call = fn.parent;
+  if (call?.type !== AST_NODE_TYPES.CallExpression || call.callee === fn) {
+    return null;
+  }
+  const callee = peelChain(call.callee);
+  const isRelay = callee.type === AST_NODE_TYPES.MemberExpression && PROMISE_CALLBACKS.has(memberKey(callee) ?? '');
+  return isRelay ? call : null;
+}
+
+/** True when an error thrown at `node` may be caught in its function, so that the code after it still runs. */
+function mayBeCaught(node: TSESTree.Node): boolean {
+  for (let outer = node; outer.parent != null && !isFunctionNode(outer); outer = outer.parent) {
+    if (outer.parent.type === AST_NODE_TYPES.TryStatement && outer.parent.block === outer) {
       return true;
     }
   }
   return false;
+}
+
+/**
+ * When a change is over, for the code after the node it stands for: `false`
+ * once that node has run, `'promise'` once the function around it has ended,
+ * its promise included, and `true` when it may still come at any time.
+ */
+export type Lasting = boolean | 'promise';
+
+/** The longer of two. */
+export function longer(a: Lasting, b: Lasting): Lasting {
+  return a === true || b === true || (a === b ? a : 'promise');
+}
+
+/**
+ * Where the promise `node` makes is waited for: `await` in its own function, or
+ * the function's result, for the caller to wait for. Read through type
+ * wrappers, a conditional, `.then`, `.catch` and `.finally`, and a list given to
+ * `Promise.all` or `Promise.allSettled`. `Promise.race` ends with the first of
+ * its promises, and so does a `Promise.all` whose error is caught, here or by
+ * the caller of a helper, so those do not wait for this one. Null when nothing
+ * waits.
+ */
+function waitOf(node: TSESTree.Node, sourceCode: SourceCode, inHelper: boolean): 'await' | 'return' | null {
+  let current = node;
+  let endsEarly = false;
+  for (let use = current.parent; use != null; current = use, use = current.parent) {
+    switch (use.type) {
+      case AST_NODE_TYPES.TSAsExpression:
+      case AST_NODE_TYPES.TSNonNullExpression:
+      case AST_NODE_TYPES.TSSatisfiesExpression:
+      case AST_NODE_TYPES.TSTypeAssertion:
+      case AST_NODE_TYPES.ChainExpression:
+        continue;
+      case AST_NODE_TYPES.LogicalExpression:
+        if (use.right !== current) {
+          return null;
+        }
+        continue;
+      case AST_NODE_TYPES.ConditionalExpression:
+        if (use.test === current) {
+          return null;
+        }
+        continue;
+      case AST_NODE_TYPES.MemberExpression: {
+        const call = use.parent;
+        if (
+          use.object !== current ||
+          !PROMISE_CALLBACKS.has(memberKey(use) ?? '') ||
+          call.type !== AST_NODE_TYPES.CallExpression ||
+          call.callee !== use ||
+          (endsEarly && memberKey(use) !== 'finally')
+        ) {
+          return null;
+        }
+        use = call;
+        continue;
+      }
+      case AST_NODE_TYPES.ArrayExpression: {
+        const call = use.parent;
+        const callee = call.type === AST_NODE_TYPES.CallExpression ? peelChain(call.callee) : null;
+        if (
+          call.type !== AST_NODE_TYPES.CallExpression ||
+          call.arguments[0] !== use ||
+          callee?.type !== AST_NODE_TYPES.MemberExpression ||
+          !isGlobal(callee.object, 'Promise', sourceCode) ||
+          !['all', 'allSettled'].includes(memberKey(callee) ?? '')
+        ) {
+          return null;
+        }
+        endsEarly ||= memberKey(callee) === 'all' && use.elements.length > 1;
+        use = call;
+        continue;
+      }
+      case AST_NODE_TYPES.AwaitExpression:
+        return endsEarly && (inHelper || mayBeCaught(use)) ? null : 'await';
+      case AST_NODE_TYPES.ReturnStatement:
+      case AST_NODE_TYPES.ArrowFunctionExpression:
+        // The caller may catch what a `Promise.all` it is given throws.
+        return endsEarly ? null : 'return';
+      default:
+        return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * How long a change at `node`, inside the function `fn`, lasts for the code
+ * after a call of `fn`. `lasting` is how long it lasts for the code after
+ * `node`. An async function, and a callback of a promise that `fn` waits for or
+ * returns, has run to its end only when the caller waits for the call as well.
+ * `inHelper` says that the caller is a helper itself.
+ */
+export function lastsPastCall(
+  node: TSESTree.Node,
+  lasting: Lasting,
+  fn: FunctionNode,
+  call: TSESTree.Node,
+  inHelper: boolean,
+  sourceCode: SourceCode,
+): Lasting {
+  if (lasting === true) {
+    return true;
+  }
+  let needsWait = lasting === 'promise' || fn.async;
+  for (let home = homeOf(node); home !== fn && home.parent != null; home = homeOf(home)) {
+    if (runsInPlace(home, sourceCode) && lasting === false) {
+      continue;
+    }
+    const relay = promiseCallOf(home);
+    if (relay === null || !isFunctionNode(home) || home.generator || waitOf(relay, sourceCode, true) === null) {
+      return true;
+    }
+    needsWait = true;
+  }
+  const wait = needsWait ? waitOf(call, sourceCode, inHelper) : 'await';
+  return wait === null || (wait === 'return' ? 'promise' : false);
 }
 
 /**
@@ -244,7 +415,8 @@ export interface Reach {
   readonly to: number;
 }
 
-const ALWAYS: Reach = { until: Infinity, from: 0, to: Infinity };
+/** What gets past every check. */
+export const ALWAYS: Reach = { until: Infinity, from: 0, to: Infinity };
 /** What no check lets through; the start for {@link eitherReach}. */
 export const NEVER: Reach = { until: -Infinity, from: 0, to: Infinity };
 
@@ -343,7 +515,7 @@ function reachesUse(at: TSESTree.Node, use: TSESTree.Node, sourceCode: SourceCod
     // After a `try` that failed or returned, its `catch` and `finally` go on, whatever the block inside it ends in.
     leaves =
       common.type !== AST_NODE_TYPES.TryStatement &&
-      (leaves || (leavesFunction(common) && jumpsOut(common, sourceCode).size === 0));
+      (leaves || leavesBefore(common, use, sourceCode));
     branch = common;
   }
   if (leaves && common.type !== AST_NODE_TYPES.TryStatement) {

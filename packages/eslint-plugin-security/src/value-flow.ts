@@ -2020,17 +2020,86 @@ function hasResponseParameter(
 }
 
 /** The usual names of a response object. */
-export const RESPONSE_NAMES: ReadonlySet<string> = new Set(['res', 'response', 'reply']);
+const RESPONSE_NAMES: ReadonlySet<string> = new Set(['res', 'response', 'reply']);
 
-/** The name a function is exported under, `default` included, or null when it is not exported in place. */
-function exportedName(fn: TSESTree.Node): string | null {
-  const parent = fn.parent;
-  if (parent?.type === AST_NODE_TYPES.ExportDefaultDeclaration) {
-    return 'default';
+/** The annotated types a response goes by, with the name of any package's own (`NextApiResponse`, `ServerResponse`). */
+const RESPONSE_TYPE = /(?:Res|Response|Reply)$/u;
+
+/**
+ * True when `identifier` names the response of a handler: a parameter known as
+ * one (see {@link handlerRole}), or one with the usual name that is never
+ * reassigned and not annotated as something else. A binding the file declares
+ * or imports under that name (`const response = new Map()`) is not one.
+ */
+export function isResponseObject(identifier: TSESTree.Identifier, sourceCode: SourceCode): boolean {
+  const variable = variableOf(identifier, sourceCode);
+  const def = variable?.defs[0];
+  if (variable === null || variable.defs.length !== 1 || def?.type !== 'Parameter' || !neverReassigned(variable)) {
+    return false;
   }
-  return parent?.type === AST_NODE_TYPES.ExportNamedDeclaration && fn.type === AST_NODE_TYPES.FunctionDeclaration
-    ? (fn.id?.name ?? null)
-    : null;
+  if (handlerRole(identifier, sourceCode) === 'response') {
+    return true;
+  }
+  const annotation = def.name.type === AST_NODE_TYPES.Identifier ? def.name.typeAnnotation?.typeAnnotation : undefined;
+  const isOtherType =
+    annotation !== undefined &&
+    annotation.type !== AST_NODE_TYPES.TSAnyKeyword &&
+    !(
+      annotation.type === AST_NODE_TYPES.TSTypeReference &&
+      RESPONSE_TYPE.test(sourceCode.getText(annotation.typeName))
+    );
+  return RESPONSE_NAMES.has(identifier.name) && !isOtherType;
+}
+
+const EXPORTED_NAMES = new WeakMap<TSESTree.Node, ReadonlySet<string>>();
+
+/**
+ * The names a function is exported under, `default` included: where it is
+ * written, as the `const` it is given to, or in an export further down
+ * (`export default Page`, `export { Page as default }`).
+ */
+function exportedNames(
+  fn: TSESTree.FunctionDeclaration | TSESTree.FunctionExpression | TSESTree.ArrowFunctionExpression,
+  sourceCode: SourceCode,
+): ReadonlySet<string> {
+  const known = EXPORTED_NAMES.get(fn);
+  if (known !== undefined) {
+    return known;
+  }
+  const names = new Set<string>();
+  EXPORTED_NAMES.set(fn, names);
+  let value: TSESTree.Node = fn;
+  while (value.parent !== undefined && peelTypeWrappers(value.parent) === fn) {
+    value = value.parent;
+  }
+  const holder = value.parent;
+  if (holder?.type === AST_NODE_TYPES.ExportDefaultDeclaration) {
+    names.add('default');
+  }
+  const isNamed = holder?.type === AST_NODE_TYPES.VariableDeclarator && holder.init === value;
+  const name = fn.type === AST_NODE_TYPES.FunctionDeclaration ? fn.id : isNamed ? holder.id : null;
+  if (name?.type !== AST_NODE_TYPES.Identifier) {
+    return names;
+  }
+  const declaration = fn.type === AST_NODE_TYPES.FunctionDeclaration ? fn : holder?.parent;
+  if (declaration?.parent?.type === AST_NODE_TYPES.ExportNamedDeclaration) {
+    names.add(name.name);
+  }
+  const variable =
+    fn.type === AST_NODE_TYPES.FunctionDeclaration
+      ? findVariable(sourceCode.getScope(fn), name)
+      : variableOf(name, sourceCode);
+  if (variable !== null && neverReassigned(variable)) {
+    for (const { identifier } of variable.references) {
+      const use = identifier.parent;
+      if (use.type === AST_NODE_TYPES.ExportDefaultDeclaration) {
+        names.add('default');
+      } else if (use.type === AST_NODE_TYPES.ExportSpecifier) {
+        names.add(use.exported.type === AST_NODE_TYPES.Identifier ? use.exported.name : use.exported.value);
+      }
+    }
+  }
+  return names;
 }
 
 /**
@@ -2068,11 +2137,11 @@ export function isRequestPattern(
   ) {
     return true;
   }
-  const exported = exportedName(fn);
-  if (key === 'searchParams' && (exported === 'default' || exported === 'generateMetadata')) {
+  const exported = exportedNames(fn, sourceCode);
+  if (key === 'searchParams' && (exported.has('default') || exported.has('generateMetadata'))) {
     return true;
   }
-  return (key === 'query' && exported === 'getServerSideProps') || isRegisteredHandler(fn, sourceCode);
+  return (key === 'query' && exported.has('getServerSideProps')) || isRegisteredHandler(fn, sourceCode);
 }
 
 /** The parameters a call fills in order: TypeScript's `this` parameter is written first and takes no argument. */

@@ -2,7 +2,7 @@ import type { TSESLint, TSESTree } from '@typescript-eslint/utils';
 
 import { handOffs } from './hand-offs';
 import { rawEvidence, type StringProofs } from './raw-evidence';
-import { eitherReach, mayRunAfter, NEVER, passesCheck, type Reach, reachOf, usesOf } from './run-order';
+import { eitherReach, type Lasting, mayRunAfter, NEVER, passesCheck, type Reach, reachOf, usesOf } from './run-order';
 
 /*
  * A check such as `/^\/[a-z]+$/.test(x)` reads `x` as text, so it passes for
@@ -44,13 +44,13 @@ function changedAfter(read: TSESTree.Node, sourceCode: SourceCode, isString: Str
 }
 
 function answerFor(
-  found: readonly (readonly [TSESTree.Node, boolean])[],
+  found: readonly (readonly [TSESTree.Node, Lasting])[],
   uses: readonly TSESTree.Node[] | null,
   sourceCode: SourceCode,
 ): ChangedAfter {
   const changes = new Map<TSESTree.Node, boolean>();
-  for (const [change, deferred] of found) {
-    changes.set(change, deferred || changes.get(change) === true);
+  for (const [change, lasting] of found) {
+    changes.set(change, lasting !== false || changes.get(change) === true);
   }
   if (uses === null) {
     const answers = new Map<number, boolean>();

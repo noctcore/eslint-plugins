@@ -11,6 +11,7 @@ import {
   isGlobal,
   isRawFieldParameter,
   isRequestPattern,
+  localFunction,
   MAX_FLOW_DEPTH,
   memberKey,
   neverReassigned,
@@ -128,8 +129,18 @@ function requestReads(raw: TSESTree.Node, sourceCode: SourceCode, depth = 0): re
   return reads;
 }
 
+/** True when `node` may be a request object, a part of one, or its parsed body. */
+export function isPartOfRequest(node: TSESTree.Node, sourceCode: SourceCode): boolean {
+  return requestReads(node, sourceCode).length > 0;
+}
+
 function findRequestReads(node: TSESTree.Node, sourceCode: SourceCode, depth: number): readonly RequestRead[] {
   const next = (inner: TSESTree.Node): readonly RequestRead[] => requestReads(inner, sourceCode, depth + 1);
+  /** `same(req.body)`, `box.body`: the object a function of the file gives back, or a literal holds. */
+  const handedOver = (): readonly RequestRead[] => {
+    const held = flowStep(node, node, sourceCode, 'taint')?.node ?? declaredEntry(node, sourceCode);
+    return held === null ? [] : next(held);
+  };
   switch (node.type) {
     case AST_NODE_TYPES.AwaitExpression:
       return next(node.argument);
@@ -140,11 +151,15 @@ function findRequestReads(node: TSESTree.Node, sourceCode: SourceCode, depth: nu
     case AST_NODE_TYPES.CallExpression: {
       const callee = peelChain(node.callee);
       if (callee.type !== AST_NODE_TYPES.MemberExpression) {
-        return [];
+        return handedOver();
       }
       const method = memberKey(callee);
       if (method === 'catch' || method === 'finally') {
         return next(callee.object);
+      }
+      if (method === 'text') {
+        // `JSON.parse(await req.text())`: the text itself is a string, what is parsed from it is a body.
+        return next(callee.object).some(({ below }) => below.length === 0) ? [{ below: ['text'], members: [] }] : [];
       }
       const parsed = parsedSource(node, callee, sourceCode);
       // The parsed value is a new object, so nothing done to the request changes it.
@@ -153,8 +168,11 @@ function findRequestReads(node: TSESTree.Node, sourceCode: SourceCode, depth: nu
     case AST_NODE_TYPES.MemberExpression: {
       const key = memberKey(node);
       const holders = next(node.object).map((holder) => under(holder, [key]));
-      if (holders.length > 0 || key === null || !REQUEST_MEMBERS.has(key)) {
+      if (holders.length > 0) {
         return holders;
+      }
+      if (key === null || !REQUEST_MEMBERS.has(key)) {
+        return handedOver();
       }
       const object = peelChain(node.object);
       const root = object.type === AST_NODE_TYPES.Identifier ? variableOf(object, sourceCode) : null;
@@ -235,6 +253,84 @@ function parsedSource(
   return method === 'parse' && isGlobal(peelChain(callee.object), 'JSON', sourceCode) ? (call.arguments[0] ?? null) : null;
 }
 
+/** True for `null`, `{}` or `() => ({})`: a value no other name leads to. */
+function isEmptyDefault(node: TSESTree.Node): boolean {
+  const value = peelChain(node);
+  return (
+    value.type === AST_NODE_TYPES.Literal ||
+    (value.type === AST_NODE_TYPES.ObjectExpression && value.properties.length === 0) ||
+    (value.type === AST_NODE_TYPES.ArrowFunctionExpression && isEmptyDefault(value.body))
+  );
+}
+
+/**
+ * True when `node` is a part of the request and nothing else, so that
+ * `upstreamMembers` knows every place it can be written through: a member read,
+ * a parsed body, or one of these with an empty default. False for a value that
+ * another object or a function hands over (`box.body`, `same(req.body)`).
+ */
+function isPlainRequestRead(raw: TSESTree.Node, sourceCode: SourceCode, depth = 0): boolean {
+  const node = peelChain(raw);
+  const isPlain = (inner: TSESTree.Node): boolean => isPlainRequestRead(inner, sourceCode, depth + 1);
+  if (depth > MAX_FLOW_DEPTH) {
+    return false;
+  }
+  switch (node.type) {
+    case AST_NODE_TYPES.AwaitExpression:
+      return isPlain(node.argument);
+    case AST_NODE_TYPES.LogicalExpression:
+      return isPlain(node.left) && (isPlain(node.right) || isEmptyDefault(node.right));
+    case AST_NODE_TYPES.CallExpression: {
+      const callee = peelChain(node.callee);
+      const handler = node.arguments[0];
+      if (callee.type === AST_NODE_TYPES.MemberExpression && memberKey(callee) === 'catch') {
+        return isPlain(callee.object) && handler !== undefined && isEmptyDefault(handler);
+      }
+      // A parsed body, or an object of another module that holds the request (`getContext().req`).
+      return (
+        isPartOfRequest(node, sourceCode) ||
+        (localFunction(callee, sourceCode) === null &&
+          !node.arguments.some((argument) => isPartOfRequest(argument, sourceCode)))
+      );
+    }
+    case AST_NODE_TYPES.MemberExpression:
+      return isPlain(node.object);
+    case AST_NODE_TYPES.Identifier: {
+      const variable = variableOf(node, sourceCode);
+      if (variable === null) {
+        return true;
+      }
+      // `const fallback = {}` is an object of the file, which can be written under that name.
+      const isOwnObject =
+        !isPartOfRequest(node, sourceCode) &&
+        variable.references.some(({ writeExpr }) => writeExpr != null && isEmptyDefault(writeExpr));
+      return !isOwnObject && isGivenByRequest(variable, sourceCode, depth + 1);
+    }
+    default:
+      return node.type === AST_NODE_TYPES.ThisExpression;
+  }
+}
+
+/** True when every value `variable` is given is a part of the request, or an empty one. */
+export function isGivenByRequest(variable: Variable, sourceCode: SourceCode, depth = 0): boolean {
+  const [def] = variable.defs;
+  if (def === undefined || def.type === 'Parameter') {
+    return true;
+  }
+  return (
+    def.type === 'Variable' &&
+    variable.references.every(({ writeExpr }) => {
+      if (writeExpr == null) {
+        return true;
+      }
+      const isWhole =
+        writeExpr.parent?.type === AST_NODE_TYPES.VariableDeclarator ||
+        writeExpr.parent?.type === AST_NODE_TYPES.AssignmentExpression;
+      return isWhole && (isEmptyDefault(writeExpr) || isPlainRequestRead(writeExpr, sourceCode, depth));
+    })
+  );
+}
+
 /** The places in a request object the declaration of a binding gives it, whatever is assigned later. */
 function declarationReads(variable: Variable, sourceCode: SourceCode, depth = 0): readonly RequestRead[] {
   const def = variable.defs[0];
@@ -313,7 +409,8 @@ function provenText(test: TSESTree.Node, sourceCode: SourceCode): { text: string
   if (node.type !== AST_NODE_TYPES.BinaryExpression || !/^[!=]==?$/u.test(node.operator)) {
     return null;
   }
-  const { left, right } = node;
+  const [left, right] =
+    node.left.type === AST_NODE_TYPES.Literal ? [node.right, node.left] : [node.left, node.right];
   return left.type === AST_NODE_TYPES.UnaryExpression &&
     left.operator === 'typeof' &&
     right.type === AST_NODE_TYPES.Literal &&
