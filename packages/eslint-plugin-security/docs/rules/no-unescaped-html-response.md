@@ -220,7 +220,7 @@ makes `req.query.q.length` a string. Request input is
 - `query`, `params`, `body`, `headers`, `cookies`, `file` or `files` of `req`, `request` or `ctx`,
   `ctx.request.body`, a member of one of these, or a parameter decorated `@Body()`, `@Query()`,
   `@Param()` or `@Headers()`;
-- a `const` bound to one of these, also by destructuring (`const { body } = req`), and a `let` whose
+- a `const` bound to one of these, also by an object pattern (`const { body } = req`), and a `let` whose
   declaration starts from one of the first group (`let items = req.body.items`);
 - `a || b`, `a ?? b`, `a && b` or `c ? a : b` where a side that can be the value is one of these, and
   `JSON.parse(x)` of one of these.
@@ -228,8 +228,8 @@ makes `req.query.q.length` a string. Request input is
 A check before the read is not followed: `Array.isArray(items) ? items.length : 0` over request
 input is reported, and so is the size of an uploaded file. `Number(items.length)` is the way out.
 Request data that reaches `x` any other way is not seen: through a `let` assigned after its
-declaration or taken out of `req` by a pattern, a helper, or a `const` that holds the result of
-`JSON.parse` or `||`.
+declaration or taken out of `req` by a pattern, a helper, an array pattern over a name
+(`const [first] = body.items`), or a `const` that holds the result of `JSON.parse` or `||`.
 
 ```ts bad
 export function summary(req, res) {
@@ -257,20 +257,24 @@ awaited or not (`const rows = await db.all(); const { length } = rows`), and all
 
 - the function is an import, a `require`, an undeclared name, or a member of one of these, and the file
   writes that name once besides its import: in this call. Any other writing keeps the report, also as a
-  member of another object (`container.db`), a local name, a tag, or a word within a string, because it may
-  put request data into the object (`container.queue.push(req.body)`). An import or `require` must be the
+  member of another object (`container.db`), a private field (`this.#db`), a local name, a tag, or a word
+  within a string, because it may put request data into the object (`container.queue.push(req.body)`). So
+  does the path of another module that ends in the name (`'./jobs/queue'` or `'#queue'` beside
+  `import { queue } from './jobs'`), because it may load the same object. An import or `require` must be the
   only name the file takes from its module, and the path of the module must be written once. Any other
   string with the same last part (`'db'` or `'../other/db'` beside `'./db'`) counts as a second writing;
 - a whole module (`import db from './db'`, `import * as db from './db'`, `const db = require('./db')`) has
   the name its path gives it: `db` for `./db`, `jobQueue` for `./job-queue`. Under another name
   (`import db from './database'`) the report stays. Beside a name taken out of a module
-  (`import { last } from './queue'`), the file has no variable, member or key with the name its path gives (`queue`);
+  (`import { last } from './queue'`), the file has no variable, member or key with the name its path gives (`queue`),
+  and no string without a space holds it as a word (`_.get(container, 'jobs.queue')`). A text of several
+  words (`5 jobs in the queue`) does not count for this name;
 - for an undeclared name, the file does not use the global object other than to read it;
 - each member name in the call (`users` and `all` in `db.users.all()`), and a name taken out of its module
   (`all` in `import { all } from './db'` and `const { all } = require('./db')`), is written nowhere else in
   the file, and is no word within a string or template, a text of the page included. The path of an
-  `import` or a `require` does not count. A second writing may replace the function through another reference
-  (`container.db.all = ...`);
+  `import` or a `require` does not count, unless it ends in the name taken out of the module. A second
+  writing may replace the function through another reference (`container.db.all = ...`);
 - the file computes no key anywhere: `container.db[name] = ...` may replace the function, and an escaper
   that reads `MAP[char]` keeps the report too. An index written as a literal (`rows[0]`) is not computed;
 - no name in the call, nor the import behind it, has a word for reading input, parsing or keeping
@@ -284,7 +288,8 @@ awaited or not (`const rows = await db.all(); const { length } = rows`), and all
   holding one;
 - the `const` that holds the result is only read: its members, `for...of`, a spread, `.map(...)`,
   `.filter(...)` and other methods that read a list, given only literals and arrow functions of at most
-  two parameters (the third is the list itself). A member run as a tag or with `new` keeps the report;
+  two parameters (the third is the list itself). A member run as a tag or with `new`, and an optional
+  read (`rows?.map(...)`), keep the report;
 - the file does not write `eval`, `Function` or `createRequire`, also as a member (`window.eval`) or a word
   within a string, has no `with` or `import()`, and does not use `require` for anything but loading modules
   by a fixed path other than its own.
