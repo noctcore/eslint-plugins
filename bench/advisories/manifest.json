@@ -350,7 +350,14 @@
         }
       ],
       "scope": "in",
-      "note": "bin/storyblok-backup.mjs builds the output path from a story-derived file name and writes it with fs.writeFileSync; the fix replaces slashes and dot-dot in the name."
+      "options": {
+        "security/require-path-containment": {
+          "requestObjects": [
+            "file"
+          ]
+        }
+      },
+      "note": "bin/storyblok-backup.mjs builds the output path from a story-derived file name and writes it with fs.writeFileSync; the fix replaces slashes and dot-dot in the name. Named: file, the story-derived file name; the fix's replaceAll chain is not read, so the fixed code is still reported."
     },
     {
       "id": "GHSA-jwgx-mp9m-jwcr",
@@ -426,7 +433,14 @@
         }
       ],
       "scope": "in",
-      "note": "checkout.js writes tree entry paths into the working directory via dir/fullpath through fs mkdir and write calls; the fix refuses to write through symlinked leading directories and tightens entry name checks."
+      "options": {
+        "security/require-path-containment": {
+          "requestObjects": [
+            "fullpath"
+          ]
+        }
+      },
+      "note": "checkout.js writes tree entry paths into the working directory via dir/fullpath through fs mkdir and write calls; the fix refuses to write through symlinked leading directories and tightens entry name checks. Named: fullpath, the git tree entry path that reaches the sinks; the fix adds a symlink check, which the rule does not model."
     },
     {
       "id": "GHSA-4xm8-rg9h-jhq2",
@@ -468,7 +482,14 @@
         }
       ],
       "scope": "in",
-      "note": "lib/network.js concatenates the interface name onto /sys/class/net/ and calls fs.existsSync before reading stats; the fix requires the name to be a single path segment."
+      "options": {
+        "security/require-path-containment": {
+          "requestObjects": [
+            "iface"
+          ]
+        }
+      },
+      "note": "lib/network.js concatenates the interface name onto /sys/class/net/ and calls fs.existsSync before reading stats; the fix requires the name to be a single path segment. Named: iface, the interface name a caller of the library passes; the fix's split('').every character test is not read, so the fixed code is still reported."
     },
     {
       "id": "GHSA-7w82-6f9j-v9jp",
@@ -508,7 +529,17 @@
         }
       ],
       "scope": "in",
-      "note": "deleteAssociatedFiles.ts builds the path from staticDir and the document filename with a template string and calls fs.unlink; the fix resolves it, checks containment with path.relative and realpath, then unlinks."
+      "options": {
+        "security/require-path-containment": {
+          "requestObjects": [
+            "doc"
+          ],
+          "containmentGuards": [
+            "isPathWithin"
+          ]
+        }
+      },
+      "note": "deleteAssociatedFiles.ts builds the path from staticDir and the document filename with a template string and calls fs.unlink; the fix resolves it, checks containment with path.relative and realpath, then unlinks. Named: doc, the stored upload document whose filename is in the path; after the fix the realpath of the checked path's dirname is still reported, since the rule reads it as a new path."
     },
     {
       "id": "GHSA-75qf-886x-5xf2",
@@ -523,7 +554,17 @@
         }
       ],
       "scope": "in",
-      "note": "helpers.ts writes a Confluence attachment to a docs image path built from the remote title using fs.openSync and fs.createWriteStream; the fix resolves the path with resolveSafeChildPath."
+      "options": {
+        "security/require-path-containment": {
+          "requestObjects": [
+            "result"
+          ],
+          "sanitizers": [
+            "resolveSafeChildPath"
+          ]
+        }
+      },
+      "note": "helpers.ts writes a Confluence attachment to a docs image path built from the remote title using fs.openSync and fs.createWriteStream; the fix resolves the path with resolveSafeChildPath. Named: result, the attachment record from the Confluence API whose title is in the path."
     },
     {
       "id": "GHSA-2cmg-v53w-8xfp",
@@ -541,7 +582,17 @@
         }
       ],
       "scope": "in",
-      "note": "confluenceToMarkdown.ts builds paths from the repo file path and the Confluence page title and calls fs.mkdirSync and fs.outputFile; the fix resolves each with resolveSafeChildPath."
+      "options": {
+        "security/require-path-containment": {
+          "requestObjects": [
+            "repoUrl"
+          ],
+          "sanitizers": [
+            "resolveSafeChildPath"
+          ]
+        }
+      },
+      "note": "confluenceToMarkdown.ts builds paths from the repo file path and the Confluence page title and calls fs.mkdirSync and fs.outputFile; the fix resolves each with resolveSafeChildPath. Named: repoUrl, the action input the repository file path is parsed from, not ctx, which would report the trusted ctx.workspacePath."
     },
     {
       "id": "GHSA-g8rx-f7m5-7794",

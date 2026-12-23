@@ -2004,6 +2004,65 @@ ruleTester.run('require-path-containment (advisory shapes with a named source)',
   ],
 });
 
+// #386: what the doc says about sources the rule does not know by name, and about a call between the
+// source and the sink.
+const HANDLER = (body: string): string =>
+  `import fs from 'node:fs';\nexport async function handler(ctx) { const { repoUrl } = ctx.input; ${body} }`;
+const REPO_URL = [{ requestObjects: ['repoUrl'], sanitizers: ['resolveSafeChildPath'] }] as const;
+
+ruleTester.run('require-path-containment (a call between the source and the sink)', requirePathContainmentRule, {
+  valid: [
+    // Outside an fs call only an exact move of a request value is read, so no unknown call is looked through.
+    "import path from 'node:path';\nexport function h(req) { return path.join('/srv', parseGitUrl(req.body.url).filepath); }",
+    "import path from 'node:path';\nexport function h(req) { return path.join('/srv', toSafeName(req.params.file)); }",
+    // A same-file helper that does anything before it returns its argument is an unknown call too.
+    "import path from 'node:path';\nfunction id(x) { const y = x; return y; }\nexport function h(req) { return path.join('/srv', id(req.params.file)); }",
+    "import path from 'node:path';\nconst id = async (x) => x;\nexport async function h(req) { return path.join('/srv', await id(req.params.file)); }",
+    // A value the call hands to its own callback, or writes into another argument, is not followed.
+    "import fs from 'node:fs';\nexport function h(req) { parse(req.body.url, (err, g) => { fs.unlinkSync('/srv/' + g.filepath); }); }",
+    "import fs from 'node:fs';\nexport function h(req) { const out = {}; fill(out, req.body.url); fs.unlinkSync('/srv/' + out.filepath); }",
+    // The parameters of an exported function are not a source.
+    "import fs from 'node:fs';\nimport path from 'node:path';\nexport function readUser(base, name) { return fs.readFileSync(path.join(base, name)); }",
+    {
+      code: HANDLER('await fs.promises.mkdir(resolveSafeChildPath(ctx.workspacePath, parseGitUrl(repoUrl).filepath));'),
+      options: [...REPO_URL],
+    },
+    { code: HANDLER('await fs.promises.mkdir(`${ctx.workspacePath}/docs`);'), options: [...REPO_URL] },
+    // A dotted name matches nothing.
+    {
+      code: HANDLER('await fs.promises.mkdir(`${ctx.workspacePath}/${parseGitUrl(ctx.input.repoUrl).filepath}`);'),
+      options: [{ requestObjects: ['ctx.input'] }],
+    },
+  ],
+  invalid: [
+    // A same-file helper whose whole body returns its argument is a move, at a join too.
+    {
+      code: "import path from 'node:path';\nconst id = (x) => x;\nexport function h(req) { return path.join('/srv', id(req.params.file)); }",
+      errors: [{ messageId: 'unguardedPathJoin' }],
+    },
+    // At an fs call the result of an unknown call is followed.
+    {
+      code: "import fs from 'node:fs';\nexport function h(req, res) { res.send(fs.readFileSync(`/srv/${parseGitUrl(req.body.url).filepath}`)); }",
+      errors: [sink('req.body.url', 'readFileSync')],
+    },
+    {
+      code: "import fs from 'node:fs';\nimport path from 'node:path';\nexport function h(req, res) { const p = path.join('/srv', parseGitUrl(req.body.url).filepath); res.send(fs.readFileSync(p)); }",
+      errors: [sink('req.body.url', 'readFileSync')],
+    },
+    {
+      code: HANDLER('await fs.promises.mkdir(`${ctx.workspacePath}/${parseGitUrl(repoUrl).filepath}`);'),
+      options: [...REPO_URL],
+      errors: [sink('repoUrl', 'mkdir')],
+    },
+    // A name covers every member of its object, a trusted one included.
+    {
+      code: HANDLER('await fs.promises.mkdir(`${ctx.workspacePath}/docs`);'),
+      options: [{ requestObjects: ['ctx'] }],
+      errors: [sink('ctx.workspacePath', 'mkdir')],
+    },
+  ],
+});
+
 const SWITCH = (write: string): string =>
   `let b = B;\nswitch (0) {\ndefault:\n${refused('b')}\n${READ}\nbreak;\ncase (${write}, 1):\n}`;
 

@@ -37,7 +37,7 @@ Deliberately **narrow** to stay high-precision without type information. It fire
 
 "Directly" means the requester's text as it came in. That is the member itself, a binding that
 holds it (`const name = req.params.name`, a `let` or `var` never written again), an object or
-array literal that holds it, a helper that returns its argument, the value of a callback
+array literal that holds it, a same-file helper whose whole body returns it, the value of a callback
 (`[x].forEach((v) => ...)`), and also:
 
 - a binding destructured from a request value: `const { name } = req.params`,
@@ -613,6 +613,46 @@ export async function clearSprite(settings) {
 }
 ```
 
+What naming a source does, and where it stops:
+
+- **Parameters of exported functions are not a source.** Most of them are directories and file names
+  the calling code chose: naming every one as a source reports safe code in dozens of places in this
+  repository's own sources. Name the one that carries user input in `requestObjects`.
+- **A call between the source and the sink.** At an `fs` call the result of an unknown call is
+  followed (`fs.readFileSync('/srv/' + parse(req.body.url).filepath)` is reported). A value the call
+  passes to its own callback (`parse(req.body.url, (err, parsed) => ...)`) or writes into another
+  argument (`fill(out, req.body.url)`) is not. A `join` or `resolve` that reaches no `fs` call is
+  judged on the value as it is moved, so an unknown call ends the flow there. A helper is still
+  followed when it is in the same file (a function declaration or a `const`), is not `async` or a
+  generator, takes plain parameter names, and its whole body returns the argument, such as
+  `(x) => x`. One that does anything first is not.
+- **A value handed to the code on an object**, such as the input of an action handler: take the value
+  out and name it.
+
+```ts bad options={"requestObjects":["repoUrl"],"sanitizers":["resolveSafeChildPath"]}
+import fs from 'node:fs';
+
+export async function handler(ctx) {
+  const { repoUrl } = ctx.input;
+  await fs.promises.mkdir(`${ctx.workspacePath}/${parseGitUrl(repoUrl).filepath}`);
+}
+```
+
+```ts good options={"requestObjects":["repoUrl"],"sanitizers":["resolveSafeChildPath"]}
+import fs from 'node:fs';
+
+export async function handler(ctx) {
+  const { repoUrl } = ctx.input;
+  await fs.promises.mkdir(resolveSafeChildPath(ctx.workspacePath, parseGitUrl(repoUrl).filepath));
+}
+```
+
+- **A name covers every member of its object.** `requestObjects: ['ctx']` also reports
+  `${ctx.workspacePath}/docs`, although the handler's host chose that directory. A dotted name such as
+  `'ctx.input'` matches nothing.
+- **A value that crosses modules.** This rule reads one file. Name the parameter in the module that
+  owns the sink, or check the value there.
+
 ## Options
 
 | Option | Type | Default | Meaning |
@@ -624,7 +664,7 @@ export async function clearSprite(settings) {
 ```js
 'noctcore-security/require-path-containment': [
   'error',
-  { requestObjects: ['req', 'request', 'ctx'], containmentGuards: ['assertInside'], sanitizers: ['toSafeName'] },
+  { requestObjects: ['req', 'request', 'repoUrl'], containmentGuards: ['assertInside'], sanitizers: ['toSafeName'] },
 ]
 ```
 
