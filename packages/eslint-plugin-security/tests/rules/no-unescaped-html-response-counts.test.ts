@@ -14,11 +14,13 @@ const handler = (body: string, count: string, head = ''): string =>
 const koa = (body: string, count: string): string => `export async function h(ctx, rows) { ${body} ctx.body = \`<p>\${${count}}</p>\`; }`;
 /** A Nest controller over an injected service. */
 const nest = (body: string, { head = SERVICE, param = "@Query('q') q = ''", property = 'private readonly search: SearchService' } = {}): string =>
-  `${head}\nexport class C { constructor(${property}) {} find(q) { return q; } async page(${param}, @Res() res) { ${body} res.send(\`<p>\${length}</p>\`); } }`;
+  `${head}\nexport class C { constructor(${property}) {} async page(${param}, @Res() res) { ${body} res.send(\`<p>\${length}</p>\`); } }`;
 
 /** A Nest controller that counts the result of its search and reads the `length` of the `tags` it searched for. */
 const tagged = (sends: string): string =>
   `${SERVICE}\nexport class C { constructor(private readonly search: SearchService) {} async page(@Query('tags') tags, @Res() res) { const hits = await this.search.find(tags); const { length: total } = hits; const { length } = tags; ${sends} } }`;
+/** The accepted controller with a second method. */
+const second = (method: string): string => nest('const { length } = await this.search.find(q);').replace('async page', () => `${method} async page`);
 /** The accepted controller with more code beside it. */
 const beside = (code: string): string => `${nest('const { length } = await this.search.find(q);')} ${code}`;
 
@@ -103,6 +105,11 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     ts(nest('const hits = await this.search.find(q); const { length } = hits;')),
     ts(nest('const { length } = await this.search.all();')),
     ts(routed),
+    // Beside the controller, a helper that only replaces text.
+    ts(beside("export function esc(s: string): string { return String(s).replace(/&/g, '&amp;').replaceAll('<', '&lt;'); }")),
+    ts(beside("function esc(s) { return s.replace(/</g, '&lt;'); }")),
+    // The name of the called function as a part of a longer word.
+    ts(handler("const { length } = await db.all(); res.set('x-note', 'small/overall');", 'length', DB)),
     // The global object is used, but not to set the function.
     ts(handler('const { length } = await load();', 'length', "const node = typeof window === 'undefined'; const site = globalThis.settings;")),
     // The list is only read.
@@ -205,6 +212,15 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
       'Reflect.set(c, k, { find: () => b });',
       'assign(c, { [k]: { find: () => b } });',
       "set(c, 'search.find', async () => b);",
+      'set(c, `search.${k}`, async () => b);',
+      'set(c, `${k}.search.x`, async () => b);',
+      "pointer.set(c, '/search/find', async () => b);",
+      "applyPatch(c, [{ op: 'replace', path: '/search/find', value: async () => b }]);",
+      "pointer.get(c, '/page/call')(holder(b), '', res);",
+      'c.service.find = async () => b;',
+      "sinon.stub(c.service, 'find').returns(b);",
+      'assign(c, { x: { find: () => b } });',
+      'assign(c, fakes(b));',
       "c.page.call({ 'search': { find: () => b } }, '', res);",
       "c.page.call(holder('search', b), '', res);",
       "c.page.call(holder(b), '', res);",
@@ -213,8 +229,28 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
       "run(new c['constructor']({ find: () => b }), res);",
     ].flatMap((line) => [
       reported(beside(`export function patch(c, k, b, res) { ${line} }`)),
-      reported(routed.replace('find(q) { return q; }', () => `swap(c, k, @Body() b, res) { ${line} }`)),
+      reported(routed.replace("@Get('page')", () => `swap(c, k, @Body() b, res) { ${line} } @Get('page')`)),
+      // The same within the method, where only the names it writes tell.
+      ...(line.includes('fakes(b)') || line.includes('run(') ? [] : [reported(nest(`const { c, k, b } = registry; ${line} const { length } = await this.search.find(q);`))]),
     ]),
+    // Any other code of the file may be handed an instance.
+    reported(beside('export function patch(c, b) { assign(c, fakes(b)); }')),
+    reported(beside('function patch(c, b) { return assign(c, fakes(b)); }')),
+    reported(beside('function patch(c, b = assign(c, fakes(last))) { return b; }')),
+    reported(beside("function patch(c) { return c.replace(/x/g, () => assign(c, fakes(last))); }")),
+    reported(beside('start(C);')),
+    reported(second('swap(c, @Body() b) { assign(c, fakes(b)); }')),
+    reported(second('other = 1;')),
+    // The method of the called object is replaced through another reference to it.
+    ...[
+      ["import container from './container'; export async function put(req) { container.db.all = async () => req.body; }", ''],
+      ['', 'container.load.all = async () => req.body;'],
+      ['', "sinon.stub(container.db, 'all').returns(req.body);"],
+      ['', 'set(container, `db.${key}.all`, async () => req.body);'],
+      ['', "pointer.set(container, '/db/all/0', async () => req.body);"],
+      ['', 'set(container, key, { all: async () => req.body });'],
+    ].flatMap(([head = '', line = '']) => [DB, ''].map((from) => reported(handler(`${line} const { length } = await db.all();`, 'length', `${from} ${head}`)))),
+    reported(handler('container.db.users = fakes(req.body); const { length } = await db.users.all();', 'length', DB)),
     reported(nest("registry.controller['search'] = { find: async () => q }; const { length } = await this.search.find(q);")),
     // `this` is not an instance of the class.
     reported(
@@ -296,7 +332,7 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
       'go(req, res) { const o = { search: { find: () => req.body }, page: this.page }; o.page(1, res); }',
       'go(req, res) { new (this.constructor as any)({ find: () => req.body }).page(1, res); }',
       'go(make) { make(this); }',
-    ].map((method) => reported(nest('const { length } = await this.search.find(q);').replace('find(q) { return q; }', () => method))),
+    ].map((method) => reported(second(method))),
     ...[
       '@Wrap export class C',
       '@Extend export class C',
@@ -326,6 +362,9 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     reported(handler('const found = await db.all(); fill(found, req.body); const { length } = found;', 'length')),
     reported(handler('const found = await db.all(); found.length = req.body.n; const { length } = found;', 'length')),
     reported(handler('const found = await db.all(); [found.length] = req.body.n; const { length } = found;', 'length')),
+    ...['found.fill`${req.body}`;', '(found.fill as any)`${req.body}`;', 'new found.Fill(req.body);', 'found.map`${req.body}`;', 'new found.map(req.body);'].map((use) =>
+      reported(handler(`const found = await db.all(); ${use} const { length } = found;`, 'length', DB)),
+    ),
     reported(handler('const found = await db.all(); found.push(req.body); const { length } = found;', 'length')),
     reported(handler('const found = await db.all(); const other = found; other.length = req.body.n; const { length } = found;', 'length')),
     ...['(row, at, all) => { all.length = req.body.n; }', '(row, ...others) => { others[1].length = req.body.n; }', 'function () { arguments[2].length = req.body.n; }', 'cut'].map((callback) =>
