@@ -158,6 +158,9 @@ variable or a `const` taken from it (`const p = el.props`, `const { props } = el
   cannot read, such as an imported `patch(el)` or `new Layout(el)`, or a callback received as a
   parameter or a prop (`onBuild(el)`, `resolve(el)`).
 
+A prop picked by a key known only at run time (`el.props[name] = 1`, `log(el.props[name])`) may be
+the markup and counts as it; other props by name (`el.props.children`) do not.
+
 ```tsx bad
 import DOMPurify from 'dompurify';
 
@@ -180,7 +183,8 @@ export function Bio({ bio }: { bio: string }) {
 These calls keep the element as it is:
 
 - functions of `react`, `react-dom`, `preact` and `preact-render-to-string`, loaded with `import`,
-  `require` or `await import(...)`, and `React.x` or `ReactDOM.x` when the file declares no such name;
+  `require` or `await import(...)` into a `const`, or a `let` or `var` that is declared once and not
+  assigned again, and `React.x` or `ReactDOM.x` when the file declares no such name;
 - the setter of a `useState`;
 - anything named `render`, `rerender`, `hydrate`, `renderToString` or `renderToStaticMarkup`, and a
   list's `push` and `unshift`;
@@ -189,12 +193,13 @@ These calls keep the element as it is:
   `Boolean` and the other conversion functions of the language, and a method of `Object` that gets
   it after its first argument, such as `Object.assign({}, el.props)`;
 - a function or class written in the same file, `useCallback((node) => ...)` included, unless its
-  name is assigned again.
+  name is assigned again or also declared as something else.
 
 Any other call reports even when it is harmless (`cache.set(id, el)`, `this.wrap(el)`,
 `expect(el)`, `Object.is(el, previous)`, `list.includes(el)`, the `dispatch(el)` of a reducer, a
-method of an object of the same file, or a React function received in
-`import('react-dom/server').then(...)`): build the element in the call, or where it is rendered.
+method of an object of the same file, or a React module received from
+`import('react-dom/server').then(...)` or `Promise.all([import('react'), ...])`, or assigned to its
+variable later): build the element in the call, or where it is rendered.
 
 Not seen: a write by a function or class of the same file that receives the element, by a
 component that gets it as a child or a prop, or by code that gets it returned, exported or inside
