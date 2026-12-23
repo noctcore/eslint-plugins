@@ -2,12 +2,13 @@ import { findVariable } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { within } from './reaching-writes';
-import { onlyReads } from './url-origin';
+import { MUTATING_METHODS, onlyReads } from './url-origin';
 import { withMayShadow } from './utils';
 import {
   constDeclarator,
   handlerRole,
   importedBinding,
+  isGlobal,
   localFunction,
   MAX_FLOW_DEPTH,
   memberKey,
@@ -25,23 +26,6 @@ import {
 type SourceCode = Readonly<TSESLint.SourceCode>;
 type Variable = TSESLint.Scope.Variable;
 type Call = TSESTree.CallExpression | TSESTree.NewExpression;
-
-/** Methods that change an array, `Set` or `Map` in place. */
-const MUTATING_METHODS: ReadonlySet<string> = new Set([
-  'push',
-  'pop',
-  'shift',
-  'unshift',
-  'splice',
-  'fill',
-  'sort',
-  'reverse',
-  'copyWithin',
-  'set',
-  'add',
-  'delete',
-  'clear',
-]);
 
 /** `Object.<name>` / `Reflect.<name>` functions that change their first argument. */
 const OBJECT_WRITERS: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -116,6 +100,7 @@ export function exitsBlock(node: TSESTree.Statement): boolean {
   }
 }
 
+const PATH_MODULE = /^(node:)?path(\/(posix|win32))?$/;
 const REQUEST_NAMES: ReadonlySet<string> = new Set(['req', 'request', 'ctx']);
 /** Request fields a parser may fill with arrays. Route params and headers are strings. */
 const PARSED_FIELDS: ReadonlySet<string> = new Set(['query', 'body', 'cookies']);
@@ -127,7 +112,7 @@ function peel(node: TSESTree.Node): TSESTree.Node {
 }
 
 /** Climbs the wrappers {@link peel} removes. */
-function outermost(node: TSESTree.Node): TSESTree.Node {
+export function outermost(node: TSESTree.Node): TSESTree.Node {
   let current = node;
   while (current.parent !== undefined && peel(current.parent) === peel(node)) {
     current = current.parent;
@@ -207,15 +192,18 @@ function handOffsOf(variable: Variable, sourceCode: SourceCode, reads: (call: Ca
   const nodes = new Set<TSESTree.Node | null>();
   const receive = (node: TSESTree.Node): void => {
     const call = receivingCall(node);
-    const root = call?.callee.type === AST_NODE_TYPES.MemberExpression ? call.callee.object : call?.callee;
+    let root: TSESTree.Node | undefined = call?.callee;
+    while (root?.type === AST_NODE_TYPES.MemberExpression) {
+      root = root.object;
+    }
     const module = root?.type === AST_NODE_TYPES.Identifier ? importedBinding(root, sourceCode)?.module : undefined;
-    // A function of `node:path` throws on an array.
+    // A function of `node:path` throws on an array, and `fetch` only turns it into text.
     const known =
       call === null ||
       onlyReads(call, { sourceCode }) ||
       localFunction(call.callee, sourceCode) !== null ||
-      module === 'path' ||
-      module === 'node:path' ||
+      PATH_MODULE.test(module ?? '') ||
+      isGlobal(call.callee, 'fetch', sourceCode) ||
       reads(call);
     nodes.add(known ? null : call);
   };

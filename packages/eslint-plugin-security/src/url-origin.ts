@@ -693,7 +693,7 @@ function memberKey(member: TSESTree.MemberExpression): string | undefined {
 }
 
 /** Methods that change the array, map or set they are called on. */
-const MUTATING_METHODS = new Set([
+export const MUTATING_METHODS: ReadonlySet<string> = new Set([
   'push',
   'pop',
   'shift',

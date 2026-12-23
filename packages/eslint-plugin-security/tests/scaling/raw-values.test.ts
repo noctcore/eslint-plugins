@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { noUserControlledRedirectRule } from '../../src/rules/no-user-controlled-redirect';
 
 /*
- * A raw request value checked and handed on many times before one redirect. The hand-offs are listed
- * once per binding, and a check above the last of them is refused without reading the references
- * again. Each sample lints a parsed file, so it times the rule and not the parser.
+ * A raw request value checked and handed on many times before one redirect. A check above the last
+ * hand-off is refused without reading the references again. Each sample lints a parsed file, so it
+ * times the rule and not the parser.
  */
 describe('no-user-controlled-redirect: many hand-offs of one checked name', () => {
   const linter = new Linter({ configType: 'flat' });

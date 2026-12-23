@@ -121,7 +121,7 @@ export function peelTypeWrappers(node: TSESTree.Node): TSESTree.Node {
  * no `with` object may hide it; finding a module (`require('x')`) leaves
  * `proof` off, so a `with` does not hide what the file loads.
  */
-function isGlobal(node: TSESTree.Node, name: string, sourceCode: SourceCode, proof = true): boolean {
+export function isGlobal(node: TSESTree.Node, name: string, sourceCode: SourceCode, proof = true): boolean {
   if (node.type !== AST_NODE_TYPES.Identifier || node.name !== name) {
     return false;
   }

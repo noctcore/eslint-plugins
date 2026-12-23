@@ -659,9 +659,15 @@ check ran. This covers a `const` taken as it is from `req.query`, `req.body` or 
 `ctx.request.body` or `await request.json()`), then passed to a call before the path is built: `logger.info(x)`,
 `db.find({ x })`, an imported `isSafe(x)`, or the same through a `const` object or array that holds
 it. Test `typeof x === 'string'` in the check, or take `String(...)` of the value: a string cannot
-change. `console` methods, conversions such as `Number(x)`, `node:path` functions and literal regexes
-only read the value. A function declared in the same file, a value nested deeper in an argument and
-one copied to another name first are not followed, so the check still counts there.
+change. The test has to be written on the name itself, in the condition: a loose `x == 'a'` proves
+nothing, since an array can pass it. `console` methods, conversions such as `Number(x)`, the global
+`fetch`, functions of an imported or required `node:path` and literal regexes only read the value.
+A function declaration or `const` function of the same file called by its name, a value nested deeper
+in an argument and one copied to another name first are not followed, so the check still counts there.
+Any other call counts, also a method or class of the same file and an earlier use in an `fs` call.
+So does a call in a branch that leaves, unless the last statement of that branch is itself a
+`return`, `throw`, `break` or `continue`. TypeScript's `import path = require('path')` is not read as
+`node:path` here, so a second `path.join` with the same name reports.
 
 ```ts bad
 import fs from 'node:fs';

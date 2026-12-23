@@ -37,6 +37,9 @@ ruleTester.run('no-user-controlled-redirect: a raw value handed on', noUserContr
     redirect('logger.info(x);', `const x = req.query.next; if (typeof x !== 'string') return;`),
     redirect('logger.info(x);', undefined, `if (!['/a', '/b'].includes(x)) return;`),
     redirect('logger.info(x);', undefined, `if (x !== '/a' && x !== '/b') return;`),
+    redirect('logger.info(x);', undefined, `if ((x as string) !== '/a') return;`),
+    redirect('logger.info(x);', undefined, `if (['/a', '/b'].indexOf(x) == -1) return;`),
+    redirect('logger.info(x);', undefined, `if (typeof x != 'string' || !LOCAL.test(x)) return;`),
     redirect('logger.info(x);', undefined, `if (!x.startsWith('/') || !LOCAL.test(x)) return;`),
     // Not a raw value.
     redirect('logger.info(x);', 'const x = String(req.query.next);'),
@@ -112,6 +115,19 @@ ruleTester.run('no-user-controlled-redirect: a raw value handed on', noUserContr
     reported(
       `${LOCAL} app.get('/', (r, answer) => { const x = r.query.next; if (!LOCAL.test(x)) return; mutate(x); answer.setHeader('Location', x); });`,
     ),
+    // An array passes a loose comparison: `['/a'] == '/a'` is true.
+    ...[
+      `if (x != '/a' && x != '/b') return;`,
+      `if ((x as string) != '/a') return;`,
+      `if (x != '/a' || !LOCAL.test(x)) return;`,
+    ].map((check) => reported(redirect('mutate(x);', undefined, check))),
+    // An earlier redirect, and a branch whose last statement is not itself a return.
+    reported(redirect('if (early) { res.redirect(x); }')),
+    reported(redirect('if (save) { try { store({ x }); return; } catch { return; } }')),
+    // A method of this file is not a function called by its name.
+    reported(`const helpers = { audit(v) { console.log(v); } }; ${redirect('helpers.audit(x);')}`),
+    // The type test has to sit in the condition.
+    reported(redirect('mutate(x);', `const x = req.query.next; const isStr = typeof x === 'string';`, 'if (!isStr || !LOCAL.test(x)) return;')),
     // These prove nothing about the type of the bare value.
     reported(redirect('mutate(x);', undefined, 'if (!x) return; if (!LOCAL.test(x)) return;')),
     reported(redirect('mutate(x);', undefined, `if (typeof x === 'undefined' || !LOCAL.test(x)) return;`)),
@@ -128,27 +144,37 @@ ruleTester.run('no-user-controlled-fetch-url: a raw value handed on', noUserCont
   valid: [
     fetched(HOST, ''),
     fetched(INLINE_HOST, 'console.log(x);'),
+    // The global `fetch` turns its argument into text: HEAD then GET, a retry.
+    fetched(HOST, `await fetch(x, { method: 'HEAD' });`),
+    fetched(INLINE_HOST, 'const first = await fetch(x); if (first.ok) return;'),
     fetched(`if (typeof x !== 'string') return; ${HOST}`, 'logger.info(x);'),
   ],
-  invalid: [HOST, INLINE_HOST].map((check) => ({
-    code: fetched(check, 'mutate(x);'),
-    errors: [{ messageId: 'userControlledFetchUrl' }],
-  })),
+  invalid: [fetched(HOST, 'mutate(x);'), fetched(INLINE_HOST, 'mutate(x);'), fetched(INLINE_HOST, 'await got(x);')].map(
+    (code) => ({ code, errors: [{ messageId: 'userControlledFetchUrl' }] }),
+  ),
 });
 
-const ran = (after: string) =>
-  `import { exec } from 'node:child_process'; ${LOCAL} app.get('/', (req, res) => { const x = req.query.dir; if (!NAME.test(x)) return; ${after} });`;
+const ran = (after: string, check = 'if (!NAME.test(x)) return;') =>
+  `import { exec } from 'node:child_process'; ${LOCAL} app.get('/', (req, res) => { const x = req.query.dir; ${check} ${after} });`;
 
 ruleTester.run('no-shell-interpolation: a raw value handed on', noShellInterpolationRule, {
   valid: [ran('console.log(x); exec(`ls ${x}`);'), ran('const cmd = `ls ${x}`; logger.info(x); exec(cmd);')],
-  invalid: [{ code: ran('mutate(x); exec(`ls ${x}`);'), errors: [{ messageId: 'shellInterpolation' }] }],
+  invalid: [
+    ran('mutate(x); exec(`ls ${x}`);'),
+    ran('mutate(x); exec(`ls ${x}`);', `if (x != 'a' && x != 'b') return;`),
+  ].map((code) => ({ code, errors: [{ messageId: 'shellInterpolation' }] })),
 });
 
 const read = (after: string) =>
   `import fs from 'node:fs'; import path from 'node:path'; ${LOCAL} app.get('/', (req, res) => { const x = req.query.name; if (!NAME.test(x)) return; ${after} fs.readFileSync(path.join('/srv', x)); });`;
 
 ruleTester.run('require-path-containment: a raw value handed on', requirePathContainmentRule, {
-  valid: [read(''), read(`const other = path.join('/tmp', x);`)],
+  valid: [
+    read(''),
+    read(`const other = path.join('/tmp', x);`),
+    read(`const other = path.posix.join('/tmp', x) + path.win32.basename(x);`),
+    `import p2 from 'node:path/posix'; ${read(`const other = p2.join('/tmp', x);`)}`,
+  ],
   invalid: [{ code: read('mutate(x);'), errors: [{ messageId: 'unguardedPathJoin' }] }],
 });
 

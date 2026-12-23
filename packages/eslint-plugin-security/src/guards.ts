@@ -2,7 +2,7 @@ import { findVariable } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { publicSuffixLabels } from './public-suffixes';
-import { changedAfterCheck, changeOf, enclosingFunction, exitsBlock } from './raw-values';
+import { changedAfterCheck, changeOf, enclosingFunction, exitsBlock, outermost } from './raw-values';
 import { withMayShadow } from './utils';
 import {
   type FlowStep,
@@ -1812,19 +1812,24 @@ function guardedBefore(
   return false;
 }
 
+const PROVEN_STRINGS = new WeakMap<TSESTree.Node, boolean>();
+
 /**
  * True when a guard before `read` proves the bare `x` a string, which nothing
- * can change: `typeof x === 'string'`, a literal it equals or a literal list
- * that holds it, or `x.startsWith(...)`, which throws on an array.
+ * can change: `typeof x === 'string'`, a literal it strictly equals (`['/a'] ==
+ * '/a'` is true) or a literal list that holds it, or `x.startsWith(...)`,
+ * which throws on an array.
  */
 function isProvenString(variable: Variable, read: TSESTree.Node, sourceCode: SourceCode): boolean {
   const bare = (node: TSESTree.Node): boolean => readsBare(node, variable, sourceCode);
-  const subject: Subject = (node) =>
-    node.type === AST_NODE_TYPES.UnaryExpression && node.operator === 'typeof'
+  const subject: Subject = (node) => {
+    const test = outermost(node).parent;
+    const compared = test?.type === AST_NODE_TYPES.BinaryExpression ? test : null;
+    return node.type === AST_NODE_TYPES.UnaryExpression && node.operator === 'typeof'
       ? bare(node.argument) &&
-        node.parent.type === AST_NODE_TYPES.BinaryExpression &&
-        [node.parent.left, node.parent.right].some((side) => literalString(side, sourceCode) === 'string')
-      : bare(node);
+          [compared?.left, compared?.right].some((side) => side && literalString(side, sourceCode) === 'string')
+      : (compared?.operator.length === 3 || test?.type === AST_NODE_TYPES.CallExpression) && bare(node);
+  };
   return guardedBefore(
     read,
     (test, negated) =>
@@ -1852,8 +1857,12 @@ function rawValueChanges(
     isCheck(call, () => true, () => true, sourceCode) ||
     regexOf(methodReceiver(call, 'exec') ?? call, sourceCode) !== null,
   );
-  let isString: boolean | undefined;
-  return changedAfter && ((ran) => changedAfter(ran) && !(isString ??= isProvenString(variable, read, sourceCode)));
+  const isString = (): boolean => {
+    const known = PROVEN_STRINGS.get(read) ?? isProvenString(variable, read, sourceCode);
+    PROVEN_STRINGS.set(read, known);
+    return known;
+  };
+  return changedAfter && ((ran) => changedAfter(ran) && !isString());
 }
 
 /**
