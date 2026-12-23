@@ -1270,6 +1270,9 @@ function isAsyncMove(fn: CallbackFunction, value: TSESTree.Node, sourceCode: Sou
   );
 }
 
+/** Longest value, in tokens, whose names {@link namesHold} looks up: each of them may read every statement before it. */
+const MAX_VALUE_TOKENS = 500;
+
 /** The answers of {@link namesHold}, by value and depth. */
 const NAMES_HOLD = new WeakMap<TSESTree.Node, boolean[]>();
 
@@ -1277,8 +1280,10 @@ const NAMES_HOLD = new WeakMap<TSESTree.Node, boolean[]>();
  * True when every name read in `value` holds a primitive. Any other name may
  * hold an array, which can change between its check and the moment `value` was
  * made from it: with `const t = String(raw)`, a check of `raw` says nothing
- * about `t`. A member (`q.next`) may stay, because no check of `q` speaks for
- * it, unless `q` is an object or array literal.
+ * about `t`. The same goes for a function of the file (`label()`), which may
+ * read such a name itself. A member (`q.next`) may stay, because no check of `q`
+ * speaks for it, unless `q` is an object or array literal, and so may an import
+ * or a global, because no check of those counts.
  */
 function namesHold(value: TSESTree.Node, sourceCode: SourceCode, depth: number): boolean {
   if (depth > MAX_FLOW_DEPTH) {
@@ -1286,12 +1291,17 @@ function namesHold(value: TSESTree.Node, sourceCode: SourceCode, depth: number):
   }
   const answers = NAMES_HOLD.get(value) ?? [];
   NAMES_HOLD.set(value, answers);
-  return (answers[depth] ??= readsHold(value, sourceCode, depth));
+  return (answers[depth] ??=
+    sourceCode.getTokens(value).length <= MAX_VALUE_TOKENS && readsHold(value, sourceCode, depth));
 }
 
 /** The walk of {@link namesHold} over one value and its operands. */
 function readsHold(node: TSESTree.Node, sourceCode: SourceCode, depth: number): boolean {
   const inner = peelTypeWrappers(node);
+  if (inner.type === AST_NODE_TYPES.CallExpression && isEscaperCall(inner, sourceCode)) {
+    // No check of the text counts for what an imported function returns, so that text may be older than one.
+    return true;
+  }
   const isCallee = inner.parent?.type === AST_NODE_TYPES.CallExpression && inner.parent.callee === inner;
   let parts: TSESTree.Node[];
   if (inner.type === AST_NODE_TYPES.Identifier) {
@@ -1301,7 +1311,6 @@ function readsHold(node: TSESTree.Node, sourceCode: SourceCode, depth: number): 
       variable === null ||
       def === undefined ||
       def.type === 'ImportBinding' ||
-      (isCallee && variable.scope.block.type === AST_NODE_TYPES.Program) ||
       namesPrimitive(inner, sourceCode, depth)
     );
   }
@@ -1313,9 +1322,6 @@ function readsHold(node: TSESTree.Node, sourceCode: SourceCode, depth: number): 
     parts = [...(isRead ? [] : [inner.object]), ...(inner.computed ? [inner.property] : [])];
   } else if (inner.type === AST_NODE_TYPES.ConditionalExpression) {
     parts = [inner.consequent, inner.alternate];
-  } else if (inner.type === AST_NODE_TYPES.CallExpression && escaperOf(inner, sourceCode) === 'import') {
-    // No check of the text counts for what an imported function returns, so that text may be older than one.
-    parts = inner.arguments.slice(1);
   } else {
     parts = (sourceCode.visitorKeys[inner.type] ?? []).flatMap(
       (key) => (inner as unknown as Record<string, TSESTree.Node | null>)[key] ?? [],
@@ -1392,9 +1398,8 @@ function givesPrimitive(node: TSESTree.Node, sourceCode: SourceCode, depth: numb
     case AST_NODE_TYPES.MemberExpression:
       return memberKey(node) === 'href' && holdsNewUrl(node.object, sourceCode);
     case AST_NODE_TYPES.CallExpression: {
-      const [text, ...options] = node.arguments;
-      if (text !== undefined && escaperOf(node, sourceCode) !== null) {
-        return isPrimitive(text, sourceCode, depth + 1) && options.every((option) => isFixedLiteral(option, sourceCode, depth + 1));
+      if (isEscaperCall(node, sourceCode)) {
+        return node.arguments[0] !== undefined && isPrimitive(node.arguments[0], sourceCode, depth + 1);
       }
       const read = node.callee.type === AST_NODE_TYPES.MemberExpression ? node.callee : null;
       const query = read === null ? null : peelTypeWrappers(read.object);
@@ -1426,38 +1431,36 @@ function holdsNewUrl(node: TSESTree.Node, sourceCode: SourceCode): boolean {
 const HTML_ESCAPER = /^(?:(?:escape|encode|sanitize)html|htmlescape)$/iu;
 
 /**
- * Where the escaper of a call comes from: an imported or top-level
- * `escapeHtml(x)`, or `DOMPurify.sanitize(x)` on an import. Null for anything
- * else (`clean(raw).escape()`, a function declared in a handler), which may
- * hand back a raw value of its own.
+ * True for `escapeHtml(x)` or `DOMPurify.sanitize(x)` on an import, with
+ * literal options. A function of the same file may hand back a value of its
+ * own, whatever its name.
  */
-function escaperOf(call: TSESTree.CallExpression, sourceCode: SourceCode): 'import' | 'file' | null {
+function isEscaperCall(call: TSESTree.CallExpression, sourceCode: SourceCode): boolean {
   const { callee } = call;
   const [root, name] =
     callee.type === AST_NODE_TYPES.MemberExpression ? [callee.object, memberKey(callee) ?? ''] : [callee, null];
-  if (root.type !== AST_NODE_TYPES.Identifier) {
-    return null;
-  }
-  if (importedBinding(root, sourceCode) !== null) {
-    return /^(?:escape|sanitize)$/u.test(name ?? '') || HTML_ESCAPER.test(name ?? root.name) ? 'import' : null;
-  }
-  const topLevel = variableOf(root, sourceCode)?.scope.block.type === AST_NODE_TYPES.Program;
-  return name === null && topLevel && HTML_ESCAPER.test(root.name) && localFunction(root, sourceCode) !== null ? 'file' : null;
+  return (
+    root.type === AST_NODE_TYPES.Identifier &&
+    importedBinding(root, sourceCode) !== null &&
+    (/^(?:escape|sanitize)$/u.test(name ?? '') || HTML_ESCAPER.test(name ?? root.name)) &&
+    call.arguments.slice(1).every(isFixedLiteral)
+  );
 }
 
-/** True for a primitive, or an object or array literal that holds only such values, at any depth. */
-function isFixedLiteral(node: TSESTree.Node | null, sourceCode: SourceCode, depth: number): boolean {
-  const inner = node === null ? null : peelTypeWrappers(node);
-  if (inner?.type === AST_NODE_TYPES.ArrayExpression) {
-    return inner.elements.every((element) => isFixedLiteral(element, sourceCode, depth));
+/** True for a literal, or an object or array literal that holds only literals, at any depth. */
+function isFixedLiteral(node: TSESTree.Node | null): boolean {
+  switch (node?.type) {
+    case AST_NODE_TYPES.Literal:
+      return true;
+    case AST_NODE_TYPES.ArrayExpression:
+      return node.elements.every(isFixedLiteral);
+    case AST_NODE_TYPES.ObjectExpression:
+      return node.properties.every(
+        (property) => property.type === AST_NODE_TYPES.Property && !property.computed && isFixedLiteral(property.value),
+      );
+    default:
+      return false;
   }
-  if (inner?.type === AST_NODE_TYPES.ObjectExpression) {
-    return inner.properties.every(
-      (property) =>
-        property.type === AST_NODE_TYPES.Property && !property.computed && isFixedLiteral(property.value, sourceCode, depth),
-    );
-  }
-  return inner !== null && isPrimitive(inner, sourceCode, depth);
 }
 
 /**

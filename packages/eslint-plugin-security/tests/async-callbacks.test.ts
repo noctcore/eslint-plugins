@@ -275,7 +275,8 @@ const OWN_ESCAPER = `function escapeHtml(s) { return String(s).replace(/&/g, '&a
 ruleTester.run('no-unescaped-html-response: an async callback', noUnescapedHtmlResponseRule, {
   valid: [
     sent('escapeHtml(String(req.query.q))'),
-    sent('escapeHtml(String(req.query.q))', '<p>${relay}</p>', OWN_ESCAPER),
+    // A name that is only like an option of the sanitizer.
+    sent(`sanitizeHtml(String(req.query.q), { allowedTags: ['b'] })`, '<p>${relay}</p>', 'const allowedTags = load();'),
     sent('sanitizeHtml(String(req.query.q), { allowedTags: [] })'),
     sent('purify.sanitize(String(req.query.q))'),
     // What an imported escaper returns needs no check, so the text may come from a raw name.
@@ -289,6 +290,8 @@ ruleTester.run('no-unescaped-html-response: an async callback', noUnescapedHtmlR
       sent('String(req.query.q)'),
       sent('escapeHtml(req.query.q)'),
       sent('sanitizeHtml(String(req.query.q), { allowedTags: req.query.tags })'),
+      // A function of the same file may hand back a value of its own.
+      sent('escapeHtml(String(req.query.q))', '<p>${relay}</p>', OWN_ESCAPER),
       // A regex check of an array after its text was taken: by a method, or by a function that returns it.
       ...[
         ['const s = String(x.toString());', 's'],
@@ -303,6 +306,21 @@ ruleTester.run('no-unescaped-html-response: an async callback', noUnescapedHtmlR
       ].map(
         ([taken, value]) =>
           `function sanitizeHTML(s) { return s; } export async function h(req, res, dedupe) { const x = req.query.q; ${taken} dedupe(x); ${WORD} await Promise.resolve(${value}).then(async (r) => { await 0; res.send(\`<p>\${r}</p>\`); }); }`,
+      ),
+      // The same through a function at the top of the file, which reads an array of the file.
+      ...[
+        ['function label() { return `Tags: ${tags}`; }', 'String(label())'],
+        ['const label = () => tags;', '`${label()}`'],
+        ['const label = async () => tags;', '`${await label()}`'],
+        ['const all = () => tags; const label = () => all();', `'' + label()`],
+        ['class Tags { static label() { return tags; } }', 'String(Tags.label())'],
+        [`function escapeHtml(s) { return s ? tags : ''; }`, `String(escapeHtml('a'))`],
+        [`function escapeHtml(s) { return s ? tags : ''; }`, `escapeHtml('a')`],
+      ].flatMap(([helper, value]) =>
+        [`const t = ${value}; await refresh(tags, req); ${WORD.replace('x', 'tags')}`, `${WORD.replace('x', 'tags')} await refresh(tags, req); const t = ${value};`].map(
+          (steps) =>
+            `const tags = load(); ${helper} export async function h(req, res) { ${steps} await Promise.resolve(t).then(async (r) => { await 0; res.send(\`<p>\${r}</p>\`); }); }`,
+        ),
       ),
       // The options of a sanitizer, taken from an array before its check.
       `import sanitizeHtml from 'sanitize-html'; export async function h(req, res, dedupe) { const x = req.query.tag; const tag = String(x); dedupe(x); ${WORD} await Promise.resolve(sanitizeHtml(String(req.query.q), { allowedTags: [tag] })).then(async (r) => { await 0; res.send(\`<p>\${r}</p>\`); }); }`,

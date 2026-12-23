@@ -94,6 +94,22 @@ describe('no-user-controlled-fetch-url: many sinks behind async callbacks', () =
     scales((count) => handler(nested(count, 0)), () => 1, 10, 80);
   }, 60_000);
 
+  // The options of a sanitizer read each name many times. Answers are kept for a parsed file, so each run parses its own.
+  it('stays near-linear in names read many times in the options of a sanitizer', () => {
+    const chain = (count: number): string =>
+      many(4, (i) => `const r${i + 1} = sanitizeHtml('x', { t: [${Array.from({ length: count }, () => (i === 0 ? 'u' : `r${i}`)).join(', ')}] });`);
+    const code = (count: number): string => `import sanitizeHtml from 'sanitize-html'; ${handler(`${chain(count)} ${handedOn('r4')}`)}`;
+    expectLinearScaling(code(10), code(80), (text) => lint(text, 1), { scale: 8 });
+  }, 60_000);
+
+  // Each name asks the statements before it whether a check proves it a string. Each run parses its own file here too.
+  it('stays near-linear in one value made from many checked names', () => {
+    const names = (count: number): string => many(count, (i) => `const x${i} = req.query.a${i}; if (typeof x${i} !== 'string') return;`);
+    const value = (count: number): string => `String([${Array.from({ length: count }, (_, i) => `x${i}`).join(', ')}])`;
+    const code = (count: number): string => handler(`${names(count)} ${handedOn(value(count))}`);
+    expectLinearScaling(code(300), code(2400), (text) => lint(text, 1), { scale: 8 });
+  }, 60_000);
+
   // Every sink asks about the same long value.
   it('stays near-linear in sinks of a callback that receives one long value', () => {
     const long = (count: number): string => `String((() => { ${'a();'.repeat(20 * count)} return req.body.url; })())`;
