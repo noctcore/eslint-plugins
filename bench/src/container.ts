@@ -45,45 +45,65 @@ export interface Mount {
   readonly target: string;
 }
 
-export interface OfflineContainer {
+export interface IsolatedContainer {
   readonly image: string;
-  /** The variable set to `1` that tells the CLI it runs in its container. */
-  readonly marker: string;
+  /** Needed for an image or a binary that exists for one architecture only. */
+  readonly platform?: string;
   /** `uid:gid` to run as, so the output belongs to the caller; null where the host has no such ids (Windows). */
   readonly user: string | null;
-  readonly repoRoot: string;
-  /** The fetched files, mounted read-only. */
-  readonly sources: Mount;
-  /** The only writable mount. */
-  readonly out: Mount;
+  /** As docker takes it: `2g`. */
+  readonly memory: string;
+  readonly processes: number;
   /** Size of the in-memory `/tmp`, in megabytes. */
   readonly tmpMegabytes: number;
+  readonly env: Readonly<Record<string, string>>;
+  readonly readOnly: readonly Mount[];
+  /** The only writable mount. */
+  readonly out: Mount;
+  readonly workdir: string;
   readonly command: readonly string[];
 }
 
-/** `docker run ...` for one offline step. */
-export function offlineContainerArgs(options: OfflineContainer): string[] {
+/** `docker run ...` with no network, a read-only root, no capabilities and one writable mount. */
+export function isolatedContainerArgs(options: IsolatedContainer): string[] {
   return [
     'run', '--rm',
+    ...(options.platform === undefined ? [] : ['--platform', options.platform]),
     '--network', 'none',
     '--read-only',
     '--tmpfs', `/tmp:rw,noexec,nosuid,size=${options.tmpMegabytes}m`,
     '--cap-drop', 'ALL',
     '--security-opt', 'no-new-privileges',
-    '--pids-limit', '256',
-    '--memory', '2g',
+    '--pids-limit', String(options.processes),
+    '--memory', options.memory,
     ...(options.user === null ? [] : ['--user', options.user]),
-    '--env', `${options.marker}=1`,
-    '--env', 'HOME=/tmp',
-    '--env', 'BUN_RUNTIME_TRANSPILER_CACHE_PATH=0',
-    '--env', 'NO_COLOR=1',
-    '--mount', bindMount(options.repoRoot, CONTAINER_REPO, 'ro'),
-    '--mount', bindMount(options.sources.source, options.sources.target, 'ro'),
+    ...Object.entries({ ...options.env, HOME: '/tmp' }).flatMap(([name, value]) => ['--env', `${name}=${value}`]),
+    ...options.readOnly.flatMap((mount) => ['--mount', bindMount(mount.source, mount.target, 'ro')]),
     '--mount', bindMount(options.out.source, options.out.target, 'rw'),
-    '--workdir', CONTAINER_REPO,
+    '--workdir', options.workdir,
     options.image,
     ...options.command,
   ];
+}
+
+export interface OfflineContainer extends Pick<IsolatedContainer, 'image' | 'user' | 'out' | 'tmpMegabytes' | 'command'> {
+  /** The variable set to `1` that tells the CLI it runs in its container. */
+  readonly marker: string;
+  readonly repoRoot: string;
+  /** The fetched files, mounted read-only. */
+  readonly sources: Mount;
+}
+
+/** `docker run ...` for one offline step of this repository's own code. */
+export function offlineContainerArgs(options: OfflineContainer): string[] {
+  return isolatedContainerArgs({
+    ...options,
+    memory: '2g',
+    processes: 256,
+    env: { [options.marker]: '1', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0', NO_COLOR: '1' },
+    readOnly: [{ source: options.repoRoot, target: CONTAINER_REPO }, options.sources],
+    workdir: CONTAINER_REPO,
+  });
 }
 
 /** The `uid:gid` of this process, or null on a host without them. */

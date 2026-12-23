@@ -50,9 +50,13 @@ export function cachePath(root: string, id: string, side: Side, path: string): s
   return target;
 }
 
-/** The raw URL of one file at one commit, built only from validated parts. */
-export function rawUrl(repo: string, commit: string, path: string): URL {
-  if (!isRepo(repo) || !isCommitSha(commit) || !isSafeRelativePath(path)) {
+/**
+ * The raw URL of one file at one commit, built only from validated parts. Every
+ * segment is encoded, so `isAllowed` may accept more names than the replay
+ * does, as long as it refuses an empty, `.` or `..` segment.
+ */
+export function rawUrl(repo: string, commit: string, path: string, isAllowed: (path: string) => boolean = isSafeRelativePath): URL {
+  if (!isRepo(repo) || !isCommitSha(commit) || !isAllowed(path)) {
     throw new Error(`refusing to build a URL from unvalidated parts: ${repo} ${commit} ${path}`);
   }
   const url = new URL(`https://${RAW_HOST}/`);
@@ -62,6 +66,25 @@ export function rawUrl(repo: string, commit: string, path: string): URL {
 
 export interface FetchOptions extends DownloadOptions {
   readonly maxBytes?: number;
+}
+
+/** Downloads one raw file to `target`, creating its folder; returns why it could not, or null. */
+export async function fetchRaw(url: URL, target: string, options: FetchOptions = {}): Promise<string | null> {
+  const maxBytes = options.maxBytes ?? MAX_BYTES;
+  const result = await download(
+    url,
+    { host: RAW_HOST, maxBytes, timeoutMs: TIMEOUT_MS },
+    async (response) => {
+      const bytes = await readCapped(response, maxBytes);
+      if (bytes === null) throw new RefusedDownload(`larger than ${maxBytes} bytes`);
+      return bytes;
+    },
+    options,
+  );
+  if ('reason' in result) return result.reason;
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, result.value);
+  return null;
 }
 
 /**
@@ -74,21 +97,8 @@ export async function fetchOne(entry: ManifestEntry, side: Side, path: string, r
   const target = cachePath(root, entry.id, side, path);
   if (existsSync(target)) return null;
   const commit = side === 'before' ? entry.vulnerableCommit : entry.fixCommit;
-  const maxBytes = options.maxBytes ?? MAX_BYTES;
-  const result = await download(
-    rawUrl(entry.repo, commit, path),
-    { host: RAW_HOST, maxBytes, timeoutMs: TIMEOUT_MS },
-    async (response) => {
-      const bytes = await readCapped(response, maxBytes);
-      if (bytes === null) throw new RefusedDownload(`larger than ${maxBytes} bytes`);
-      return bytes;
-    },
-    options,
-  );
-  if ('reason' in result) return { id: entry.id, side, path, reason: result.reason };
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, result.value);
-  return null;
+  const reason = await fetchRaw(rawUrl(entry.repo, commit, path), target, options);
+  return reason === null ? null : { id: entry.id, side, path, reason };
 }
 
 /** Fetches every file of every entry at both commits into `root`; returns what could not be fetched. */
