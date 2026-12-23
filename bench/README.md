@@ -326,7 +326,8 @@ bun run bench:precision sample --rule contracts/no-error-stringify --limit 5 [--
 ```
 
 Docker must be running. No pull request check runs this: after a change to a rule in `recommended`, run
-`bun run bench:precision --update` and commit both files, or the nightly job fails on the stale record.
+`bun run bench:precision --update` and commit both files, or the nightly job fails on the stale record. The same goes
+for a commit moved in the manifest: until then `sample` refuses the project, because recorded lines are of the old commit.
 
 **The projects** (`precision/manifest.json`) are pinned by commit: `repo`, `commit`, `license`, `ecosystems`, the
 `paths` to lint, optionally `exclude`, and a `note`. No code is stored here. A licence must be on the allowlist in

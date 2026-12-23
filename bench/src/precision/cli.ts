@@ -33,7 +33,7 @@ import { PrecisionManifestError, readPrecisionManifest, type PrecisionProject } 
 import { comparePrecision, judgePrecision } from './ratchet';
 import { renderPrecisionMarkdown } from './report';
 import { loadPrecisionRules } from './rules';
-import { excerpt, sampleRule } from './sample';
+import { excerpt, projectAsRecorded, sampleRule } from './sample';
 import { readTriage, TriageError } from './triage';
 
 const BENCH_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -224,12 +224,13 @@ function sample(flags: Flags): number {
   }
   const rule = benchRuleId(wanted);
   if (record.baseline.rules[rule] === undefined) throw new UsageError(`${rule} is not a measured rule; rules are named <plugin>/<rule>`);
-  const projects = new Map(readPrecisionManifest(MANIFEST).map((p) => [p.repo, p]));
+  const projects = readPrecisionManifest(MANIFEST);
   const context = wholeNumber(flags, '--context', 20);
   const items = pending(rule).slice(0, wholeNumber(flags, '--limit', Infinity)).map((l) => {
-    const project = projects.get(l.project);
-    const file = project === undefined ? '' : fetchedFile(CACHE, project, l.path);
-    if (project === undefined || !existsSync(file)) throw new UsageError(`${l.project} is not in the cache; run \`bun run bench:precision fetch\` first`);
+    const project = projectAsRecorded(l.project, projects, record.baseline);
+    if (project === null) throw new UsageError(`the record of ${l.project} is of another commit than the manifest pins; run \`bun run bench:precision --update\` first`);
+    const file = fetchedFile(CACHE, project, l.path);
+    if (!existsSync(file)) throw new UsageError(`${l.project} is not in the cache; run \`bun run bench:precision fetch\` first`);
     const url = `https://github.com/${project.repo}/blob/${project.commit}/${l.path.split('/').map(encodeURIComponent).join('/')}#L${l.line}`;
     return { ...l, commit: project.commit, class: pathClass(l.path), url, excerpt: excerpt(readFileSync(file, 'utf8'), l.line, context) };
   });

@@ -6,8 +6,9 @@
  * full; past that, a cap per project keeps one codebase's habits from being
  * the whole sample.
  */
-import type { Location } from './baseline';
+import type { Location, PrecisionBaseline } from './baseline';
 import { pathClass, printable, sourceLines } from './files';
+import type { PrecisionProject } from './manifest';
 
 /**
  * The most findings judged per rule. A rule with no more than this is judged in
@@ -32,6 +33,15 @@ export function sampleRule(findings: readonly Location[]): Location[] {
     if (sample.length === SAMPLE_SIZE) break;
   }
   return sample;
+}
+
+/**
+ * The manifest's project, or null when it pins another commit than the record
+ * was made at. Recorded lines point into the recorded commit only.
+ */
+export function projectAsRecorded(repo: string, projects: readonly PrecisionProject[], baseline: PrecisionBaseline): PrecisionProject | null {
+  const commit = baseline.projects[repo]?.commit;
+  return projects.find((p) => p.repo === repo && p.commit === commit) ?? null;
 }
 
 /** The lines around a finding, numbered, with the reported one marked. */

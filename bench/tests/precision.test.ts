@@ -14,7 +14,7 @@ import { readPrecisionManifest, type PrecisionProject } from '../src/precision/m
 import { comparePrecision, judgePrecision, type PrecisionComparison } from '../src/precision/ratchet';
 import { renderPrecisionMarkdown } from '../src/precision/report';
 import { loadPrecisionRules, pluginNames, precisionRules } from '../src/precision/rules';
-import { excerpt, PER_PROJECT, SAMPLE_SIZE, sampleRule } from '../src/precision/sample';
+import { excerpt, PER_PROJECT, projectAsRecorded, SAMPLE_SIZE, sampleRule } from '../src/precision/sample';
 import { countVerdicts, needsIssue, parseTriage, readTriage, settle, TriageError, type TriageEntry, type Verdict } from '../src/precision/triage';
 import type { LoadedPlugin } from '../src/score';
 import { archive, SHA, TOP } from './tar-fixture';
@@ -208,6 +208,17 @@ describe('sampling', () => {
     expect(sample.every((l) => l.path === 'src/a.ts')).toBe(true);
     // One project cannot fill the sample, even when it has every finding.
     expect(sampleRule(findings.map((l) => ({ ...l, project: 'owner/one' })))).toHaveLength(PER_PROJECT);
+  });
+
+  it('takes the code of a finding only from the commit the record is of', () => {
+    const baseline = buildRecord({
+      projects: [DEMO], rules: ['demo/x'], notMeasured: [], triage: [], committed: null,
+      results: [{ repo: DEMO.repo, commit: SHA, files: 1, lines: 1, productionLines: 1, skipped: {}, parseFailures: [], crashes: [], findings: [] }],
+    }).baseline;
+    expect(projectAsRecorded(DEMO.repo, [DEMO], baseline)).toBe(DEMO);
+    expect(projectAsRecorded(DEMO.repo, [projectNamed(DEMO.repo, 'b'.repeat(40))], baseline)).toBeNull();
+    expect(projectAsRecorded(DEMO.repo, [], baseline)).toBeNull();
+    expect(projectAsRecorded('owner/unknown', [projectNamed('owner/unknown')], baseline)).toBeNull();
   });
 
   it('marks the reported line and strips control characters', () => {
