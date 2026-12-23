@@ -78,4 +78,15 @@ describe('no-user-controlled-fetch-url: many sinks behind async callbacks', () =
     const choice = (count: number): string => `${Array.from({ length: count }, (_, i) => `x${i}`).join(' || ')} || r0`;
     scales((count) => raw(`${checks(count)} ${handedOn(choice(count))}`), () => 1, 50, 400);
   }, 60_000);
+
+  // Each name is read many times in the next one, so a walk that forgets multiplies per name.
+  it('stays near-linear in values that read one name many times', () => {
+    const chain = (count: number): string => many(3, (i) => `const r${i + 1} = ${Array.from({ length: count }, () => `r${i}`).join(' - ')};`);
+    scales((count) => handler(`const r0 = u; ${chain(count)} ${handedOn('r3')}`), () => 1, 5, 40);
+  }, 60_000);
+
+  it('stays near-linear in callbacks that receive one long value', () => {
+    const value = (count: number): string => `const t = ${Array.from({ length: count }, (_, i) => `req.a${i}`).join(' - ')};`;
+    scales((count) => handler(`${value(count)} ${many(count, () => handedOn('t'))}`), (count) => count, 15, 120);
+  }, 60_000);
 });

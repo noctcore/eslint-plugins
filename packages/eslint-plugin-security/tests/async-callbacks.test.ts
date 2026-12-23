@@ -68,6 +68,10 @@ ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControll
       `const u = [req.body.url].join('');`,
       `const s = String(req.body.url); const u = evil ? s : 'https://a.example.com/';`,
       `const u = new URL(req.url, 'http://localhost').searchParams.get('u') ?? '';`,
+      `const body = await req.json(); const u = String(body.url ?? '');`,
+      `const form = await req.formData(); const u = String(form.get('u'));`,
+      `const o = new URL(req.body.url); const u = o.href;`,
+      `const src = req.body.url; if (typeof src !== 'string') return; const u = String(src);`,
       `const here = new URL(req.url, 'http://localhost'); const u = here.searchParams.get('u') || 'x';`,
     ].flatMap((declared) => [
       fetched(relayed, declared),
@@ -163,6 +167,16 @@ ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControll
       `await Promise.resolve(String(u)).then(async (r) => { await tidy(req); ${CHECK} return fetch(r); });`,
       `const p = Promise.resolve(String(u)).then(async (r) => { await 0; ${CHECK} return fetch(r); }); [u].forEach((x) => { x.shift(); }); await p;`,
     ].map((body) => fetched(body, RAW, '')),
+    // The same before the call: text taken by an earlier name, then a change, then the check.
+    ...[
+      `const s = String(u); dedupe(u); ${CHECK} await Promise.resolve(s).then(async (r) => { await 0; return fetch(r); });`,
+      `const s = String(u); if (typeof s !== 'string') return; dedupe(u); ${CHECK} await Promise.resolve(s).then(async (r) => fetch(r));`,
+      `const s = String(u); const t = s; dedupe(u); ${CHECK} await Promise.resolve(t).then(async (r) => fetch(r));`,
+      `const s = String(u); dedupe(u); ${CHECK} await Promise.resolve(String(s)).then(async (r) => fetch(r));`,
+      `const p = Promise.resolve(String(u)).then((a) => { ${CHECK} return Promise.resolve(a).then(async (r) => { await 0; return fetch(r); }); }); dedupe(u); await p;`,
+    ].map((body) => fetched(body, RAW, '')),
+    // A loop comes back to a name that changed after its check.
+    fetched('for (const k of evil) { await Promise.resolve(String(u)).then(async (r) => fetch(r)); dedupe(u); }', RAW),
     // A check of the outer name inside the callback does not count, even when that name holds text.
     fetched(`await Promise.resolve(u).then(async (r) => { await 0; ${CHECK} return fetch(r); });`, TEXT, ''),
     // No check, a check after the call, or a check on a name that is written again.
@@ -200,6 +214,9 @@ ruleTester.run('no-user-controlled-redirect: an async callback', noUserControlle
     ...['const x = req.query.next;', `const src = req.query.next; const x = src ?? 'x';`, ...NAMED_LIKE_TEXT].map((declared) =>
       redirected(redirect, declared),
     ),
+    // Text taken from an array by an earlier name, before a check of that array.
+    redirected(redirect.replace('resolve(x)', 'resolve(s)'), 'const x = req.query.next; const s = String(x); dedupe(x);'),
+    redirected(redirect.replace('resolve(x)', 'resolve(String(s))'), 'const x = req.query.next; const s = `${x}`; dedupe(x);'),
     // The result of the check is handed in, or there is no check.
     redirected(`await Promise.resolve(ok).then(async (relay) => { await 0; res.redirect(relay ? x : '/'); });`),
     redirected('await Promise.resolve(x).then(async (relay) => { await 0; res.redirect(relay); });'),
@@ -225,6 +242,11 @@ ruleTester.run('no-shell-interpolation: an async callback', noShellInterpolation
     ran(dig, WORD),
     // Text taken from an array before a check of that array.
     ran('const p = Promise.resolve(String(x)).then(async (r) => { await 0; ' + WORD + ' exec(`dig ${r}`); }); dedupe(x); await p;', ''),
+    // The same by an earlier name, or by the parameter of a callback that is not async.
+    ran(dig.replace('resolve(x)', 'resolve(s)'), `const s = String(x); dedupe(x); ${WORD}`),
+    ran(`const p = Promise.resolve(String(x)).then((s) => { ${WORD} return ${dig.slice(6).replace('resolve(x)', 'resolve(s)')} }); dedupe(x); await p;`, ''),
+    ran(dig.replace('resolve(x)', 'resolve(String(c.v))'), `const s = String(x); const b = { v: s }; const c = b; dedupe(x); ${WORD}`),
+    ran(dig.replace('resolve(x)', 'resolve(String(v))'), `const { v } = { v: String(x) }; dedupe(x); ${WORD}`),
     ...NAMED_LIKE_TEXT.map(inBlock),
   ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'shellInterpolation' }] as const })),
 });
@@ -255,6 +277,11 @@ ruleTester.run('no-unescaped-html-response: an async callback', noUnescapedHtmlR
       sent('String(req.query.q)'),
       sent('escapeHtml(req.query.q)'),
       sent('sanitizeHtml(String(req.query.q), { allowedTags: req.query.tags })'),
+      // A regex check of an array after its text was taken: by a method, or by a function that returns it.
+      ...['const s = String(x.toString());', 'const f = () => x; const s = String(f());', 'const s = x + "";'].map(
+        (taken) =>
+          `export async function h(req, res, dedupe) { const x = req.query.q; ${taken} dedupe(x); ${WORD} await Promise.resolve(s).then(async (r) => { await 0; res.send(\`<p>\${r}</p>\`); }); }`,
+      ),
       // An escaper declared inside the handler may hand back a value of its own.
       `export async function h(req, res) { ${OWN_ESCAPER} await Promise.resolve(escapeHtml(String(req.query.q))).then(async (relay) => { await 0; res.send(\`<p>\${relay}</p>\`); }); }`,
       ...NAMED_LIKE_TEXT.map(

@@ -1265,8 +1265,88 @@ function isAsyncMove(fn: CallbackFunction, value: TSESTree.Node, sourceCode: Sou
     call.callee.type === AST_NODE_TYPES.MemberExpression &&
     !call.callee.optional &&
     (memberKey(call.callee) !== 'then' || promiseUntouched(sourceCode)) &&
-    isPrimitive(value, sourceCode, depth)
+    isPrimitive(value, sourceCode, depth) &&
+    // A loop may come back to a name that changed after its check.
+    namesHold(value, sourceCode.getAncestors(call).some(isLoop), sourceCode, depth)
   );
+}
+
+/** True for a `for`, `for in`, `for of`, `while` or `do` statement. */
+function isLoop(node: TSESTree.Node): boolean {
+  return /^(?:For|While|DoWhile)\w*Statement$/u.test(node.type);
+}
+
+const NAMES_HOLD = new WeakMap<TSESTree.Node, boolean>();
+
+/**
+ * False when `node` reads text that was made earlier from a value that may
+ * have changed since: with `const t = String(raw)`, a check of `raw` after that
+ * line says nothing about `t`. So inside the value of a name (`within`), every
+ * name must hold a primitive itself. A member (`q.next`) may stay, because no
+ * check of `q` speaks for it, unless `q` is an object or array literal.
+ */
+function namesHold(node: TSESTree.Node, within: boolean, sourceCode: SourceCode, depth: number): boolean {
+  const inner = peelTypeWrappers(node);
+  const isCallee = inner.parent?.type === AST_NODE_TYPES.CallExpression && inner.parent.callee === inner;
+  let parts: TSESTree.Node[];
+  if (inner.type === AST_NODE_TYPES.Identifier) {
+    const variable = variableOf(inner, sourceCode);
+    const def = variable?.defs[0];
+    if (
+      variable === null ||
+      def === undefined ||
+      def.type === 'ImportBinding' ||
+      (isCallee && variable.scope.block.type === AST_NODE_TYPES.Program)
+    ) {
+      return true;
+    }
+    if (within && !isPrimitive(inner, sourceCode, depth)) {
+      return false;
+    }
+    if (def.type === 'Variable' && def.node.id.type !== AST_NODE_TYPES.Identifier) {
+      return def.node.init === null || !holdsLiteral(def.node.init, sourceCode);
+    }
+    const given = mayChange(variable) ? null : givenValue(variable, sourceCode, depth);
+    if (given === null) {
+      return true;
+    }
+    let held = NAMES_HOLD.get(given);
+    if (held === undefined) {
+      // Refused while it is read, for a value that reads itself.
+      NAMES_HOLD.set(given, false);
+      held = depth < MAX_FLOW_DEPTH && namesHold(given, true, sourceCode, depth + 1);
+      NAMES_HOLD.set(given, held);
+    }
+    return held;
+  }
+  if (inner.type === AST_NODE_TYPES.MemberExpression) {
+    if (!isCallee && holdsLiteral(inner.object, sourceCode)) {
+      return false;
+    }
+    const isRead = inner.object.type === AST_NODE_TYPES.Identifier && (!isCallee || memberKey(inner) === 'get');
+    parts = [...(isRead ? [] : [inner.object]), ...(inner.computed ? [inner.property] : [])];
+  } else if (inner.type === AST_NODE_TYPES.ConditionalExpression) {
+    parts = [inner.consequent, inner.alternate];
+  } else {
+    parts = (sourceCode.visitorKeys[inner.type] ?? []).flatMap(
+      (key) => (inner as unknown as Record<string, TSESTree.Node | null>)[key] ?? [],
+    );
+  }
+  return parts.every((part) => namesHold(part, within, sourceCode, depth));
+}
+
+/** True for an object or array literal, or a name that holds one. */
+function holdsLiteral(node: TSESTree.Node, sourceCode: SourceCode): boolean {
+  return flowSteps(node, node, sourceCode, 'taint').some((step) => isContainer(peelTypeWrappers(step.node)));
+}
+
+/** The initializer of a plain declaration, or the value a callback receives, else null. */
+function givenValue(variable: Variable, sourceCode: SourceCode, depth: number): TSESTree.Node | null {
+  const def = variable.defs[0];
+  if (def?.type === 'Variable') {
+    return def.node.id.type === AST_NODE_TYPES.Identifier ? def.node.init : null;
+  }
+  return def?.type === 'Parameter' ? callbackValue(variable, sourceCode, 'proof', depth + 1) : null;
 }
 
 /**
@@ -1287,17 +1367,15 @@ function isPrimitive(node: TSESTree.Node, sourceCode: SourceCode, depth: number)
 function namesPrimitive(name: TSESTree.Identifier, sourceCode: SourceCode, depth: number): boolean {
   const variable = variableOf(name, sourceCode);
   const def = variable?.defs[0];
-  if (variable === null || mayChange(variable) || withMayShadow(name, variable)) {
+  if (
+    variable === null ||
+    mayChange(variable) ||
+    withMayShadow(name, variable) ||
+    (def?.type === 'Parameter' ? readsArguments(def.node, sourceCode) : def?.type !== 'Variable')
+  ) {
     return false;
   }
-  let given: TSESTree.Node | null = null;
-  if (def?.type === 'Variable') {
-    given = def.node.id.type === AST_NODE_TYPES.Identifier ? def.node.init : null;
-  } else if (def?.type === 'Parameter' && !readsArguments(def.node, sourceCode)) {
-    given = callbackValue(variable, sourceCode, 'proof', depth + 1);
-  } else {
-    return false;
-  }
+  const given = givenValue(variable, sourceCode, depth);
   return (given !== null && isPrimitive(given, sourceCode, depth + 1)) || isProvenString(variable, name, sourceCode);
 }
 
