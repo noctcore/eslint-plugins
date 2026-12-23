@@ -198,7 +198,7 @@ at the commit before the fix must be reported, the code at the fix must not.
 bun run build
 bun run bench:replay                  # fetch, lint in a container, write out/replay/report.md and report.json
 bun run bench:replay --check          # what the nightly job runs: exit 1 on a regression, an unlinted advisory or a stale baseline
-bun run bench:replay --update         # rewrite advisories/baseline.json (refuses a regression, an unlinted run or a dropped result without --allow-regressions)
+bun run bench:replay --update         # rewrite advisories/baseline.json (refuses a regression, an unlinted run, a dropped result, changed options or a scope changed to out without --allow-regressions)
 bun run bench:replay fetch            # only fetch the pinned files into out/replay-cache/
 bun run bench:replay collect --cwe CWE-78 --limit 10   # print candidate manifest entries
 ```
@@ -314,7 +314,7 @@ A configured outcome is ratcheted like any other (TP to FN and TN to FP fail, it
 for an advisory that could not be fetched it is kept only when it was recorded under the same options.
 
 Moving a case from `out` to `in` only makes the baseline out of date, and so does a baseline that lacks the scope
-of any advisory. The report lists every removed outcome and scope change.
+of any advisory. The report lists every removed outcome, scope change and option change.
 
 When `--update` runs while a download or two failed, the carried-over outcomes are written and the recorded
 `summary` is computed from what was written, not from the run that linted less.
