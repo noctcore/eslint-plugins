@@ -2,6 +2,7 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
+import { elementHandedOn } from '../element-hand-offs';
 import {
   matchesVocabulary,
   provenConstInitOf,
@@ -30,7 +31,7 @@ export interface RequireSanitizedHtmlOptions {
 }
 
 type RuleOptions = [RequireSanitizedHtmlOptions];
-type MessageIds = 'unsanitizedHtml';
+type MessageIds = 'unsanitizedHtml' | 'elementHandedOn';
 
 /*
  * XSS precision. React escapes everything it renders except the one prop named
@@ -171,6 +172,28 @@ function htmlPropertyOf(object: TSESTree.ObjectExpression): TSESTree.Expression 
   return undefined;
 }
 
+/** The part of a `dangerouslySetInnerHTML` value to report, or null when its markup is safe where it is written. */
+function unsafeMarkup(value: TSESTree.Expression, trust: HtmlTrust): TSESTree.Node | null {
+  // A `{ __html }` literal, or one held through exact moves that nothing can change.
+  const object = markupObjectAt(value, trust.sourceCode);
+  if (object === null) {
+    // A markup object the proof walk cannot vouch for, but that a looser
+    // walk finds holding unsafe markup: report where that markup goes in.
+    const located = objectLiteralOf(value, trust.sourceCode, 'taint');
+    const markup = located === null ? undefined : htmlPropertyOf(located);
+    if (markup !== undefined && markup !== null && !isSafeHtml(markup, trust, 0)) {
+      return markup;
+    }
+    // A markup object built elsewhere: only a trusted source vouches for it.
+    return isTrusted(unwrapExpression(value), trust) ? null : value;
+  }
+  const html = htmlPropertyOf(object);
+  if (html === null) {
+    return object;
+  }
+  return html === undefined || isSafeHtml(html, trust, 0) ? null : html;
+}
+
 function propertyName(node: TSESTree.MemberExpression): string | undefined {
   if (!node.computed && node.property.type === AST_NODE_TYPES.Identifier) {
     return node.property.name;
@@ -196,6 +219,8 @@ export const requireSanitizedHtmlRule = createRule<RuleOptions, MessageIds>({
     messages: {
       unsanitizedHtml:
         'The HTML passed to `{{sink}}` is neither author-written markup nor the result of a sanitizer, so a stored or reflected string can run as script (XSS). Wrap it in a sanitizer such as `DOMPurify.sanitize(...)`, or name the function that produces trusted HTML in `sanitizers` or `trustedSources`.',
+      elementHandedOn:
+        'The element with this `dangerouslySetInnerHTML` is kept in a variable and then written through, or handed to code the rule cannot read, which can put other markup in `props.dangerouslySetInnerHTML.__html` after it was checked (XSS). Build the element where it is rendered, and pass it to components as a child or a prop.',
     },
   },
   defaultOptions: [{ sanitizers: DEFAULT_SANITIZERS, trustedSources: [] }],
@@ -227,36 +252,15 @@ export const requireSanitizedHtmlRule = createRule<RuleOptions, MessageIds>({
           return;
         }
         const value = node.value.expression;
-        // A `{ __html }` literal, or one held through exact moves that nothing can change.
-        const object = markupObjectAt(value, sourceCode) ?? undefined;
-        if (object === undefined) {
-          // A markup object the proof walk cannot vouch for, but that a looser
-          // walk finds holding unsafe markup: report where that markup goes in.
-          const located = objectLiteralOf(value, sourceCode, 'taint');
-          const markup = located === null ? undefined : htmlPropertyOf(located);
-          if (markup !== undefined && markup !== null && !isSafeHtml(markup, trust, 0)) {
-            check(markup, 'dangerouslySetInnerHTML');
-            return;
-          }
-          // A markup object built elsewhere: only a trusted source vouches for it.
-          if (!isTrusted(unwrapExpression(value), trust)) {
-            context.report({
-              node: value,
-              messageId: 'unsanitizedHtml',
-              data: { sink: 'dangerouslySetInnerHTML' },
-            });
-          }
-          return;
-        }
-        const html = htmlPropertyOf(object);
-        if (html === null) {
+        const unsafe = unsafeMarkup(value, trust);
+        if (unsafe !== null) {
           context.report({
-            node: object,
+            node: unsafe,
             messageId: 'unsanitizedHtml',
             data: { sink: 'dangerouslySetInnerHTML' },
           });
-        } else if (html !== undefined) {
-          check(html, 'dangerouslySetInnerHTML');
+        } else if (elementHandedOn(value, sourceCode)) {
+          context.report({ node: value, messageId: 'elementHandedOn' });
         }
       },
 

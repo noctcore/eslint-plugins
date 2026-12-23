@@ -166,7 +166,7 @@ function readsArguments(fn: TSESTree.Node, sourceCode: SourceCode): boolean {
 const NEVER_REASSIGNED = new WeakMap<Variable, boolean>();
 
 /** True when nothing assigns the variable after its declaration. */
-function neverReassigned(variable: Variable): boolean {
+export function neverReassigned(variable: Variable): boolean {
   const cached = NEVER_REASSIGNED.get(variable);
   if (cached !== undefined) {
     return cached;
@@ -308,7 +308,7 @@ export function constDeclarator(variable: Variable): TSESTree.VariableDeclarator
  * True when `node` is assigned to by a destructuring pattern it sits in:
  * `({ a: holder.x } = src)`, `[holder.x = 'd'] = src`, `[...holder.x] = src`.
  */
-function isPatternTarget(node: TSESTree.Node): boolean {
+export function isPatternTarget(node: TSESTree.Node): boolean {
   let child: TSESTree.Node = node;
   for (let parent = node.parent; parent != null; child = parent, parent = parent.parent) {
     switch (parent.type) {
@@ -1894,7 +1894,7 @@ export interface ImportedBinding {
 }
 
 /** The module a `require('m')` call names, through type wrappers, else null. */
-function requiredModule(node: TSESTree.Node, sourceCode: SourceCode): string | null {
+export function requiredModule(node: TSESTree.Node, sourceCode: SourceCode): string | null {
   const call = peelTypeWrappers(node);
   const [first] = call.type === AST_NODE_TYPES.CallExpression ? call.arguments : [];
   return call.type === AST_NODE_TYPES.CallExpression &&

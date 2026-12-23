@@ -51,7 +51,7 @@
       "j": 0.715,
       "extra": 1,
       "crossFp": 0,
-      "crossSafe": 212,
+      "crossSafe": 213,
       "enabledBy": "recommended",
       "categories": [
         "security/command-injection"
@@ -60,10 +60,10 @@
       "url": "https://noctcore.github.io/eslint-plugins/rules/security/no-shell-interpolation/"
     },
     "security/no-unescaped-html-response": {
-      "tp": 36,
+      "tp": 37,
       "fn": 0,
       "fp": 0,
-      "tn": 40,
+      "tn": 41,
       "detection": 1,
       "falseAlarm": 0,
       "j": 1,
@@ -87,7 +87,7 @@
       "j": 0.5676,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 221,
+      "crossSafe": 222,
       "enabledBy": "recommended",
       "categories": [
         "security/ssrf"
@@ -105,7 +105,7 @@
       "j": 0.6842,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 205,
+      "crossSafe": 206,
       "enabledBy": "recommended",
       "categories": [
         "security/open-redirect"
@@ -132,13 +132,13 @@
       "url": "https://noctcore.github.io/eslint-plugins/rules/security/require-path-containment/"
     },
     "security/require-sanitized-html": {
-      "tp": 9,
+      "tp": 10,
       "fn": 23,
       "fp": 0,
-      "tn": 40,
-      "detection": 0.2813,
+      "tn": 41,
+      "detection": 0.303,
       "falseAlarm": 0,
-      "j": 0.2813,
+      "j": 0.303,
       "extra": 0,
       "crossFp": 0,
       "crossSafe": 0,
@@ -224,13 +224,13 @@
       }
     },
     "security/server-side-xss": {
-      "tp": 45,
+      "tp": 47,
       "fn": 23,
       "fp": 0,
-      "tn": 80,
-      "detection": 0.6618,
+      "tn": 82,
+      "detection": 0.6714,
       "falseAlarm": 0,
-      "j": 0.6618,
+      "j": 0.6714,
       "extra": 0,
       "title": "Server-side XSS",
       "cwe": "CWE-79",
@@ -238,7 +238,7 @@
         "security/require-sanitized-html",
         "security/no-unescaped-html-response"
       ],
-      "pairs": 40,
+      "pairs": 41,
       "overrides": {
         "security/require-sanitized-html": "error",
         "security/no-unescaped-html-response": [
@@ -9712,6 +9712,83 @@
       "cwe": "CWE-79",
       "title": "React comment list sets __html from the request body"
     },
+    "security/server-side-xss/express-react-element-write.safe.jsx.case#security/no-shell-interpolation": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-shell-interpolation",
+      "file": "security/server-side-xss/express-react-element-write.safe.jsx.case",
+      "line": null,
+      "pair": "express-react-element-write",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "sanitized React element kept in a variable, the signature rendered as text"
+    },
+    "security/server-side-xss/express-react-element-write.safe.jsx.case#security/no-unescaped-html-response": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-unescaped-html-response",
+      "file": "security/server-side-xss/express-react-element-write.safe.jsx.case",
+      "line": null,
+      "pair": "express-react-element-write",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "sanitized React element kept in a variable, the signature rendered as text"
+    },
+    "security/server-side-xss/express-react-element-write.safe.jsx.case#security/no-user-controlled-fetch-url": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-user-controlled-fetch-url",
+      "file": "security/server-side-xss/express-react-element-write.safe.jsx.case",
+      "line": null,
+      "pair": "express-react-element-write",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "sanitized React element kept in a variable, the signature rendered as text"
+    },
+    "security/server-side-xss/express-react-element-write.safe.jsx.case#security/no-user-controlled-redirect": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/no-user-controlled-redirect",
+      "file": "security/server-side-xss/express-react-element-write.safe.jsx.case",
+      "line": null,
+      "pair": "express-react-element-write",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "sanitized React element kept in a variable, the signature rendered as text"
+    },
+    "security/server-side-xss/express-react-element-write.safe.jsx.case#security/require-sanitized-html": {
+      "outcome": "TN",
+      "category": "security/server-side-xss",
+      "rule": "security/require-sanitized-html",
+      "file": "security/server-side-xss/express-react-element-write.safe.jsx.case",
+      "line": null,
+      "pair": "express-react-element-write",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "sanitized React element kept in a variable, the signature rendered as text"
+    },
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case#security/no-unescaped-html-response": {
+      "outcome": "TP",
+      "category": "security/server-side-xss",
+      "rule": "security/no-unescaped-html-response",
+      "file": "security/server-side-xss/express-react-element-write.vuln.jsx.case",
+      "line": 15,
+      "pair": "express-react-element-write",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "sanitized React element whose markup is replaced through its props"
+    },
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case#security/require-sanitized-html": {
+      "outcome": "TP",
+      "category": "security/server-side-xss",
+      "rule": "security/require-sanitized-html",
+      "file": "security/server-side-xss/express-react-element-write.vuln.jsx.case",
+      "line": 11,
+      "pair": "express-react-element-write",
+      "framework": "express",
+      "cwe": "CWE-79",
+      "title": "sanitized React element whose markup is replaced through its props"
+    },
     "security/server-side-xss/express-react-search-callback.safe.tsx.case#security/no-shell-interpolation": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -13791,11 +13868,11 @@
     "security/no-shell-interpolation": {
       "tp": 638,
       "fn": 79,
-      "fp": 132,
-      "tn": 586,
+      "fp": 137,
+      "tn": 581,
       "detection": 0.8898,
-      "falseAlarm": 0.1838,
-      "j": 0.706,
+      "falseAlarm": 0.1908,
+      "j": 0.699,
       "transforms": {
         "arrow-to-function": {
           "variants": 78,
@@ -13848,9 +13925,9 @@
         },
         "promise-then": {
           "variants": 24,
-          "holds": 24,
+          "holds": 19,
           "missed": 0,
-          "falseAlarms": 0,
+          "falseAlarms": 5,
           "gained": 0
         },
         "rename-locals": {
@@ -13961,25 +14038,25 @@
       }
     },
     "security/no-unescaped-html-response": {
-      "tp": 539,
-      "fn": 35,
-      "fp": 5,
-      "tn": 637,
-      "detection": 0.939,
-      "falseAlarm": 0.0078,
-      "j": 0.9312,
+      "tp": 552,
+      "fn": 37,
+      "fp": 6,
+      "tn": 650,
+      "detection": 0.9372,
+      "falseAlarm": 0.0091,
+      "j": 0.9281,
       "transforms": {
         "arrow-to-function": {
-          "variants": 57,
-          "holds": 57,
+          "variants": 59,
+          "holds": 59,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "callback": {
-          "variants": 66,
-          "holds": 65,
-          "missed": 1,
+          "variants": 68,
+          "holds": 66,
+          "missed": 2,
           "falseAlarms": 0,
           "gained": 0
         },
@@ -13991,22 +14068,22 @@
           "gained": 0
         },
         "esm-to-cjs": {
-          "variants": 2,
-          "holds": 2,
+          "variants": 4,
+          "holds": 4,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "import-alias": {
-          "variants": 76,
-          "holds": 75,
+          "variants": 78,
+          "holds": 77,
           "missed": 0,
           "falseAlarms": 1,
           "gained": 0
         },
         "import-namespace": {
-          "variants": 61,
-          "holds": 61,
+          "variants": 63,
+          "holds": 63,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14027,35 +14104,35 @@
         },
         "promise-then": {
           "variants": 38,
-          "holds": 32,
+          "holds": 31,
           "missed": 3,
-          "falseAlarms": 3,
+          "falseAlarms": 4,
           "gained": 0
         },
         "rename-locals": {
-          "variants": 74,
-          "holds": 74,
+          "variants": 76,
+          "holds": 76,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "rename-params": {
-          "variants": 76,
-          "holds": 45,
-          "missed": 31,
+          "variants": 78,
+          "holds": 46,
+          "missed": 32,
           "falseAlarms": 0,
           "gained": 0
         },
         "string-concat": {
-          "variants": 54,
-          "holds": 54,
+          "variants": 55,
+          "holds": 55,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "string-concat-method": {
-          "variants": 63,
-          "holds": 63,
+          "variants": 65,
+          "holds": 65,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14068,8 +14145,8 @@
           "gained": 0
         },
         "string-template": {
-          "variants": 9,
-          "holds": 9,
+          "variants": 11,
+          "holds": 11,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14096,29 +14173,29 @@
           "gained": 0
         },
         "via-array": {
-          "variants": 76,
-          "holds": 76,
+          "variants": 78,
+          "holds": 78,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-destructuring": {
-          "variants": 76,
-          "holds": 75,
+          "variants": 78,
+          "holds": 77,
           "missed": 0,
           "falseAlarms": 1,
           "gained": 0
         },
         "via-helper": {
-          "variants": 76,
-          "holds": 76,
+          "variants": 78,
+          "holds": 78,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-object": {
-          "variants": 76,
-          "holds": 76,
+          "variants": 78,
+          "holds": 78,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14131,8 +14208,8 @@
           "gained": 0
         },
         "via-variable": {
-          "variants": 76,
-          "holds": 76,
+          "variants": 78,
+          "holds": 78,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14142,11 +14219,11 @@
     "security/no-user-controlled-fetch-url": {
       "tp": 428,
       "fn": 105,
-      "fp": 132,
-      "tn": 406,
+      "fp": 143,
+      "tn": 395,
       "detection": 0.803,
-      "falseAlarm": 0.2454,
-      "j": 0.5576,
+      "falseAlarm": 0.2658,
+      "j": 0.5372,
       "transforms": {
         "arrow-to-function": {
           "variants": 58,
@@ -14199,9 +14276,9 @@
         },
         "promise-then": {
           "variants": 65,
-          "holds": 65,
+          "holds": 54,
           "missed": 0,
-          "falseAlarms": 0,
+          "falseAlarms": 11,
           "gained": 0
         },
         "rename-locals": {
@@ -14307,11 +14384,11 @@
     "security/no-user-controlled-redirect": {
       "tp": 546,
       "fn": 138,
-      "fp": 108,
-      "tn": 616,
+      "fp": 113,
+      "tn": 611,
       "detection": 0.7982,
-      "falseAlarm": 0.1492,
-      "j": 0.649,
+      "falseAlarm": 0.1561,
+      "j": 0.6421,
       "transforms": {
         "arrow-to-function": {
           "variants": 65,
@@ -14364,9 +14441,9 @@
         },
         "promise-then": {
           "variants": 30,
-          "holds": 30,
+          "holds": 25,
           "missed": 0,
-          "falseAlarms": 0,
+          "falseAlarms": 5,
           "gained": 0
         },
         "rename-locals": {
@@ -14642,25 +14719,25 @@
       }
     },
     "security/require-sanitized-html": {
-      "tp": 138,
-      "fn": 368,
+      "tp": 152,
+      "fn": 369,
       "fp": 0,
-      "tn": 642,
-      "detection": 0.2727,
+      "tn": 656,
+      "detection": 0.2917,
       "falseAlarm": 0,
-      "j": 0.2727,
+      "j": 0.2917,
       "transforms": {
         "arrow-to-function": {
-          "variants": 53,
-          "holds": 53,
+          "variants": 55,
+          "holds": 55,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "callback": {
-          "variants": 63,
-          "holds": 63,
-          "missed": 0,
+          "variants": 65,
+          "holds": 64,
+          "missed": 1,
           "falseAlarms": 0,
           "gained": 0
         },
@@ -14672,22 +14749,22 @@
           "gained": 0
         },
         "esm-to-cjs": {
-          "variants": 2,
-          "holds": 2,
+          "variants": 4,
+          "holds": 4,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "import-alias": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "import-namespace": {
-          "variants": 61,
-          "holds": 61,
+          "variants": 63,
+          "holds": 63,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14714,29 +14791,29 @@
           "gained": 0
         },
         "rename-locals": {
-          "variants": 71,
-          "holds": 71,
+          "variants": 73,
+          "holds": 73,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "rename-params": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "string-concat": {
-          "variants": 47,
-          "holds": 47,
+          "variants": 48,
+          "holds": 48,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "string-concat-method": {
-          "variants": 57,
-          "holds": 57,
+          "variants": 59,
+          "holds": 59,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14749,8 +14826,8 @@
           "gained": 0
         },
         "string-template": {
-          "variants": 10,
-          "holds": 10,
+          "variants": 12,
+          "holds": 12,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14777,29 +14854,29 @@
           "gained": 0
         },
         "via-array": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-destructuring": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-helper": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-object": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14812,8 +14889,8 @@
           "gained": 0
         },
         "via-variable": {
-          "variants": 72,
-          "holds": 72,
+          "variants": 74,
+          "holds": 74,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14828,7 +14905,7 @@
     "security/command-injection/express-convert-image-import-alias.safe.js.case~import-namespace#security/no-shell-interpolation": "TN",
     "security/command-injection/express-convert-image-import-alias.safe.js.case~node-prefix#security/no-shell-interpolation": "TN",
     "security/command-injection/express-convert-image-import-alias.safe.js.case~promise-await#security/no-shell-interpolation": "TN",
-    "security/command-injection/express-convert-image-import-alias.safe.js.case~promise-then#security/no-shell-interpolation": "TN",
+    "security/command-injection/express-convert-image-import-alias.safe.js.case~promise-then#security/no-shell-interpolation": "FP",
     "security/command-injection/express-convert-image-import-alias.safe.js.case~rename-locals#security/no-shell-interpolation": "TN",
     "security/command-injection/express-convert-image-import-alias.safe.js.case~rename-params#security/no-shell-interpolation": "TN",
     "security/command-injection/express-convert-image-import-alias.safe.js.case~string-concat#security/no-shell-interpolation": "TN",
@@ -14860,7 +14937,7 @@
     "security/command-injection/express-convert-image.safe.js.case~import-namespace#security/no-shell-interpolation": "TN",
     "security/command-injection/express-convert-image.safe.js.case~node-prefix#security/no-shell-interpolation": "TN",
     "security/command-injection/express-convert-image.safe.js.case~promise-await#security/no-shell-interpolation": "TN",
-    "security/command-injection/express-convert-image.safe.js.case~promise-then#security/no-shell-interpolation": "TN",
+    "security/command-injection/express-convert-image.safe.js.case~promise-then#security/no-shell-interpolation": "FP",
     "security/command-injection/express-convert-image.safe.js.case~rename-locals#security/no-shell-interpolation": "TN",
     "security/command-injection/express-convert-image.safe.js.case~rename-params#security/no-shell-interpolation": "TN",
     "security/command-injection/express-convert-image.safe.js.case~string-concat#security/no-shell-interpolation": "TN",
@@ -15414,7 +15491,7 @@
     "security/command-injection/koa-dig-name.safe.js.case~import-namespace#security/no-shell-interpolation": "TN",
     "security/command-injection/koa-dig-name.safe.js.case~node-prefix#security/no-shell-interpolation": "TN",
     "security/command-injection/koa-dig-name.safe.js.case~promise-await#security/no-shell-interpolation": "TN",
-    "security/command-injection/koa-dig-name.safe.js.case~promise-then#security/no-shell-interpolation": "TN",
+    "security/command-injection/koa-dig-name.safe.js.case~promise-then#security/no-shell-interpolation": "FP",
     "security/command-injection/koa-dig-name.safe.js.case~rename-locals#security/no-shell-interpolation": "TN",
     "security/command-injection/koa-dig-name.safe.js.case~rename-params#security/no-shell-interpolation": "TN",
     "security/command-injection/koa-dig-name.safe.js.case~string-concat#security/no-shell-interpolation": "TN",
@@ -15615,7 +15692,7 @@
     "security/command-injection/koa-run-script-runner.safe.js.case~import-namespace#security/no-shell-interpolation": "TN",
     "security/command-injection/koa-run-script-runner.safe.js.case~node-prefix#security/no-shell-interpolation": "TN",
     "security/command-injection/koa-run-script-runner.safe.js.case~promise-await#security/no-shell-interpolation": "TN",
-    "security/command-injection/koa-run-script-runner.safe.js.case~promise-then#security/no-shell-interpolation": "TN",
+    "security/command-injection/koa-run-script-runner.safe.js.case~promise-then#security/no-shell-interpolation": "FP",
     "security/command-injection/koa-run-script-runner.safe.js.case~rename-locals#security/no-shell-interpolation": "TN",
     "security/command-injection/koa-run-script-runner.safe.js.case~rename-params#security/no-shell-interpolation": "TN",
     "security/command-injection/koa-run-script-runner.safe.js.case~string-concat#security/no-shell-interpolation": "TN",
@@ -15703,7 +15780,7 @@
     "security/command-injection/nest-backup-service.safe.ts.case~import-namespace#security/no-shell-interpolation": "TN",
     "security/command-injection/nest-backup-service.safe.ts.case~node-prefix#security/no-shell-interpolation": "TN",
     "security/command-injection/nest-backup-service.safe.ts.case~promise-await#security/no-shell-interpolation": "TN",
-    "security/command-injection/nest-backup-service.safe.ts.case~promise-then#security/no-shell-interpolation": "TN",
+    "security/command-injection/nest-backup-service.safe.ts.case~promise-then#security/no-shell-interpolation": "FP",
     "security/command-injection/nest-backup-service.safe.ts.case~rename-locals#security/no-shell-interpolation": "TN",
     "security/command-injection/nest-backup-service.safe.ts.case~rename-params#security/no-shell-interpolation": "TN",
     "security/command-injection/nest-backup-service.safe.ts.case~string-concat#security/no-shell-interpolation": "TN",
@@ -17723,7 +17800,7 @@
     "security/open-redirect/express-status-after-target.safe.js.case~import-alias#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/express-status-after-target.safe.js.case~import-namespace#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/express-status-after-target.safe.js.case~promise-await#security/no-user-controlled-redirect": "TN",
-    "security/open-redirect/express-status-after-target.safe.js.case~promise-then#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-status-after-target.safe.js.case~promise-then#security/no-user-controlled-redirect": "FP",
     "security/open-redirect/express-status-after-target.safe.js.case~rename-locals#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/express-status-after-target.safe.js.case~rename-params#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/express-status-after-target.safe.js.case~via-array#security/no-user-controlled-redirect": "TN",
@@ -18181,7 +18258,7 @@
     "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~import-alias#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~import-namespace#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~promise-await#security/no-user-controlled-redirect": "TN",
-    "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~promise-then#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~promise-then#security/no-user-controlled-redirect": "FP",
     "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~rename-locals#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~rename-params#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~string-concat#security/no-user-controlled-redirect": "TN",
@@ -18356,7 +18433,7 @@
     "security/open-redirect/node-oauth-redirect-uri.safe.js.case~import-namespace#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-oauth-redirect-uri.safe.js.case~node-prefix#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-oauth-redirect-uri.safe.js.case~promise-await#security/no-user-controlled-redirect": "TN",
-    "security/open-redirect/node-oauth-redirect-uri.safe.js.case~promise-then#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/node-oauth-redirect-uri.safe.js.case~promise-then#security/no-user-controlled-redirect": "FP",
     "security/open-redirect/node-oauth-redirect-uri.safe.js.case~rename-locals#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-oauth-redirect-uri.safe.js.case~rename-params#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-oauth-redirect-uri.safe.js.case~string-concat#security/no-user-controlled-redirect": "TN",
@@ -18676,7 +18753,7 @@
     "security/open-redirect/sveltekit-login-redirect-to-callback.safe.ts.case~import-alias#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/sveltekit-login-redirect-to-callback.safe.ts.case~import-namespace#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/sveltekit-login-redirect-to-callback.safe.ts.case~promise-await#security/no-user-controlled-redirect": "TN",
-    "security/open-redirect/sveltekit-login-redirect-to-callback.safe.ts.case~promise-then#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/sveltekit-login-redirect-to-callback.safe.ts.case~promise-then#security/no-user-controlled-redirect": "FP",
     "security/open-redirect/sveltekit-login-redirect-to-callback.safe.ts.case~rename-locals#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/sveltekit-login-redirect-to-callback.safe.ts.case~rename-params#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/sveltekit-login-redirect-to-callback.safe.ts.case~ts-annotations#security/no-user-controlled-redirect": "TN",
@@ -18709,7 +18786,7 @@
     "security/open-redirect/sveltekit-login-redirect-to.safe.ts.case~import-alias#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/sveltekit-login-redirect-to.safe.ts.case~import-namespace#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/sveltekit-login-redirect-to.safe.ts.case~promise-await#security/no-user-controlled-redirect": "TN",
-    "security/open-redirect/sveltekit-login-redirect-to.safe.ts.case~promise-then#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/sveltekit-login-redirect-to.safe.ts.case~promise-then#security/no-user-controlled-redirect": "FP",
     "security/open-redirect/sveltekit-login-redirect-to.safe.ts.case~rename-locals#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/sveltekit-login-redirect-to.safe.ts.case~rename-params#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/sveltekit-login-redirect-to.safe.ts.case~ts-annotations#security/no-user-controlled-redirect": "TN",
@@ -20642,6 +20719,64 @@
     "security/server-side-xss/express-react-comment.vuln.jsx.case~via-object#security/require-sanitized-html": "TP",
     "security/server-side-xss/express-react-comment.vuln.jsx.case~via-variable#security/no-unescaped-html-response": "TP",
     "security/server-side-xss/express-react-comment.vuln.jsx.case~via-variable#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~arrow-to-function#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~arrow-to-function#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~callback#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~callback#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~esm-to-cjs#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~esm-to-cjs#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~import-alias#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~import-alias#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~import-namespace#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~import-namespace#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~rename-locals#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~rename-locals#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~rename-params#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~rename-params#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~string-concat-method#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~string-concat-method#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~string-template#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~string-template#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~via-array#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~via-array#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~via-destructuring#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~via-destructuring#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~via-helper#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~via-helper#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~via-object#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~via-object#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~via-variable#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-react-element-write.safe.jsx.case~via-variable#security/require-sanitized-html": "TN",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~arrow-to-function#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~arrow-to-function#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~callback#security/no-unescaped-html-response": "FN",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~callback#security/require-sanitized-html": "FN",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~esm-to-cjs#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~esm-to-cjs#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~import-alias#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~import-alias#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~import-namespace#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~import-namespace#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~rename-locals#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~rename-locals#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~rename-params#security/no-unescaped-html-response": "FN",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~rename-params#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~string-concat#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~string-concat#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~string-concat-method#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~string-concat-method#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~string-template#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~string-template#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~via-array#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~via-array#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~via-destructuring#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~via-destructuring#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~via-helper#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~via-helper#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~via-object#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~via-object#security/require-sanitized-html": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~via-variable#security/no-unescaped-html-response": "TP",
+    "security/server-side-xss/express-react-element-write.vuln.jsx.case~via-variable#security/require-sanitized-html": "TP",
     "security/server-side-xss/express-react-search-callback.safe.tsx.case~arrow-to-function#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-react-search-callback.safe.tsx.case~arrow-to-function#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-react-search-callback.safe.tsx.case~callback#security/no-unescaped-html-response": "TN",
@@ -20840,7 +20975,7 @@
     "security/server-side-xss/express-report-email.safe.ts.case~import-namespace#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-report-email.safe.ts.case~promise-await#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-report-email.safe.ts.case~promise-await#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-report-email.safe.ts.case~promise-then#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/express-report-email.safe.ts.case~promise-then#security/no-unescaped-html-response": "FP",
     "security/server-side-xss/express-report-email.safe.ts.case~promise-then#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-report-email.safe.ts.case~rename-locals#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-report-email.safe.ts.case~rename-locals#security/require-sanitized-html": "TN",
@@ -22581,7 +22716,7 @@
     "security/ssrf/express-image-proxy-via-spread.safe.js.case~cjs-to-esm#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-image-proxy-via-spread.safe.js.case~import-alias#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-image-proxy-via-spread.safe.js.case~promise-await#security/no-user-controlled-fetch-url": "TN",
-    "security/ssrf/express-image-proxy-via-spread.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-image-proxy-via-spread.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "FP",
     "security/ssrf/express-image-proxy-via-spread.safe.js.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-image-proxy-via-spread.safe.js.case~rename-params#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-image-proxy-via-spread.safe.js.case~via-array#security/no-user-controlled-fetch-url": "TN",
@@ -22605,7 +22740,7 @@
     "security/ssrf/express-image-proxy.safe.js.case~cjs-to-esm#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-image-proxy.safe.js.case~import-alias#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-image-proxy.safe.js.case~promise-await#security/no-user-controlled-fetch-url": "TN",
-    "security/ssrf/express-image-proxy.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-image-proxy.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "FP",
     "security/ssrf/express-image-proxy.safe.js.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-image-proxy.safe.js.case~rename-params#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-image-proxy.safe.js.case~via-array#security/no-user-controlled-fetch-url": "TN",
@@ -22631,7 +22766,7 @@
     "security/ssrf/express-link-preview.safe.js.case~cjs-to-esm#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-link-preview.safe.js.case~import-alias#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-link-preview.safe.js.case~promise-await#security/no-user-controlled-fetch-url": "TN",
-    "security/ssrf/express-link-preview.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-link-preview.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "FP",
     "security/ssrf/express-link-preview.safe.js.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-link-preview.safe.js.case~rename-params#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-link-preview.safe.js.case~via-array#security/no-user-controlled-fetch-url": "TN",
@@ -22684,7 +22819,7 @@
     "security/ssrf/express-pdf-render.safe.ts.case~import-namespace#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-pdf-render.safe.ts.case~node-prefix#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-pdf-render.safe.ts.case~promise-await#security/no-user-controlled-fetch-url": "TN",
-    "security/ssrf/express-pdf-render.safe.ts.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-pdf-render.safe.ts.case~promise-then#security/no-user-controlled-fetch-url": "FP",
     "security/ssrf/express-pdf-render.safe.ts.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-pdf-render.safe.ts.case~rename-params#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-pdf-render.safe.ts.case~ts-annotations#security/no-user-controlled-fetch-url": "TN",
@@ -22744,7 +22879,7 @@
     "security/ssrf/express-saved-webhook.safe.js.case~import-alias#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-saved-webhook.safe.js.case~import-namespace#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-saved-webhook.safe.js.case~promise-await#security/no-user-controlled-fetch-url": "TN",
-    "security/ssrf/express-saved-webhook.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-saved-webhook.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "FP",
     "security/ssrf/express-saved-webhook.safe.js.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-saved-webhook.safe.js.case~rename-params#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-saved-webhook.safe.js.case~via-array#security/no-user-controlled-fetch-url": "TN",
@@ -23047,7 +23182,7 @@
     "security/ssrf/nest-feed-probe.safe.ts.case~import-alias#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/nest-feed-probe.safe.ts.case~import-namespace#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/nest-feed-probe.safe.ts.case~promise-await#security/no-user-controlled-fetch-url": "TN",
-    "security/ssrf/nest-feed-probe.safe.ts.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-feed-probe.safe.ts.case~promise-then#security/no-user-controlled-fetch-url": "FP",
     "security/ssrf/nest-feed-probe.safe.ts.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/nest-feed-probe.safe.ts.case~rename-params#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/nest-feed-probe.safe.ts.case~ts-annotations#security/no-user-controlled-fetch-url": "TN",
@@ -23198,7 +23333,7 @@
     "security/ssrf/nest-pdf-render.safe.ts.case~import-namespace#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/nest-pdf-render.safe.ts.case~node-prefix#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/nest-pdf-render.safe.ts.case~promise-await#security/no-user-controlled-fetch-url": "TN",
-    "security/ssrf/nest-pdf-render.safe.ts.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-pdf-render.safe.ts.case~promise-then#security/no-user-controlled-fetch-url": "FP",
     "security/ssrf/nest-pdf-render.safe.ts.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/nest-pdf-render.safe.ts.case~rename-params#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/nest-pdf-render.safe.ts.case~ts-annotations#security/no-user-controlled-fetch-url": "TN",
@@ -23260,7 +23395,7 @@
     "security/ssrf/nest-webhook-tester.safe.ts.case~import-alias#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/nest-webhook-tester.safe.ts.case~import-namespace#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/nest-webhook-tester.safe.ts.case~promise-await#security/no-user-controlled-fetch-url": "TN",
-    "security/ssrf/nest-webhook-tester.safe.ts.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-webhook-tester.safe.ts.case~promise-then#security/no-user-controlled-fetch-url": "FP",
     "security/ssrf/nest-webhook-tester.safe.ts.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/nest-webhook-tester.safe.ts.case~rename-params#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/nest-webhook-tester.safe.ts.case~ts-annotations#security/no-user-controlled-fetch-url": "TN",
@@ -23328,7 +23463,7 @@
     "security/ssrf/node-avatar-import.safe.js.case~import-namespace#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/node-avatar-import.safe.js.case~node-prefix#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/node-avatar-import.safe.js.case~promise-await#security/no-user-controlled-fetch-url": "TN",
-    "security/ssrf/node-avatar-import.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-avatar-import.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "FP",
     "security/ssrf/node-avatar-import.safe.js.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/node-avatar-import.safe.js.case~rename-params#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/node-avatar-import.safe.js.case~via-array#security/no-user-controlled-fetch-url": "TN",
@@ -23386,7 +23521,7 @@
     "security/ssrf/node-link-preview.safe.js.case~import-alias#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/node-link-preview.safe.js.case~node-prefix#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/node-link-preview.safe.js.case~promise-await#security/no-user-controlled-fetch-url": "TN",
-    "security/ssrf/node-link-preview.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-link-preview.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "FP",
     "security/ssrf/node-link-preview.safe.js.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/node-link-preview.safe.js.case~rename-params#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/node-link-preview.safe.js.case~via-array#security/no-user-controlled-fetch-url": "TN",
@@ -23445,7 +23580,7 @@
     "security/ssrf/node-pages-snapshot.safe.js.case~import-alias#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/node-pages-snapshot.safe.js.case~node-prefix#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/node-pages-snapshot.safe.js.case~promise-await#security/no-user-controlled-fetch-url": "TN",
-    "security/ssrf/node-pages-snapshot.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-pages-snapshot.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "FP",
     "security/ssrf/node-pages-snapshot.safe.js.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/node-pages-snapshot.safe.js.case~rename-params#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/node-pages-snapshot.safe.js.case~via-array#security/no-user-controlled-fetch-url": "TN",
