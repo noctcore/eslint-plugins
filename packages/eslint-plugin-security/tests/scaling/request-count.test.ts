@@ -10,7 +10,8 @@ import { noUnescapedHtmlResponseRule } from '../../src/rules/no-unescaped-html-r
  * parameter with many callers (every read visits every caller unless the answer
  * is kept per binding), a chain of bindings each read twice
  * (`const b = a || a`, exponential unless a binding is followed once), many
- * reads of one binding with many writes, objects whose count is made of the
+ * reads of one binding with many writes, many keys of one object that is used
+ * all over the file, objects whose count is made of the
  * counts of other objects (exponential unless each is judged once and all of
  * them share one budget of steps), and functions that hand an object to each
  * other (exponential when every path of calls is walked). Each sample lints a
@@ -99,5 +100,24 @@ describe('no-unescaped-html-response: a count stays linear', () => {
     expectLinearScaling(destructured(50, '', () => 'rows'), destructured(400, '', () => 'rows'), lint);
     const kept = (count: number): SourceCode => destructured(count, 'view.k$ = db.one($);', (i) => `view.k${String(i)}`);
     expectLinearScaling(kept(50), kept(400), lint);
+  }, 60_000);
+
+  it('finds the writes to an object, and the calls of its functions, by key', () => {
+    const file = (count: number, before: string, line: (index: number) => string, outside = ''): SourceCode =>
+      parsed(
+        `${outside} export function h(req, res, db) { ${before} ${lines(count, line)} res.send('<p>' + [${lines(count, (i) => `n${String(i)},`)}].join('') + '</p>'); }`,
+      );
+    // Every call of `view` uses the object again.
+    const called = (count: number): SourceCode =>
+      file(count, 'const view = {};', (i) => `view.k${String(i)} = db.one(${String(i)}); view.log(${String(i)}); const { length: n${String(i)} } = view.k${String(i)};`);
+    expectLinearScaling(called(50), called(400), lint);
+    const methods = (count: number): SourceCode =>
+      file(
+        count,
+        '',
+        (i) => `const { length: n${String(i)} } = o.m${String(i)}(${String(i)});`,
+        `const o = { ${lines(count, (i) => `m${String(i)}(x) { return other.one(${String(i)}, x); },`)} };`,
+      );
+    expectLinearScaling(methods(50), methods(400), lint);
   }, 60_000);
 });
