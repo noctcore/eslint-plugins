@@ -11,7 +11,8 @@ import { requireSanitizedHtmlRule } from '../src/rules/require-sanitized-html';
 /*
  * The parameter of a callback written in place is another name for the value
  * handed to it. An `async` callback holds it across an `await`, while other
- * code runs, so the value must be text or reach nothing else.
+ * code runs, so the value must be one nothing can change, or an object that
+ * goes from the check to the sink under no other name.
  */
 
 const TS = 'handler.ts';
@@ -29,12 +30,27 @@ const fetchError = [{ messageId: 'userControlledFetchUrl' }] as const;
 const relayed = 'await Promise.resolve(u).then(async (r) => { await 0; return fetch(r); });';
 const pending = 'const p = Promise.resolve(u).then(async (r) => { await 0; return fetch(r); });';
 
-/** Each way to bind the value that is not text. */
+/** Each way to bind a value that may be an array. */
+const STRING = `const u = req.body.url; if (typeof u !== 'string') return;`;
 const NOT_TEXT = [RAW, 'let u = req.body.url;', 'const { url: u } = req.body;', 'const u = evil.url;'];
+
+const URL_OBJECT = 'const o = new URL(req.body.url);';
+const URL_CHECK = 'if (!HOSTS.includes(o.hostname)) return;';
+
+/** The parameter `r` gets a further name, or goes through a helper or another callback, before the sink. */
+const RENAMED = [
+  'const s = r; await mutate(s); return fetch(s);',
+  'const [s] = [r]; await mutate(s); return fetch(s);',
+  '[r].forEach((s) => { mutate(s); fetch(s); });',
+  'return Promise.resolve(r).then((s) => { mutate(s); return fetch(s); });',
+  'const s = id(r); await mutate(s); return fetch(s);',
+  'const s = r; state.v = s; await 0; return fetch(s);',
+  'const s = r; s.x.push(evil); await 0; return fetch(s);',
+];
 
 ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControlledFetchUrlRule, {
   valid: [
-    ...[RAW, TEXT].flatMap((declared) =>
+    ...[TEXT, STRING, `const u = new URL(req.url, 'http://localhost').searchParams.get('u') ?? '';`].flatMap((declared) =>
       [
         relayed,
         'await Promise.resolve(u).then(async (r) => { return fetch(r); });',
@@ -42,20 +58,22 @@ ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControll
         'await Promise.all([u].map(async (r) => { await 0; return fetch(r); }));',
         '[u].forEach(async (r) => { await 0; await fetch(r); });',
         'await Promise.resolve(u).then(async (a) => Promise.resolve(a).then(async (b) => { await 0; return fetch(b); }));',
-        // A read is not a change.
+        // Nothing can change text, whoever receives it.
+        'await Promise.resolve(u).then(async (r) => { const s = r; await mutate(s); return fetch(s); });',
         'await Promise.resolve(u).then(async (r) => { log(r.length, r[0]); return fetch(r); });',
         'console.log(u); await Promise.resolve(u).then(async (r) => { console.log(r); return fetch(r); });',
         'return Promise.resolve(u).then(async (r) => { const x = await fetch(r); return x.json(); });',
       ].map((body) => fetched(body, declared)),
     ),
     // The check inside the callback, on the outer name that never changes.
-    fetched(`await Promise.resolve(u).then(async (r) => { await 0; ${CHECK} return fetch(r); });`, RAW, ''),
-    fetched(`await Promise.resolve(ok).then(async (r) => { await 0; if (!r) return; return fetch(u); });`, RAW, 'const ok = HOSTS.includes(new URL(u).hostname);'),
+    fetched(`await Promise.resolve(u).then(async (r) => { await 0; ${CHECK} return fetch(r); });`, TEXT, ''),
+    fetched(`await Promise.resolve(ok).then(async (r) => { await 0; if (!r) return; return fetch(u); });`, TEXT, 'const ok = HOSTS.includes(new URL(u).hostname);'),
     // Nothing can change text.
     fetched(`${pending} logger.info(u); await p;`),
     fetched('await Promise.resolve(u).then(async (r) => { await save({ r }); return fetch(r); });'),
     // A URL object that nothing else touches.
-    fetched('await Promise.resolve(o).then(async (r) => { await 0; return fetch(r); });', 'const o = new URL(req.body.url);', 'if (!HOSTS.includes(o.hostname)) return;'),
+    fetched('log(o.hostname); await Promise.resolve(o).then(async (r) => { await 0; return fetch(r); });', URL_OBJECT, URL_CHECK),
+    fetched('await Promise.resolve(o.href).then(async (r) => { await 0; return fetch(r); });', URL_OBJECT, URL_CHECK),
     // A name that is never used cannot call the callback again.
     fetched('[u].forEach(function next(r) { fetch(r); });'),
   ].map((code) => ({ code, filename: TS })),
@@ -68,6 +86,21 @@ ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControll
       ]),
     ),
     fetched('(u as any)[0] = evil; return fetch(u);', RAW),
+    ...RENAMED.flatMap((body) => [
+      ...NOT_TEXT.map((declared) => `const id = (z) => z; ${fetched(`await Promise.resolve(u).then(async (r) => { ${body} });`, declared)}`),
+      `const id = (z) => z; ${fetched(`await Promise.resolve(o).then(async (r) => { ${body} });`, URL_OBJECT, URL_CHECK)}`,
+    ]),
+    // A fallback hands on the value of another name.
+    ...[`src ?? 'https://a.example.com/'`, `src || 'x'`, `evil ? src : 'x'`].flatMap((value) =>
+      ['mutate(src);', 'src[0] = evil;'].map((after) =>
+        fetched(`${pending} ${after} await p;`, `const src = req.body.url; const u = ${value};`),
+      ),
+    ),
+    fetched(`${pending} mutate(src); await p;`, 'const src = req.body.url; const { a: u = src } = evil;'),
+    fetched(`${pending} arguments[0].body.url[0] = evil; await p;`, RAW),
+    fetched(`${pending} mutate(req.body); await p;`, RAW),
+    // A string by its check, then written again: the check says nothing about the new value.
+    fetched(`${pending} mutate(u); await p;`, `let u = req.body.url; if (typeof u !== 'string') return; u = evil.url;`),
     // Other code receives the value while the callback waits.
     ...NOT_TEXT.flatMap((declared) =>
       [
@@ -88,8 +121,15 @@ ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControll
       ['const ok = HOSTS.includes(new URL(u).hostname);', 'const host = new URL(u).hostname; const ok = HOSTS.includes(host);'].flatMap((check) => [
         fetched('const p = Promise.resolve(ok).then(async (r) => { await 0; if (!r) return; return fetch(u); }); mutate(u); await p;', declared, check),
         fetched('await Promise.resolve(ok).then(async (r) => { if (!r) return; await mutate(u); return fetch(u); });', declared, check),
+        fetched('await Promise.resolve(ok).then(async (r) => { await 0; if (!r) return; const s = u; await mutate(s); return fetch(s); });', declared, check),
+        fetched('const v = u; const p = Promise.resolve(ok).then(async (r) => { await 0; if (!r) return; return fetch(v); }); mutate(u); await p;', declared, check),
+        fetched('const v = u; const p = Promise.resolve(ok).then(async (r) => { await 0; if (!r) return; return fetch(v); }); mutate(v); await p;', declared, check),
       ]),
     ),
+    ...['o as URL', 'o!', 'o'].flatMap((given) => [
+      fetched(`await Promise.resolve(ok).then(async (k) => { if (!k) return; await mutate(${given}); return fetch(o); });`, URL_OBJECT, 'const ok = HOSTS.includes(o.hostname);'),
+      fetched(`const p = Promise.resolve(ok).then(async (k) => { await 0; if (!k) return; return fetch(o); }); mutate(${given}); await p;`, URL_OBJECT, 'const ok = HOSTS.includes(o.hostname);'),
+    ]),
     // The callback calls itself, or hands itself on, with another value.
     ...both.flatMap((kind) =>
       ['if (evil) next(evil);', 'next.bind(null, evil)();', 'setTimeout(next, 5, evil);'].flatMap((again) => [
@@ -143,17 +183,24 @@ ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControll
 });
 
 const LOCAL = String.raw`const LOCAL = /^\/(?![\/\\])[\x21-\x7e]*$/;`;
+const TARGET = 'const x = String(req.query.next);';
 const redirected = (body: string, declared = 'const x = req.query.next;'): string =>
   `${LOCAL} export async function h(req, res, evil) { ${declared} const ok = LOCAL.test(x); ${body} }`;
 const whenOk = `await 0; res.redirect(relay ? x : '/');`;
 
 ruleTester.run('no-user-controlled-redirect: an async callback', noUserControlledRedirectRule, {
   valid: [
-    redirected('if (!ok) return; await Promise.resolve(x).then(async (relay) => { await 0; res.redirect(relay); });'),
-    redirected(`await Promise.resolve(ok).then(async (relay) => { ${whenOk} });`),
-    redirected(`[ok].map(async (relay) => { ${whenOk} });`),
+    redirected('if (!ok) return; await Promise.resolve(x).then(async (relay) => { await 0; res.redirect(relay); });', TARGET),
+    redirected(`await Promise.resolve(ok).then(async (relay) => { ${whenOk} });`, TARGET),
+    redirected(`[ok].map(async (relay) => { ${whenOk} });`, TARGET),
+    redirected(`mutate(x); await Promise.resolve(ok).then(async (relay) => { ${whenOk} });`, `const x = req.query.next; if (typeof x !== 'string') return;`),
     // The value changes nowhere, so a callback that only reads it leaves the check alone.
     redirected('if (!ok) return; [x].forEach((relay) => { count(relay.length); }); res.redirect(x);'),
+    // The result goes through a callback that cannot wait, inside one that can.
+    ...['', 'logger.info(next);'].map(
+      (before) =>
+        `${LOCAL} export async function login(req, res, next) { await Promise.resolve(req.user).then(async (user) => { ${before} const ok = LOCAL.test(next); [ok].forEach((allowed) => { if (allowed) res.redirect(next); else res.render('login', { next }); }); }); }`,
+    ),
   ].map((code) => ({ code, filename: TS })),
   invalid: [
     // Changed in one callback, used in it or after it.
@@ -162,6 +209,15 @@ ruleTester.run('no-user-controlled-redirect: an async callback', noUserControlle
       redirected(`if (!ok) return; [x].forEach(${kind}(relay) => { relay[0] = evil; }); res.redirect(x);`),
       redirected(`if (!ok) return; [x].forEach(${kind}(relay, i) => { relay[0] = evil; }); res.redirect(x);`),
     ]),
+    ...['const s = relay; await mutate(s); res.redirect(s);', '[relay].forEach((s) => { mutate(s); res.redirect(s); });'].map((body) =>
+      redirected(`if (!ok) return; await Promise.resolve(x).then(async (relay) => { ${body} });`),
+    ),
+    redirected(`const y = x; const p = Promise.resolve(ok).then(async (relay) => { await 0; res.redirect(relay ? y : '/'); }); mutate(y); await p;`),
+    redirected(`await Promise.resolve(ok).then(async (relay) => { const s = x; await mutate(s); res.redirect(relay ? s : '/'); });`),
+    redirected(
+      'const p = Promise.resolve(same).then(async (relay) => { await 0; if (!relay) return; res.redirect(u.pathname); }); mutate(u as any); await p;',
+      `const x = req.query.next; const u = new URL(x, 'https://app.example.com'); const same = u.origin === 'https://app.example.com';`,
+    ),
     // The target changes while the callback waits.
     ...['x[0] = evil;', 'const y = x; y[0] = evil;', 'mutate(x);'].map((after) =>
       redirected(`const p = Promise.resolve(ok).then(async (relay) => { ${whenOk} }); ${after} await p;`),
@@ -173,12 +229,14 @@ ruleTester.run('no-user-controlled-redirect: an async callback', noUserControlle
   ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'userControlledRedirect' }] })),
 });
 
-const ran = (body: string, check = 'if (!/^[a-z0-9]+$/.test(d)) return;'): string =>
+const ran = (body: string, check = `if (typeof d !== 'string' || !/^[a-z0-9]+$/.test(d)) return;`): string =>
   `import { exec } from 'node:child_process'; export async function h(evil, d: string) { ${check} ${body} }`;
 
 ruleTester.run('no-shell-interpolation: an async callback', noShellInterpolationRule, {
   valid: [
     ran('await Promise.resolve(d).then(async (r) => { await 0; exec(`dig ${r}`); });'),
+    // An allowlist of strings proves the value one of them.
+    ran('const p = Promise.resolve(d).then(async (r) => { await 0; exec(`dig ${r}`); }); mutate(d); await p;', `if (!['a', 'b'].includes(d)) return;`),
     // A command is text: other code may receive it too.
     ...['`dig ${d}`', `'dig ' + d`, `'dig '.concat(d)`, `['dig', d].join(' ')`, 'String(`dig ${d}`)'].map((command) =>
       ran(`const cmd = ${command}; log(cmd); await Promise.resolve(cmd).then(async (c) => { await log(c); exec(c); });`),
@@ -190,7 +248,13 @@ ruleTester.run('no-shell-interpolation: an async callback', noShellInterpolation
       ran(`await Promise.resolve(d).then(${kind}(r) => { r[0] = evil; exec(\`dig \${r}\`); });`),
       ran(`await Promise.resolve(d).then(${kind}function next(r) { exec(\`dig \${r}\`); next(evil); });`),
     ]),
-    ran('await Promise.resolve(d).then(async (r) => { await mutate(r); exec(`dig ${r}`); });'),
+    // Without the `typeof` the value may be an array, which other code can change.
+    ...[
+      'await 0; exec(`dig ${r}`);',
+      'await mutate(r); exec(`dig ${r}`);',
+      'const s = r; await mutate(s); exec(`dig ${s}`);',
+      '[r].forEach((s) => { mutate(s); exec(`dig ${s}`); });',
+    ].map((body) => ran(`await Promise.resolve(d).then(async (r) => { ${body} });`, 'if (!/^[a-z0-9]+$/.test(d)) return;')),
   ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'shellInterpolation' }] })),
 });
 
@@ -205,6 +269,11 @@ ruleTester.run('auth-cookie-flags: an async callback', authCookieFlagsRule, {
       filename: TS,
       errors: [{ messageId: 'missingFlag' }, { messageId: 'missingFlag' }, { messageId: 'missingFlag' }] as const,
     })),
+    {
+      code: flagged(`(o) => { res.cookie('session', k, { ...o, secure: false }); }`),
+      filename: TS,
+      errors: [{ messageId: 'weakFlag' }],
+    },
     {
       code: flagged(`function next(o) { res.cookie('session', k, { ...o }); next({}); }`, ''),
       filename: TS,
@@ -237,7 +306,7 @@ const rendered = (value: string, callback: string): string =>
 const MARKUP = '<p dangerouslySetInnerHTML={{ __html: html }} />';
 
 ruleTester.run('require-sanitized-html: an async callback', requireSanitizedHtmlRule, {
-  valid: [{ code: rendered('DOMPurify.sanitize(q)', `async (html) => ${MARKUP}`), filename: 'component.tsx' }],
+  valid: [{ code: rendered('DOMPurify.sanitize(String(q))', `async (html) => ${MARKUP}`), filename: 'component.tsx' }],
   invalid: [
     rendered('q', `async (html) => ${MARKUP}`),
     rendered('DOMPurify.sanitize(q)', `function next(html) { if (q) return next(q); return ${MARKUP}; }`),

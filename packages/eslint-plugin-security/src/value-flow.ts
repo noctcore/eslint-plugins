@@ -2,6 +2,8 @@ import { findVariable, variableOf } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { promiseUntouched } from './global-reach';
+// `./guards` reads this module too: neither calls the other while it loads.
+import { isNewUrl, isProvenString } from './guards';
 import { closesRuntimeKey, withMayShadow } from './utils';
 
 /*
@@ -38,7 +40,7 @@ import { closesRuntimeKey, withMayShadow } from './utils';
  *     before the read, earlier in the same statement list;
  *   - a callback value counts only for a callback with exactly one parameter
  *     that nothing else can call (see `isExactCallback`), and for an `async` one
- *     only when the value is text or no other code receives it (`asyncValue`);
+ *     only when nothing can change the value (`isUnchangeable`, `isFreshObject`);
  *   - a move that lands on a binding written again after its declaration
  *     (`const box = [u]; u = other`) moves the sink to where the value was
  *     taken, so a check on `u` before the sink does not count for `box[0]`;
@@ -1258,112 +1260,142 @@ export function isExactCallback(
   );
 }
 
-/** Globals that only read their arguments or turn them into text. */
-const READING_GLOBALS: ReadonlySet<string> = new Set(['String', 'Number', 'Boolean', 'encodeURIComponent', 'URL', 'fetch']);
-/** Methods of a regex, an array literal or a `Set` that only read their argument. */
-const CHECKING_METHODS: ReadonlySet<string> = new Set(['test', 'exec', 'includes', 'indexOf', 'has']);
-/** Methods that only read the string or array they are called on, and return a string, number or boolean. */
-const PLAIN_METHODS: ReadonlySet<string> = new Set(['startsWith', 'endsWith', 'includes', 'indexOf', 'trim', 'toLowerCase']);
+/** Methods whose result is `true` or `false`: the checks a value goes through. */
+const CHECK_METHODS: ReadonlySet<string> = new Set(['test', 'includes', 'has', 'startsWith', 'endsWith']);
 
-/** The value a `const` name was given, or `node` itself, without type wrappers. */
-function constValue(node: TSESTree.Node, sourceCode: SourceCode): TSESTree.Node {
+/** Functions named for the text they return: `escapeHtml(x)`, `DOMPurify.sanitize(x)`, `encodeHtml(x)`. */
+const TEXT_MAKER = /^(?:escape\w*|encode\w+|sanitize(?:html)?)$/iu;
+
+const UNCHANGEABLE = new WeakMap<TSESTree.Node, boolean>();
+
+/**
+ * True when nothing can change the value at `node`: a literal, the result of an
+ * operator or a check (`re.test(x)`), text (`String(x)`, `${x}`, a query
+ * parameter, the `href` of a URL object, the result of an escaper given such
+ * text), or a value a check before `node` proves a string (`typeof x ===
+ * 'string'`, `LIST.includes(x)`). Anything else may be an array or object that
+ * other code changes.
+ */
+export function isUnchangeable(node: TSESTree.Node, sourceCode: SourceCode): boolean {
+  const known = UNCHANGEABLE.get(node);
+  if (known !== undefined) {
+    return known;
+  }
+  // A value that leads back to itself (`const a = a ?? ''`) is not proven.
+  UNCHANGEABLE.set(node, false);
+  const result = flowSteps(node, node, sourceCode).some(({ node: step }) => {
+    const variable = step.type === AST_NODE_TYPES.Identifier ? variableOf(step, sourceCode) : null;
+    return variable === null || variable.defs[0]?.type === 'ImportBinding' || !neverReassigned(variable)
+      ? isFixedValue(peelTypeWrappers(step), sourceCode)
+      : isProvenString(variable, step, sourceCode);
+  });
+  UNCHANGEABLE.set(node, result);
+  return result;
+}
+
+/** True when `node` holds `new URL(...)`, written there or in the `const` it names. */
+function holdsNewUrl(node: TSESTree.Node, sourceCode: SourceCode): boolean {
   const inner = peelTypeWrappers(node);
   const variable = inner.type === AST_NODE_TYPES.Identifier ? variableOf(inner, sourceCode) : null;
   const declarator = variable === null ? null : constDeclarator(variable);
-  return declarator?.id.type === AST_NODE_TYPES.Identifier && declarator.init !== null
-    ? peelTypeWrappers(declarator.init)
-    : inner;
+  const value =
+    declarator?.id.type === AST_NODE_TYPES.Identifier && declarator.init !== null ? peelTypeWrappers(declarator.init) : inner;
+  return isNewUrl(value, sourceCode);
 }
 
-/**
- * True for an argument of a call that only reads it: `String(x)`, `new
- * URL(x)`, `fetch(x)`, `console.log(x)`, or a check against a regex, an array
- * literal or a `new Set(...)` of this file (`HOSTS.includes(x)`).
- */
-function isOnlyRead(node: TSESTree.Node, sourceCode: SourceCode): boolean {
-  const call = node.parent;
-  if ((call?.type !== AST_NODE_TYPES.CallExpression && call?.type !== AST_NODE_TYPES.NewExpression) || call.callee === node) {
-    return false;
+/** The part of {@link isUnchangeable} the expression itself shows. */
+function isFixedValue(node: TSESTree.Node, sourceCode: SourceCode): boolean {
+  const fixed = (part: TSESTree.Node): boolean => isUnchangeable(part, sourceCode);
+  switch (node.type) {
+    case AST_NODE_TYPES.Literal:
+      return !('regex' in node);
+    case AST_NODE_TYPES.TemplateLiteral:
+    case AST_NODE_TYPES.BinaryExpression:
+    case AST_NODE_TYPES.UnaryExpression:
+      return true;
+    case AST_NODE_TYPES.LogicalExpression:
+      return fixed(node.left) && fixed(node.right);
+    case AST_NODE_TYPES.ConditionalExpression:
+      return fixed(node.consequent) && fixed(node.alternate);
+    case AST_NODE_TYPES.MemberExpression: {
+      const key = memberKey(node);
+      return key === 'length' || (key === 'href' && holdsNewUrl(node.object, sourceCode));
+    }
+    case AST_NODE_TYPES.CallExpression: {
+      const { callee } = node;
+      const owner = callee.type === AST_NODE_TYPES.MemberExpression ? peelTypeWrappers(callee.object) : null;
+      const name = callee.type === AST_NODE_TYPES.MemberExpression ? memberKey(callee) : callee.type === AST_NODE_TYPES.Identifier ? callee.name : null;
+      if (
+        ['String', 'encodeURIComponent'].some((text) => isGlobal(callee, text, sourceCode)) ||
+        (owner !== null && CHECK_METHODS.has(name ?? '')) ||
+        (name === 'get' && owner?.type === AST_NODE_TYPES.MemberExpression && memberKey(owner) === 'searchParams')
+      ) {
+        return true;
+      }
+      // Given only text and literal options, it cannot hand back an array that has another name.
+      if (TEXT_MAKER.test(name ?? '')) {
+        return node.arguments.every((arg) => fixed(arg) || isFixedLiteral(arg, sourceCode));
+      }
+      break;
+    }
+    default:
+      break;
   }
-  const { callee } = call;
-  if (callee.type !== AST_NODE_TYPES.MemberExpression) {
-    return (
-      callee.type === AST_NODE_TYPES.Identifier &&
-      READING_GLOBALS.has(callee.name) &&
-      isGlobal(callee, callee.name, sourceCode)
-    );
+  return isStringValued(node, sourceCode, 0);
+}
+
+/** True for an object or array literal of unchangeable values, at any depth: no other name reaches into it. */
+function isFixedLiteral(node: TSESTree.Node, sourceCode: SourceCode): boolean {
+  const fixed = (part: TSESTree.Node | null): boolean =>
+    part !== null && (isFixedLiteral(part, sourceCode) || isUnchangeable(part, sourceCode));
+  const inner = peelTypeWrappers(node);
+  if (inner.type === AST_NODE_TYPES.ArrayExpression) {
+    return inner.elements.every(fixed);
   }
-  const list = constValue(callee.object, sourceCode);
   return (
-    isGlobal(callee.object, 'console', sourceCode) ||
-    (CHECKING_METHODS.has(memberKey(callee) ?? '') &&
-      (list.type === AST_NODE_TYPES.ArrayExpression ||
-        (list.type === AST_NODE_TYPES.Literal && 'regex' in list) ||
-        (list.type === AST_NODE_TYPES.NewExpression && isGlobal(list.callee, 'Set', sourceCode))))
+    inner.type === AST_NODE_TYPES.ObjectExpression &&
+    inner.properties.every((property) => property.type === AST_NODE_TYPES.Property && !property.computed && fixed(property.value))
   );
 }
 
-/** True for text, which nothing can change: `String(x)`, `${x}`, `'a' + x`. */
-function isText(node: TSESTree.Node, sourceCode: SourceCode): boolean {
-  const inner = peelTypeWrappers(node);
-  const converted = inner.type === AST_NODE_TYPES.CallExpression && isGlobal(inner.callee, 'String', sourceCode);
-  return converted || isStringValued(inner, sourceCode, 0);
-}
-
-const HANDED_ON = new WeakMap<Variable, readonly TSESTree.Node[]>();
-
 /**
- * The reads of `variable` that may give its value to other code, which could
- * change it when it is an array or object: all but a comparison, a test, text
- * built from it, a read of a member (`x.length`, `x[0]`) and a call that only
- * reads it (see {@link isOnlyRead}).
+ * True when an `async` callback may be handed `value` as an object: a `new
+ * URL(...)` or a literal of unchangeable values with no other name, or a
+ * `const` URL object of which every other use reads a member
+ * (`url.hostname`). `read` must be the one use of the parameter, as an
+ * argument of the sink itself or spread into a literal (`{ ...flags }`). Any
+ * further name, helper or callback on the way could change the object while
+ * the callback waits.
  */
-export function handedOnReads(variable: Variable, sourceCode: SourceCode): readonly TSESTree.Node[] {
-  const known = HANDED_ON.get(variable);
-  if (known !== undefined) {
-    return known;
+function isFreshObject(
+  value: TSESTree.Node,
+  parameter: Variable,
+  read: TSESTree.Node,
+  sink: TSESTree.Node,
+  sourceCode: SourceCode,
+): boolean {
+  const use = outsideTypeWrappers(read).parent;
+  const direct = use === sink || (use?.type === AST_NODE_TYPES.SpreadElement && use.parent.type === AST_NODE_TYPES.ObjectExpression);
+  const inner = peelTypeWrappers(value);
+  const literal = inner.type === AST_NODE_TYPES.ObjectExpression && isFixedLiteral(inner, sourceCode);
+  if (!direct || parameter.references.length !== 1 || !(literal || holdsNewUrl(inner, sourceCode))) {
+    return false;
   }
-  const { id, init } = constDeclarator(variable) ?? {};
-  // `const x = String(y)`: nothing can change text.
-  const text = id?.type === AST_NODE_TYPES.Identifier && init != null && isText(init, sourceCode);
-  const reads = (text ? [] : variable.references)
-    .filter((reference) => reference.isRead())
-    .map((reference) => reference.identifier)
-    .filter((identifier) => {
+  const named = inner.type === AST_NODE_TYPES.Identifier ? variableOf(inner, sourceCode) : null;
+  return (
+    named === null ||
+    named.references.every(({ identifier, init }) => {
       const node = outsideTypeWrappers(identifier);
       const member = node.parent;
-      if (member?.type !== AST_NODE_TYPES.MemberExpression || member.object !== node) {
-        return !readOnlyUse(node, true, null, sourceCode, 0) && !isOnlyRead(node, sourceCode);
-      }
-      const called = member.parent.type === AST_NODE_TYPES.CallExpression && member.parent.callee === member;
-      return called ? !PLAIN_METHODS.has(memberKey(member) ?? '') : !readOnlyUse(member, false, null, sourceCode, 0);
-    });
-  HANDED_ON.set(variable, reads);
-  return reads;
-}
-
-const ASYNC_VALUES = new WeakMap<TSESTree.Node, 'text' | 'kept' | 'shared'>();
-
-/**
- * How far an `async` callback can rely on the `value` handed to it: `text`
- * cannot change, a `kept` value is given to no other code under any name it
- * has on its way there, and a `shared` one is. The callback can wait while
- * other code runs, so where a hand-off is written says nothing about when it
- * happens.
- */
-function asyncValue(value: TSESTree.Node, sourceCode: SourceCode): 'text' | 'kept' | 'shared' {
-  const known = ASYNC_VALUES.get(value);
-  if (known !== undefined) {
-    return known;
-  }
-  const steps = flowSteps(value, value, sourceCode);
-  const kept = steps.every(({ node }) => {
-    const name = node.type === AST_NODE_TYPES.Identifier ? variableOf(node, sourceCode) : null;
-    return name === null || handedOnReads(name, sourceCode).every((read) => read === node);
-  });
-  const result = steps.some(({ node }) => isText(node, sourceCode)) ? 'text' : kept ? 'kept' : 'shared';
-  ASYNC_VALUES.set(value, result);
-  return result;
+      return (
+        init === true ||
+        identifier === inner ||
+        (member?.type === AST_NODE_TYPES.MemberExpression &&
+          member.object === node &&
+          readOnlyUse(member, false, null, sourceCode, 0))
+      );
+    })
+  );
 }
 
 /**
@@ -1372,13 +1404,14 @@ function asyncValue(value: TSESTree.Node, sourceCode: SourceCode): 'text' | 'kep
  * `Promise.resolve(x).then((v) => ...)`. Null otherwise. A proof walk also
  * needs the callback to be exact (see {@link isExactCallback}): one parameter,
  * so no second name (the index, the array itself: `(o, i, arr) => { arr[0].x =
- * y }`) reaches the value. For an `async` callback the value must also be
- * text, or go nowhere else (see {@link asyncValue}): `read` is then the only
- * place that hands the parameter on.
+ * y }`) reaches the value. An `async` callback can wait while other code runs, so
+ * its value must also be one nothing can change (see {@link isUnchangeable}),
+ * or an object with no other name (see {@link isFreshObject}).
  */
 function callbackValue(
   variable: Variable,
   read: TSESTree.Node,
+  sink: TSESTree.Node,
   sourceCode: SourceCode,
   mode: FlowMode,
 ): TSESTree.Node | null {
@@ -1399,9 +1432,7 @@ function callbackValue(
   if (value === null || mode === 'taint' || !fn.async) {
     return value;
   }
-  const state = asyncValue(value, sourceCode);
-  const kept = state === 'kept' && handedOnReads(variable, sourceCode).every((node) => node === read);
-  return state === 'text' || kept ? value : null;
+  return isUnchangeable(value, sourceCode) || isFreshObject(value, variable, read, sink, sourceCode) ? value : null;
 }
 
 /** The one value the call around the callback `fn` hands to its first parameter, or null. */
@@ -1720,7 +1751,7 @@ function moveBack(
       }
       // A callback runs right where it is passed (see `isImmediateCallback`),
       // so checks before that call still count at the sink inside it.
-      const received = callbackValue(variable, node, sourceCode, mode);
+      const received = callbackValue(variable, node, sink, sourceCode, mode);
       if (received !== null) {
         return { node: received, sink };
       }

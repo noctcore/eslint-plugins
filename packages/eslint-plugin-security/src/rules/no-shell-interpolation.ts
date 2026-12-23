@@ -10,7 +10,7 @@ import {
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
-import { globalReferences, reachesGlobals } from '../global-reach';
+import { globalReferences, promiseUntouched, reachesGlobals } from '../global-reach';
 import { type GuardContext, isProvenSafeValue, peelStringWrappers } from '../guards';
 import { classifyShellParts, commandName, type ShellPart } from '../shell-words';
 import { memberKey, withMayShadow } from '../utils';
@@ -1507,15 +1507,29 @@ function isFixedText(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCo
 }
 
 /**
- * For the first parameter of a callback handed to `.then` on
- * `Promise.resolve(x)`: `x`, read like any looser move, which only adds
- * reports. The shared walk (`flowSteps`) follows the exact form of this move;
- * here the callback may also be named, write the parameter or be one of two.
+ * For the parameter of a callback handed to `.then` on `Promise.resolve(x)`:
+ * `x`. The shared walk follows this move for a proof only when the callback
+ * is not `async`, since an object could be changed through another name
+ * meanwhile. Text built from parts is a string, which cannot change, so a
+ * command is followed here through an `async` callback too, when nothing
+ * else can call the callback or give the parameter another value:
+ *
+ *  - the callback is an arrow or a function expression without a name,
+ *    written in place as the only argument of `.then` (a named one can call
+ *    itself or hand itself on);
+ *  - it is not a generator, takes exactly this one plain parameter, never
+ *    writes it, and (unless it is an arrow) does not mention `arguments`;
+ *  - `Promise` is the global one and the file leaves it as it is (see
+ *    {@link promiseUntouched}).
+ *
+ * `exact` is false when the callback is such a parameter of a `.then`
+ * callback on `Promise.resolve(x)` but one of these does not hold: the value
+ * is then read like any looser move, which only adds reports.
  */
 function resolvedThenValue(
   node: TSESTree.Node,
   sourceCode: Readonly<TSESLint.SourceCode>,
-): TSESTree.Node | null {
+): { readonly value: TSESTree.Node; readonly exact: boolean } | null {
   const inner = unwrapTypeWrappers(node);
   const variable =
     inner.type === AST_NODE_TYPES.Identifier ? findVariable(sourceCode.getScope(inner), inner) : null;
@@ -1525,6 +1539,12 @@ function resolvedThenValue(
   }
   const fn = def.node;
   const call = fn.parent;
+  const unwritten = !variable.references.some((reference) => reference.isWrite());
+  const anonymous =
+    fn.type === AST_NODE_TYPES.ArrowFunctionExpression ||
+    (fn.type === AST_NODE_TYPES.FunctionExpression &&
+      fn.id === null &&
+      !sourceCode.getTokens(fn).some((token) => token.type === 'Identifier' && token.value === 'arguments'));
   if (
     (fn.type !== AST_NODE_TYPES.ArrowFunctionExpression && fn.type !== AST_NODE_TYPES.FunctionExpression) ||
     fn.params[0] !== def.name ||
@@ -1548,7 +1568,18 @@ function resolvedThenValue(
   ) {
     return null;
   }
-  return value;
+  const exact =
+    unwritten &&
+    anonymous &&
+    !fn.generator &&
+    fn.params.length === 1 &&
+    call.arguments.length === 1 &&
+    !call.callee.optional &&
+    resolve.arguments.length === 1 &&
+    !resolve.callee.computed &&
+    isGlobalName(resolve.callee.object, 'Promise', sourceCode) &&
+    promiseUntouched(sourceCode);
+  return { value, exact };
 }
 
 /**
@@ -1595,7 +1626,11 @@ function commandBuilds(
       return;
     }
     const steps = flowSteps(value, sink, sourceCode);
-    const exact = steps.find((step) => buildsCommand(step.node, sourceCode));
+    const resolved = resolvedThenValue((steps.at(-1) as { node: TSESTree.Node }).node, sourceCode);
+    const exact = [
+      ...steps,
+      ...(resolved?.exact === true ? flowSteps(resolved.value, sink, sourceCode) : []),
+    ].find((step) => buildsCommand(step.node, sourceCode));
     if (exact !== undefined) {
       builds.push({ node: exact.node, sink, target, before: null, builtAt: builtText(exact.node, sourceCode) });
       return;
@@ -1603,7 +1638,7 @@ function commandBuilds(
     const loose = flowSteps(value, sink, sourceCode, 'taint');
     const settled = resolvedThenValue((loose.at(-1) as { node: TSESTree.Node }).node, sourceCode);
     if (
-      [...loose, ...(settled === null ? [] : flowSteps(settled, sink, sourceCode, 'taint'))].some((step) =>
+      [...loose, ...(settled === null ? [] : flowSteps(settled.value, sink, sourceCode, 'taint'))].some((step) =>
         buildsCommand(step.node, sourceCode),
       )
     ) {

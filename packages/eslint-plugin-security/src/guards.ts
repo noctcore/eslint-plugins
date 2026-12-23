@@ -8,12 +8,12 @@ import {
   type FlowStep,
   flowStep,
   flowSteps,
-  handedOnReads,
   isConstBinding,
   isExactCallback,
   isImmediateCallback,
   isReachableElsewhere,
   isScriptGlobal,
+  isUnchangeable,
   mayAddThen,
   receivingParameter,
   stringPieces,
@@ -838,8 +838,7 @@ function writtenOnlyBefore(
 /**
  * True when the reference is read as a direct argument of the sink call, or
  * as an element of an array literal spread into it (`fetch(...[u])`). Also
- * when an argument of the sink holds it through exact
- * moves (`fetch(forward(u))`, `holder.value`, a callback's value; see
+ * when an argument of the sink holds it through exact moves (`fetch(forward(u))`, `holder.value`, a callback's value; see
  * `./value-flow`) and each binding on the way is read only there, so the
  * value reaches nothing else that could change it.
  */
@@ -961,26 +960,19 @@ function argumentsAliased(variable: Variable): boolean {
   return args !== undefined && args.references.length > 0;
 }
 
-const HOLDS_CONTAINER = new WeakMap<Variable, boolean>();
-
 /**
  * True when the binding was given an array, object or `new` value somewhere
  * (`const parts = [x]`): a container whose contents a helper can change.
  */
 function holdsContainer(variable: Variable): boolean {
-  let known = HOLDS_CONTAINER.get(variable);
-  if (known === undefined) {
-    known = variable.references.some((reference) => {
-      const value = reference.writeExpr;
-      return (
-        value?.type === AST_NODE_TYPES.ArrayExpression ||
-        value?.type === AST_NODE_TYPES.ObjectExpression ||
-        value?.type === AST_NODE_TYPES.NewExpression
-      );
-    });
-    HOLDS_CONTAINER.set(variable, known);
-  }
-  return known;
+  return variable.references.some((reference) => {
+    const value = reference.writeExpr;
+    return (
+      value?.type === AST_NODE_TYPES.ArrayExpression ||
+      value?.type === AST_NODE_TYPES.ObjectExpression ||
+      value?.type === AST_NODE_TYPES.NewExpression
+    );
+  });
 }
 
 /** The properties of a URL object that are strings: a name bound to one cannot change the URL. */
@@ -1642,14 +1634,13 @@ function holdsOnlyIfChecked(
   });
 }
 
-type ChangedAfter = (ran: TSESTree.Node, relayed?: boolean) => boolean;
 type GuardTest = (test: TSESTree.Expression, negated: boolean) => boolean;
 
 /**
  * True when `name` is the one parameter of `fn`, a callback run where it is
  * passed (see `isImmediateCallback`) that nothing else can call (see
- * `isExactCallback`), and `value` is what it receives, written in the function around the call
- * (`ok` in `[ok].forEach((relay) => ...)` or `Promise.resolve(ok).then((relay)
+ * `isExactCallback`), and `value` is what it receives, written in the function
+ * around the call (`ok` in `[ok].forEach((relay) => ...)` or `Promise.resolve(ok).then((relay)
  * => ...)`). That move is the only one a test may take out of the function it
  * is read in: the parameter is bound once, so it holds that value before and
  * after an `await`, and nothing else gives it another.
@@ -1749,6 +1740,17 @@ function expandTest(
   return changed ? { test: current, negated: flipped, position } : null;
 }
 
+/** True when an `async` function lies between `test` and the code at `at`, nested in the function of `test`. */
+function waitsBetween(test: TSESTree.Node, at: TSESTree.Node): boolean {
+  const home = enclosingFunction(test);
+  for (let fn = enclosingFunction(at); fn !== null && fn !== home; fn = enclosingFunction(fn)) {
+    if ('async' in fn && fn.async) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * True when a guard runs before `sink` on every path to it: an `if` that
  * exits, before the sink in an enclosing block, whose test is true when the
@@ -1759,15 +1761,18 @@ function expandTest(
  * `writesEndBefore(position, scope)` says whether the checked bindings are no
  * longer written after a guard at `position`, for a guard and sink that run
  * in the function scope `scope`. `changedAfter` says whether the checked value
- * may have changed once a check ran, `relayed` when its result came in through
- * a callback's parameter (see {@link valueChanges}).
+ * may have changed once a check ran (see {@link rawValueChanges}). `fixed` says
+ * whether nothing can change the checked value: only then does a check count
+ * whose result came in through the parameter of an `async` callback, which can
+ * wait while other code runs.
  */
 function guardedBefore(
   sink: TSESTree.Node,
   isGuard: GuardTest,
   writesEndBefore: (position: number, scope: Scope | null) => boolean,
   sourceCode?: SourceCode,
-  changedAfter?: ChangedAfter,
+  changedAfter?: (ran: TSESTree.Node) => boolean,
+  fixed?: () => boolean,
 ): boolean {
   // The function scope the guard and the sink share (see `writtenOnlyBefore`).
   const scope = sourceCode === undefined ? null : sourceCode.getScope(sink).variableScope;
@@ -1788,7 +1793,7 @@ function guardedBefore(
     return (
       expanded !== null &&
       writesEndBefore(expanded.position, scope) &&
-      !(enclosingFunction(expanded.test) !== enclosingFunction(at) && changedAfter?.(expanded.test, true) === true) &&
+      (!waitsBetween(expanded.test, at) || fixed?.() === true) &&
       isGuard(expanded.test, expanded.negated) &&
       stays(expanded.test, expanded.negated)
     );
@@ -1851,7 +1856,7 @@ const PROVEN_STRINGS = new WeakMap<TSESTree.Node, boolean>();
  * '/a'` is true) or a literal list that holds it, or `x.startsWith(...)`,
  * which throws on an array.
  */
-function isProvenString(variable: Variable, read: TSESTree.Node, sourceCode: SourceCode): boolean {
+export function isProvenString(variable: Variable, read: TSESTree.Node, sourceCode: SourceCode): boolean {
   const bare = (node: TSESTree.Node): boolean => readsBare(node, variable, sourceCode);
   const subject: Subject = (node) => {
     const test = outermost(node).parent;
@@ -1872,36 +1877,31 @@ function isProvenString(variable: Variable, read: TSESTree.Node, sourceCode: Sou
       }),
     () => true,
     sourceCode,
+    undefined,
+    // A string stays one, however long the callback waits.
+    () => true,
   );
 }
 
 /**
- * Tells whether other code may have changed the value of `variable`, read at
- * `read`, after a check ran: a raw request value handed on (`./raw-values`),
- * or, when the result of the check came in as the parameter of an `async`
- * callback that holds the read, any value handed on somewhere else.
+ * Tells whether other code may have changed the raw request value of
+ * `variable`, read at `read`, after a check ran (`./raw-values`).
  */
-function valueChanges(variable: Variable, read: TSESTree.Node, sourceCode: SourceCode): ChangedAfter | undefined {
-  const rawChanged = changedAfterCheck(variable, read, sourceCode, (call) =>
+function rawValueChanges(
+  variable: Variable,
+  read: TSESTree.Node,
+  sourceCode: SourceCode,
+): ((ran: TSESTree.Node) => boolean) | undefined {
+  const changedAfter = changedAfterCheck(variable, read, sourceCode, (call) =>
     isCheck(call, () => true, () => true, sourceCode) ||
     regexOf(methodReceiver(call, 'exec') ?? call, sourceCode) !== null,
   );
-  let waits = false;
-  for (let fn = enclosingFunction(read); fn !== null && !waits; fn = enclosingFunction(fn)) {
-    waits = 'async' in fn && fn.async && isImmediateCallback(fn, sourceCode);
-  }
-  if (rawChanged === undefined && !waits) {
-    return undefined;
-  }
   const isString = (): boolean => {
     const known = PROVEN_STRINGS.get(read) ?? isProvenString(variable, read, sourceCode);
     PROVEN_STRINGS.set(read, known);
     return known;
   };
-  return (ran, relayed = false) =>
-    (rawChanged?.(ran) === true ||
-      (relayed && waits && handedOnReads(variable, sourceCode).some((other) => other !== read))) &&
-    !isString();
+  return changedAfter && ((ran) => changedAfter(ran) && !isString());
 }
 
 /**
@@ -1934,7 +1934,8 @@ function variableGuarded(
     // after the check or after the read (`const copy = x; x = y; check(x)`).
     (position, scope) => writtenOnlyBefore(variable, Math.min(position, read.range[0]), scope, sourceCode),
     sourceCode,
-    valueChanges(variable, read, sourceCode),
+    rawValueChanges(variable, read, sourceCode),
+    () => isUnchangeable(read, sourceCode),
   );
 }
 
@@ -3152,7 +3153,8 @@ function hostPinned(
     const subject = hostFieldSubject(peelStringWrappers(candidate, sourceCode), fields);
     return subject !== null && subjectVariable(subject, sourceCode) === variable;
   };
-  const changedAfter = valueChanges(variable, node, sourceCode);
+  const changedAfter = rawValueChanges(variable, node, sourceCode);
+  const fixed = (): boolean => isUnchangeable(node, sourceCode);
   const inlineGuarded = guardedBefore(
     sink,
     (test, negated) =>
@@ -3162,6 +3164,7 @@ function hostPinned(
     (position, scope) => writtenOnlyBefore(variable, position, scope, sourceCode),
     sourceCode,
     changedAfter,
+    fixed,
   );
   if (inlineGuarded) {
     return true;
@@ -3181,7 +3184,8 @@ function hostPinned(
         writtenOnlyBefore(binding, position, scope, sourceCode) &&
         writtenOnlyBefore(variable, Math.min(position, read.range[1]), scope, sourceCode),
       sourceCode,
-      changedAfter && ((ran, relayed) => relayed === true && changedAfter(ran, true)),
+      undefined,
+      fixed,
     );
     if (guarded) {
       return true;
@@ -3504,7 +3508,8 @@ export function isSameSitePath(
       (test, negated) => isLocalPathGuard(test, negated, variable, sourceCode),
       (position, scope) => writtenOnlyBefore(variable, Math.min(position, inner.range[0]), scope, sourceCode),
       sourceCode,
-      valueChanges(variable, inner, sourceCode),
+      rawValueChanges(variable, inner, sourceCode),
+      () => isUnchangeable(inner, sourceCode),
     )
   ) {
     return true;
@@ -3688,8 +3693,8 @@ function urlObjectOf(node: TSESTree.Node): TSESTree.Node {
   return node;
 }
 
-/** True when a fresh global `new URL(...)` is all the binding is ever set to. */
-function isNewUrl(node: TSESTree.Node | null | undefined, sourceCode: SourceCode): boolean {
+/** True for a fresh global `new URL(...)`. */
+export function isNewUrl(node: TSESTree.Node | null | undefined, sourceCode: SourceCode): boolean {
   const created = node == null ? null : unwrap(node);
   return (
     created?.type === AST_NODE_TYPES.NewExpression && isGlobal(created.callee, 'URL', sourceCode)
@@ -3967,7 +3972,8 @@ function startsWithSlash(
         : flattenLogical(test, '&&').some(slashTerm),
     (position, scope) => writtenOnlyBefore(variable, Math.min(position, inner.range[0]), scope, sourceCode),
     sourceCode,
-    valueChanges(variable, inner, sourceCode),
+    rawValueChanges(variable, inner, sourceCode),
+    () => isUnchangeable(inner, sourceCode),
   );
   if (guarded) {
     return true;
@@ -4584,7 +4590,8 @@ export function isDotSegmentRefused(
       ),
     (position, scope) => writtenOnlyBefore(variable, Math.min(position, node.range[0]), scope, sourceCode),
     sourceCode,
-    valueChanges(variable, node, sourceCode),
+    rawValueChanges(variable, node, sourceCode),
+    () => isUnchangeable(node, sourceCode),
   );
 }
 
