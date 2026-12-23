@@ -223,16 +223,18 @@ reported when its object is
   `request.clone()` too), a value read from one of them, a parameter decorated `@Body()`, `@Query()`,
   `@Param()` or `@Headers()`, or what `req.json()`, `c.req.valid(...)`, `readBody(req)` or
   `readBody(event)` returns. The decorator may have that name in the file or where it is exported. The
-  files a form parser lists and the fields of `c.req.parseBody()` are not input, but `req.file.size` and
-  `req.files.length`, read straight off the request, are reported;
+  files a form parser lists, the fields of `c.req.parseBody()`, the names and values of headers
+  (`const { headers } = req; headers.accept.length`) and those of a looped list of cookies are not
+  input, but `req.file.size`, `req.files.length` and `req.headers.accept.length`, read straight off the
+  request, are reported;
 - parsed from request text by a data parser: `JSON.parse(req.body.raw)`,
   `qs.parse(req.url.split('?')[1])`, `safeJsonParse(...)`. Text is followed through any method called
   on it (`x.toLowerCase()`, `x.match(re)[1]`), a decoder, the chunks of the request stream
   (`for await (const chunk of req)`, `req.on('data', ...)`) and the content of an uploaded file;
 - made by `Object.fromEntries(...)`, `cookie.parse(...)`, `url.parse(x, true).query` or Node's
   `querystring.parse(...)` from names the requester picks, or filled under such names
-  (`o[key] = value`). Only the count of that object itself is reported: a field of a form, a cookie or a
-  search parameter is a string;
+  (`o[key] = value`). Only the count of that object itself is reported: a field of a form, a header, a
+  cookie or a search parameter is a string;
 - one of these reached through a binding, `||` / `??` / `?:`, a destructuring, a spread,
   `Object.assign` or a merge or clone helper, an array element, a write through another name of the
   object, or a function of the same file (its parameters and what it returns) that is called by its
@@ -255,14 +257,25 @@ export async function results(req, res) {
 }
 ```
 
-`const { length } = x`, with `length` as the only key, is also reported when the file shows any route
-at all from the request to `x`, exact or not: a function called through a parameter, a factory or a
-parent class (`safe(() => JSON.parse(req.body.raw))`), a write through a fallback or a returned object
-(`(by[key] ||= []).push(x)`), an element of a list literal that may have moved, or a helper of the
-file that fills `x` from the request in one of its calls. `x.length` may stay quiet on such a route.
+A field read straight off the name `req`, `request` or `ctx` is the request's (`request.headers.length`).
+A value destructured from such a name is too, unless the file binds the name to something else
+(`const request = buildRequest()`, `requests.map((request) => ...)`, an import). The request is also
+found as the first parameter of a route handler, and under `req` or `request` of a context (`c.req`,
+`event.node.req`, `this.ctx.request`). A parameter nobody in the file fills counts as a context, so
+`entry.request.headers.length` is reported in an exported function that takes `entry`.
+
+`const { length } = x`, with `length` as the only key, is held to more. It is also reported when a
+coarser reading of the file finds a way from the request to `x`, whatever the order of the statements:
+a function called through a parameter, a factory, an alias, a list of functions or a parent class
+(`safe(() => JSON.parse(req.body.raw))`), a write through any other name of the object
+(`cart.lines.find(isOpen).tags = req.body.tags`, `(by[key] ||= []).push(x)`), a value the file keeps on
+`this`, a `Map` or a global, one the same handler puts on `res.locals` or the session, an element of a
+list that may have moved, or a helper of the file that fills `x` from the request in one of its calls. `x.length` may stay quiet on
+such a route.
 
 Everything else is trusted, whatever request text went into it: `await db.search(req.query.q)`,
-`validate(req.body)`, a schema's `Body.parse(req.body)`, a parameter or an import, and so is a string
+`validate(req.body)`, a schema's `Body.parse(req.body)`, the same functions passed by name
+(`req.json().then(Body.parse)`, `ids.map(findProduct)`), a parameter or an import, and so is a string
 or a new list made from request input (`String(req.query.q)`, `Object.keys(req.query)`), and the bytes
 of a body (`await getRawBody(req)`). `length` is also a number after a check that the value is an array
 or a string (`Array.isArray(v)`, `v instanceof Array`, `typeof v === 'string'`), where the rule can
@@ -271,7 +284,9 @@ rely on it:
 - before the read, when `v` is a `const`, or a `let` or a parameter nothing writes again:
   `if (!Array.isArray(v)) return;`;
 - in the same expression, for a member of such a name too:
-  `Array.isArray(body.items) ? body.items : []`, `Array.isArray(body.items) ? body.items.length : 0`.
+  `Array.isArray(body.items) ? body.items : []`, `Array.isArray(body.items) ? body.items.length : 0`;
+- for the elements `filter`, `find` or `findLast` lets through:
+  `tags.filter((tag) => typeof tag === 'string')`, `groups.filter(Array.isArray)`.
 
 These stay reported although the code checked them:
 
@@ -279,6 +294,8 @@ These stay reported although the code checked them:
   Bind it first (`const { items } = body`) and check that;
 - a field read straight off the request, or a `const` bound to one (`const tags = req.body.tags`);
 - a `let` that is written again;
+- elements checked with `every` in an `if` (`if (!tags.every((tag) => typeof tag === 'string')) return;`),
+  and a value checked by `switch (typeof value)`;
 - a check made by another function: `assert(Array.isArray(v))`, `_.isArray(v)`, `isStringArray(v)`, or
   a validator that leaves its result on the request (`c.req.valid('json').items`);
 - an `if` that leaves through a function the rule does not know to throw (`ctx.throw(400)`).
@@ -294,10 +311,14 @@ shows the source to be a collection: an array, string or template literal, `Arra
 `new Map(...)` / `new Set(...)`, or a `const` declared once and bound to one of these. A type
 annotation or a cast proves nothing in either form (`const tags: string[] = req.body.tags`).
 
-The rule does not follow request data that reaches a count through `this`, a class field,
-`res.locals`, `req.session`, `ctx.state`, a `Map` entry, an `eval`, `Reflect.get`,
-`Object.defineProperty`, a parser under another name (`const { parse } = JSON`), a function of another
-module that returns or fills its argument, a decorator of your own, or a lambda `event`.
+Neither form follows request data through an `eval`, a parser under another name
+(`const { parse } = JSON`), a function of another module that returns or fills its argument, or that
+stores a callback and calls it later (an event emitter), a decorator of your own, a request field only a
+framework or a plugin fills (`req.fields`, `req.signedCookies`), a request under another name
+(`(r, res) => ...` inside a wrapper), or a lambda `event`. `x.length` does not follow it through `this`,
+a class field, `req.session`, `ctx.state`, a `Map` entry, `Reflect.get` or `Object.defineProperty`
+either, and neither form follows what one handler leaves on `res.locals`, `req.session` or `ctx.state`
+for another.
 
 `JSON.stringify` inside a `<script>` is reported: a value of `</script><script>alert(1)//` closes
 the element. Use serialize-javascript or htmlescape there, as a JS expression, not inside a string:
