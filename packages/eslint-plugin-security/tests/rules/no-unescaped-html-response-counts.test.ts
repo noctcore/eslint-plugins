@@ -22,6 +22,9 @@ const tagged = (sends: string): string =>
 /** The accepted controller with more code beside it. */
 const beside = (code: string): string => `${nest('const { length } = await this.search.find(q);')} ${code}`;
 
+/** The accepted controller with the decorators of a Nest route that is called as its service. */
+const routed = beside('').replace('export class C', () => "import { Controller, Get } from '@nestjs/common'; @Controller('search') export class C").replace('async page', () => "@Get('page') async page");
+
 const ts = (code: string): { code: string; filename: string } => ({ code, filename: 'handler.ts' });
 const reported = (code: string): { code: string; filename: string; errors: typeof errors } => ({ ...ts(code), errors });
 
@@ -99,9 +102,11 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     ts(handler('const { length } = await db.find(`%${req.query.q}%`, { take: 20 });', 'length', DB)),
     ts(nest('const hits = await this.search.find(q); const { length } = hits;')),
     ts(nest('const { length } = await this.search.all();')),
+    ts(routed),
     // The global object is used, but not to set the function.
     ts(handler('const { length } = await load();', 'length', "const node = typeof window === 'undefined'; const site = globalThis.settings;")),
     // The list is only read.
+    ts(handler("const found = await db.all(); found.map((row, at) => row.id); found.slice(0, 10); found.join(', '); const { length } = found;", 'length', DB)),
     ts(handler('const found = await db.all(); for (const row of found) log(row); log(...found, found[0], found.map((row) => row.id)); const { length } = found;', 'length', DB)),
   ],
   invalid: [
@@ -187,6 +192,30 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     reported(beside('export function h(req, res) { new C({ find: () => req.body }).page(1, res); }')),
     reported(beside('export function patch(controller, b) { controller.search = { find: () => b }; }')),
     reported(beside('class D extends C { constructor(sent) { super({ find: () => sent }); } }')),
+    // Or it is replaced under a quoted or computed key, or the method runs on another object, through a parameter.
+    ...[
+      "c['search'] = { find: () => b };",
+      'c[`search`] = { find: () => b };',
+      "(c as any)['search'].find = async () => b;",
+      'c[k] = { find: () => b };',
+      "Object.assign(c, { 'search': { find: () => b } });",
+      'Object.assign(c, fakes(b));',
+      "Object.defineProperty(c, 'search', { value: { find: () => b } });",
+      "Reflect.set(c, 'search', { find: () => b });",
+      'Reflect.set(c, k, { find: () => b });',
+      'assign(c, { [k]: { find: () => b } });',
+      "set(c, 'search.find', async () => b);",
+      "c.page.call({ 'search': { find: () => b } }, '', res);",
+      "c.page.call(holder('search', b), '', res);",
+      "c.page.call(holder(b), '', res);",
+      "c['page'].call(holder(b), '', res);",
+      "new c.constructor({ find: () => b }).page('', res);",
+      "run(new c['constructor']({ find: () => b }), res);",
+    ].flatMap((line) => [
+      reported(beside(`export function patch(c, k, b, res) { ${line} }`)),
+      reported(routed.replace('find(q) { return q; }', () => `swap(c, k, @Body() b, res) { ${line} }`)),
+    ]),
+    reported(nest("registry.controller['search'] = { find: async () => q }; const { length } = await this.search.find(q);")),
     // `this` is not an instance of the class.
     reported(
       `${SERVICE}\nexport class C { constructor(private readonly search: SearchService) {} static search = { all: () => last }; static page(req, res) { last = req.body; const { length } = this.search.all(); res.send(\`<p>\${length}</p>\`); } }`,
@@ -253,6 +282,13 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
       reported(handler('users.all = () => req.body; const { length } = await db.users.all();', 'length', `const db = require('./db'); ${again}`)),
     ),
     reported(handler('const { length } = await all();', 'length', "const { all = () => last } = require('./db');")),
+    reported(handler('last = req.body; const { length } = await db.all();', 'length', `${DB} let last; vi.mock(\`./db\`, () => ({ all: () => last }));`)),
+    reported(handler('events.once = () => req.body; const { length } = await e.once();', 'length', "import e from 'node:events'; import events from 'events';")),
+    ...['load(`./db`)', 'load(name)'].map((again) =>
+      reported(handler(`${again}.all = () => req.body; const { length } = await db.all();`, 'length', `import { createRequire } from 'node:module'; ${DB} const load = createRequire(import.meta.url);`)),
+    ),
+    // An undeclared object is used a second time as a tag.
+    { ...reported(handler('render(<Db.Fill rows={req.body} />); const { length } = await Db.all();', 'length')), filename: 'handler.tsx' },
     // The method runs on another object.
     ...[
       'go(req, res) { this.page.call({ search: { find: () => req.body } }, 1, res); }',
@@ -292,6 +328,9 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     reported(handler('const found = await db.all(); [found.length] = req.body.n; const { length } = found;', 'length')),
     reported(handler('const found = await db.all(); found.push(req.body); const { length } = found;', 'length')),
     reported(handler('const found = await db.all(); const other = found; other.length = req.body.n; const { length } = found;', 'length')),
+    ...['(row, at, all) => { all.length = req.body.n; }', '(row, ...others) => { others[1].length = req.body.n; }', 'function () { arguments[2].length = req.body.n; }', 'cut'].map((callback) =>
+      reported(handler(`const found = await db.all(); found.forEach(${callback}); const { length } = found;`, 'length', DB)),
+    ),
     reported(`${DB}\nexport const found = await db.all(); ${handler('const { length } = found;', 'length').trim()}`),
     // Only a `length` alone.
     reported(handler('const found = await db.all(); const { size } = found;', 'size')),

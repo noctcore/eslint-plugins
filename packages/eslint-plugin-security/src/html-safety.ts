@@ -1507,7 +1507,7 @@ export class HtmlSafety {
     const accesses: NamedAccess[] = [];
     const words = new Map<string, number>();
     const count = (word: string): unknown => words.set(word, (words.get(word) ?? 0) + 1);
-    const decorators: TSESTree.Decorator[] = [];
+    const decorators: TSESTree.Node[][] = [];
     let enumerates = false;
     let selfLoad = false;
     let moduleRegistry = false;
@@ -1525,14 +1525,14 @@ export class HtmlSafety {
         loadsUnknown = true;
       } else {
         loaded.add(specifier);
-        if (source.type !== AST_NODE_TYPES.Literal) {
-          count(moduleWord(specifier));
-        }
       }
       selfLoad ||= specifier === null || loadsFile(specifier, this.options.filename);
     };
     const stack: TSESTree.Node[] = [this.sourceCode.ast];
     for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+      if ('computed' in node && node.computed && ('property' in node ? node.property : 'key' in node ? node.key : node.id).type !== AST_NODE_TYPES.Literal) {
+        count('[]');
+      }
       switch (node.type) {
         case AST_NODE_TYPES.MemberExpression: {
           // An index written as a number (`items[0]`) is a fixed key too.
@@ -1559,6 +1559,7 @@ export class HtmlSafety {
           const user = outerOf(node).parent;
           if (user?.type !== AST_NODE_TYPES.MemberExpression || user.object !== outerOf(node)) {
             accesses.push({ name: null, node });
+            count('[]');
           }
           outerThis ||= !insideFunction(node);
           break;
@@ -1591,13 +1592,15 @@ export class HtmlSafety {
           }
           break;
         case AST_NODE_TYPES.Identifier:
+        case AST_NODE_TYPES.JSXIdentifier:
           count(node.name);
           break;
         case AST_NODE_TYPES.Literal:
-          count(moduleWord(String(node.value)));
+        case AST_NODE_TYPES.TemplateLiteral:
+          count(moduleWord(staticString(node) ?? ''));
           break;
         case AST_NODE_TYPES.Decorator:
-          decorators.push(node);
+          decorators.push(node.expression.type === AST_NODE_TYPES.CallExpression ? [node.expression.callee, ...node.expression.arguments] : [node.expression]);
           break;
         default:
           break;
@@ -1642,7 +1645,6 @@ export class HtmlSafety {
       accesses,
       words,
       decorators,
-      computesKeys: accesses.some(({ name, node }) => name === null || (node.type === AST_NODE_TYPES.MemberExpression && node.computed && node.property.type !== AST_NODE_TYPES.Literal)),
       enumerates,
       dynamicCode: withStatement || this.globalReferences('eval').length > 0 || this.globalReferences('Function').length > 0,
       selfLoad,
@@ -2735,16 +2737,15 @@ export class HtmlSafety {
   private isOutsideResult(node: TSESTree.Node): boolean {
     const inner = peelTypes(node);
     const variable = inner.type === AST_NODE_TYPES.Identifier ? this.variableOf(inner) : null;
-    const key = variable ?? inner;
     const compute = (): boolean => {
-      const { dynamicCode, dynamicImport, moduleRegistry, selfLoad } = this.fileFacts();
-      const hidden = dynamicCode || dynamicImport || moduleRegistry || selfLoad;
+      const { dynamicCode, dynamicImport, moduleRegistry, selfLoad, words } = this.fileFacts();
+      const hidden = dynamicCode || dynamicImport || moduleRegistry || selfLoad || words.has('createRequire') || words.has("'createRequire");
       const init = inner.type === AST_NODE_TYPES.Identifier ? this.constInit(inner) : inner;
       const read = variable?.references.every((reference) => reference.init === true || onlyReadsList(reference.identifier)) !== false;
       return !hidden && init !== null && read && (variable === null || !isReachableElsewhere(variable)) && this.isOutsideCall(init);
     };
-    const outside = this.outsideResults.get(key) ?? compute();
-    this.outsideResults.set(key, outside);
+    const outside = this.outsideResults.get(variable ?? inner) ?? compute();
+    this.outsideResults.set(variable ?? inner, outside);
     return outside;
   }
 
@@ -2780,12 +2781,10 @@ export class HtmlSafety {
    * object or replace its function.
    */
   private isOutsideRoot(root: TSESTree.Identifier): boolean {
-    if (NOT_OUTSIDE.has(root.name) || namesReader(root.name)) {
-      return false;
-    }
-    const { words, computesKeys } = this.fileFacts();
-    const unset = words.get(root.name) === 1 && !words.has(`'${root.name}`) && !computesKeys;
-    return this.variableOf(root)?.defs.length ? this.isSoleImport(root) : unset && this.globalObjectUses().read;
+    const { words } = this.fileFacts();
+    const set = words.get(root.name) !== 1 || words.has(`'${root.name}`) || words.has('[]') || !this.globalObjectUses().read;
+    const outside = this.variableOf(root)?.defs.length ? this.isSoleImport(root) : !set;
+    return outside && !NOT_OUTSIDE.has(root.name) && !namesReader(root.name);
   }
 
   /**
@@ -2809,11 +2808,12 @@ export class HtmlSafety {
   /**
    * True for `this.search.find` in a method of a class that holds `search` as a
    * `readonly` constructor property typed by an import. The file writes `this`
-   * and the class name once, names the property nowhere else and has only
-   * imported decorators, so nothing in it can run the method on another object.
+   * and the class name once, names the property, the method and `constructor`
+   * nowhere else, not within a string either, computes no key, does not use
+   * `Object` or `Reflect`, and has only imported decorators.
    */
   private isInjected(root: TSESTree.Node, [service = '', ...methods]: readonly string[]): boolean {
-    const { words, decorators } = this.fileFacts();
+    const { words, decorators, loaded } = this.fileFacts();
     const owner = this.sourceCode.getAncestors(root).filter(({ type }) => THIS_SCOPES.has(type)).at(-1)?.parent;
     if (words.get('this') !== 1 || owner?.type !== AST_NODE_TYPES.MethodDefinition || owner.kind !== 'method' || owner.static) {
       return false;
@@ -2826,6 +2826,11 @@ export class HtmlSafety {
       param.type === AST_NODE_TYPES.TSParameterProperty && param.readonly && param.parameter.type === AST_NODE_TYPES.Identifier ? param.parameter : null,
     );
     const type = held.find((param) => param?.name === service)?.typeAnnotation?.typeAnnotation;
+    // A text given to a decorator (`@Controller('search')`) names a route, and one that loads a module names a file.
+    const harmless = [...decorators.flat().map((part) => staticString(part) ?? ''), ...loaded].map(moduleWord);
+    const inText = (name: string): boolean =>
+      [...words].some(([word, times]) => word.startsWith("'") && word.split(/[^\w$]/u).includes(name) && times > harmless.filter((text) => text === word).length);
+    const written = (name: string): number => (inText(name) ? 0 : (words.get(name) ?? 0));
     return (
       methods.length === 1 &&
       made?.body.length === 0 &&
@@ -2835,12 +2840,11 @@ export class HtmlSafety {
       holder.type === AST_NODE_TYPES.ClassDeclaration &&
       holder.superClass === null &&
       words.get(holder.id?.name ?? '') === 1 &&
-      words.get(service) === 2 &&
-      decorators.every(({ expression }) => {
-        const [callee, args] = expression.type === AST_NODE_TYPES.CallExpression ? [expression.callee, expression.arguments] : [expression, []];
-        const def = callee.type === AST_NODE_TYPES.Identifier ? this.variableOf(callee)?.defs[0] : null;
-        return def?.type === 'ImportBinding' && args.every((arg) => this.isPlainArgument(arg));
-      })
+      written(service) === 2 &&
+      written(owner.key.type === AST_NODE_TYPES.Identifier ? owner.key.name : '') === 1 &&
+      written('constructor') === 1 &&
+      !['[]', 'Object', 'Reflect'].some((word) => words.has(word)) &&
+      decorators.every(([callee, ...args]) => callee?.type === AST_NODE_TYPES.Identifier && importedBinding(callee, this.sourceCode) !== null && args.every((arg) => this.isPlainArgument(arg)))
     );
   }
 
@@ -3124,7 +3128,7 @@ export class HtmlSafety {
 
 /** The last part of a module path, quoted and without its extension: `'db` for `./db`, `../lib/db.js` and `./db/index`. */
 function moduleWord(path: string): string {
-  return `'${path.replace(/\.[cm]?[jt]sx?$/u, '').replace(/\/(?:index)?$/u, '').split('/').at(-1) ?? path}`;
+  return `'${path.replace(/^node:|\.[cm]?[jt]sx?$/gu, '').replace(/\/(?:index)?$/u, '').split('/').at(-1) ?? path}`;
 }
 
 /** The keys an object pattern reads down to the name it binds (none for a rest), or null through an array pattern. */
@@ -3170,8 +3174,11 @@ function onlyReadsList(node: TSESTree.Node): boolean {
   const parent = use.parent;
   if (parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === use) {
     const member = outerOf(parent);
-    const called = member.parent?.type === AST_NODE_TYPES.CallExpression && member.parent.callee === member;
-    return !isWriteTarget(parent) && (!called || LIST_READS.has(propertyName(parent) ?? ''));
+    const call = member.parent?.type === AST_NODE_TYPES.CallExpression && member.parent.callee === member ? member.parent : null;
+    // A list method hands its callback the list as the third argument.
+    const keepsList = (arg: TSESTree.Node): boolean =>
+      arg.type === AST_NODE_TYPES.Literal || (arg.type === AST_NODE_TYPES.ArrowFunctionExpression && arg.params.length < 3 && arg.params.at(-1)?.type !== AST_NODE_TYPES.RestElement);
+    return !isWriteTarget(parent) && (call === null || (LIST_READS.has(propertyName(parent) ?? '') && call.arguments.every(keepsList)));
   }
   const listed = parent?.type === AST_NODE_TYPES.SpreadElement || (parent?.type === AST_NODE_TYPES.ForOfStatement && parent.right === use);
   return listed || (parent?.type === AST_NODE_TYPES.VariableDeclarator && isLoneLength(parent.id));
@@ -3286,11 +3293,10 @@ interface NamedAccess {
 
 interface FileFacts {
   readonly accesses: readonly NamedAccess[];
-  /** How often the file writes each identifier, `this`, and each string (`moduleWord`). */
+  /** How often the file writes each identifier, `this`, each string (`moduleWord`), and, as `[]`, a computed key or `this` used whole. */
   readonly words: ReadonlyMap<string, number>;
-  readonly decorators: readonly TSESTree.Decorator[];
-  /** The file reads or writes a member under a key that is not a plain name, or uses `this` whole. */
-  readonly computesKeys: boolean;
+  /** What each decorator calls, or names, and then its arguments. */
+  readonly decorators: readonly (readonly TSESTree.Node[])[];
   /** The file lists or copies the members of some object without naming them (`Object.values`, `for...in`, `{ ...x }`). */
   readonly enumerates: boolean;
   /** The file names `eval` or `Function`, or has a `with` statement. */

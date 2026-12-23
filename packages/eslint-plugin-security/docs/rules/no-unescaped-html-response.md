@@ -258,12 +258,17 @@ awaited or not (`const rows = await db.all(); const { length } = rows`), and all
 - the function is one of two kinds:
   - an import, a `require`, an undeclared name, or a member of one of these, and the file uses that
     name once: in this call. An import or `require` must be the only name the file takes from its
-    module, and the path of the module must be written once. For an undeclared name the file may not
-    use the global object other than to read it, nor a member under a computed key;
+    module, and the path of the module must be written once. Any other string with the same last part
+    (`'db'` or `'../other/db'` beside `'./db'`) counts as a second writing. For an undeclared name the
+    file may not use the global object other than to read it, nor a computed key;
   - a method of a `readonly` constructor property typed by an import (`this.search.find(q)`), called in
-    a method of that class that is not static. The file writes `this` and the class name once, names
-    the property nowhere else, and the constructor holds only such properties and no code. The class
-    extends nothing, and every decorator in the file is imported and given only literals and numbers;
+    a method of that class that is not static. The import must bring the class itself: `import type`
+    keeps the report. The file writes `this` and the class name once and names the property, the
+    calling method and `constructor` nowhere else, not within a string either (a text given to a
+    decorator, as in `@Controller('search')`, and the path of an import do not count). It uses no
+    computed key, `Object` or `Reflect`. The constructor holds only such properties and no code, the
+    class extends nothing, and every decorator in the file is imported and given only literals and
+    numbers;
 - no name in the call, nor the import behind it, has a word for reading input, parsing or keeping
   state (`parse`, `json`, `body`, `query`, `params`, `cookies`, `request`, `decode`, `store`, ...), and
   no name is `get`;
@@ -276,8 +281,9 @@ awaited or not (`const rows = await db.all(); const { length } = rows`), and all
   field (`@Query('q') q`) and nothing else. Such a field can hold an object, so a service that
   returns its argument is not seen;
 - the `const` that holds the result is only read: its members, `for...of`, a spread, `.map(...)`,
-  `.filter(...)` and other methods that read a list;
-- the file has no `eval`, `Function`, `with` or `import()`, and does not use `require` for anything but
+  `.filter(...)` and other methods that read a list, given only literals and arrow functions of at most
+  two parameters (the third is the list itself);
+- the file has no `eval`, `Function`, `with`, `import()` or `createRequire`, and does not use `require` for anything but
   loading modules by a fixed path other than its own.
 
 A second use of the called object keeps the report because it may put request data in or replace the
