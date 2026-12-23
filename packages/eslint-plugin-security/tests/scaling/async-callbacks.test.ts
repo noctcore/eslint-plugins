@@ -85,6 +85,26 @@ describe('no-user-controlled-fetch-url: many sinks behind async callbacks', () =
     scales((count) => handler(`const r0 = u; ${chain(count)} ${handedOn('r3')}`), () => 1, 5, 40);
   }, 60_000);
 
+  // Each parameter is read many times in the value its callback hands on, so a walk that forgets multiplies per callback.
+  it('stays near-linear in nested callbacks that read their parameter many times', () => {
+    const nested = (count: number, level: number): string => {
+      const value = level === 0 ? 'u' : Array.from({ length: count }, () => `r${level - 1}`).join(' - ');
+      return `await Promise.resolve(${value}).then(async (r${level}) => { ${level === 3 ? 'await fetch(r3);' : nested(count, level + 1)} });`;
+    };
+    scales((count) => handler(nested(count, 0)), () => 1, 10, 80);
+  }, 60_000);
+
+  // Every sink asks about the same long value.
+  it('stays near-linear in sinks of a callback that receives one long value', () => {
+    const long = (count: number): string => `String((() => { ${'a();'.repeat(20 * count)} return req.body.url; })())`;
+    scales(
+      (count) => handler(`await Promise.resolve(${long(count)}).then(async (r) => { ${many(count, () => 'await fetch(r);')} });`),
+      (count) => count,
+      15,
+      120,
+    );
+  }, 60_000);
+
   it('stays near-linear in callbacks that receive one long value', () => {
     const value = (count: number): string => `const t = ${Array.from({ length: count }, (_, i) => `req.a${i}`).join(' - ')};`;
     scales((count) => handler(`${value(count)} ${many(count, () => handedOn('t'))}`), (count) => count, 15, 120);

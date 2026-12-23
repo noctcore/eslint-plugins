@@ -1266,58 +1266,44 @@ function isAsyncMove(fn: CallbackFunction, value: TSESTree.Node, sourceCode: Sou
     !call.callee.optional &&
     (memberKey(call.callee) !== 'then' || promiseUntouched(sourceCode)) &&
     isPrimitive(value, sourceCode, depth) &&
-    // A loop may come back to a name that changed after its check.
-    namesHold(value, sourceCode.getAncestors(call).some(isLoop), sourceCode, depth)
+    namesHold(value, sourceCode, depth)
   );
 }
 
-/** True for a `for`, `for in`, `for of`, `while` or `do` statement. */
-function isLoop(node: TSESTree.Node): boolean {
-  return /^(?:For|While|DoWhile)\w*Statement$/u.test(node.type);
-}
-
-const NAMES_HOLD = new WeakMap<TSESTree.Node, boolean>();
+/** The answers of {@link namesHold}, by value and depth. */
+const NAMES_HOLD = new WeakMap<TSESTree.Node, boolean[]>();
 
 /**
- * False when `node` reads text that was made earlier from a value that may
- * have changed since: with `const t = String(raw)`, a check of `raw` after that
- * line says nothing about `t`. So inside the value of a name (`within`), every
- * name must hold a primitive itself. A member (`q.next`) may stay, because no
- * check of `q` speaks for it, unless `q` is an object or array literal.
+ * True when every name read in `value` holds a primitive. Any other name may
+ * hold an array, which can change between its check and the moment `value` was
+ * made from it: with `const t = String(raw)`, a check of `raw` says nothing
+ * about `t`. A member (`q.next`) may stay, because no check of `q` speaks for
+ * it, unless `q` is an object or array literal.
  */
-function namesHold(node: TSESTree.Node, within: boolean, sourceCode: SourceCode, depth: number): boolean {
+function namesHold(value: TSESTree.Node, sourceCode: SourceCode, depth: number): boolean {
+  if (depth > MAX_FLOW_DEPTH) {
+    return false;
+  }
+  const answers = NAMES_HOLD.get(value) ?? [];
+  NAMES_HOLD.set(value, answers);
+  return (answers[depth] ??= readsHold(value, sourceCode, depth));
+}
+
+/** The walk of {@link namesHold} over one value and its operands. */
+function readsHold(node: TSESTree.Node, sourceCode: SourceCode, depth: number): boolean {
   const inner = peelTypeWrappers(node);
   const isCallee = inner.parent?.type === AST_NODE_TYPES.CallExpression && inner.parent.callee === inner;
   let parts: TSESTree.Node[];
   if (inner.type === AST_NODE_TYPES.Identifier) {
     const variable = variableOf(inner, sourceCode);
     const def = variable?.defs[0];
-    if (
+    return (
       variable === null ||
       def === undefined ||
       def.type === 'ImportBinding' ||
-      (isCallee && variable.scope.block.type === AST_NODE_TYPES.Program)
-    ) {
-      return true;
-    }
-    if (within && !isPrimitive(inner, sourceCode, depth)) {
-      return false;
-    }
-    if (def.type === 'Variable' && def.node.id.type !== AST_NODE_TYPES.Identifier) {
-      return def.node.init === null || !holdsLiteral(def.node.init, sourceCode);
-    }
-    const given = mayChange(variable) ? null : givenValue(variable, sourceCode, depth);
-    if (given === null) {
-      return true;
-    }
-    let held = NAMES_HOLD.get(given);
-    if (held === undefined) {
-      // Refused while it is read, for a value that reads itself.
-      NAMES_HOLD.set(given, false);
-      held = depth < MAX_FLOW_DEPTH && namesHold(given, true, sourceCode, depth + 1);
-      NAMES_HOLD.set(given, held);
-    }
-    return held;
+      (isCallee && variable.scope.block.type === AST_NODE_TYPES.Program) ||
+      namesPrimitive(inner, sourceCode, depth)
+    );
   }
   if (inner.type === AST_NODE_TYPES.MemberExpression) {
     if (!isCallee && holdsLiteral(inner.object, sourceCode)) {
@@ -1327,12 +1313,15 @@ function namesHold(node: TSESTree.Node, within: boolean, sourceCode: SourceCode,
     parts = [...(isRead ? [] : [inner.object]), ...(inner.computed ? [inner.property] : [])];
   } else if (inner.type === AST_NODE_TYPES.ConditionalExpression) {
     parts = [inner.consequent, inner.alternate];
+  } else if (inner.type === AST_NODE_TYPES.CallExpression && escaperOf(inner, sourceCode) === 'import') {
+    // No check of the text counts for what an imported function returns, so that text may be older than one.
+    parts = inner.arguments.slice(1);
   } else {
     parts = (sourceCode.visitorKeys[inner.type] ?? []).flatMap(
       (key) => (inner as unknown as Record<string, TSESTree.Node | null>)[key] ?? [],
     );
   }
-  return parts.every((part) => namesHold(part, within, sourceCode, depth));
+  return parts.every((part) => readsHold(part, sourceCode, depth));
 }
 
 /** True for an object or array literal, or a name that holds one. */
@@ -1376,7 +1365,15 @@ function namesPrimitive(name: TSESTree.Identifier, sourceCode: SourceCode, depth
     return false;
   }
   const given = givenValue(variable, sourceCode, depth);
-  return (given !== null && isPrimitive(given, sourceCode, depth + 1)) || isProvenString(variable, name, sourceCode);
+  if (given !== null) {
+    return (
+      namesHold(given, sourceCode, depth + 1) &&
+      (isPrimitive(given, sourceCode, depth + 1) || isProvenString(variable, name, sourceCode))
+    );
+  }
+  // `const { v } = { v: String(raw) }` hides what `v` was made from.
+  const isPattern = def?.type === 'Variable' && def.node.id.type !== AST_NODE_TYPES.Identifier;
+  return !(isPattern && def.node.init !== null && holdsLiteral(def.node.init, sourceCode)) && isProvenString(variable, name, sourceCode);
 }
 
 /** True for an expression that gives a primitive whatever it reads, or that hands on only primitives. */
@@ -1396,7 +1393,7 @@ function givesPrimitive(node: TSESTree.Node, sourceCode: SourceCode, depth: numb
       return memberKey(node) === 'href' && holdsNewUrl(node.object, sourceCode);
     case AST_NODE_TYPES.CallExpression: {
       const [text, ...options] = node.arguments;
-      if (text !== undefined && isEscaperCall(node, sourceCode)) {
+      if (text !== undefined && escaperOf(node, sourceCode) !== null) {
         return isPrimitive(text, sourceCode, depth + 1) && options.every((option) => isFixedLiteral(option, sourceCode, depth + 1));
       }
       const read = node.callee.type === AST_NODE_TYPES.MemberExpression ? node.callee : null;
@@ -1429,21 +1426,23 @@ function holdsNewUrl(node: TSESTree.Node, sourceCode: SourceCode): boolean {
 const HTML_ESCAPER = /^(?:(?:escape|encode|sanitize)html|htmlescape)$/iu;
 
 /**
- * True for an imported or top-level `escapeHtml(x)`, or `DOMPurify.sanitize(x)`
- * on an import. Anything else (`clean(raw).escape()`, a function declared in a
- * handler) may hand back a raw value of its own.
+ * Where the escaper of a call comes from: an imported or top-level
+ * `escapeHtml(x)`, or `DOMPurify.sanitize(x)` on an import. Null for anything
+ * else (`clean(raw).escape()`, a function declared in a handler), which may
+ * hand back a raw value of its own.
  */
-function isEscaperCall(call: TSESTree.CallExpression, sourceCode: SourceCode): boolean {
+function escaperOf(call: TSESTree.CallExpression, sourceCode: SourceCode): 'import' | 'file' | null {
   const { callee } = call;
   const [root, name] =
     callee.type === AST_NODE_TYPES.MemberExpression ? [callee.object, memberKey(callee) ?? ''] : [callee, null];
   if (root.type !== AST_NODE_TYPES.Identifier) {
-    return false;
+    return null;
+  }
+  if (importedBinding(root, sourceCode) !== null) {
+    return /^(?:escape|sanitize)$/u.test(name ?? '') || HTML_ESCAPER.test(name ?? root.name) ? 'import' : null;
   }
   const topLevel = variableOf(root, sourceCode)?.scope.block.type === AST_NODE_TYPES.Program;
-  return importedBinding(root, sourceCode) !== null
-    ? /^(?:escape|sanitize)$/u.test(name ?? '') || HTML_ESCAPER.test(name ?? root.name)
-    : name === null && topLevel && HTML_ESCAPER.test(root.name) && localFunction(root, sourceCode) !== null;
+  return name === null && topLevel && HTML_ESCAPER.test(root.name) && localFunction(root, sourceCode) !== null ? 'file' : null;
 }
 
 /** True for a primitive, or an object or array literal that holds only such values, at any depth. */

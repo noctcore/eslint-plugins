@@ -89,8 +89,6 @@ ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControll
     fetched('await Promise.resolve(u).then(async (r) => { setTimeout(() => fetch(r)); });'),
     // The parameter itself, checked inside the callback.
     fetched(`await Promise.resolve(u).then(async (r) => { await 0; if (!HOSTS.includes(new URL(r).hostname)) return; return fetch(r); });`, TEXT, ''),
-    // Text taken after the check does not change with the array it was taken from.
-    fetched('const p = Promise.resolve(String(u)).then(async (r) => { await 0; return fetch(r); }); dedupe(u); await p;', RAW),
     // The text of a checked URL object.
     fetched('await Promise.resolve(o.href).then(async (r) => { await 0; return fetch(r); });', URL_OBJECT, URL_CHECK),
   ].map((code) => ({ code, filename: TS })),
@@ -175,8 +173,17 @@ ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControll
       `const s = String(u); dedupe(u); ${CHECK} await Promise.resolve(String(s)).then(async (r) => fetch(r));`,
       `const p = Promise.resolve(String(u)).then((a) => { ${CHECK} return Promise.resolve(a).then(async (r) => { await 0; return fetch(r); }); }); dedupe(u); await p;`,
     ].map((body) => fetched(body, RAW, '')),
-    // A loop comes back to a name that changed after its check.
-    fetched('for (const k of evil) { await Promise.resolve(String(u)).then(async (r) => fetch(r)); dedupe(u); }', RAW),
+    // Text the call takes from an array that was checked before: the array may change in between.
+    ...[
+      'const p = Promise.resolve(String(u)).then(async (r) => { await 0; return fetch(r); }); dedupe(u); await p;',
+      'await tidy(req); await Promise.resolve(String(u)).then(async (r) => { await 0; return fetch(r); });',
+      'await tidy(req); await Promise.all([`${u}`].map(async (r) => { await 0; return fetch(r); }));',
+      'await tidy(req); await Promise.resolve(String(keep(u))).then(async (r) => fetch(r));',
+      'for (const k of evil) { await Promise.resolve(String(u)).then(async (r) => fetch(r)); dedupe(u); }',
+      '[1, 2].forEach(() => { Promise.resolve(String(u)).then(async (r) => fetch(r)); dedupe(u); });',
+      'await Promise.all([1, 2].map(async () => { await Promise.resolve(String(u)).then(async (r) => fetch(r)); dedupe(u); }));',
+    ].map((body) => `const keep = (v) => v; ${fetched(body, RAW)}`),
+    fetched('await job; await Promise.resolve(String(u)).then(async (r) => fetch(r));', `${RAW} const job = tidy(u);`),
     // A check of the outer name inside the callback does not count, even when that name holds text.
     fetched(`await Promise.resolve(u).then(async (r) => { await 0; ${CHECK} return fetch(r); });`, TEXT, ''),
     // No check, a check after the call, or a check on a name that is written again.
@@ -271,6 +278,11 @@ ruleTester.run('no-unescaped-html-response: an async callback', noUnescapedHtmlR
     sent('escapeHtml(String(req.query.q))', '<p>${relay}</p>', OWN_ESCAPER),
     sent('sanitizeHtml(String(req.query.q), { allowedTags: [] })'),
     sent('purify.sanitize(String(req.query.q))'),
+    // What an imported escaper returns needs no check, so the text may come from a raw name.
+    ...['purify.sanitize(String(q))', `'<b>' + purify.sanitize(String(q)) + '</b>'`, 'clean'].map(
+      (value) =>
+        `import purify from 'dompurify'; export async function h(req, res) { const { q } = req.query; const clean = purify.sanitize(String(q)); await Promise.resolve(${value}).then(async (relay) => { await 0; res.send(\`<p>\${relay}</p>\`); }); }`,
+    ),
   ].map((code) => ({ code, filename: TS })),
   invalid: [
     ...[
@@ -278,10 +290,22 @@ ruleTester.run('no-unescaped-html-response: an async callback', noUnescapedHtmlR
       sent('escapeHtml(req.query.q)'),
       sent('sanitizeHtml(String(req.query.q), { allowedTags: req.query.tags })'),
       // A regex check of an array after its text was taken: by a method, or by a function that returns it.
-      ...['const s = String(x.toString());', 'const f = () => x; const s = String(f());', 'const s = x + "";'].map(
-        (taken) =>
-          `export async function h(req, res, dedupe) { const x = req.query.q; ${taken} dedupe(x); ${WORD} await Promise.resolve(s).then(async (r) => { await 0; res.send(\`<p>\${r}</p>\`); }); }`,
+      ...[
+        ['const s = String(x.toString());', 's'],
+        ['const f = () => x; const s = String(f());', 's'],
+        ['const s = x + "";', 's'],
+        ['const s = String(x); function f() { return s; }', '`${f()}`'],
+        ['const s = String(x); function g() { return s; } function f() { return g(); }', 'String(f())'],
+        ['const s = String(x); async function f() { return s; }', '`${await f()}`'],
+        // A function of the same file may hand back what it was given, whatever its name.
+        ['const s = sanitizeHTML(String(x));', 's'],
+        ['', 'sanitizeHTML(String(x))'],
+      ].map(
+        ([taken, value]) =>
+          `function sanitizeHTML(s) { return s; } export async function h(req, res, dedupe) { const x = req.query.q; ${taken} dedupe(x); ${WORD} await Promise.resolve(${value}).then(async (r) => { await 0; res.send(\`<p>\${r}</p>\`); }); }`,
       ),
+      // The options of a sanitizer, taken from an array before its check.
+      `import sanitizeHtml from 'sanitize-html'; export async function h(req, res, dedupe) { const x = req.query.tag; const tag = String(x); dedupe(x); ${WORD} await Promise.resolve(sanitizeHtml(String(req.query.q), { allowedTags: [tag] })).then(async (r) => { await 0; res.send(\`<p>\${r}</p>\`); }); }`,
       // An escaper declared inside the handler may hand back a value of its own.
       `export async function h(req, res) { ${OWN_ESCAPER} await Promise.resolve(escapeHtml(String(req.query.q))).then(async (relay) => { await 0; res.send(\`<p>\${relay}</p>\`); }); }`,
       ...NAMED_LIKE_TEXT.map(
