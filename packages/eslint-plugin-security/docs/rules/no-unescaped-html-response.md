@@ -309,8 +309,13 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   object). The `dangerouslySetInnerHTML` being judged, on a plain element such as `<div>`, is the
   one use that does not end the trust; the same object on another element, on a component, a
   custom element or in a `createElement` props object, a write, an alias that is written, or a
-  helper with a default parameter does. A JSX element is a value too: a write through one
-  (`el.props.dangerouslySetInnerHTML.__html = x`) on the element being judged is not seen. A
+  helper with a default parameter does. A JSX element is a value too: when it is bound to a
+  variable, a write through it (`el.props.dangerouslySetInnerHTML.__html = x`, also through
+  `const p = el.props`) or a direct hand-off to a function or constructor the rule cannot read
+  (`patch(el)`, `new Layout(el)`) ends the trust. Functions of React and Preact, calls named
+  `render`, `console` and a list's `push` do not. An element handed to a function or class of the
+  same file, to a component as a child or a prop, put in a list or an object, or made by a local
+  `@jsx` factory is not followed. A
   component imported from another file or received as a parameter cannot be read, and counts as
   safe.
 - **A configured escaper** in `sanitizers`, trusted to encode `&`, `<`, `>` and `"`: element text
