@@ -570,11 +570,12 @@ a name, as the only argument of the call, with exactly one parameter that it nev
 also needs a file that leaves the global `Promise` alone, as
 [no-shell-interpolation](./no-shell-interpolation.md#where-the-command-is-read) describes.
 Other code can run while the callback waits, so the value must be one nothing can change: text
-(`String(x)`, a template, `url.searchParams.get('next')`, or the result of a function named
-`escape...`, `encode...` or `sanitize` that receives only such text) or a value proven a string
-before the call (`typeof x === 'string'`, `LIST.includes(x)`). Any other value, also a parameter
-typed `string`, may be an array at run time and keeps the report: convert it with `String(...)`
-first. When the result of a check is handed in, this holds for the checked value.
+(`String(x)`, a template, `url.searchParams.get('next')`, or such text through an HTML escaper:
+`escapeHtml(x)`, `encodeHtml(x)`, `htmlEscape(x)` or `sanitizeHtml(x)` that is imported or declared
+at the top of the file, or `purify.sanitize(x)` and `_.escape(x)` on an import) or a value proven a
+string before the call (`typeof x === 'string'`, `LIST.includes(x)`). Any other value, also a
+parameter typed `string`, may be an array at run time and keeps the report: convert it with
+`String(...)` first. When the result of a check is handed in, this holds for the checked value.
 
 A callback of either kind that uses its own name (`function next(v) { ...; next(other); }`) is not
 trusted, and a change made through its parameter (`v[0] = y`) or a type assertion

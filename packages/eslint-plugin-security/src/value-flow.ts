@@ -38,9 +38,8 @@ import { closesRuntimeKey, withMayShadow } from './utils';
  *     (see `patternReadsOnly`): any write, at any depth, ends the trust;
  *   - a `let` written once counts only when that write runs unconditionally
  *     before the read, earlier in the same statement list;
- *   - a callback value counts only for a callback with exactly one parameter
- *     that nothing else can call (see `isExactCallback`), and for an `async` one
- *     only when nothing can change the value (`isUnchangeable`, `isFreshObject`);
+ *   - a callback value counts only for an exact callback (`isExactCallback`), and
+ *     for an `async` one only when nothing can change the value (`isUnchangeable`);
  *   - a move that lands on a binding written again after its declaration
  *     (`const box = [u]; u = other`) moves the sink to where the value was
  *     taken, so a check on `u` before the sink does not count for `box[0]`;
@@ -1263,16 +1262,33 @@ export function isExactCallback(
 /** Methods whose result is `true` or `false`: the checks a value goes through. */
 const CHECK_METHODS: ReadonlySet<string> = new Set(['test', 'includes', 'has', 'startsWith', 'endsWith']);
 
-/** Functions named for the text they return: `escapeHtml(x)`, `DOMPurify.sanitize(x)`, `encodeHtml(x)`. */
-const TEXT_MAKER = /^(?:escape\w*|encode\w+|sanitize(?:html)?)$/iu;
+/** HTML escapers and sanitizers, named for the text they return. */
+const HTML_ESCAPER = /^(?:(?:escape|encode|sanitize)html|htmlescape)$/iu;
+
+/**
+ * True for an imported or top-level `escapeHtml(x)`, or `DOMPurify.sanitize(x)`
+ * on an import. Anything else (`clean(raw).escape()`, a function declared in a
+ * handler) may hand back a raw value of its own.
+ */
+function isEscaperCall(call: TSESTree.CallExpression, sourceCode: SourceCode): boolean {
+  const { callee } = call;
+  const [root, name] = callee.type === AST_NODE_TYPES.MemberExpression ? [callee.object, memberKey(callee) ?? ''] : [callee, null];
+  if (root.type !== AST_NODE_TYPES.Identifier) {
+    return false;
+  }
+  const topLevel = variableOf(root, sourceCode)?.scope.block.type === AST_NODE_TYPES.Program;
+  return importedBinding(root, sourceCode) !== null
+    ? /^(?:escape|sanitize)$/u.test(name ?? '') || HTML_ESCAPER.test(name ?? root.name)
+    : name === null && topLevel && HTML_ESCAPER.test(root.name) && localFunction(root, sourceCode) !== null;
+}
 
 const UNCHANGEABLE = new WeakMap<TSESTree.Node, boolean>();
 
 /**
  * True when nothing can change the value at `node`: a literal, the result of an
  * operator or a check (`re.test(x)`), text (`String(x)`, `${x}`, a query
- * parameter, the `href` of a URL object, the result of an escaper given such
- * text), or a value a check before `node` proves a string (`typeof x ===
+ * parameter, the `href` of a URL object, the result of an HTML escaper given
+ * such text), or a value a check before `node` proves a string (`typeof x ===
  * 'string'`, `LIST.includes(x)`). Anything else may be an array or object that
  * other code changes.
  */
@@ -1317,31 +1333,28 @@ function isFixedValue(node: TSESTree.Node, sourceCode: SourceCode): boolean {
       return fixed(node.left) && fixed(node.right);
     case AST_NODE_TYPES.ConditionalExpression:
       return fixed(node.consequent) && fixed(node.alternate);
-    case AST_NODE_TYPES.MemberExpression: {
-      const key = memberKey(node);
-      return key === 'length' || (key === 'href' && holdsNewUrl(node.object, sourceCode));
-    }
+    case AST_NODE_TYPES.MemberExpression:
+      return memberKey(node) === 'href' && holdsNewUrl(node.object, sourceCode);
     case AST_NODE_TYPES.CallExpression: {
-      const { callee } = node;
-      const owner = callee.type === AST_NODE_TYPES.MemberExpression ? peelTypeWrappers(callee.object) : null;
-      const name = callee.type === AST_NODE_TYPES.MemberExpression ? memberKey(callee) : callee.type === AST_NODE_TYPES.Identifier ? callee.name : null;
+      const callee = node.callee.type === AST_NODE_TYPES.MemberExpression ? node.callee : null;
+      const owner = callee === null ? null : peelTypeWrappers(callee.object);
+      const method = callee === null ? '' : (memberKey(callee) ?? '');
       if (
-        ['String', 'encodeURIComponent'].some((text) => isGlobal(callee, text, sourceCode)) ||
-        (owner !== null && CHECK_METHODS.has(name ?? '')) ||
-        (name === 'get' && owner?.type === AST_NODE_TYPES.MemberExpression && memberKey(owner) === 'searchParams')
+        ['String', 'encodeURIComponent'].some((text) => isGlobal(node.callee, text, sourceCode)) ||
+        CHECK_METHODS.has(method) ||
+        (method === 'get' && owner?.type === AST_NODE_TYPES.MemberExpression && memberKey(owner) === 'searchParams')
       ) {
         return true;
       }
       // Given only text and literal options, it cannot hand back an array that has another name.
-      if (TEXT_MAKER.test(name ?? '')) {
-        return node.arguments.every((arg) => fixed(arg) || isFixedLiteral(arg, sourceCode));
-      }
-      break;
+      const [text, ...options] = node.arguments;
+      return text !== undefined && isEscaperCall(node, sourceCode)
+        ? fixed(text) && options.every((option) => fixed(option) || isFixedLiteral(option, sourceCode))
+        : isStringValued(node, sourceCode, 0);
     }
     default:
-      break;
+      return false;
   }
-  return isStringValued(node, sourceCode, 0);
 }
 
 /** True for an object or array literal of unchangeable values, at any depth: no other name reaches into it. */
@@ -1361,11 +1374,9 @@ function isFixedLiteral(node: TSESTree.Node, sourceCode: SourceCode): boolean {
 /**
  * True when an `async` callback may be handed `value` as an object: a `new
  * URL(...)` or a literal of unchangeable values with no other name, or a
- * `const` URL object of which every other use reads a member
- * (`url.hostname`). `read` must be the one use of the parameter, as an
- * argument of the sink itself or spread into a literal (`{ ...flags }`). Any
- * further name, helper or callback on the way could change the object while
- * the callback waits.
+ * `const` URL object of which every other use reads a member (`url.hostname`).
+ * `read` must be the one use of the parameter, as an argument of the sink or
+ * spread into a literal (`{ ...flags }`): any further name could change it.
  */
 function isFreshObject(
   value: TSESTree.Node,

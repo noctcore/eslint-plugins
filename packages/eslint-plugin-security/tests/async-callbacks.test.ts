@@ -34,6 +34,23 @@ const pending = 'const p = Promise.resolve(u).then(async (r) => { await 0; retur
 const STRING = `const u = req.body.url; if (typeof u !== 'string') return;`;
 const NOT_TEXT = [RAW, 'let u = req.body.url;', 'const { url: u } = req.body;', 'const u = evil.url;'];
 
+/** Values that carry a name of an escaper, a check or a length, and may still be an array of the request. */
+const NAMED_LIKE_TEXT = [
+  'clean(req.query.next).sanitize()',
+  'clean(req.query.next).sanitize({ trim: true })',
+  `req.sanitize('next').escape()`,
+  'new Cleaner(req.query.next).escape()',
+  'req.query.next.encodeUrl()',
+  `req.sanitize('next')`,
+  'req.cleaner.escapeHtml(String(req.query.next))',
+  `escapeHtml('next')`,
+  'purify.sanitize()',
+  'purify.sanitize([String(req.query.next)])',
+  'purify.encodeParts(String(req.query.next))',
+  'req.query.length',
+  'req.body.length',
+].map((value) => `const escapeHtml = (name) => req.get(name); const x = ${value};`);
+
 const URL_OBJECT = 'const o = new URL(req.body.url);';
 const URL_CHECK = 'if (!HOSTS.includes(o.hostname)) return;';
 
@@ -101,6 +118,7 @@ ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControll
     fetched(`${pending} mutate(req.body); await p;`, RAW),
     // A string by its check, then written again: the check says nothing about the new value.
     fetched(`${pending} mutate(u); await p;`, `let u = req.body.url; if (typeof u !== 'string') return; u = evil.url;`),
+    ...NAMED_LIKE_TEXT.map((declared) => `import purify from 'dompurify'; ${fetched(`${pending} mutate(u); await p;`, `${declared} const u = x;`)}`),
     // Other code receives the value while the callback waits.
     ...NOT_TEXT.flatMap((declared) =>
       [
@@ -212,6 +230,12 @@ ruleTester.run('no-user-controlled-redirect: an async callback', noUserControlle
     ...['const s = relay; await mutate(s); res.redirect(s);', '[relay].forEach((s) => { mutate(s); res.redirect(s); });'].map((body) =>
       redirected(`if (!ok) return; await Promise.resolve(x).then(async (relay) => { ${body} });`),
     ),
+    ...NAMED_LIKE_TEXT.flatMap((declared) =>
+      [
+        'if (!ok) return; await Promise.resolve(x).then(async (relay) => { await mutate(relay); res.redirect(relay); });',
+        `const p = Promise.resolve(ok).then(async (relay) => { ${whenOk} }); mutate(x); await p;`,
+      ].map((body) => `import purify from 'dompurify'; ${redirected(body, declared)}`),
+    ),
     redirected(`const y = x; const p = Promise.resolve(ok).then(async (relay) => { await 0; res.redirect(relay ? y : '/'); }); mutate(y); await p;`),
     redirected(`await Promise.resolve(ok).then(async (relay) => { const s = x; await mutate(s); res.redirect(relay ? s : '/'); });`),
     redirected(
@@ -255,6 +279,10 @@ ruleTester.run('no-shell-interpolation: an async callback', noShellInterpolation
       'const s = r; await mutate(s); exec(`dig ${s}`);',
       '[r].forEach((s) => { mutate(s); exec(`dig ${s}`); });',
     ].map((body) => ran(`await Promise.resolve(d).then(async (r) => { ${body} });`, 'if (!/^[a-z0-9]+$/.test(d)) return;')),
+    ...NAMED_LIKE_TEXT.map(
+      (declared) =>
+        `import purify from 'dompurify'; import { exec } from 'node:child_process'; export async function h(req) { ${declared} if (!/^[a-z0-9]+$/.test(x)) return; await Promise.resolve(x).then(async (r) => { await mutate(r); exec(\`head -c \${r} f\`); }); }`,
+    ),
   ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'shellInterpolation' }] })),
 });
 
@@ -286,8 +314,19 @@ const sent = (value: string, html: string): string =>
   `import { escapeHtml } from './escape'; export async function h(req, res) { await Promise.resolve(${value}).then(async (relay) => { await 0; res.send(\`${html}\`); }); }`;
 
 ruleTester.run('no-unescaped-html-response: an async callback', noUnescapedHtmlResponseRule, {
-  valid: [{ code: sent('escapeHtml(String(req.query.q))', '<p>${relay}</p>'), filename: TS }],
+  valid: [
+    { code: sent('escapeHtml(String(req.query.q))', '<p>${relay}</p>'), filename: TS },
+    {
+      code: `function escapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); } ${sent('escapeHtml(String(req.query.q))', '<p>${relay}</p>').replace(/^import.*?; /, '')}`,
+      filename: TS,
+    },
+  ],
   invalid: [
+    ...NAMED_LIKE_TEXT.map((declared) => ({
+      code: `import purify from 'dompurify'; export async function h(req, res) { ${declared} if (!/^[a-z0-9]+$/.test(x)) return; await Promise.resolve(x).then(async (r) => { await mutate(r); res.send(\`<p>\${r}</p>\`); }); }`,
+      filename: TS,
+      errors: [{ messageId: 'unescapedHtmlResponse' }] as const,
+    })),
     { code: sent('String(req.query.q)', '<p>${relay}</p>'), filename: TS, errors: [{ messageId: 'unescapedHtmlResponse' }] },
     { code: sent('escapeHtml(String(req.query.q))', '<script>${relay}</script>'), filename: TS, errors: [{ messageId: 'unsafeContext' }] },
   ],
@@ -298,7 +337,14 @@ const read = (change: string): string =>
 
 ruleTester.run('require-path-containment: an async callback', requirePathContainmentRule, {
   valid: [{ code: read('await 0;'), filename: TS }],
-  invalid: [{ code: read('r.push(evil);'), filename: TS, errors: [{ messageId: 'unguardedPathJoin' }] }],
+  invalid: [
+    ...NAMED_LIKE_TEXT.filter((declared) => !declared.includes('sanitize()')).map((declared) => ({
+      code: `import purify from 'dompurify'; import fs from 'node:fs'; import path from 'node:path'; export async function h(req) { ${declared} const ok = /^[a-z]+$/.test(x); const p = Promise.resolve(ok).then(async (r) => { await 0; if (!r) return; fs.readFileSync(path.join('/srv', x)); }); mutate(x); await p; }`,
+      filename: TS,
+      errors: [{ messageId: declared.endsWith('.length;') ? 'unguardedPathJoin' : 'unguardedFsPath' }] as const,
+    })),
+    { code: read('r.push(evil);'), filename: TS, errors: [{ messageId: 'unguardedPathJoin' }] },
+  ],
 });
 
 const rendered = (value: string, callback: string): string =>
