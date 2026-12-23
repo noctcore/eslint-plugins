@@ -328,6 +328,8 @@ describe('the ratchet', () => {
     ['a dropped project', () => compare(before, { projects: [DEMO], results: [result('owner/demo', base)] }), 'project dropped: owner/other'],
     ['two projects not fetched', () => compare(before, { results: [], unfetched: ['owner/demo', 'owner/other'] }), '2 projects could not be fetched'],
     ['an unfetched project with nothing recorded', () => compare({ projects: [DEMO], results: [result('owner/demo', base)] }, { results: [result('owner/demo', base)], unfetched: ['owner/other'] }), 'has no recorded values'],
+    ['a project fetched but not linted', () => compare(before, { results: [result('owner/demo', base)] }), 'owner/other was fetched but has no lint result'],
+    ['a project linted at another commit', () => compare(before, now(base, { commit: 'b'.repeat(40) })), 'owner/demo was fetched but has no lint result'],
     ['a verdict that names another place', () => compare(before, { ...now(base), triage: [entry(location(1), ['true', 'true'], { path: 'src/b.ts' })] }), 'but the finding is'],
     ['a verdict that names another line of the same commit', () => compare(before, { ...now(base), triage: [entry(location(1), ['true', 'true'], { line: 999 })] }), 'src/a.ts:999, but the finding is demo/x at owner/demo/src/a.ts:2'],
   ])('blocks %s, unless it is recorded on purpose', (_name, comparison, blocker) => {
@@ -336,6 +338,13 @@ describe('the ratchet', () => {
     expect(judgePrecision(compared, CHECK).ok).toBe(false);
     expect(judgePrecision(compared, UPDATE)).toMatchObject({ ok: false, write: false });
     expect(judgePrecision(compared, { ...UPDATE, allowRegressions: true })).toMatchObject({ ok: true, write: true });
+  });
+
+  it('vouches for nothing when no project was linted and none failed to fetch', () => {
+    const comparison = compare(before, { results: [] });
+    expect(comparison.blockers).toEqual([expect.stringContaining('owner/demo was fetched but'), expect.stringContaining('owner/other was fetched but')]);
+    expect(judgePrecision(comparison, CHECK).ok).toBe(false);
+    expect(judgePrecision(comparison, UPDATE)).toMatchObject({ ok: false, write: false });
   });
 
   it('does not block five new findings, a false alarm that went away, or a known parse failure', () => {

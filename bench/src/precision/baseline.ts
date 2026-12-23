@@ -132,6 +132,11 @@ function projectOf(result: ProjectResult, findings: Readonly<Record<string, Read
   };
 }
 
+/** The run's result for a project at the commit the manifest pins, if there is one. */
+export function resultOf(results: readonly ProjectResult[], { repo, commit }: Pick<PrecisionProject, 'repo' | 'commit'>): ProjectResult | undefined {
+  return results.find((r) => r.repo === repo && r.commit === commit);
+}
+
 export interface RecordInput {
   readonly projects: readonly PrecisionProject[];
   /** This run's results; a project that could not be fetched has none. */
@@ -150,8 +155,9 @@ export interface RecordInput {
 export function buildRecord(input: RecordInput): PrecisionRecord {
   const projects: [string, ProjectBaseline][] = [];
   const findings: [string, Readonly<Record<string, Readonly<Record<string, string>>>>][] = [];
-  for (const { repo, commit } of input.projects) {
-    const result = input.results.find((r) => r.repo === repo);
+  for (const project of input.projects) {
+    const { repo, commit } = project;
+    const result = resultOf(input.results, project);
     const recorded = input.committed?.baseline.projects[repo];
     if (result !== undefined) {
       const found = findingsOf(result);

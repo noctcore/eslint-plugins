@@ -403,6 +403,7 @@ with at least three false alarms.
 - a rule that gains more than five findings nobody has judged, on code it read before;
 - a project that is no longer in the manifest, or lints fewer files at the same commit;
 - a verdict whose project, rule or path is not that of its finding, or whose line is not, at the commit it was judged at;
+- a project that was fetched but has no lint result;
 - more than one project that could not be fetched, or one with no recorded values to keep. A single failed project
   keeps its recorded values and is listed.
 

@@ -7,7 +7,7 @@
  * a rule that gains more than a handful has changed what it reports, and that
  * should be looked at before it is recorded.
  */
-import { locations, serialize, type Location, type PrecisionRecord } from './baseline';
+import { locations, resultOf, serialize, type Location, type PrecisionRecord } from './baseline';
 import type { ProjectFailure } from './fetch';
 import type { ProjectResult } from './lint';
 import type { PrecisionProject } from './manifest';
@@ -50,6 +50,13 @@ function unfetchedBlockers({ unfetched, committed, current }: ComparisonInput): 
       .filter((f) => committed === null || current.baseline.projects[f.repo] === undefined)
       .map((f) => `${f.repo} could not be fetched and has no recorded values at this commit to keep (${f.reason})`),
   ];
+}
+
+/** Fetched projects the container handed no result back for: without this, their recorded values would pass as measured. */
+function unlintedBlockers({ projects, results, unfetched }: ComparisonInput): string[] {
+  return projects
+    .filter((project) => resultOf(results, project) === undefined && !unfetched.some((f) => f.repo === project.repo))
+    .map(({ repo, commit }) => `${repo} was fetched but has no lint result at ${commit}`);
 }
 
 /** What a run linted less of than the record says it should have. */
@@ -108,7 +115,7 @@ export function comparePrecision(input: ComparisonInput): PrecisionComparison {
     return count > UNTRIAGED_TOLERANCE ? [`${rule} gained ${count} findings nobody has judged, more than ${UNTRIAGED_TOLERANCE}`] : [];
   });
   return {
-    blockers: [...unfetchedBlockers(input), ...coverageBlockers(input), ...misplaced, ...lostTrue, ...returned, ...untriaged],
+    blockers: [...unfetchedBlockers(input), ...unlintedBlockers(input), ...coverageBlockers(input), ...misplaced, ...lostTrue, ...returned, ...untriaged],
     gained,
     lost,
     carried,

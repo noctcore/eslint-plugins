@@ -19,7 +19,7 @@
  *
  * Run `bun run build` first: every plugin is imported from its dist/.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -129,6 +129,8 @@ async function lint(): Promise<number> {
 
 function lintInContainer(): number {
   mkdirSync(OUT, { recursive: true });
+  // An earlier run's results must not be read as this one's.
+  rmSync(join(OUT, RESULTS), { force: true });
   return runDocker(
     offlineContainerArgs({
       image: BUN_IMAGE,
