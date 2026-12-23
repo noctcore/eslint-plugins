@@ -485,12 +485,14 @@ shows `-`, not a zero. Where a finding must start is the same for every tool, an
   nodes. Those files hold unmarked flaws too, so a finding further away is counted as "other".
 - BenchProctor: anywhere in the file, as in its own scorer. The advisories: near the fix.
 
-**The same code for every tool.** Each result carries a hash of the files the tool was given, and `report` does not score
-one whose files differ from its own: a file a tool never saw would read as its silence. A pinned file that could not be
-fetched, helper files included, is listed under "Not compared". So is a file that a tool was given but, by its own
-account, did not read: the cases in it are not scored for that tool. A tool that names no file as read counts as not run.
-The workflow fetches in one job and hands the files on through the cache, stored under a hash of the files themselves: a
-later run fetches what a stored set lacks and stores the fuller one. Downloads are stored under their commit.
+**The same code for every tool.** Each result carries a hash of the files the tool was given, and `report` does not
+score one whose files differ from its own: a file a tool never saw would read as its silence. A pinned file that could
+not be fetched, helper files included, is listed under "Not compared". So is a file that a tool was given but, by its
+own account, did not read: the cases in it are not scored for that tool. A file that a tool could not parse, or not
+wholly, is listed there too, but its cases are still scored, so a silence there may come from the parse error. A tool
+that names no file as read counts as not run. The workflow fetches in one job and hands the files on through the cache,
+stored under a hash of the files themselves: a later run fetches what a stored set lacks and stores the fuller one.
+Downloads are stored under their commit.
 
 **Semgrep's numbers can move a little on a slow machine.** It gives each rule 30 seconds per file, and on a loaded one a
 few findings went missing. The report lists the files where a rule was cut short, but some went missing without any error, so

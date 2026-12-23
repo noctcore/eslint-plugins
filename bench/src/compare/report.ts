@@ -149,7 +149,9 @@ function renderLeftOut(report: ComparisonReport): string[] {
     if (tool.unread.length > 0) {
       lines.push('', `${title} was given these files and did not read them, so the cases in them are not scored for it: ${named(tool.unread)}.`);
     }
-    if (tool.unparsed.length > 0) lines.push('', `${title} did not (wholly) parse: ${named(tool.unparsed)}.`);
+    if (tool.unparsed.length > 0) {
+      lines.push('', `${title} did not (wholly) parse these files. The cases in them are still scored, so a silence there may come from the parse error: ${named(tool.unparsed)}.`);
+    }
     if (tool.unfinished.length > 0) {
       lines.push('', `${title} stopped at least one rule early, at a limit or on an error, so it may have missed something in: ${named(tool.unfinished)}.`);
     }

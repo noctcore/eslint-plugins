@@ -652,6 +652,14 @@ describe('the report', () => {
     expect(renderMarkdown(skipped, INPUTS)).toContain('CodeQL was given these files and did not read them, so the cases in them are not scored for it: `x.js`.');
   });
 
+  it('says that the cases in a file a tool did not parse are still scored', () => {
+    const broken = buildReport(cases, [], stored([tool('codeql', { unparsed: ['x.js'] })]), SOURCES, []);
+    expect(broken.rows.find((row) => row.set === 'benchproctor')?.cells.codeql).toMatchObject({ fn: 1 });
+    expect(renderMarkdown(broken, INPUTS)).toContain(
+      'CodeQL did not (wholly) parse these files. The cases in them are still scored, so a silence there may come from the parse error: `x.js`.',
+    );
+  });
+
   it('claims that every input was fetched only when nothing is missing', () => {
     expect(markdown).not.toContain('Every pinned input');
     expect(renderMarkdown({ ...report, missing: [] }, INPUTS)).toContain('Every pinned input was fetched and laid out for the tools.');
