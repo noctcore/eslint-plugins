@@ -4,28 +4,16 @@ import { noUnescapedHtmlResponseRule } from '../../src/rules/no-unescaped-html-r
 
 const errors = [{ messageId: 'unescapedHtmlResponse' as const }];
 const DB = "import db from './db';";
-const NEST = "import { Body, Param, Query, Res } from '@nestjs/common';";
-const SERVICE = `${NEST} import { SearchService } from './search.service';`;
+const SERVICE = "import { Query, Res } from '@nestjs/common'; import { SearchService } from './search.service';";
 
 /** An Express handler that runs `body` and sends `count`. */
 const handler = (body: string, count: string, head = ''): string =>
   `${head}\nexport async function h(req, res, rows) { ${body} res.send(\`<p>\${${count}}</p>\`); }`;
 /** A Koa handler that does the same. */
 const koa = (body: string, count: string): string => `export async function h(ctx, rows) { ${body} ctx.body = \`<p>\${${count}}</p>\`; }`;
-/** A Nest controller over an injected service. */
-const nest = (body: string, { head = SERVICE, param = "@Query('q') q = ''", property = 'private readonly search: SearchService' } = {}): string =>
-  `${head}\nexport class C { constructor(${property}) {} async page(${param}, @Res() res) { ${body} res.send(\`<p>\${length}</p>\`); } }`;
-
-/** A Nest controller that counts the result of its search and reads the `length` of the `tags` it searched for. */
-const tagged = (sends: string): string =>
-  `${SERVICE}\nexport class C { constructor(private readonly search: SearchService) {} async page(@Query('tags') tags, @Res() res) { const hits = await this.search.find(tags); const { length: total } = hits; const { length } = tags; ${sends} } }`;
-/** The accepted controller with a second method. */
-const second = (method: string): string => nest('const { length } = await this.search.find(q);').replace('async page', () => `${method} async page`);
-/** The accepted controller with more code beside it. */
-const beside = (code: string): string => `${nest('const { length } = await this.search.find(q);')} ${code}`;
-
-/** The accepted controller with the decorators of a Nest route that is called as its service. */
-const routed = beside('').replace('export class C', () => "import { Controller, Get } from '@nestjs/common'; @Controller('search') export class C").replace('async page', () => "@Get('page') async page");
+/** A Nest controller over an injected service that sends `count`. */
+const nest = (body: string, count = 'length', head = ''): string =>
+  `${SERVICE} ${head}\nexport class C { constructor(private readonly search: SearchService) {} async page(@Query('tags') tags, @Res() res) { ${body} res.send(\`<p>\${${count}}</p>\`); } }`;
 
 const ts = (code: string): { code: string; filename: string } => ({ code, filename: 'handler.ts' });
 const reported = (code: string): { code: string; filename: string; errors: typeof errors } => ({ ...ts(code), errors });
@@ -102,14 +90,18 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     ts(handler('const { length } = await db.all(SQL, `${1}`);', 'length', `${DB} const SQL = 'select 1';`)),
     ts(handler("const q = String(req.query.q ?? ''); const hits = await searchProducts(q); const { length } = hits;", 'length', "import { searchProducts } from './catalog';")),
     ts(handler('const { length } = await db.find(`%${req.query.q}%`, { take: 20 });', 'length', DB)),
-    ts(nest('const hits = await this.search.find(q); const { length } = hits;')),
-    ts(nest('const { length } = await this.search.all();')),
-    ts(routed),
-    // Beside the controller, a helper that only replaces text.
-    ts(beside("export function esc(s: string): string { return String(s).replace(/&/g, '&amp;').replaceAll('<', '&lt;'); }")),
-    ts(beside("function esc(s) { return s.replace(/</g, '&lt;'); }")),
+    // The count of an injected service, read as a member or made a number.
+    ts(nest('const rows = await this.search.find(tags);', 'rows.length')),
+    ts(nest('const { length } = await this.search.find(tags);', 'Number(length)')),
     // The name of the called function as a part of a longer word.
     ts(handler("const { length } = await db.all(); res.set('x-note', 'small/overall');", 'length', DB)),
+    // An import path is not a second writing of it.
+    ts(handler('const { length } = await db.all();', 'length', "import db from './all'; import x from 'lib/all/y';")),
+    // A function taken by name, also under another one.
+    ts(handler('const { length } = await all();', 'length', "import { all } from './db';")),
+    ts(handler('const { length } = await every();', 'length', "import { all as every } from './db';")),
+    ts(handler('const { length } = await every();', 'length', "const { all: every } = require('./db');")),
+    ts(handler('const { length } = await all();', 'length', "const all = require('./db').all;")),
     // The global object is used, but not to set the function.
     ts(handler('const { length } = await load();', 'length', "const node = typeof window === 'undefined'; const site = globalThis.settings;")),
     // The list is only read.
@@ -128,10 +120,6 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     reported(handler('const { length } = await db.all(mine);', 'length', `${DB} function mine() {}`)),
     reported(handler('const { length } = unpack(String(req.body.raw));', 'length', "import { unpack } from './unpack';")),
     reported(handler('const { length } = find(String(req.body.raw));', 'length', "import { unpack as find } from './unpack';")),
-    reported(nest('const { length } = await this.search.find(q);', { param: '@Body() q' })),
-    reported(nest('const { length } = await this.search.find(q);', { param: '@Query() q' })),
-    reported(nest('q = JSON.parse(q); const { length } = await this.search.find(q);')),
-    reported(nest('const { length } = await this.search.load(q);')),
     // A reader, a parser or a keeper of state, by any name in the call or its import.
     reported(handler('const { length } = parse(req.body.raw);', 'length')),
     reported(handler("const { length } = find('a');", 'length', "import { safeParse as find } from './x';")),
@@ -152,16 +140,16 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     reported(handler('const { length } = client.all();', 'length', "import { Client } from './x'; const client = new Client();")),
     reported(handler('const { length } = db[rows]();', 'length', DB)),
     reported(handler('const { length } = db?.all();', 'length', DB)),
-    reported(nest('const { length } = await this.find(q);')),
-    reported(nest('const { length } = await this.search.find(q);', { head: `${NEST} class SearchService { find(q) { return q; } }` })),
-    reported(nest('const { length } = await this.search.find(q);', { property: 'private search: SearchService' })),
+    // A service the class was handed.
+    reported(nest('const { length } = await this.search.find(tags);')),
+    reported(nest('const rows = await this.search.find(tags); const { length } = rows;')),
+    reported(nest('const { length } = await this.search.all();')),
+    reported(nest('const { length } = await this.find(tags);')),
     // The object called is changed or handed on.
     reported(handler('const { length } = await db.all();', 'length', `${DB} db.all = () => load();`)),
     reported(handler('db.cache.rows = req.body; const { length } = await db.all();', 'length', DB)),
     reported(handler('Object.assign(db, req.body); const { length } = await db.all();', 'length', DB)),
     reported(handler('all = () => req.body; const { length } = await all();', 'length')),
-    reported(nest('this.search.find = () => q; const { length } = await this.search.find(q);')),
-    reported(nest('Object.assign(this.search, q); const { length } = await this.search.all();')),
     // A member of it, or its module, goes where a method can be replaced or a value put in.
     reported(handler('const users = db.users; users.all = async () => req.body; const { length } = await db.users.all();', 'length', DB)),
     reported(handler('const cache = db.tables; cache.rows = req.body.rows; const { length } = await db.tables.all();', 'length', DB)),
@@ -170,8 +158,6 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     reported(handler("require('./db').all = () => req.body; const { length } = await db.all();", 'length', "const db = require('./db');")),
     reported(handler("(await import('./db')).default.all = () => req.body; const { length } = await db.all();", 'length', DB)),
     reported(handler('Db.prototype.all = () => req.body; const { length } = db.all();', 'length', "import { Db } from './db'; const db = new Db();")),
-    reported(nest('const repo = this.search.repo; repo.find = () => q; const { length } = await this.search.repo.find(q);')),
-    reported(nest('SearchService.prototype.find = async (x) => x; const { length } = await this.search.find(q);')),
     reported(handler('const { length } = await db.all();', 'length', `${DB} export { db };`)),
     // A global the file sets through the global object.
     ...[
@@ -185,62 +171,6 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     ].map((set) => reported(handler(`${set} const { length } = await load();`, 'length'))),
     reported(handler('globalThis.db = { all: () => req.body }; const { length } = await db.all();', 'length')),
     reported(handler('globalThis.db.all = () => req.body; const { length } = await db.all();', 'length')),
-    // The injected property is replaced through `this`, the parameter or the class.
-    ...[
-      'Object.assign(this, { search: { find: () => q } });',
-      "Reflect.set(this, 'search', { find: () => q });",
-      "Object.defineProperty(this, 'search', { value: { find: () => q } });",
-      'this[q] = { find: () => q };',
-      'const self = this; self[q] = { find: () => q };',
-    ].map((set) => reported(nest(`${set} const { length } = await this.search.find(q);`))),
-    reported(
-      `${SERVICE}\nexport class C { constructor(private readonly search: SearchService) { search.find = async (x) => x; } async page(@Query('q') q, @Res() res) { const { length } = await this.search.find(q); res.send(\`<p>\${length}</p>\`); } }`,
-    ),
-    reported(beside('export function h(req, res) { new C({ find: () => req.body }).page(1, res); }')),
-    reported(beside('export function patch(controller, b) { controller.search = { find: () => b }; }')),
-    reported(beside('class D extends C { constructor(sent) { super({ find: () => sent }); } }')),
-    // Or it is replaced under a quoted or computed key, or the method runs on another object, through a parameter.
-    ...[
-      "c['search'] = { find: () => b };",
-      'c[`search`] = { find: () => b };',
-      "(c as any)['search'].find = async () => b;",
-      'c[k] = { find: () => b };',
-      "Object.assign(c, { 'search': { find: () => b } });",
-      'Object.assign(c, fakes(b));',
-      "Object.defineProperty(c, 'search', { value: { find: () => b } });",
-      "Reflect.set(c, 'search', { find: () => b });",
-      'Reflect.set(c, k, { find: () => b });',
-      'assign(c, { [k]: { find: () => b } });',
-      "set(c, 'search.find', async () => b);",
-      'set(c, `search.${k}`, async () => b);',
-      'set(c, `${k}.search.x`, async () => b);',
-      "pointer.set(c, '/search/find', async () => b);",
-      "applyPatch(c, [{ op: 'replace', path: '/search/find', value: async () => b }]);",
-      "pointer.get(c, '/page/call')(holder(b), '', res);",
-      'c.service.find = async () => b;',
-      "sinon.stub(c.service, 'find').returns(b);",
-      'assign(c, { x: { find: () => b } });',
-      'assign(c, fakes(b));',
-      "c.page.call({ 'search': { find: () => b } }, '', res);",
-      "c.page.call(holder('search', b), '', res);",
-      "c.page.call(holder(b), '', res);",
-      "c['page'].call(holder(b), '', res);",
-      "new c.constructor({ find: () => b }).page('', res);",
-      "run(new c['constructor']({ find: () => b }), res);",
-    ].flatMap((line) => [
-      reported(beside(`export function patch(c, k, b, res) { ${line} }`)),
-      reported(routed.replace("@Get('page')", () => `swap(c, k, @Body() b, res) { ${line} } @Get('page')`)),
-      // The same within the method, where only the names it writes tell.
-      ...(line.includes('fakes(b)') || line.includes('run(') ? [] : [reported(nest(`const { c, k, b } = registry; ${line} const { length } = await this.search.find(q);`))]),
-    ]),
-    // Any other code of the file may be handed an instance.
-    reported(beside('export function patch(c, b) { assign(c, fakes(b)); }')),
-    reported(beside('function patch(c, b) { return assign(c, fakes(b)); }')),
-    reported(beside('function patch(c, b = assign(c, fakes(last))) { return b; }')),
-    reported(beside("function patch(c) { return c.replace(/x/g, () => assign(c, fakes(last))); }")),
-    reported(beside('start(C);')),
-    reported(second('swap(c, @Body() b) { assign(c, fakes(b)); }')),
-    reported(second('other = 1;')),
     // The method of the called object is replaced through another reference to it.
     ...[
       ["import container from './container'; export async function put(req) { container.db.all = async () => req.body; }", ''],
@@ -251,18 +181,23 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
       ['', 'set(container, key, { all: async () => req.body });'],
     ].flatMap(([head = '', line = '']) => [DB, ''].map((from) => reported(handler(`${line} const { length } = await db.all();`, 'length', `${from} ${head}`)))),
     reported(handler('container.db.users = fakes(req.body); const { length } = await db.users.all();', 'length', DB)),
-    reported(nest("registry.controller['search'] = { find: async () => q }; const { length } = await this.search.find(q);")),
-    // `this` is not an instance of the class.
-    reported(
-      `${SERVICE}\nexport class C { constructor(private readonly search: SearchService) {} static search = { all: () => last }; static page(req, res) { last = req.body; const { length } = this.search.all(); res.send(\`<p>\${length}</p>\`); } }`,
+    // Or under a computed key.
+    ...['container.db[req.body.k] = async () => req.body;', 'container.db[k] = async () => req.body;', 'for (const k in container.db) container.db[k] = async () => req.body;'].map(
+      (line) => reported(handler(`${line} const { length } = await db.all();`, 'length', DB)),
     ),
-    reported(nest('const view = { search: { find: () => q }, render() { const { length } = this.search.find(); res.send(`<p>${length}</p>`); } }; view.render(); const length = 1;')),
-    reported(nest('function render() { const { length } = this.search.find(); res.send(`<p>${length}</p>`); } render.call({ search: { find: () => q } }); const length = 1;')),
-    // A parameter given to a lookup is not itself the result of one, whichever is read first.
-    reported(tagged('res.send(`<p>${total} hits for ${length} tags</p>`);')),
-    reported(tagged('res.send(`<p>${length} tags, ${total} hits</p>`);')),
-    reported(tagged('if (total) { res.send(`<p>${total} hits</p>`); } else { res.send(`<p>${length} tags</p>`); }')),
-    reported(tagged('if (length) { res.send(`<p>${length} tags</p>`); } else { res.send(`<p>${total} hits</p>`); }')),
+    reported(
+      handler('const { length } = await db.all();', 'length', `${DB} import container from './container'; export function put(req) { container.db[req.params.name] = () => req.body; }`),
+    ),
+    // A function, or an object, imported by name is replaced under that name.
+    ...["import { all } from './db';", "const { all } = require('./db');", "const all = require('./db').all;"].flatMap((head) =>
+      ['container.db.all = async () => req.body;', "container.db['all'] = async () => req.body;", "sinon.stub(container.db, 'all').returns(req.body);"].map((line) =>
+        reported(handler(`${line} const { length } = await all();`, 'length', head)),
+      ),
+    ),
+    ...["import { all as every } from './db';", "const { all: every } = require('./db');"].map((head) =>
+      reported(handler('container.db.all = async () => req.body; const { length } = await every();', 'length', head)),
+    ),
+    reported(handler('container.db = fakes(req.body); const { length } = await db.all();', 'length', "import { db } from './db';")),
     // A list or object of the request that a collection helper hands back.
     ...[
       ["import _ from 'lodash';", "_.find(tags, { active: 'yes' })"],
@@ -275,14 +210,9 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
       ["import _ from 'lodash';", '_.find([{ length: `${tags}` }])'],
     ].flatMap(([head = '', call = '']) =>
       [`const { length } = ${call};`, `const hits = ${call}; const { length } = hits;`].map((body) =>
-        reported(nest(body, { head: `${SERVICE} ${head}`, param: "@Query('tags') tags" })),
+        reported(nest(body, 'length', head)),
       ),
     ),
-    reported(nest('const { length } = await this.search.find([q]);')),
-    reported(nest('const { length } = await this.search.find({ name: q });')),
-    reported(nest('const { length } = await this.search.find(q, 20);')),
-    reported(nest('const { length } = await this.search.repo.find(q);')),
-    reported(nest('const { length } = await this.search.find(q);', { param: "@Query('q') q = last" })),
     // The file puts request data into the called object and takes it out again.
     ...[
       ["import queue from './queue';", 'queue.push(req.body);', 'queue.shift()'],
@@ -296,7 +226,6 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
       ["import { put, last } from './queue';", 'put(req.body);', 'last()'],
       ["import config from './config';", 'config.all().length = req.body.n;', 'config.all()'],
     ].map(([head, puts = '', takes = '']) => reported(handler(`${puts} const { length } = ${takes};`, 'length', head))),
-    reported(nest('this.search.push(q); const { length } = this.search.shift();', { param: '@Body() q' })),
     // The module is loaded a second time, by any pattern or spelling of its path.
     ...[
       "const { users = {} } = require('./db');",
@@ -325,30 +254,6 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     ),
     // An undeclared object is used a second time as a tag.
     { ...reported(handler('render(<Db.Fill rows={req.body} />); const { length } = await Db.all();', 'length')), filename: 'handler.tsx' },
-    // The method runs on another object.
-    ...[
-      'go(req, res) { this.page.call({ search: { find: () => req.body } }, 1, res); }',
-      'go(req, res) { this.page.apply({ search: { find: () => req.body } }, [1, res]); }',
-      'go(req, res) { const o = { search: { find: () => req.body }, page: this.page }; o.page(1, res); }',
-      'go(req, res) { new (this.constructor as any)({ find: () => req.body }).page(1, res); }',
-      'go(make) { make(this); }',
-    ].map((method) => reported(second(method))),
-    ...[
-      '@Wrap export class C',
-      '@Extend export class C',
-      '@Use((K) => class extends K {}) export class C',
-      'export class C extends Base',
-    ].map((start) =>
-      reported(
-        nest('const { length } = await this.search.find(q);', {
-          head: `${SERVICE} import { Use, Base } from './base'; function Wrap(K) { K.prototype.page = wrapped(K.prototype.page); } const Extend = (K) => class extends K { constructor() { super({ find: () => last }); } };`,
-        }).replace('export class C', () => start),
-      ),
-    ),
-    reported(nest('const { length } = await this.search.find(q);').replace('SearchService) {}', () => 'SearchService) { arguments[0].find = () => last; }')),
-    reported(
-      nest('const { length } = await this.search.find(q);').replace('SearchService) {}', () => 'SearchService, x = (arguments[0].find = () => last)) {}'),
-    ),
     // An undeclared function put on the global object by another name for it.
     ...[
       'this.load = () => b;',

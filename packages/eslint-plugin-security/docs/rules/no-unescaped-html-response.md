@@ -255,26 +255,18 @@ destructured to be an array, a string, a `Map` or a `Set`: an array, string or t
 `length`, as the only key, is also a number when the value is the result of a call outside this file,
 awaited or not (`const rows = await db.all(); const { length } = rows`), and all of this holds:
 
-- the function is one of two kinds:
-  - an import, a `require`, an undeclared name, or a member of one of these, and the file uses that
-    name once: in this call. An import or `require` must be the only name the file takes from its
-    module, and the path of the module must be written once. Any other string with the same last part
-    (`'db'` or `'../other/db'` beside `'./db'`) counts as a second writing. For an undeclared name the
-    file may not use the global object other than to read it, nor a computed key, nor write that name
-    as a word within a string;
-  - a method of a `readonly` constructor property typed by an import (`this.search.find(q)`), called in
-    a method of that class that is not static. The import must bring the class itself: `import type`
-    keeps the report. The class extends nothing and holds only its constructor, with such properties and
-    no code, and that one method. The rest of the file is imports and functions of one parameter that
-    only return their text after `.replace(...)` with fixed arguments, as a small `escapeHtml` does. The
-    method writes `this` once, computes no key and uses no `Object` or `Reflect`. The property, the
-    method, the class and `constructor` are named nowhere else, not as a word within a string either (a
-    text given to a decorator, as in `@Controller('search')`, and the path of an import do not count).
-    Every decorator is a plain name, given only literals;
-- each member name in the call (`users` and `all` in `db.users.all()`, `find` in
-  `this.search.find(q)`) is written once in the file, and is no word within a string or template, a text
-  of the page included. A second writing may replace the function through another reference
+- the function is an import, a `require`, an undeclared name, or a member of one of these, and the file
+  uses that name once: in this call. An import or `require` must be the only name the file takes from its
+  module, and the path of the module must be written once. Any other string with the same last part
+  (`'db'` or `'../other/db'` beside `'./db'`) counts as a second writing. For an undeclared name the file
+  may not use the global object other than to read it, nor write that name as a word within a string;
+- each member name in the call (`users` and `all` in `db.users.all()`), and a name taken out of its module
+  (`all` in `import { all } from './db'` and `const { all } = require('./db')`), is written nowhere else in
+  the file, and is no word within a string or template, a text of the page included. The path of an
+  `import` does not count. A second writing may replace the function through another reference
   (`container.db.all = ...`);
+- the file computes no key anywhere: `container.db[name] = ...` may replace the function, and an escaper
+  that reads `MAP[char]` keeps the report too. An index written as a literal (`rows[0]`) is not computed;
 - no name in the call, nor the import behind it, has a word for reading input, parsing or keeping
   state (`parse`, `json`, `body`, `query`, `params`, `cookies`, `request`, `decode`, `store`, ...), and
   no name is `get`;
@@ -283,9 +275,7 @@ awaited or not (`const rows = await db.all(); const { length } = rows`), and all
   `parseInt(x)` or `Math.max(a, b)`. Arithmetic, `-1`, `undefined` and a name holding a computed
   number keep the report. A method, or a function imported by name, whose name starts with `search` or
   `find` may also be given text as an argument of its own: `String(x)`, a template, or a `const`
-  holding one. The method of a constructor property may instead be given one parameter bound to a named
-  field (`@Query('q') q`) and nothing else. Such a field can hold an object, so a service that
-  returns its argument is not seen;
+  holding one;
 - the `const` that holds the result is only read: its members, `for...of`, a spread, `.map(...)`,
   `.filter(...)` and other methods that read a list, given only literals and arrow functions of at most
   two parameters (the third is the list itself). A member run as a tag or with `new` keeps the report;
@@ -297,6 +287,9 @@ function (`queue.push(req.body)` before `queue.shift()`). An object the file mak
 it too. A module that hands back request data by itself, or that got it through another module, is not
 seen, as it is not for `rows.length`. That includes a function from elsewhere that replaces the called
 one without its name in this file (`assign(container, fakes(req.body))`).
+
+The count of a service the class was handed (`const { length } = await this.search.find(q)`) keeps the
+report: read `rows.length` instead, or write `Number(length)`.
 
 Anything else keeps the report: a parameter, a member (`req.body`, `ctx.request.body`), a function of
 this file, a call given an argument not named above (`await load(req)`, `await db.find(id)`), `||` /
