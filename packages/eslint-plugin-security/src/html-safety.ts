@@ -284,7 +284,7 @@ const MARKUP = /[<>"'`]/u;
 const SAFE_MARKUP = /^(?:[^<>"'`&]|<br\s*\/?>|&(?:[a-z]+|#\d+|#x[\da-f]+);)*$/iu;
 const MAX_DEPTH = 8;
 /** Counts judged inside one another, each a property of the next object, before the outer one is refused. */
-const MAX_OPEN_COUNTS = 32;
+const MAX_OPEN_COUNTS = 8;
 const MAX_CLASS = 512;
 
 /** How an import binds a module: a named export, the default export, or the namespace. */
@@ -565,6 +565,10 @@ export class HtmlSafety {
   private readonly requestCounts: RequestCounts;
   /** The objects whose `length` or `size` is being judged. */
   private readonly countsOpen = new Set<TSESTree.Node>();
+  /** The answers for `length` and `size` of each object. */
+  private readonly counts = { length: new Map<TSESTree.Node, boolean>(), size: new Map<TSESTree.Node, boolean>() };
+  /** The refusals of the question that is open. They may come from its limits, so they end with it. */
+  private readonly countsRefused = { length: new Set<TSESTree.Node>(), size: new Set<TSESTree.Node>() };
 
   constructor(
     readonly sourceCode: SourceCode,
@@ -2521,7 +2525,7 @@ export class HtmlSafety {
     const variable = this.variableOf(inner);
     const def = variable?.defs[0];
     if (def?.type === 'Parameter') {
-      return isRequestDecorated(def.name);
+      return isRequestDecorated(def.name, this.sourceCode);
     }
     if (def?.type === 'Variable' && def.node.init !== null) {
       return this.isRequestInput(def.node.init, depth + 1);
@@ -2676,11 +2680,25 @@ export class HtmlSafety {
     if (this.isRequestInput(object) || this.countsOpen.has(object) || this.countsOpen.size > MAX_OPEN_COUNTS) {
       return false;
     }
+    const known = this.counts[key].get(object);
+    if (known !== undefined || this.countsRefused[key].has(object)) {
+      return known ?? false;
+    }
     this.countsOpen.add(object);
     try {
-      return !this.requestCounts.isChosen(object, key);
+      const isNumber = !this.requestCounts.isChosen(object, key);
+      if (isNumber || this.countsOpen.size === 1) {
+        this.counts[key].set(object, isNumber);
+      } else {
+        this.countsRefused[key].add(object);
+      }
+      return isNumber;
     } finally {
       this.countsOpen.delete(object);
+      if (this.countsOpen.size === 0) {
+        this.countsRefused.length.clear();
+        this.countsRefused.size.clear();
+      }
     }
   }
 

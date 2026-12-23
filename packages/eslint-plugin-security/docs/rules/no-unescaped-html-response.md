@@ -218,16 +218,24 @@ A number (`Number()`, `parseInt`, `Math.*`, `.toFixed()`, arithmetic, `Date.now(
 from: `?items[length]=<img ...>` makes `req.query.items.length` a string. `rows.length` and
 `const { length } = rows` get the same answer. A count is reported when its object is
 
-- `query`, `params`, `body`, `headers` or `cookies` of the request (`ctx.request` and `c.req` too), a
-  value read from one of them, or what `req.json()`, `c.req.valid(...)` or `readBody(req)` returns
-  (`req.file.size` and `req.files.length`, read straight off the request, are reported too);
+- `query`, `params`, `body`, `headers` or `cookies` of the request (`ctx.request`, `c.req` and a
+  `request.clone()` too), a value read from one of them, a parameter decorated `@Body()`, `@Query()`,
+  `@Param()` or `@Headers()`, or what `req.json()`, `c.req.valid(...)`, `readBody(req)` or
+  `readBody(event)` returns (`req.file.size` and `req.files.length`, read straight off the request, are
+  reported too);
 - parsed from request text by a data parser: `JSON.parse(req.body.raw)`,
-  `qs.parse(req.url.split('?')[1])`, `Object.fromEntries(...)`, `safeJsonParse(...)`;
+  `qs.parse(req.url.split('?')[1])`, `safeJsonParse(...)`. Text is followed through any method called
+  on it (`x.toLowerCase()`, `x.match(re)[1]`), a decoder, the chunks of the request stream
+  (`for await (const chunk of req)`, `req.on('data', ...)`) and the content of an uploaded file;
+- made by `Object.fromEntries(...)` or `cookie.parse(...)` from names the requester picks, or filled
+  under such names (`o[key] = value`). Only the count of that object itself is reported: a field of a
+  form or a search parameter is a string;
 - one of these reached through a binding, `||` / `??` / `?:`, a destructuring, a spread,
-  `Object.assign` or a merge or clone helper, an array element, or a function of the same file (its
-  parameters and what it returns);
+  `Object.assign` or a merge or clone helper, an array element, a write through another name of the
+  object, or a function of the same file (its parameters and what it returns), also a method of an
+  object or a class, and one called through `call`, `apply` or `bind`;
 - an object literal whose own `length` or `size` is not shown to be a number
-  (`{ size: row.name }`).
+  (`{ size: row.name }`), or one given such a `length` later (`o.length = row.bio`).
 
 ```ts bad
 export function summary(req, res) {
@@ -246,11 +254,26 @@ export async function results(req, res) {
 
 Everything else is trusted, whatever request text went into it: `await db.search(req.query.q)`,
 `validate(req.body)`, a schema's `Body.parse(req.body)`, a parameter or an import, and so is a string
-or a new list made from request input (`String(req.query.q)`, `Object.keys(req.query)`). `length` is
-also a number after a check that the value is an array or a string: `if (!Array.isArray(v)) return;`
-on a `const`, or `Array.isArray(req.body.tags) ? req.body.tags : []`. A `const` bound to a field of
-the request itself (`const tags = req.body.tags`) stays reported after such a check, and so does a
-`let`. Where the rule cannot tell, `Number(x.length)` is accepted.
+or a new list made from request input (`String(req.query.q)`, `Object.keys(req.query)`), and the bytes
+of a body (`await getRawBody(req)`). `length` is also a number after a check that the value is an array
+or a string (`Array.isArray(v)`, `typeof v === 'string'`), where the rule can rely on it:
+
+- before the read, when `v` is a `const`, or a `let` or a parameter nothing writes again:
+  `if (!Array.isArray(v)) return;`;
+- in the same expression, for a member of such a name too:
+  `Array.isArray(body.items) ? body.items : []`, `Array.isArray(body.items) ? body.items.length : 0`.
+
+These stay reported although the code checked them:
+
+- a member checked by an `if`: `if (!Array.isArray(body.items)) return;` and then `body.items.length`.
+  Bind it first (`const { items } = body`) and check that;
+- a field read straight off the request, or a `const` bound to one (`const tags = req.body.tags`);
+- a `let` that is written again;
+- a check made by another function: `assert(Array.isArray(v))`, `_.isArray(v)`, `isStringArray(v)`, or
+  a validator that leaves its result on the request (`c.req.valid('json').items`);
+- an `if` that leaves through a function the rule does not know to throw (`ctx.throw(400)`).
+
+Where the rule cannot tell, `Number(x.length)` is accepted.
 
 A destructured `size`, and a destructured `length` beside other keys
 (`const { length, width } = await load()`), are held to more, because they are as often text fields
@@ -260,10 +283,10 @@ shows the source to be a collection: an array, string or template literal, `Arra
 `new Map(...)` / `new Set(...)`, or a `const` declared once and bound to one of these. A type
 annotation or a cast proves nothing in either form (`const tags: string[] = req.body.tags`).
 
-The rule does not follow request data that reaches a count through `this`, a class field, a method of
-an object, `res.locals`, `req.session`, `ctx.state`, a `Map` entry, `Reflect.get`,
-`Object.defineProperty`, a parser called through `call`, `apply`, `bind` or another name, a function
-of another module that returns its argument, or a lambda `event`.
+The rule does not follow request data that reaches a count through `this`, a class field,
+`res.locals`, `req.session`, `ctx.state`, a `Map` entry, `Reflect.get`, `Object.defineProperty`, a
+parser under another name (`const { parse } = JSON`), a function of another module that returns or
+fills its argument, a decorator of your own, or a lambda `event`.
 
 `JSON.stringify` inside a `<script>` is reported: a value of `</script><script>alert(1)//` closes
 the element. Use serialize-javascript or htmlescape there, as a JS expression, not inside a string:

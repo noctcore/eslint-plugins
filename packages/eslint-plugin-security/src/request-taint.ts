@@ -827,7 +827,7 @@ function carriedByVariable(
  * take the receiver. Null for any other binding: the index, the second
  * handler of `then`. A value read off `arguments` is not followed.
  */
-export function elementSources(
+function elementSources(
   variable: Variable,
 ): { exact: TSESTree.Node[]; parts: TSESTree.Node[] } | null {
   const def = variable.defs[0];

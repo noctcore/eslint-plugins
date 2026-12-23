@@ -6,10 +6,11 @@ import { noUnescapedHtmlResponseRule } from '../../src/rules/no-unescaped-html-r
 
 /*
  * A `.length` read asks what the object may be, over the bindings, calls and callers of the file.
- * Three shapes repeat that work: many reads of one parameter with many callers (every read visits
+ * Four shapes repeat that work: many reads of one parameter with many callers (every read visits
  * every caller unless the answer is kept per binding), a chain of bindings each read twice
- * (`const b = a || a`, exponential unless a binding is followed once), and many reads of one binding
- * with many writes. Each sample lints a file that is already parsed, so it times the rule and not
+ * (`const b = a || a`, exponential unless a binding is followed once), many reads of one binding
+ * with many writes, and objects whose count is made of the counts of other objects (exponential
+ * unless each is judged once and all of them share one budget of steps). Each sample lints a file that is already parsed, so it times the rule and not
  * the parser. The reads sit in one template, because the rule's own cost for many separate response
  * calls in one function is not linear.
  */
@@ -30,6 +31,9 @@ describe('no-unescaped-html-response: a count stays linear', () => {
   const lint = (sourceCode: SourceCode): void => {
     expect(linter.verify(sourceCode, config as never)).toHaveLength(0);
   };
+  const lintAny = (sourceCode: SourceCode): void => {
+    linter.verify(sourceCode, config as never);
+  };
 
   it('scales near-linearly with the reads and the callers of one parameter', () => {
     const file = (count: number): SourceCode =>
@@ -39,7 +43,7 @@ describe('no-unescaped-html-response: a count stays linear', () => {
 
   it('scales near-linearly with the reads and the writes of one binding', () => {
     const file = (count: number): SourceCode =>
-      parsed(`export function h(req, res, db) { let items = db.all(); ${lines(count, (i) => `items.push(db.one(${String(i)}));`)} ${reads(count)} }`);
+      parsed(`export function h(req, res, db) { let items = db.all(); ${lines(count, (i) => `items = db.one(${String(i)});`)} ${reads(count)} }`);
     expectLinearScaling(file(50), file(400), lint);
   }, 60_000);
 
@@ -49,5 +53,27 @@ describe('no-unescaped-html-response: a count stays linear', () => {
         `export function h(req, res, a0) { ${lines(count, (i) => `const a${String(i + 1)} = a${String(i)} || a${String(i)};`)} res.send(\`<p>\${a${String(count)}.length}</p>\`); }`,
       );
     expectLinearScaling(file(50), file(400), lint);
+  }, 60_000);
+
+  it('judges the counts a count is made of once', () => {
+    const file = (count: number): SourceCode => {
+      const code = `const a0 = () => ({ size: 1 });\n${lines(count, (i) => `const a${String(i + 1)} = () => ({ size: a${String(i)}().size + a${String(i)}().size });`)}\nexport function h(req, res) { res.send(\`<p>\${a${String(count)}().size}</p>\`); }`;
+      linter.verify(code, [{}] as never);
+      return linter.getSourceCode();
+    };
+    expectLinearScaling(file(2), file(16), lintAny);
+  }, 60_000);
+
+  it('judges a count written inside another count within one budget', () => {
+    const file = (count: number): SourceCode => {
+      linter.verify(
+        `export function h(req, res, rows) { res.send(\`<p>\${${'({ length: '.repeat(count)}rows.x${' }).length'.repeat(count)}}</p>\`); }`,
+        [{}] as never,
+      );
+      return linter.getSourceCode();
+    };
+    // The rule reads such a chain once per level, so the work grows with the cube of the depth (64 times
+    // here). Without the shared budget it grows about threefold per level (some 20,000 times).
+    expectLinearScaling(file(3), file(12), lintAny, { scale: 4, maxRatio: 200 });
   }, 60_000);
 });

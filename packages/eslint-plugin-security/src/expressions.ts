@@ -28,6 +28,15 @@ export function unwrap(node: TSESTree.Node): TSESTree.Node {
   }
 }
 
+/** The outermost node that is `node` behind the wrappers `unwrap` peels. */
+export function outermost(node: TSESTree.Node): TSESTree.Node {
+  let current = node;
+  while (current.parent != null && unwrap(current.parent) === unwrap(node)) {
+    current = current.parent;
+  }
+  return current;
+}
+
 /** The name of a member's property: `a.b` and `a['b']`. */
 export function propertyName(node: TSESTree.MemberExpression): string | null {
   if (!node.computed && node.property.type === AST_NODE_TYPES.Identifier) {
@@ -51,16 +60,25 @@ export function returnedExpressions(fn: FunctionNode): TSESTree.Node[] {
   if (fn.body.type !== AST_NODE_TYPES.BlockStatement) {
     return [fn.body];
   }
+  return ownNodes(fn, AST_NODE_TYPES.ReturnStatement).flatMap((statement) =>
+    (statement as TSESTree.ReturnStatement).argument === null ? [] : [(statement as TSESTree.ReturnStatement).argument as TSESTree.Node],
+  );
+}
+
+/** Every `yield` of a generator, outside nested functions. */
+export function yieldedExpressions(fn: FunctionNode): TSESTree.YieldExpression[] {
+  return fn.generator ? (ownNodes(fn, AST_NODE_TYPES.YieldExpression) as TSESTree.YieldExpression[]) : [];
+}
+
+/** The nodes of one type in a function's body, outside nested functions and classes. */
+function ownNodes(fn: FunctionNode, type: AST_NODE_TYPES): TSESTree.Node[] {
   const found: TSESTree.Node[] = [];
   const walk = (node: TSESTree.Node): void => {
     if (isFunctionNode(node) || node.type === AST_NODE_TYPES.ClassBody) {
       return;
     }
-    if (node.type === AST_NODE_TYPES.ReturnStatement) {
-      if (node.argument !== null) {
-        found.push(node.argument);
-      }
-      return;
+    if (node.type === type) {
+      found.push(node);
     }
     for (const [key, child] of Object.entries(node)) {
       if (key === 'parent') {
@@ -73,8 +91,6 @@ export function returnedExpressions(fn: FunctionNode): TSESTree.Node[] {
       }
     }
   };
-  for (const statement of fn.body.body) {
-    walk(statement);
-  }
+  walk(fn.body);
   return found;
 }
