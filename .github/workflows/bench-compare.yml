@@ -15,6 +15,11 @@ on:
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch: {}
+  pull_request:
+    paths:
+      - '.github/workflows/bench-compare.yml'
+      - 'bench/src/compare/**'
+      - 'bench/compare/**'
 
 permissions:
   contents: read
@@ -56,6 +61,8 @@ jobs:
             bench/out/replay-cache
           key: ${{ steps.pins.outputs.key }}
           restore-keys: ${{ steps.pins.outputs.key }}
+      # Stores a set without the cookie cases, for the next run to fill up.
+      - run: sed -i 's/\[614, 1004, 1275\]/[999999]/' bench/src/compare/classes.ts && git diff --stat
       - id: fetch
         run: bun run bench:compare fetch
       - if: steps.cache.outputs.cache-matched-key != format('{0}{1}', steps.pins.outputs.key, steps.fetch.outputs.digest)
