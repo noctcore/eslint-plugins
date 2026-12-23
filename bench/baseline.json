@@ -13919,11 +13919,11 @@
     "security/no-unescaped-html-response": {
       "tp": 539,
       "fn": 35,
-      "fp": 8,
-      "tn": 634,
+      "fp": 5,
+      "tn": 637,
       "detection": 0.939,
-      "falseAlarm": 0.0125,
-      "j": 0.9265,
+      "falseAlarm": 0.0078,
+      "j": 0.9312,
       "transforms": {
         "arrow-to-function": {
           "variants": 57,
@@ -14060,9 +14060,9 @@
         },
         "via-destructuring": {
           "variants": 76,
-          "holds": 73,
+          "holds": 76,
           "missed": 0,
-          "falseAlarms": 3,
+          "falseAlarms": 0,
           "gained": 0
         },
         "via-helper": {
@@ -20858,7 +20858,7 @@
     "security/server-side-xss/express-search-echo.safe.js.case~string-concat-method#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-array#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-array#security/require-sanitized-html": "TN",
-    "security/server-side-xss/express-search-echo.safe.js.case~via-destructuring#security/no-unescaped-html-response": "FP",
+    "security/server-side-xss/express-search-echo.safe.js.case~via-destructuring#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-destructuring#security/require-sanitized-html": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-helper#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/express-search-echo.safe.js.case~via-helper#security/require-sanitized-html": "TN",
@@ -21393,7 +21393,7 @@
     "security/server-side-xss/koa-search-body.safe.js.case~string-concat-method#security/require-sanitized-html": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-array#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-array#security/require-sanitized-html": "TN",
-    "security/server-side-xss/koa-search-body.safe.js.case~via-destructuring#security/no-unescaped-html-response": "FP",
+    "security/server-side-xss/koa-search-body.safe.js.case~via-destructuring#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-destructuring#security/require-sanitized-html": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-helper#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/koa-search-body.safe.js.case~via-helper#security/require-sanitized-html": "TN",
@@ -21922,7 +21922,7 @@
     "security/server-side-xss/nest-search-header.safe.ts.case~ts-non-null#security/require-sanitized-html": "TN",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-array#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-array#security/require-sanitized-html": "TN",
-    "security/server-side-xss/nest-search-header.safe.ts.case~via-destructuring#security/no-unescaped-html-response": "FP",
+    "security/server-side-xss/nest-search-header.safe.ts.case~via-destructuring#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-destructuring#security/require-sanitized-html": "TN",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-helper#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/nest-search-header.safe.ts.case~via-helper#security/require-sanitized-html": "TN",
