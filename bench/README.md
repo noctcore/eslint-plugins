@@ -311,9 +311,10 @@ although it may be right.
 
 ## Precision run
 
-The corpus and the replay are mostly vulnerable code; real projects are mostly safe code. The precision run lints
-open-source projects with **every** plugin's `recommended` preset and records what each rule reports there, so its
-false alarms can be counted.
+The corpus and the replay are built around security flaws: the corpus pairs each vulnerable case with a safe twin,
+and the replay lints each advisory before and after its fix. Real projects are mostly safe code. The precision run
+lints open-source projects with **every** plugin's `recommended` preset and records what each rule reports there, so
+its false alarms can be counted.
 
 ```sh
 bun run build
