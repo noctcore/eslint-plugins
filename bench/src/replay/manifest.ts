@@ -57,9 +57,20 @@ export interface ManifestEntry {
    * do (a DOM `innerHTML` write is not a server response). Set by hand.
    */
   readonly rules?: readonly string[];
+  /**
+   * Rule options that name this advisory's source, keyed by rule id. The
+   * advisory is linted a second time with them, and that outcome is recorded
+   * apart from the default one and the rates. For a rule named here they
+   * replace the category's own options, they do not merge with them: an entry
+   * whose category sets options must repeat the ones it needs.
+   */
+  readonly options?: RuleOptions;
   /** One sentence on the call and the flow, required for every case. */
   readonly note: string;
 }
+
+/** One options object per `security/<rule>` id. */
+export type RuleOptions = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 
 /** A candidate read and left out: the fix is not a fix of the CWE's flaw, or duplicates another entry. */
 export interface ExcludedAdvisory {
@@ -88,6 +99,7 @@ const REPO_NAME = /^[A-Za-z0-9._-]{1,100}$/u;
 const SEGMENT = /^[A-Za-z0-9._@+-]+$/u;
 const PACKAGE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/u;
 const SOURCE_EXTENSION = /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts)$/u;
+const RULE_ID = /^security\/[a-z0-9-]+$/u;
 
 export function isAdvisoryId(value: string): boolean {
   return GHSA.test(value);
@@ -110,6 +122,11 @@ export function isSafeRelativePath(value: string): boolean {
   if (value.length === 0 || value.length > 300) return false;
   const segments = value.split('/');
   return segments.every((segment) => segment !== '.' && segment !== '..' && SEGMENT.test(segment));
+}
+
+/** A plain object with at least one key. */
+function isFilledObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length > 0;
 }
 
 function validateEntry(raw: unknown, index: number, problems: string[]): ManifestEntry | null {
@@ -141,8 +158,20 @@ function validateEntry(raw: unknown, index: number, problems: string[]): Manifes
   if (scope === 'in' && reason !== undefined) problems.push(`${label}: an in-scope case must not carry "scopeReason"`);
 
   const rules = value.rules;
-  if (rules !== undefined && !(Array.isArray(rules) && rules.length > 0 && rules.every((r) => typeof r === 'string' && /^security\/[a-z0-9-]+$/u.test(r)))) {
+  if (rules !== undefined && !(Array.isArray(rules) && rules.length > 0 && rules.every((r) => typeof r === 'string' && RULE_ID.test(r)))) {
     problems.push(`${label}: "rules" must be a non-empty list of security/<rule> ids`);
+  }
+  const options = value.options;
+  if (options !== undefined) {
+    if (scope === 'out') problems.push(`${label}: an out-of-scope case must not carry "options"`);
+    if (!isFilledObject(options)) problems.push(`${label}: "options" must map security/<rule> ids to their options`);
+    else {
+      for (const [rule, ruleOptions] of Object.entries(options)) {
+        if (!RULE_ID.test(rule)) problems.push(`${label}: "options" key "${rule}" must be a security/<rule> id`);
+        else if (Array.isArray(rules) && !rules.includes(rule)) problems.push(`${label}: "options" key "${rule}" is not in "rules"`);
+        if (!isFilledObject(ruleOptions)) problems.push(`${label}: "options" of "${rule}" must be a non-empty object`);
+      }
+    }
   }
   const files: ManifestFile[] = [];
   if (!Array.isArray(value.files) || value.files.length === 0) {
@@ -189,6 +218,7 @@ function validateEntry(raw: unknown, index: number, problems: string[]): Manifes
     scope: scope as 'in' | 'out',
     ...(scope === 'out' ? { scopeReason: reason as ScopeReason } : {}),
     ...(rules === undefined ? {} : { rules: rules as string[] }),
+    ...(options === undefined ? {} : { options: options as RuleOptions }),
     note: text('note'),
   };
 }

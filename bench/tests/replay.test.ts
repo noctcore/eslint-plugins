@@ -6,7 +6,7 @@ import { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
 import { loadCorpus } from '../src/corpus';
-import { loadPlugin } from '../src/score';
+import { categoryConfig, eslintRuleId, loadPlugin } from '../src/score';
 import { fixCommitOf, sourceFiles } from '../src/replay/collect';
 import { bindMount, CONTAINER_CLI, CONTAINER_OUT, CONTAINER_REPO, CONTAINER_SOURCES, lintContainerArgs } from '../src/replay/container';
 import { cachePath, fetchManifest, fetchOne, fetchSummary, rawUrl, readCapped, type Fetcher } from '../src/replay/fetch';
@@ -21,7 +21,7 @@ import {
   summarize,
   UNAVAILABLE_TOLERANCE,
 } from '../src/replay/report';
-import { categoryForCwe, replayEntry, type ReplayProblem, type ReplayResult } from '../src/replay/score';
+import { categoryForCwe, replayEntry, replayManifest, type ReplayProblem, type ReplayResult } from '../src/replay/score';
 import { header, SHELL_CATEGORY, writeCorpus } from './helpers';
 
 const BEFORE = 'a'.repeat(40);
@@ -92,6 +92,59 @@ describe('manifest validation', () => {
     expect(problemsOf({ entries: [entry()], excluded: [{ id: 'GHSA-2222-3333-4444', reason: 'dup' }] })).toEqual([
       expect.stringContaining('also listed as an entry'),
     ]);
+  });
+
+  const SHELL = 'security/no-shell-interpolation';
+
+  it('accepts rule options on an in-scope entry and keeps them', () => {
+    const options = { [SHELL]: { x: 1 } };
+    expect(parseManifest({ entries: [entry({ options })] }).entries[0]?.options).toEqual(options);
+    expect(parseManifest({ entries: [entry()] }).entries[0]).not.toHaveProperty('options');
+  });
+
+  it.each([
+    ['nothing', {}],
+    ['an array', [{ x: 1 }]],
+    ['a string', 'x'],
+    ['an empty value', { [SHELL]: {} }],
+    ['a string value', { [SHELL]: 'x' }],
+    ['an array value', { [SHELL]: ['x'] }],
+    ['a key without its plugin', { 'no-shell-interpolation': { x: 1 } }],
+  ])('rejects options that are %s', (_, options) => {
+    expect(problemsOf({ entries: [entry({ options })] })).toEqual([expect.stringContaining('"options')]);
+  });
+
+  it('rejects options for a rule the entry does not list, and on an out-of-scope case', () => {
+    const options = { [SHELL]: { x: 1 } };
+    expect(problemsOf({ entries: [entry({ options, rules: [SHELL] })] })).toEqual([]);
+    expect(problemsOf({ entries: [entry({ options, rules: ['security/no-shell-args'] })] })).toEqual([
+      expect.stringContaining('not in "rules"'),
+    ]);
+    expect(problemsOf({ entries: [entry({ options, scope: 'out', scopeReason: 'cross-file' })] })).toEqual([
+      expect.stringContaining('must not carry "options"'),
+    ]);
+  });
+
+  // The replay runs at night, so an option the rule's schema refuses has to fail here.
+  it('names options the committed rules accept', async () => {
+    const root = join(import.meta.dirname, '..');
+    const categories = loadCorpus(join(root, 'corpus'), ['security']).categories;
+    const plugin = await loadPlugin('security');
+    const linter = new Linter();
+    const configured = readManifest(join(root, 'advisories', 'manifest.json')).entries.filter((e) => e.options !== undefined);
+    expect(configured.length).toBeGreaterThan(0);
+    for (const e of configured) {
+      const category = categoryForCwe(categories, e.cwe);
+      const lint = (rule: string, options: Record<string, unknown>): unknown =>
+        linter.verify('', [...categoryConfig(category, plugin), { rules: { [eslintRuleId(rule)]: ['error', options] } }], {
+          filename: 'a.js',
+        });
+      for (const [rule, options] of Object.entries(e.options ?? {})) {
+        expect(category.config.rules).toContain(rule);
+        expect(lint(rule, options)).toEqual([]);
+        expect(() => lint(rule, { requestObject: ['x'] })).toThrow();
+      }
+    }
   });
 
   it('validates the committed manifest: at least 50 advisories across the five CWEs', () => {
@@ -485,6 +538,212 @@ describe('replaying an advisory', () => {
     });
     expect(broken.rules['security/no-shell-interpolation']).toEqual({ before: null, after: null });
     expect(broken.problems).toEqual([expect.objectContaining({ side: 'after', kind: 'unparsed' })]);
+  });
+});
+
+describe('replaying an advisory with configured options', () => {
+  const PATH = 'security/require-path-containment';
+  const ID = 'GHSA-2222-3333-4444';
+  const OPTIONS = { [PATH]: { requestObjects: ['doc'], sanitizers: ['resolveSafeChildPath'] } };
+  const deletes = (path: string): string =>
+    `import fs from 'node:fs';\nexport const del = async ({ dir, doc }) => {\n  await fs.promises.unlink(${path});\n};`;
+  const BEFORE_SOURCE = deletes('`${dir}/${doc.filename}`');
+  const FILES = {
+    [`${ID}/before/lib/del.js`]: BEFORE_SOURCE,
+    [`${ID}/after/lib/del.js`]: deletes('resolveSafeChildPath(dir, doc.filename)'),
+  };
+  const traversal = (overrides: Partial<Record<keyof ManifestEntry, unknown>> = {}): ManifestEntry =>
+    parseManifest({ entries: [entry({ cwe: 'CWE-22', files: [{ path: 'lib/del.js' }], ...overrides })] }).entries[0] as ManifestEntry;
+  const run = async (e: ManifestEntry, files: Record<string, string> = FILES): Promise<ReplayResult> => {
+    const corpus = loadCorpus(join(import.meta.dirname, '..', 'corpus'), ['security']);
+    const plugin = await loadPlugin('security');
+    const cwd = mkdtempSync(join(tmpdir(), 'noctcore-replay-cwd-'));
+    return replayManifest([e], corpus.categories, plugin, writeCache(files), cwd)[0] as ReplayResult;
+  };
+
+  it('records what naming the source detects, apart from the default outcome', async () => {
+    const plain = await run(traversal());
+    const result = await run(traversal({ options: OPTIONS }));
+    expect(plain).not.toHaveProperty('configured');
+    expect(plain).not.toHaveProperty('configuredReports');
+    expect(result.rules[PATH]).toEqual({ before: 'FN', after: 'TN' });
+    expect(result.configured).toEqual({ [PATH]: { options: OPTIONS[PATH], before: 'TP', after: 'TN' } });
+    expect(result.rules).toEqual(plain.rules);
+    expect(result.reports).toEqual(plain.reports);
+    expect(result.configuredReports).toEqual([
+      expect.objectContaining({ rule: PATH, side: 'before', line: 3, related: true, message: expect.stringContaining('doc.filename') }),
+    ]);
+  });
+
+  it('holds a configured report to the line ranges too', async () => {
+    const result = await run(traversal({ options: OPTIONS, files: [{ path: 'lib/del.js', lines: [[1, 1]] }] }));
+    expect(result.configured?.[PATH]).toMatchObject({ before: 'FN', after: 'TN' });
+    expect(result.configuredReports).toEqual([expect.objectContaining({ side: 'before', related: false })]);
+  });
+
+  it('ties a configured sink to its function when the callback it takes starts on its line', async () => {
+    const source = (name: string): string =>
+      `import fs from 'node:fs';\nconst writeJson = (file, content) => {\n  const out = ${name};\n  fs.writeFileSync(\`data/\${out}\`, content, (error) => {\n    if (error) throw error;\n  });\n};`;
+    const result = await run(traversal({ options: { [PATH]: { requestObjects: ['file'] } } }), {
+      [`${ID}/before/lib/del.js`]: source('file.name'),
+      [`${ID}/after/lib/del.js`]: source('file.name.trim()'),
+    });
+    expect(result.configured?.[PATH]).toMatchObject({ before: 'TP', after: 'FP' });
+  });
+
+  it.each([
+    ['is missing', undefined, 'unavailable'],
+    ['does not parse', 'function (\n', 'unparsed'],
+  ])('leaves the configured outcome empty too, with one problem, when a file %s', async (_, after, kind) => {
+    const files: Record<string, string> = { [`${ID}/before/lib/del.js`]: BEFORE_SOURCE };
+    if (after !== undefined) files[`${ID}/after/lib/del.js`] = after;
+    const result = await run(traversal({ options: OPTIONS }), files);
+    expect(result.configured?.[PATH]).toEqual({ options: OPTIONS[PATH], before: null, after: null });
+    expect(result.problems).toEqual([expect.objectContaining({ side: 'after', kind })]);
+  });
+
+  it('refuses options for a rule that does not measure the advisory', async () => {
+    const e = traversal({ options: { 'security/no-shell-interpolation': { x: 1 } } });
+    await expect(run(e)).rejects.toThrow('security/no-shell-interpolation not measured');
+  });
+});
+
+describe('configured outcomes in the baseline', () => {
+  const PATH = 'security/require-path-containment';
+  const ID = `GHSA-a#${PATH}`;
+  const UPDATE = { check: false, update: true, allowRegressions: false };
+  const CHECK = { check: true, update: false, allowRegressions: false };
+  const NO_GATE = { failures: [], tolerated: [] };
+  const DOC = { requestObjects: ['doc'], sanitizers: ['a', 'b'] };
+  type Before = 'TP' | 'FN' | null;
+  type After = 'FP' | 'TN' | null;
+
+  const advisory = (configured?: { options?: Record<string, unknown>; before?: Before; after?: After }): ReplayResult => ({
+    id: 'GHSA-a',
+    package: 'demo',
+    repo: 'owner/demo',
+    cwe: 'CWE-22',
+    category: 'security/path-traversal',
+    scope: 'in',
+    scopeReason: null,
+    note: 'a note.',
+    files: ['lib/del.js'],
+    rules: { [PATH]: { before: 'FN', after: 'TN' } },
+    reports: [],
+    problems: [],
+    ...(configured === undefined
+      ? {}
+      : {
+          configured: {
+            [PATH]: { options: DOC, before: 'TP' as Before, after: 'TN' as After, ...configured },
+          },
+        }),
+  });
+  const recorded = [advisory({})];
+  const committed = buildReplayBaseline('p', recorded, null);
+  const judge = (results: readonly ReplayResult[], mode: typeof UPDATE): ReturnType<typeof judgeReplay> =>
+    judgeReplay(compareReplay(committed, results), NO_GATE, mode);
+
+  it('records them beside the outcomes, and leaves the map out when there are none', () => {
+    expect(committed.configured).toEqual({ [ID]: { options: DOC, before: 'TP', after: 'TN' } });
+    expect(committed.outcomes).toEqual({ [ID]: { before: 'FN', after: 'TN' } });
+    expect(buildReplayBaseline('p', [advisory()], null)).not.toHaveProperty('configured');
+    expect(compareReplay(committed, recorded)).toMatchObject({ optionChanges: [], upToDate: true });
+  });
+
+  it.each([
+    ['TP to FN', { before: 'FN' as const }, 'before TP -> FN'],
+    ['TN to FP', { after: 'FP' as const }, 'after TN -> FP'],
+  ])('counts a configured %s as a regression', (_, change, line) => {
+    const now = [advisory(change)];
+    expect(compareReplay(committed, now).regressions).toEqual([expect.objectContaining({ id: `${ID} (configured)` })]);
+    const checked = judge(now, CHECK);
+    expect(checked.ok).toBe(false);
+    expect(checked.lines.join('\n')).toContain(`${ID} (configured) ${line.replace(' ', ': ')}`);
+    expect(judge(now, UPDATE)).toMatchObject({ ok: false, write: false });
+  });
+
+  it('does not compare outcomes recorded under other options, and refuses to record them unasked', () => {
+    const now = [advisory({ options: { requestObjects: ['row'] }, before: 'FN' })];
+    const comparison = compareReplay(committed, now);
+    expect(comparison.regressions).toEqual([]);
+    expect(comparison.improvements).toEqual([]);
+    expect(comparison.optionChanges).toEqual([
+      { id: `${ID} (configured)`, from: DOC, to: { requestObjects: ['row'] }, before: 'TP', after: 'TN' },
+    ]);
+    expect(comparison.upToDate).toBe(false);
+    expect(judge(now, CHECK).ok).toBe(false);
+    expect(judge(now, UPDATE)).toMatchObject({ ok: false, write: false });
+    expect(judge(now, { ...UPDATE, allowRegressions: true })).toMatchObject({ ok: true, write: true });
+  });
+
+  it('reads options in another key order as the same, and another array order as other', () => {
+    const reordered = [advisory({ options: { sanitizers: ['a', 'b'], requestObjects: ['doc'] } })];
+    expect(compareReplay(committed, reordered)).toMatchObject({ optionChanges: [], upToDate: true });
+    const swapped = [advisory({ options: { requestObjects: ['doc'], sanitizers: ['b', 'a'] } })];
+    expect(compareReplay(committed, swapped).optionChanges).toHaveLength(1);
+  });
+
+  it('records a changed option of a never-linted outcome without being asked', () => {
+    const never = buildReplayBaseline('p', [advisory({ before: null, after: null })], null);
+    const comparison = compareReplay(never, [advisory({ options: { requestObjects: ['row'] } })]);
+    expect(judgeReplay(comparison, NO_GATE, UPDATE)).toMatchObject({ ok: true, write: true, problem: false });
+    expect(judgeReplay(comparison, NO_GATE, CHECK).ok).toBe(false);
+  });
+
+  it('treats dropped options as a removed outcome', () => {
+    const dropped = [advisory()];
+    const comparison = compareReplay(committed, dropped);
+    expect(comparison.removed).toEqual([`${ID} (configured)`]);
+    expect(comparison.removedOutcomes).toEqual([{ id: `${ID} (configured)`, before: 'TP', after: 'TN' }]);
+    expect(judge(dropped, UPDATE)).toMatchObject({ ok: false, write: false });
+    expect(judge(dropped, CHECK).ok).toBe(false);
+  });
+
+  it('reports a new configured outcome as added', () => {
+    const before = buildReplayBaseline('p', [advisory()], null);
+    const comparison = compareReplay(before, recorded);
+    expect(comparison.added).toEqual([`${ID} (configured)`]);
+    expect(comparison.upToDate).toBe(false);
+    expect(judgeReplay(comparison, NO_GATE, UPDATE)).toMatchObject({ ok: true, write: true, problem: false });
+  });
+
+  const unfetched = (options: Record<string, unknown>): ReplayResult => ({
+    ...advisory({ options, before: null, after: null }),
+    rules: { [PATH]: { before: null, after: null } },
+    problems: [{ side: 'after', path: 'lib/del.js', kind: 'unavailable', detail: 'x' }],
+  });
+
+  it('lets a recorded configured outcome vouch for an unfetched advisory only under the same options', () => {
+    const same = [unfetched(DOC)];
+    expect(gateReplay(same, committed)).toEqual({ failures: [], tolerated: ['GHSA-a'] });
+    expect(buildReplayBaseline('p', same, committed).configured?.[ID]).toEqual({ options: DOC, before: 'TP', after: 'TN' });
+    expect(compareReplay(committed, same).unavailable.map((c) => c.id)).toContain(`${ID} (configured)`);
+    const other = [unfetched({ requestObjects: ['row'] })];
+    expect(gateReplay(other, committed).failures).toEqual([expect.stringContaining('GHSA-a could not be fetched')]);
+    expect(buildReplayBaseline('p', other, committed).configured?.[ID]).toMatchObject({ before: null, after: null });
+  });
+
+  it('keeps them out of the rates and lists them with their reports', () => {
+    const message = 'Path built from `doc.filename` reaches unlink.';
+    const result: ReplayResult = {
+      ...advisory({}),
+      configuredReports: [
+        { rule: PATH, side: 'before', path: 'lib/del.js', line: 3, message, related: true },
+        { rule: PATH, side: 'before', path: 'lib/del.js', line: 9, message: 'far from the fix', related: false },
+      ],
+    };
+    expect(summarize([result])).toEqual(summarize([advisory()]));
+    const markdown = renderReplayMarkdown([result], summarize([result]), compareReplay(committed, [result]), '1.0.0');
+    const section = markdown.slice(markdown.indexOf('## Detected when the source is named (not in the rates)'));
+    expect(section).toContain('{"requestObjects":["doc"],"sanitizers":["a","b"]}');
+    expect(section).toContain('by default: FN before, TN after; configured: TP before, TN after');
+    expect(section).toContain(`before owner/demo/lib/del.js:3: ${message}`);
+    expect(section).not.toContain('far from the fix');
+    const changed = [advisory({ options: { requestObjects: ['row'] } })];
+    expect(renderReplayMarkdown(changed, summarize(changed), compareReplay(committed, changed), '1.0.0')).toContain(
+      `\`${ID} (configured)\`: {"requestObjects":["doc"],"sanitizers":["a","b"]} -> {"requestObjects":["row"]}`,
+    );
   });
 });
 

@@ -15,6 +15,11 @@
  * inside the manifest's line ranges on the before side when it gives any.
  * Reports elsewhere in the file are kept in the results, marked unrelated.
  *
+ * An entry with `options` is linted a second time with them, for the rules
+ * they name only. Those outcomes and reports are kept apart (`configured`,
+ * `configuredReports`): they say what a consumer who names the source would
+ * see, and never enter the default outcomes or the rates.
+ *
  * A file that could not be fetched or parsed on either side leaves the
  * advisory without an outcome on both sides (near the fix needs both versions):
  * it is listed, never counted as a pass, and the ratchet fails on a parse
@@ -57,6 +62,11 @@ export interface RuleOutcome {
   readonly after: Outcome | null;
 }
 
+export interface ConfiguredOutcome extends RuleOutcome {
+  /** The options the rule was linted with. */
+  readonly options: Readonly<Record<string, unknown>>;
+}
+
 export interface ReplayResult {
   readonly id: string;
   readonly package: string;
@@ -69,6 +79,9 @@ export interface ReplayResult {
   readonly files: readonly string[];
   readonly rules: Readonly<Record<string, RuleOutcome>>;
   readonly reports: readonly ReplayReport[];
+  /** Per rule the entry gives options for; absent when it gives none. */
+  readonly configured?: Readonly<Record<string, ConfiguredOutcome>>;
+  readonly configuredReports?: readonly ReplayReport[];
   readonly problems: readonly ReplayProblem[];
 }
 
@@ -102,7 +115,14 @@ export function replayEntry(
 ): ReplayResult {
   const config = replayConfig(category, plugin);
   const rules = entry.rules ?? category.config.rules;
+  const options = entry.options;
+  const named = Object.keys(options ?? {});
+  const configuredConfig: Linter.Config[] = [
+    ...config,
+    { rules: Object.fromEntries(Object.entries(options ?? {}).map(([rule, o]) => [eslintRuleId(rule), ['error', o]])) },
+  ];
   const reports: ReplayReport[] = [];
+  const configuredReports: ReplayReport[] = [];
   const problems: ReplayProblem[] = [];
   for (const file of entry.files) {
     const sources = new Map<Side, string>();
@@ -126,27 +146,31 @@ export function replayEntry(
       }
       const spans = functionSpans(source, filename);
       const changed = side === 'before' ? touched.before : touched.after;
-      for (const rule of rules) {
-        for (const m of messages.filter((message) => message.ruleId === eslintRuleId(rule))) {
-          const ranges = side === 'before' ? file.lines : undefined;
-          const related =
-            ranges === undefined
-              ? nearTouched({ line: m.line, column: m.column - 1 }, spans, changed)
-              : ranges.some(([from, to]) => m.line >= from && m.line <= to);
-          reports.push({ rule, side, path: file.path, line: m.line, message: m.message, related });
-        }
-      }
+      const ranges = side === 'before' ? file.lines : undefined;
+      const classify = (found: readonly Linter.LintMessage[], wanted: readonly string[]): ReplayReport[] =>
+        wanted.flatMap((rule) =>
+          found
+            .filter((message) => message.ruleId === eslintRuleId(rule))
+            .map((m) => {
+              const related =
+                ranges === undefined
+                  ? nearTouched({ line: m.line, column: m.column - 1 }, spans, changed)
+                  : ranges.some(([from, to]) => m.line >= from && m.line <= to);
+              return { rule, side, path: file.path, line: m.line, message: m.message, related };
+            }),
+        );
+      reports.push(...classify(messages, rules));
+      if (options !== undefined) configuredReports.push(...classify(linter.verify(source, configuredConfig, { filename }), named));
     }
   }
   const broken = problems.length > 0;
-  const outcomes: Record<string, RuleOutcome> = {};
-  for (const rule of rules) {
-    const hit = (side: Side): boolean => reports.some((r) => r.rule === rule && r.side === side && r.related);
-    outcomes[rule] = {
+  const outcome = (found: readonly ReplayReport[], rule: string): RuleOutcome => {
+    const hit = (side: Side): boolean => found.some((r) => r.rule === rule && r.side === side && r.related);
+    return {
       before: broken ? null : hit('before') ? 'TP' : 'FN',
       after: broken ? null : hit('after') ? 'FP' : 'TN',
     };
-  }
+  };
   return {
     id: entry.id,
     package: entry.package,
@@ -157,8 +181,16 @@ export function replayEntry(
     scopeReason: entry.scopeReason ?? null,
     note: entry.note,
     files: entry.files.map((f) => f.path),
-    rules: outcomes,
+    rules: Object.fromEntries(rules.map((rule) => [rule, outcome(reports, rule)])),
     reports,
+    ...(options === undefined
+      ? {}
+      : {
+          configured: Object.fromEntries(
+            Object.entries(options).map(([rule, o]) => [rule, { options: o, ...outcome(configuredReports, rule) }]),
+          ),
+          configuredReports,
+        }),
     problems,
   };
 }
@@ -174,7 +206,7 @@ export function replayManifest(
   const linter = new Linter({ cwd });
   return entries.map((entry) => {
     const category = categoryForCwe(categories, entry.cwe);
-    const foreign = (entry.rules ?? []).filter((rule) => !category.config.rules.includes(rule));
+    const foreign = [...(entry.rules ?? []), ...Object.keys(entry.options ?? {})].filter((rule) => !category.config.rules.includes(rule));
     if (foreign.length > 0) throw new Error(`${entry.id}: ${foreign.join(', ')} not measured by ${category.id}`);
     return replayEntry(entry, category, plugin, cacheRoot, linter, cwd);
   });

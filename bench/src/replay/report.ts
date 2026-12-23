@@ -2,14 +2,16 @@
  * Summarises an advisory replay, renders it as Markdown, and holds it to a
  * committed baseline (`bench/advisories/baseline.json`).
  *
- * Rates count in-scope advisories only. Out-of-scope advisories are linted
+ * Rates count in-scope advisories only, at default options: the configured
+ * outcomes of an entry with `options` are recorded and ratcheted on their own.
+ * Out-of-scope advisories are linted
  * all the same and get their own columns, so a rule that catches one anyway
  * shows, and the tagging cannot hide anything: the case is still listed.
  */
 import { percent, scoreOf, signedPercent, type Score } from '../metrics';
 import type { Outcome } from '../score';
 import { SCOPE_REASONS, type ScopeReason } from './manifest';
-import type { ReplayResult, RuleOutcome } from './score';
+import type { ConfiguredOutcome, ReplayResult, RuleOutcome } from './score';
 
 export interface ReplayRow extends Score {
   /** Advisories in this row, in and out of scope. */
@@ -92,6 +94,8 @@ export interface ReplayBaseline {
   readonly outcomes: Readonly<Record<string, RuleOutcome>>;
   /** `<GHSA>`: the scope the manifest gave the advisory when it was recorded. Absent from a baseline written before scopes were recorded. */
   readonly scopes?: Readonly<Record<string, Scope>>;
+  /** `<GHSA>#<rule>`: the outcome with the manifest's options, and those options. Absent when no entry gives any. */
+  readonly configured?: Readonly<Record<string, ConfiguredOutcome>>;
   readonly summary: ReplaySummary;
 }
 
@@ -109,6 +113,16 @@ export interface ScopeChange {
   /** Null when the baseline holds outcomes for the advisory but no scope: the scope it had cannot be shown. */
   readonly from: Scope | null;
   readonly to: Scope;
+}
+
+/** A configured outcome recorded under other options than the manifest gives now; the two are not compared. */
+export interface OptionChange {
+  readonly id: string;
+  readonly from: ConfiguredOutcome['options'];
+  readonly to: ConfiguredOutcome['options'];
+  /** The recorded outcome. */
+  readonly before: Outcome | null;
+  readonly after: Outcome | null;
 }
 
 export interface ReplayChange {
@@ -138,12 +152,41 @@ export interface ReplayComparison {
    * takes a case out of the rates.
    */
   readonly scopeChanges: readonly ScopeChange[];
+  readonly optionChanges: readonly OptionChange[];
   readonly upToDate: boolean;
+}
+
+/** How a configured outcome's id reads apart from the default one of the same advisory and rule. */
+const CONFIGURED = ' (configured)';
+
+/** JSON with the keys of every object sorted, so only a change of value or array order tells two options apart. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_, v: unknown) =>
+    typeof v === 'object' && v !== null && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      : v,
+  );
+}
+
+/** A recorded configured outcome, when it was recorded under these options and so says something about them. */
+function recordedUnder(committed: ReplayBaseline | null, id: string, now: ConfiguredOutcome): ConfiguredOutcome | undefined {
+  const was = committed?.configured?.[id];
+  return was !== undefined && canonical(was.options) === canonical(now.options) ? was : undefined;
+}
+
+/** `now`, with each side this run could not lint taken from what was recorded. */
+function carriedOver(now: RuleOutcome, was: RuleOutcome | undefined): RuleOutcome {
+  return { before: now.before ?? was?.before ?? null, after: now.after ?? was?.after ?? null };
+}
+
+function sortedById<T>(entries: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(entries).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 /**
  * The outcomes to record: this run's, except that a side this run could not
- * lint keeps its committed value, so a flaky fetch never erases a result. The
+ * lint keeps its committed value, so a flaky fetch never erases a result (a
+ * configured outcome only one recorded under the same options). The
  * summary is computed from the outcomes written, carried-over ones included,
  * so the recorded totals never describe a run that linted less.
  */
@@ -153,24 +196,35 @@ export function buildReplayBaseline(
   committed: ReplayBaseline | null,
 ): ReplayBaseline {
   const outcomes: Record<string, RuleOutcome> = {};
+  const configured: Record<string, ConfiguredOutcome> = {};
   const written = results.map((result) => {
     const rules: Record<string, RuleOutcome> = {};
     for (const [rule, outcome] of Object.entries(result.rules)) {
       const id = `${result.id}#${rule}`;
-      const previous = committed?.outcomes[id];
-      rules[rule] = outcomes[id] = {
-        before: outcome.before ?? previous?.before ?? null,
-        after: outcome.after ?? previous?.after ?? null,
-      };
+      rules[rule] = outcomes[id] = carriedOver(outcome, committed?.outcomes[id]);
+    }
+    for (const [rule, now] of Object.entries(result.configured ?? {})) {
+      const id = `${result.id}#${rule}`;
+      configured[id] = { options: now.options, ...carriedOver(now, recordedUnder(committed, id, now)) };
     }
     return { ...result, rules };
   });
-  const sorted = Object.fromEntries(Object.entries(outcomes).sort(([a], [b]) => a.localeCompare(b)));
-  const scopes = Object.fromEntries(results.map((r) => [r.id, r.scope] as const).sort(([a], [b]) => a.localeCompare(b)));
-  return { plugin, outcomes: sorted, scopes, summary: summarize(written) };
+  const scopes = sortedById(Object.fromEntries(results.map((r) => [r.id, r.scope] as const)));
+  return {
+    plugin,
+    outcomes: sortedById(outcomes),
+    scopes,
+    ...(Object.keys(configured).length === 0 ? {} : { configured: sortedById(configured) }),
+    summary: summarize(written),
+  };
 }
 
 const WORSE: Readonly<Record<string, Outcome>> = { TP: 'FN', TN: 'FP' };
+
+/** Whether either side was ever linted, so there is a result to lose. */
+function linted(o: { readonly before: Outcome | null; readonly after: Outcome | null } | undefined): boolean {
+  return o !== undefined && (o.before !== null || o.after !== null);
+}
 
 export function compareReplay(committed: ReplayBaseline | null, results: readonly ReplayResult[]): ReplayComparison {
   const current = new Map<string, RuleOutcome>(
@@ -180,9 +234,11 @@ export function compareReplay(committed: ReplayBaseline | null, results: readonl
   const regressions: ReplayChange[] = [];
   const improvements: ReplayChange[] = [];
   const unavailable: ReplayChange[] = [];
-  for (const [id, now] of current) {
-    const was = before[id];
-    if (was === undefined) continue;
+  const added: string[] = [];
+  const removed: string[] = [];
+  const removedOutcomes: RemovedOutcome[] = [];
+  const optionChanges: OptionChange[] = [];
+  const compareSides = (id: string, was: RuleOutcome, now: RuleOutcome): void => {
     for (const side of ['before', 'after'] as const) {
       const from = was[side];
       const to = now[side];
@@ -192,13 +248,30 @@ export function compareReplay(committed: ReplayBaseline | null, results: readonl
       else if (from !== null && WORSE[from] === to) regressions.push(change);
       else improvements.push(change);
     }
+  };
+  const drop = (id: string, was: RuleOutcome | undefined): void => {
+    removed.push(id);
+    if (linted(was)) removedOutcomes.push({ id, before: was?.before ?? null, after: was?.after ?? null });
+  };
+  for (const [id, now] of current) {
+    const was = before[id];
+    if (was === undefined) added.push(id);
+    else compareSides(id, was, now);
   }
-  const added = [...current.keys()].filter((id) => before[id] === undefined);
-  const removed = Object.keys(before).filter((id) => !current.has(id));
-  const linted = (o: RuleOutcome | undefined): boolean => o !== undefined && (o.before !== null || o.after !== null);
-  const removedOutcomes = removed
-    .filter((id) => linted(before[id]))
-    .map((id) => ({ id, before: before[id]?.before ?? null, after: before[id]?.after ?? null }));
+  for (const id of Object.keys(before)) if (!current.has(id)) drop(id, before[id]);
+
+  const configured = new Map<string, ConfiguredOutcome>(
+    results.flatMap((r) => Object.entries(r.configured ?? {}).map(([rule, o]) => [`${r.id}#${rule}`, o] as const)),
+  );
+  const recordedConfigured = committed?.configured ?? {};
+  for (const [id, now] of configured) {
+    const was = recordedConfigured[id];
+    if (was === undefined) added.push(id + CONFIGURED);
+    else if (canonical(was.options) === canonical(now.options)) compareSides(id + CONFIGURED, was, now);
+    else optionChanges.push({ id: id + CONFIGURED, from: was.options, to: now.options, before: was.before, after: was.after });
+  }
+  for (const id of Object.keys(recordedConfigured)) if (!configured.has(id)) drop(id + CONFIGURED, recordedConfigured[id]);
+
   const recordedScopes = committed?.scopes ?? {};
   // Advisories the baseline has linted before: one of these without a recorded scope is not a new advisory.
   const known = new Set(Object.keys(before).filter((id) => linted(before[id])).map((id) => id.slice(0, id.indexOf('#'))));
@@ -207,7 +280,8 @@ export function compareReplay(committed: ReplayBaseline | null, results: readonl
     return from === r.scope || (from === null && !known.has(r.id)) ? [] : [{ id: r.id, from, to: r.scope }];
   });
   const scopesRecorded = results.every((r) => recordedScopes[r.id] !== undefined);
-  const changes = regressions.length + improvements.length + added.length + removed.length + scopeChanges.length;
+  const changes =
+    regressions.length + improvements.length + added.length + removed.length + scopeChanges.length + optionChanges.length;
   return {
     regressions,
     improvements,
@@ -216,6 +290,7 @@ export function compareReplay(committed: ReplayBaseline | null, results: readonl
     removed,
     removedOutcomes,
     scopeChanges,
+    optionChanges,
     // A baseline that lacks the scope of any advisory cannot show a flip of it, so it is out of date until it records them all.
     upToDate: committed !== null && scopesRecorded && changes === 0,
   };
@@ -249,7 +324,8 @@ export interface ReplayGate {
  *   little to say anything. Advisories in and out of scope count alike, since
  *   the ratchet holds both.
  * - An advisory that could not be fetched and has no recorded outcome for a
- *   side fails the run: nothing has ever vouched for it.
+ *   side fails the run: nothing has ever vouched for it. A configured outcome
+ *   recorded under other options than this run's does not count as one.
  */
 export function gateReplay(results: readonly ReplayResult[], committed: ReplayBaseline | null): ReplayGate {
   const failures: string[] = [];
@@ -266,10 +342,11 @@ export function gateReplay(results: readonly ReplayResult[], committed: ReplayBa
     );
   }
   for (const r of unfetched) {
-    const unrecorded = Object.entries(r.rules).some(([rule, now]) => {
-      const was = committed?.outcomes[`${r.id}#${rule}`];
-      return (now.before === null && (was?.before ?? null) === null) || (now.after === null && (was?.after ?? null) === null);
-    });
+    const lost = (now: RuleOutcome, was: RuleOutcome | undefined): boolean =>
+      (now.before === null && (was?.before ?? null) === null) || (now.after === null && (was?.after ?? null) === null);
+    const unrecorded =
+      Object.entries(r.rules).some(([rule, now]) => lost(now, committed?.outcomes[`${r.id}#${rule}`])) ||
+      Object.entries(r.configured ?? {}).some(([rule, now]) => lost(now, recordedUnder(committed, `${r.id}#${rule}`, now)));
     if (unrecorded) failures.push(`${r.id} could not be fetched and the baseline records no outcome to keep for it`);
   }
   return { failures, tolerated: ids.length > UNAVAILABLE_TOLERANCE ? [] : ids };
@@ -277,8 +354,8 @@ export function gateReplay(results: readonly ReplayResult[], committed: ReplayBa
 
 /**
  * Manifest edits that take a recorded result out of the ratchet without any
- * outcome getting worse: a dropped advisory or a narrowed `rules` list whose
- * outcome was ever linted, and a scope changed to `out` from `in` or from a
+ * outcome getting worse: a dropped advisory, a narrowed `rules` list or
+ * dropped or changed `options` whose outcome was ever linted, and a scope changed to `out` from `in` or from a
  * scope the baseline does not record (deleting the recorded scope must not be
  * a way around the flip).
  */
@@ -286,6 +363,9 @@ function manifestEdits(comparison: ReplayComparison): string[] {
   return [
     ...comparison.removedOutcomes.map((o) => `removed ${o.id}: was ${o.before ?? 'n/a'} before, ${o.after ?? 'n/a'} after`),
     ...comparison.scopeChanges.filter((c) => c.to === 'out').map((c) => `scope ${c.id}: ${c.from ?? 'not recorded'} -> out`),
+    ...comparison.optionChanges
+      .filter(linted)
+      .map((c) => `options ${c.id}: was ${c.before ?? 'n/a'} before, ${c.after ?? 'n/a'} after with ${canonical(c.from)}`),
   ];
 }
 
@@ -308,8 +388,8 @@ export interface ReplayVerdict {
 /**
  * The outcome of a run: what to print, whether to exit 1, whether to write the
  * baseline. Anything the run could not tell counts against it, never for it,
- * and so does a manifest edit that drops a recorded outcome or moves a case
- * out of scope: `--update` records those only with `--allow-regressions`.
+ * and so does a manifest edit that drops a recorded outcome, changes the options
+ * it was recorded under or moves a case out of scope: `--update` records those only with `--allow-regressions`.
  * A plain run (no `--check`, no `--update`) reports the same lines and exits 0.
  */
 export function judgeReplay(comparison: ReplayComparison, gate: ReplayGate, mode: ReplayMode): ReplayVerdict {
@@ -438,6 +518,16 @@ export function renderReplayMarkdown(
   );
   lines.push('', `## Detections on vulnerable code, in scope (${caught.length} reports)`, '', ...caught);
 
+  const named = results.flatMap((r) =>
+    Object.entries(r.configured ?? {}).flatMap(([rule, o]) => [
+      `- \`${rule}\` on ${r.id} (${r.package}) with \`${canonical(o.options)}\`, by default: ${r.rules[rule]?.before ?? 'n/a'} before, ${r.rules[rule]?.after ?? 'n/a'} after; configured: ${o.before ?? 'n/a'} before, ${o.after ?? 'n/a'} after. ${r.note}`,
+      ...(r.configuredReports ?? [])
+        .filter((rep) => rep.rule === rule && rep.related)
+        .map((rep) => `  - ${rep.side} ${where(r, rep.path, rep.line)}: ${rep.message}`),
+    ]),
+  );
+  lines.push('', '## Detected when the source is named (not in the rates)', '', ...named);
+
   const out = results.filter((r) => r.scope === 'out');
   lines.push('', `## Out-of-scope advisories (${out.length})`, '');
   for (const r of out) {
@@ -462,6 +552,8 @@ export function renderReplayMarkdown(
     for (const o of comparison.removedOutcomes) lines.push(`  - \`${o.id}\`: was ${o.before ?? 'n/a'} before, ${o.after ?? 'n/a'} after`);
     lines.push(`- Scope changes (a change to out needs \`--allow-regressions\` to record): ${comparison.scopeChanges.length}`);
     for (const c of comparison.scopeChanges) lines.push(`  - \`${c.id}\`: ${c.from ?? 'not recorded'} -> ${c.to}`);
+    lines.push(`- Option changes (needs \`--allow-regressions\` to record over a linted outcome): ${comparison.optionChanges.length}`);
+    for (const c of comparison.optionChanges) lines.push(`  - \`${c.id}\`: ${canonical(c.from)} -> ${canonical(c.to)}`);
     lines.push(`- Baseline up to date: ${comparison.upToDate ? 'yes' : 'no'}`);
   }
   if (gate !== null) {

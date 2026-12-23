@@ -471,6 +471,71 @@
     "GHSA-xvh9-35w9-42m4": "out",
     "GHSA-xvq9-wjp8-hwqf": "out"
   },
+  "configured": {
+    "GHSA-2cmg-v53w-8xfp#security/require-path-containment": {
+      "options": {
+        "requestObjects": [
+          "repoUrl"
+        ],
+        "sanitizers": [
+          "resolveSafeChildPath"
+        ]
+      },
+      "before": "TP",
+      "after": "TN"
+    },
+    "GHSA-4vjg-vx72-qq4g#security/require-path-containment": {
+      "options": {
+        "requestObjects": [
+          "iface"
+        ]
+      },
+      "before": "TP",
+      "after": "FP"
+    },
+    "GHSA-75qf-886x-5xf2#security/require-path-containment": {
+      "options": {
+        "requestObjects": [
+          "result"
+        ],
+        "sanitizers": [
+          "resolveSafeChildPath"
+        ]
+      },
+      "before": "TP",
+      "after": "TN"
+    },
+    "GHSA-cw2g-2vwq-88w6#security/require-path-containment": {
+      "options": {
+        "requestObjects": [
+          "fullpath"
+        ]
+      },
+      "before": "TP",
+      "after": "FP"
+    },
+    "GHSA-p223-2wr2-j562#security/require-path-containment": {
+      "options": {
+        "requestObjects": [
+          "doc"
+        ],
+        "containmentGuards": [
+          "isPathWithin"
+        ]
+      },
+      "before": "TP",
+      "after": "FP"
+    },
+    "GHSA-vcx7-pfrh-mcfg#security/require-path-containment": {
+      "options": {
+        "requestObjects": [
+          "file"
+        ]
+      },
+      "before": "TP",
+      "after": "FP"
+    }
+  },
   "summary": {
     "advisories": 83,
     "inScope": 37,
