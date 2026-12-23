@@ -403,6 +403,13 @@ values count, also through a name that is never assigned again:
   import, with literal options;
 - `a || b`, `a ?? b`, `a && b` and `c ? a : b` when `a` and `b` both count.
 
+A value more than eight names and operands away from the call does not count.
+
+Check the value before the call that hands it on, or check the parameter inside the callback
+(`if (!LOCAL.test(target)) return;`). A check of the outer name inside the callback does not count:
+in `Promise.resolve(String(raw)).then(async (target) => { if (!LOCAL.test(raw)) return; ... })`,
+`raw` may have changed since `target` was taken from it.
+
 Any other value keeps the report. `req.query.next` checked only by a regex may be an array, and a URL
 object can be written: hand on the text instead (`String(req.query.next)`, `url.href`). The result of
 a check handed to an `async` callback does not count either.
