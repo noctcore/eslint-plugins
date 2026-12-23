@@ -656,6 +656,9 @@ interface SourceWalk {
   readonly seen: Set<TSESLint.Scope.Variable>;
 }
 
+/** What reading one call needs of a walk. */
+type CallWalk = Pick<SourceWalk, 'sourceCode'> & Partial<Pick<SourceWalk, 'trust'>>;
+
 /** Objects an undeclared global is also a property of. */
 const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(['globalThis', 'global', 'window', 'self']);
 
@@ -690,7 +693,7 @@ function memberKey(member: TSESTree.MemberExpression): string | undefined {
 }
 
 /** Methods that change the array, map or set they are called on. */
-const MUTATING_METHODS = new Set([
+export const MUTATING_METHODS: ReadonlySet<string> = new Set([
   'push',
   'pop',
   'shift',
@@ -766,16 +769,17 @@ const READING_FUNCTIONS: ReadonlySet<string> = new Set([
 /**
  * Static methods of globals that only read their arguments, matched when not
  * shadowed. `JSON.stringify` counts only without a replacer function, which
- * is handed every value under its argument.
+ * is handed every value under its argument. A `Map`, because the callee names
+ * the key: `hasOwnProperty.call(TABLE, x)` would find a member every object has.
  */
-const READING_METHODS: Readonly<Record<string, ReadonlySet<string> | 'any'>> = {
-  Object: new Set(['keys', 'freeze', 'isFrozen', 'getOwnPropertyNames', 'hasOwn']),
-  JSON: new Set(['stringify']),
-  Array: new Set(['isArray']),
-  Number: new Set(['isInteger', 'isFinite', 'isNaN', 'parseInt', 'parseFloat']),
-  console: 'any',
-  Math: 'any',
-};
+const READING_METHODS: ReadonlyMap<string, ReadonlySet<string> | 'any'> = new Map<string, ReadonlySet<string> | 'any'>([
+  ['Object', new Set(['keys', 'freeze', 'isFrozen', 'getOwnPropertyNames', 'hasOwn'])],
+  ['JSON', new Set(['stringify'])],
+  ['Array', new Set(['isArray'])],
+  ['Number', new Set(['isInteger', 'isFinite', 'isNaN', 'parseInt', 'parseFloat'])],
+  ['console', 'any'],
+  ['Math', 'any'],
+]);
 
 /**
  * True when a reference lets the source go where this check cannot follow
@@ -982,8 +986,8 @@ function aliasLetsGo(variable: TSESLint.Scope.Variable, walk: SourceWalk): boole
 }
 
 /** True for a call that only reads its arguments: one the rule itself reads, or a known reader. */
-function onlyReads(call: TSESTree.CallExpression | TSESTree.NewExpression, walk: SourceWalk): boolean {
-  if (walk.trust.readsSource?.(call) === true) {
+export function onlyReads(call: TSESTree.CallExpression | TSESTree.NewExpression, walk: CallWalk): boolean {
+  if (walk.trust?.readsSource?.(call) === true) {
     return true;
   }
   const callee = unwrapChain(call.callee);
@@ -993,7 +997,7 @@ function onlyReads(call: TSESTree.CallExpression | TSESTree.NewExpression, walk:
   if (callee.type !== AST_NODE_TYPES.MemberExpression || callee.object.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
-  const methods = READING_METHODS[callee.object.name];
+  const methods = READING_METHODS.get(callee.object.name);
   const name = memberKey(callee);
   if (callee.object.name === 'JSON' && name === 'stringify' && !isNoReplacer(call.arguments[1], walk)) {
     return false;
@@ -1011,7 +1015,7 @@ function onlyReads(call: TSESTree.CallExpression | TSESTree.NewExpression, walk:
  * an array, `null`, `undefined` when no binding of that name shadows it, or
  * `void` of a literal (`void 0`), which is `undefined` whatever is in scope.
  */
-function isNoReplacer(argument: TSESTree.CallExpressionArgument | undefined, walk: SourceWalk): boolean {
+function isNoReplacer(argument: TSESTree.CallExpressionArgument | undefined, walk: CallWalk): boolean {
   if (argument === undefined) {
     return true;
   }
@@ -1027,9 +1031,9 @@ function isNoReplacer(argument: TSESTree.CallExpressionArgument | undefined, wal
 }
 
 /** Static methods whose result holds the objects under their argument: `Object.values`, `Object.entries`. */
-const PART_RETURNING_METHODS: Readonly<Record<string, ReadonlySet<string>>> = {
-  Object: new Set(['values', 'entries']),
-};
+const PART_RETURNING_METHODS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['Object', new Set(['values', 'entries'])],
+]);
 
 function returnsParts(call: TSESTree.CallExpression | TSESTree.NewExpression, walk: SourceWalk): boolean {
   const callee = unwrapChain(call.callee);
@@ -1039,12 +1043,12 @@ function returnsParts(call: TSESTree.CallExpression | TSESTree.NewExpression, wa
   const name = memberKey(callee);
   return (
     name !== undefined &&
-    PART_RETURNING_METHODS[callee.object.name]?.has(name) === true &&
+    PART_RETURNING_METHODS.get(callee.object.name)?.has(name) === true &&
     isUnshadowedGlobal(callee.object, walk)
   );
 }
 
-function isUnshadowedGlobal(identifier: TSESTree.Identifier, walk: SourceWalk): boolean {
+function isUnshadowedGlobal(identifier: TSESTree.Identifier, walk: CallWalk): boolean {
   const variable = findVariable(walk.sourceCode.getScope(identifier), identifier);
   return variable === null || variable.defs.length === 0;
 }

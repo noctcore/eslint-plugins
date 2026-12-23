@@ -121,7 +121,7 @@ export function peelTypeWrappers(node: TSESTree.Node): TSESTree.Node {
  * no `with` object may hide it; finding a module (`require('x')`) leaves
  * `proof` off, so a `with` does not hide what the file loads.
  */
-function isGlobal(node: TSESTree.Node, name: string, sourceCode: SourceCode, proof = true): boolean {
+export function isGlobal(node: TSESTree.Node, name: string, sourceCode: SourceCode, proof = true): boolean {
   if (node.type !== AST_NODE_TYPES.Identifier || node.name !== name) {
     return false;
   }
@@ -130,7 +130,7 @@ function isGlobal(node: TSESTree.Node, name: string, sourceCode: SourceCode, pro
 }
 
 /** The name of a member's property: `a.b`, `a['b']`, `a[0]`; null when computed at run time. */
-function memberKey(member: TSESTree.MemberExpression): string | null {
+export function memberKey(member: TSESTree.MemberExpression): string | null {
   if (!member.computed) {
     return member.property.type === AST_NODE_TYPES.Identifier ? member.property.name : null;
   }
@@ -142,7 +142,7 @@ function memberKey(member: TSESTree.MemberExpression): string | null {
 }
 
 /** The key of an object literal property, or null when it is computed at run time. */
-function propertyKey(property: TSESTree.Property): string | null {
+export function propertyKey(property: TSESTree.Property): string | null {
   if (!property.computed && property.key.type === AST_NODE_TYPES.Identifier) {
     return property.key.name;
   }
@@ -286,7 +286,7 @@ function mayChange(variable: Variable): boolean {
  * The single `const` declaration of a variable, or null: one definition, a
  * `const`, never written again.
  */
-function constDeclarator(variable: Variable): TSESTree.VariableDeclarator | null {
+export function constDeclarator(variable: Variable): TSESTree.VariableDeclarator | null {
   const def = variable.defs[0];
   if (
     variable.defs.length !== 1 ||
@@ -1091,7 +1091,7 @@ function promiseResolveArgument(node: TSESTree.Node, sourceCode: SourceCode): TS
  * (`{ a: [, b] }` gives `a`, `1`), or null when a default value or a rest
  * element sits on the way.
  */
-function patternPath(pattern: TSESTree.Node, name: TSESTree.Identifier): string[] | null {
+export function patternPath(pattern: TSESTree.Node, name: TSESTree.Identifier): string[] | null {
   const path: string[] = [];
   let current: TSESTree.Node = name;
   while (current !== pattern) {

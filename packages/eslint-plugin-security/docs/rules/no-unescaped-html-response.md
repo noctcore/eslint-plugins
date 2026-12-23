@@ -567,6 +567,47 @@ export function list(req, res) {
 }
 ```
 
+A check on a raw request value stops counting once other code receives the value. A query, body or
+cookie value may be an array (`?name[]=a`), which the code that receives it can change after the
+check ran. This covers a `const` taken as it is from `req.query`, `req.body` or `req.cookies` (also
+`ctx.request.body` or `await request.json()`), then passed to a call before the response: `logger.info(x)`,
+`db.find({ x })`, an imported `isSafe(x)`, or the same through a `const` object or array that holds
+it. Test `typeof x === 'string'` in the check, or take `String(...)` of the value: a string cannot
+change. The test has to be written on the name itself, in the condition: a loose `x == 'a'` proves
+nothing, since an array can pass it. Some calls only read the value: `console.log(x)`, `fetch(x)`,
+`String(x)` and `Number(x)` written with the bare global name (not `globalThis.fetch(x)` or
+an imported `fetch`), literal regexes, and functions called on an import of `node:path` or on a
+`const` bound to `require('path')`.
+A few things are not followed, so the check still counts there: a function declaration (without
+overloads) or `const` function of the same file called by its name, a value nested deeper in an
+argument, one copied to another name first, and a call written inside another function or callback
+(`db.$transaction(async (tx) => tx.log.create({ x }))`, `items.forEach(() => save(x))`), unless the
+check or the response is directly in that same function.
+Other calls count when the rule cannot tell that they only read, also a method or class of the same
+file and an earlier use in `res.send`.
+So does a call in a branch that leaves, unless the last statement of that branch is itself a
+`return`, `throw`, `break` or `continue`.
+
+```ts bad
+export function handler(req, res) {
+  const name = req.query.name;
+  // `logger.info` receives name, which may be an array
+  if (!/^[a-z]+$/.test(name)) return res.status(400).end();
+  logger.info(name);
+  res.send(`<p>${name}</p>`);
+}
+```
+
+```ts good
+export function handler(req, res) {
+  const name = req.query.name;
+  // a string cannot change after the check
+  if (typeof name !== 'string' || !/^[a-z]+$/.test(name)) return res.status(400).end();
+  logger.info(name);
+  res.send(`<p>${name}</p>`);
+}
+```
+
 ## What it does not flag
 
 `res.json` / `res.jsonp`, a body that is not built with markup in this file (`res.send(data)`, an
