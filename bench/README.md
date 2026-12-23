@@ -309,12 +309,118 @@ fix" is a heuristic: in a file wrapped in one large function (a UMD wrapper) it 
 a report on another sink in the changed function that is still unsafe after the fix is charged as a false alarm
 although it may be right.
 
+## Precision run
+
+The corpus and the replay are mostly vulnerable code; real projects are mostly safe code. The precision run lints
+open-source projects with **every** plugin's `recommended` preset and records what each rule reports there, so its
+false alarms can be counted.
+
+```sh
+bun run build
+bun run bench:precision               # fetch, lint in a container, write out/precision/report.md and report.json
+bun run bench:precision --check       # what the nightly job runs: exit 1 on a regression or a stale record
+bun run bench:precision --update      # rewrite precision/baseline.json and precision/findings.json
+bun run bench:precision fetch         # only fetch the pinned projects into out/precision-cache/
+bun run bench:precision sample        # findings of each rule that still need a verdict
+bun run bench:precision sample --rule contracts/no-error-stringify --limit 5 [--context 20] [--json]
+```
+
+Docker must be running. No pull request check runs this: after a change to a rule in `recommended`, run
+`bun run bench:precision --update` and commit both files, or the nightly job fails on the stale record. The same goes
+for a commit moved in the manifest: until then `sample` refuses the project, because recorded lines are of the old commit.
+
+**The projects** (`precision/manifest.json`) are pinned by commit: `repo`, `commit`, `license`, `ecosystems`, the
+`paths` to lint, optionally `exclude`, and a `note`. No code is stored here. A licence must be on the allowlist in
+`src/precision/manifest.ts`, which is OSI approved ones only. Linted are JavaScript and TypeScript files under
+`paths`, except declarations, minified and generated files, anything in `node_modules`, `dist`, `build`, `vendor` or
+`generated`, files over 1 MB and links; of two names that macOS or Windows keeps as one file, the first is linted on every
+host. The report counts what was skipped, per reason.
+
+**What is not measured.** Rules outside `recommended`, and the plugins whose `recommended` preset turns nothing on
+(architecture, dates and monorepo). Flow is not TypeScript, so a JavaScript file with Flow annotations often does not
+parse; it is listed, and its lines are not counted. Dependencies are not installed, and a helper outside a project's
+`paths` is not there, so a rule that looks one up sees it as missing.
+
+**Safety.** The archive of a commit is streamed from `codeload.github.com` with the replay's rules (no redirect, a
+timeout, up to three tries), capped at 200 MB packed and 1 GB unpacked. A small reader (`src/tar.ts`) unpacks it
+without the system `tar`: it writes only regular files that were asked for, never a link, refuses an archive with an
+absolute or climbing name, and refuses one whose header does not name the pinned commit. Files are stored as
+`<path>.fetched` under `out/precision-cache/<owner>__<name>/<sha>/`, and the list of them in `<sha>.json` beside that
+folder. The lint step runs in the replay's container (no network, read-only mounts, no capabilities, 2 GB); there the
+files get their real names back in an in-memory folder, one project at a time, because some rules read a helper or a
+`package.json` beside the linted file. ESLint reads the code as text, with its inline config ignored. Nothing fetched is
+installed, imported or run.
+
+**Findings** are identified by a hash of the project, the rule, the path, the trimmed text of the reported line, the
+column within it, and which of the file's equal lines it is and of how many. All of it is read from the file and none
+from what else the rule reports, so a verdict stays on its own line when the rule stops reporting an equal one. It
+survives code moving down a file. It ends when the line changes, or when the file gains or loses an equal line.
+`precision/findings.json` lists every finding as `<key>: <path>:<line>`, without source text: a rule change shows in
+review as the places it starts and stops reporting. `precision/baseline.json` holds the counts per project and per rule:
+findings, findings per 1,000 lines (all code, and production code only), crashes and verdicts. A path is production
+code unless it looks like a test, a story, a script or a tool's configuration (`pathClass` in `src/precision/files.ts`).
+
+**Verdicts** go to `precision/triage.json`. Each is one of:
+
+| Verdict | Meaning |
+| --- | --- |
+| `true` | the defect the rule's docs describe is present on that line |
+| `false-alarm` | it is not, including every limit the docs admit to |
+| `debatable` | the pattern is there, but whether it matters depends on the project's own policy, or the judges disagreed |
+
+Agents judge, from the code around the finding and the rule's docs page, not from the rule's source; no person reviews
+the verdicts. Two judge each finding without seeing each other's answer, and a third may settle a disagreement, which
+otherwise stays debatable. `judged` stores every answer, so the agreement can be stated, and an entry whose `verdict`
+is not what its answers add up to is refused:
+
+```json
+{
+  "key": "0123456789abcdef",
+  "project": "owner/repo",
+  "commit": "<the 40-character commit it was judged at>",
+  "rule": "contracts/no-error-stringify",
+  "path": "src/server.ts",
+  "line": 12,
+  "verdict": "false-alarm",
+  "reason": "One sentence on what the code does.",
+  "reviewer": "agent",
+  "judged": ["false-alarm", "false-alarm"]
+}
+```
+
+`sample` picks what is judged, so nobody chooses: a rule with up to 30 findings in full, otherwise at most 30 and at
+most five per project, production code first, in the order of the key hashes. So a rule with more than 30 findings that
+sit in few projects gets fewer than 30: one project's habits should not decide for the rule.
+
+**Precision** is true findings over true findings and false alarms, with the debatable ones beside it, and only means
+something next to the number decided. A rule gets an issue below 80% with at least 10 decided, or, with fewer, below 80%
+with at least three false alarms.
+
+**The ratchet.** `--check` fails, and `--update` refuses without `--allow-regressions`, on:
+
+- a rule that throws (it goes quiet for that file, the other rules carry on, and the crash is reported by name);
+- a file that stopped parsing;
+- a finding judged `true` that is gone, or one judged `false-alarm` that had gone and came back;
+- a rule that gains more than five findings nobody has judged, on code it read before;
+- a project that is no longer in the manifest, or lints fewer files at the same commit;
+- a verdict whose project, rule or path is not that of its finding, or whose line is not, at the commit it was judged at;
+- a project that was fetched but has no lint result;
+- more than one project that could not be fetched, or one with no recorded values to keep. A single failed project
+  keeps its recorded values and is listed.
+
+A verdict whose key no reported finding has is listed, in the output and in the report, and counts for nothing. That is
+where a false alarm ends up once its rule is fixed, so it does not fail, but a mistyped key ends up there too.
+
+Any other difference makes the record out of date, which fails `--check` too. Time per rule is in the report and never
+compared: it depends on the machine.
+
 ## Adding another plugin
 
-The scorer is not security-specific. A plugin joins by having a folder and a dependency:
+The scorer is not security-specific. A plugin joins the corpus by having a folder and a dependency (the precision
+run takes every plugin in `packages/` and needs only the dependency):
 
-1. Add `"@noctcore/eslint-plugin-<short>": "workspace:*"` to this package's `devDependencies` and run
-   `bun install`.
+1. Check that `"@noctcore/eslint-plugin-<short>": "workspace:*"` is in this package's `devDependencies`; add it for a
+   new plugin and run `bun install`.
 2. Create `corpus/<short>/<category>/category.json` and the cases. Labels name rules as
    `<short>/<rule>`.
 3. Run `bun run bench --update` and commit the corpus and `baseline.json`.
@@ -335,7 +441,7 @@ What the first categories would look like:
   at it from `overrides`.
 
 Style and convention plugins (architecture, code-quality) gain less from a paired corpus: their
-question is precision on real code, which the real-code run in #275 measures.
+question is precision on real code, which the precision run measures.
 
 ## Rules
 
