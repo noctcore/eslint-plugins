@@ -261,7 +261,9 @@ function isOver(node: TSESTree.Node, use: TSESTree.Node): boolean {
 /**
  * Tells whether the raw request value read at `use` may have changed after a
  * check `ran`: a hand-off between the two, or, for a use in a function nested
- * in the one of the check, any later one there. Undefined when there is none.
+ * in the one of the check, any later one there. Only a hand-off written
+ * directly in the function of the check or of the use counts; one in another
+ * callback is not followed. Undefined when there is none.
  */
 export function changedAfterCheck(
   variable: Variable,

@@ -348,11 +348,16 @@ check ran. This covers a `const` taken as it is from `req.query`, `req.body` or 
 it. Test `typeof x === 'string'` in the check, or take `String(...)` of the value: a string cannot
 change. The test has to be written on the name itself, in the condition: a loose `x == 'a'` proves
 nothing, since an array can pass it. Some calls only read the value: `console.log(x)`, `fetch(x)`,
-`String(x)` and `Number(x)` written with the bare global name (not `globalThis.fetch(x)`), literal
-regexes, and functions called on an import or `require` of `node:path`.
-A function declaration or `const` function of the same file called by its name, a value nested deeper
-in an argument and one copied to another name first are not followed, so the check still counts there.
-Any other call counts, also a method or class of the same file and an earlier use in `res.redirect`.
+`String(x)` and `Number(x)` written with the bare global name (not `globalThis.fetch(x)` or
+an imported `fetch`), literal regexes, and functions called on an import of `node:path` or on a
+`const` bound to `require('path')`.
+A few things are not followed, so the check still counts there: a function declaration (without
+overloads) or `const` function of the same file called by its name, a value nested deeper in an
+argument, one copied to another name first, and a call written inside another function or callback
+(`db.$transaction(async (tx) => tx.log.create({ x }))`, `items.forEach(() => save(x))`), unless the
+check or the redirect is directly in that same function.
+Other calls count when the rule cannot tell that they only read, also a method or class of the same
+file and an earlier use in `res.redirect`.
 So does a call in a branch that leaves, unless the last statement of that branch is itself a
 `return`, `throw`, `break` or `continue`.
 
