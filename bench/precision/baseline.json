@@ -1248,10 +1248,10 @@
       "projects": 4,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 0,
+      "falseAlarm": 9,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 9,
+      "precision": 0
     },
     "async-safety/no-concurrent-shared-mutation": {
       "findings": 0,
@@ -1286,11 +1286,11 @@
       "productionPerThousandLines": 0.102,
       "projects": 15,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
+      "true": 26,
+      "falseAlarm": 4,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 30,
+      "precision": 0.8667
     },
     "code-quality/fake-timers-must-be-restored": {
       "findings": 7,
@@ -1300,10 +1300,10 @@
       "projects": 2,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 0,
+      "falseAlarm": 7,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 7,
+      "precision": 0
     },
     "code-quality/no-conditional-expect": {
       "findings": 952,
@@ -1312,11 +1312,11 @@
       "productionPerThousandLines": 0.002,
       "projects": 7,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
+      "true": 2,
+      "falseAlarm": 28,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 30,
+      "precision": 0.0667
     },
     "code-quality/no-elided-code-comments": {
       "findings": 0,
@@ -1351,11 +1351,11 @@
       "productionPerThousandLines": 0.015,
       "projects": 6,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "true": 19,
+      "falseAlarm": 10,
+      "debatable": 1,
+      "decided": 29,
+      "precision": 0.6552
     },
     "code-quality/no-narration-comments": {
       "findings": 29,
@@ -1364,11 +1364,11 @@
       "productionPerThousandLines": 0.02,
       "projects": 8,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
+      "true": 10,
+      "falseAlarm": 19,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 29,
+      "precision": 0.3448
     },
     "code-quality/no-pr-reference-comments": {
       "findings": 329,
@@ -1377,11 +1377,11 @@
       "productionPerThousandLines": 0.269,
       "projects": 14,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "true": 21,
+      "falseAlarm": 1,
+      "debatable": 8,
+      "decided": 22,
+      "precision": 0.9545
     },
     "code-quality/no-process-exit": {
       "findings": 36,
@@ -1390,11 +1390,11 @@
       "productionPerThousandLines": 0.031,
       "projects": 10,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "true": 7,
+      "falseAlarm": 21,
+      "debatable": 1,
+      "decided": 28,
+      "precision": 0.25
     },
     "code-quality/no-real-network-in-unit-tests": {
       "findings": 6,
@@ -1403,11 +1403,11 @@
       "productionPerThousandLines": 0,
       "projects": 2,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
+      "true": 1,
+      "falseAlarm": 5,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 6,
+      "precision": 0.1667
     },
     "code-quality/no-swallowed-assertion": {
       "findings": 0,
@@ -1429,11 +1429,11 @@
       "productionPerThousandLines": 0,
       "projects": 8,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
+      "true": 11,
+      "falseAlarm": 19,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 30,
+      "precision": 0.3667
     },
     "code-quality/skipped-tests-need-tracking": {
       "findings": 42,
@@ -1442,11 +1442,11 @@
       "productionPerThousandLines": 0,
       "projects": 3,
       "crashes": 0,
-      "true": 0,
+      "true": 13,
       "falseAlarm": 0,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 13,
+      "precision": 1
     },
     "contracts/fetch-must-check-ok": {
       "findings": 40,
@@ -1455,11 +1455,11 @@
       "productionPerThousandLines": 0.034,
       "projects": 10,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
+      "true": 18,
+      "falseAlarm": 6,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 24,
+      "precision": 0.75
     },
     "contracts/money-must-be-decimal": {
       "findings": 29,
@@ -1469,10 +1469,10 @@
       "projects": 7,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 0,
+      "falseAlarm": 29,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 29,
+      "precision": 0
     },
     "contracts/no-direct-process-env": {
       "findings": 702,
@@ -1481,11 +1481,11 @@
       "productionPerThousandLines": 0.614,
       "projects": 19,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "true": 19,
+      "falseAlarm": 10,
+      "debatable": 1,
+      "decided": 29,
+      "precision": 0.6552
     },
     "contracts/no-error-stringify": {
       "findings": 43,
@@ -1494,11 +1494,11 @@
       "productionPerThousandLines": 0.039,
       "projects": 10,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
+      "true": 25,
+      "falseAlarm": 5,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 30,
+      "precision": 0.8333
     },
     "contracts/require-error-cause": {
       "findings": 311,
@@ -1507,11 +1507,11 @@
       "productionPerThousandLines": 0.278,
       "projects": 15,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "true": 15,
+      "falseAlarm": 7,
+      "debatable": 8,
+      "decided": 22,
+      "precision": 0.6818
     },
     "contracts/schema-enum-field-consistency": {
       "findings": 2,
@@ -1521,10 +1521,10 @@
       "projects": 2,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 0,
+      "falseAlarm": 2,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 2,
+      "precision": 0
     },
     "electron/webpreferences-locked": {
       "findings": 9,
@@ -1533,11 +1533,11 @@
       "productionPerThousandLines": 0.008,
       "projects": 3,
       "crashes": 0,
-      "true": 0,
+      "true": 9,
       "falseAlarm": 0,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 9,
+      "precision": 1
     },
     "llm/no-llm-output-to-sink": {
       "findings": 0,
@@ -1624,11 +1624,11 @@
       "productionPerThousandLines": 0.001,
       "projects": 1,
       "crashes": 0,
-      "true": 0,
+      "true": 1,
       "falseAlarm": 0,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 1,
+      "precision": 1
     },
     "nestjs/worker-extends-job-host": {
       "findings": 0,
@@ -1676,11 +1676,11 @@
       "productionPerThousandLines": 0.048,
       "projects": 9,
       "crashes": 0,
-      "true": 0,
+      "true": 26,
       "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "debatable": 4,
+      "decided": 26,
+      "precision": 1
     },
     "observability/no-sensitive-fields-in-logs": {
       "findings": 28,
@@ -1689,11 +1689,11 @@
       "productionPerThousandLines": 0.017,
       "projects": 5,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
+      "true": 8,
+      "falseAlarm": 20,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 28,
+      "precision": 0.2857
     },
     "observability/structured-log-arguments": {
       "findings": 685,
@@ -1702,11 +1702,11 @@
       "productionPerThousandLines": 0.591,
       "projects": 15,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "true": 17,
+      "falseAlarm": 8,
+      "debatable": 5,
+      "decided": 25,
+      "precision": 0.68
     },
     "prisma/no-audit-write-in-transaction": {
       "findings": 0,
@@ -1741,11 +1741,11 @@
       "productionPerThousandLines": 0.015,
       "projects": 2,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "true": 1,
+      "falseAlarm": 15,
+      "debatable": 12,
+      "decided": 16,
+      "precision": 0.0625
     },
     "prisma/no-request-body-in-write": {
       "findings": 6,
@@ -1755,10 +1755,10 @@
       "projects": 1,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 0,
+      "falseAlarm": 6,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 6,
+      "precision": 0
     },
     "prisma/no-unscoped-prisma-outside-allowlist": {
       "findings": 0,
@@ -1793,11 +1793,11 @@
       "productionPerThousandLines": 0.018,
       "projects": 3,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
+      "true": 5,
+      "falseAlarm": 16,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 21,
+      "precision": 0.2381
     },
     "query/effect-fired-mutation-must-bind-callbacks": {
       "findings": 0,
@@ -1832,11 +1832,11 @@
       "productionPerThousandLines": 0.018,
       "projects": 7,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
+      "true": 8,
+      "falseAlarm": 13,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 21,
+      "precision": 0.381
     },
     "react/no-effect-derived-state": {
       "findings": 0,
@@ -1871,11 +1871,11 @@
       "productionPerThousandLines": 0.011,
       "projects": 3,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "true": 4,
+      "falseAlarm": 5,
+      "debatable": 3,
+      "decided": 9,
+      "precision": 0.4444
     },
     "react/no-unguarded-web-storage": {
       "findings": 109,
@@ -1884,11 +1884,11 @@
       "productionPerThousandLines": 0.09,
       "projects": 5,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "true": 10,
+      "falseAlarm": 13,
+      "debatable": 2,
+      "decided": 23,
+      "precision": 0.4348
     },
     "react/password-input-requires-autocomplete": {
       "findings": 14,
@@ -1897,11 +1897,11 @@
       "productionPerThousandLines": 0.012,
       "projects": 6,
       "crashes": 0,
-      "true": 0,
+      "true": 14,
       "falseAlarm": 0,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 14,
+      "precision": 1
     },
     "react/prefer-lazy-state-init": {
       "findings": 0,
@@ -1923,11 +1923,11 @@
       "productionPerThousandLines": 0.031,
       "projects": 3,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
+      "true": 3,
+      "falseAlarm": 10,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 13,
+      "precision": 0.2308
     },
     "react/require-effect-cancellation": {
       "findings": 13,
@@ -1936,11 +1936,11 @@
       "productionPerThousandLines": 0.012,
       "projects": 6,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "true": 8,
+      "falseAlarm": 3,
+      "debatable": 2,
+      "decided": 11,
+      "precision": 0.7273
     },
     "rsc/no-navigation-throw-in-try": {
       "findings": 0,
@@ -1962,11 +1962,11 @@
       "productionPerThousandLines": 0.012,
       "projects": 4,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "true": 5,
+      "falseAlarm": 4,
+      "debatable": 5,
+      "decided": 9,
+      "precision": 0.5556
     },
     "security/no-timing-unsafe-compare": {
       "findings": 1,
@@ -1975,11 +1975,11 @@
       "productionPerThousandLines": 0.001,
       "projects": 1,
       "crashes": 0,
-      "true": 0,
+      "true": 1,
       "falseAlarm": 0,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 1,
+      "precision": 1
     },
     "security/no-user-controlled-fetch-url": {
       "findings": 271,
@@ -1988,11 +1988,11 @@
       "productionPerThousandLines": 0.218,
       "projects": 15,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "true": 1,
+      "falseAlarm": 24,
+      "debatable": 5,
+      "decided": 25,
+      "precision": 0.04
     },
     "security/no-user-controlled-redirect": {
       "findings": 51,
@@ -2002,10 +2002,10 @@
       "projects": 7,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "falseAlarm": 14,
+      "debatable": 3,
+      "decided": 14,
+      "precision": 0
     },
     "security/presigned-post-requires-policy": {
       "findings": 0,
@@ -2106,10 +2106,10 @@
       "projects": 1,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 0,
+      "falseAlarm": 1,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 1,
+      "precision": 0
     }
   }
 }
