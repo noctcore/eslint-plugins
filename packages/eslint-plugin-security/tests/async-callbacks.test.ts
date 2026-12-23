@@ -6,6 +6,7 @@ import { noUnescapedHtmlResponseRule } from '../src/rules/no-unescaped-html-resp
 import { noUserControlledFetchUrlRule } from '../src/rules/no-user-controlled-fetch-url';
 import { noUserControlledRedirectRule } from '../src/rules/no-user-controlled-redirect';
 import { requirePathContainmentRule } from '../src/rules/require-path-containment';
+import { requireSanitizedHtmlRule } from '../src/rules/require-sanitized-html';
 
 /*
  * The parameter of a callback written in place is another name for the value
@@ -229,4 +230,16 @@ const read = (change: string): string =>
 ruleTester.run('require-path-containment: an async callback', requirePathContainmentRule, {
   valid: [{ code: read('await 0;'), filename: TS }],
   invalid: [{ code: read('r.push(evil);'), filename: TS, errors: [{ messageId: 'unguardedPathJoin' }] }],
+});
+
+const rendered = (value: string, callback: string): string =>
+  `import DOMPurify from 'dompurify'; export function C({ q }) { return Promise.resolve(${value}).then(${callback}); }`;
+const MARKUP = '<p dangerouslySetInnerHTML={{ __html: html }} />';
+
+ruleTester.run('require-sanitized-html: an async callback', requireSanitizedHtmlRule, {
+  valid: [{ code: rendered('DOMPurify.sanitize(q)', `async (html) => ${MARKUP}`), filename: 'component.tsx' }],
+  invalid: [
+    rendered('q', `async (html) => ${MARKUP}`),
+    rendered('DOMPurify.sanitize(q)', `function next(html) { if (q) return next(q); return ${MARKUP}; }`),
+  ].map((code) => ({ code, filename: 'component.tsx', errors: [{ messageId: 'unsanitizedHtml' }] })),
 });
