@@ -1,0 +1,18 @@
+// @bench category=open-redirect cwe=CWE-601 framework=express pair=express-return-to-hint title="a checked returnTo array is changed by a helper before the redirect"
+const express = require('express');
+const { preferHint } = require('./return-hints');
+
+const router = express.Router();
+const LOCAL_PATH = /^\/[a-z0-9-]+$/;
+
+router.get('/continue', (req, res) => {
+  const returnTo = req.query.returnTo;
+  if (!LOCAL_PATH.test(returnTo)) {
+    return res.redirect('/');
+  }
+  // Given a list (?returnTo[]=/home), the helper puts the hint (//evil.example/) first.
+  preferHint(returnTo, req.query.hint);
+  res.redirect(returnTo); // expect: security/no-user-controlled-redirect
+});
+
+module.exports = router;

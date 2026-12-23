@@ -653,6 +653,60 @@ export async function handler(ctx) {
 - **A value that crosses modules.** This rule reads one file. Name the parameter in the module that
   owns the sink, or check the value there.
 
+A check on a raw request value stops counting once other code receives the value. A query, body or
+cookie value may be an array (`?name[]=a`), which the code that receives it can change after the
+check ran. This covers a `const` taken as it is from `req.query`, `req.body` or `req.cookies` (also
+`ctx.request.body` or `await request.json()`), then passed to a call before the path is built: `logger.info(x)`,
+`db.find({ x })`, an imported `isSafe(x)`, or the same through a `const` object or array that holds
+it. Test `typeof x === 'string'` in the check, or take `String(...)` of the value: a string cannot
+change. The test has to be written on the name itself, in the condition: a loose `x == 'a'` proves
+nothing, since an array can pass it. Some calls only read the value: `console.log(x)`, `fetch(x)`,
+`String(x)` and `Number(x)` written with the bare global name (not `globalThis.fetch(x)` or
+an imported `fetch`), literal regexes, and functions called on an import of `node:path` or on a
+`const` bound to `require('path')`.
+A few things are not followed, so the check still counts there: a function declaration (without
+overloads) or `const` function of the same file called by its name, a value nested deeper in an
+argument, one copied to another name first, and a call written inside another function or callback
+(`db.$transaction(async (tx) => tx.log.create({ x }))`, `items.forEach(() => save(x))`), unless that
+same function holds the check or builds the path directly.
+Other calls count when the rule cannot tell that they only read, also a method or class of the same
+file and an earlier use in an `fs` call.
+So does a call in a branch that leaves, unless the last statement of that branch is itself a
+`return`, `throw`, `break` or `continue`.
+
+For `node:path`, the call has to be made on the import, or on a `const` bound to `require('path')`:
+`path.join`, `path.posix.join`, or `join` from `import { join }` or `const { join } = require('path')`.
+Any other spelling counts as a call that receives the value, so a second join with the same name
+reports: a `var` or `let` binding (`var path = require('path')`), a function or namespace taken from
+`path` by another `const` (`const { join } = path`), an inline `require('path').join`,
+`await import('node:path')`, and TypeScript's `import path = require('path')`.
+
+```ts bad
+import fs from 'node:fs';
+import path from 'node:path';
+
+export function handler(req, res) {
+  const name = req.query.name;
+  // `logger.info` receives name, which may be an array
+  if (!/^[a-z]+$/.test(name)) return res.status(400).end();
+  logger.info(name);
+  res.send(fs.readFileSync(path.join('/srv/files', name)));
+}
+```
+
+```ts good
+import fs from 'node:fs';
+import path from 'node:path';
+
+export function handler(req, res) {
+  const name = req.query.name;
+  // a string cannot change after the check
+  if (typeof name !== 'string' || !/^[a-z]+$/.test(name)) return res.status(400).end();
+  logger.info(name);
+  res.send(fs.readFileSync(path.join('/srv/files', name)));
+}
+```
+
 ## Options
 
 | Option | Type | Default | Meaning |

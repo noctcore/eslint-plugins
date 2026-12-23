@@ -295,7 +295,7 @@ function runsDuringCall(node: TSESTree.Node): node is TSESTree.FunctionExpressio
   return peelTypeWrappers(call.callee.object).type === AST_NODE_TYPES.ArrayExpression;
 }
 
-function within(node: TSESTree.Node, outer: TSESTree.Node): boolean {
+export function within(node: TSESTree.Node, outer: TSESTree.Node): boolean {
   return node.range[0] >= outer.range[0] && node.range[1] <= outer.range[1];
 }
 

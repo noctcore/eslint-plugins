@@ -781,6 +781,9 @@ ruleTester.run('no-user-controlled-fetch-url: trusted source readers', noUserCon
       'mutate(Object.values(config));',
       'JSON.stringify(config, (k, v) => { v.url = x; return v; });',
       'JSON.stringify(config, replacer);',
+      // Callees named like a member every object has.
+      "hasOwnProperty.call(config, 'url');",
+      'toString.call(config);',
       'export { config };',
       'export { config as settings };',
     ].map((setup) => ({
