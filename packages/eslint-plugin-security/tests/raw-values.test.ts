@@ -61,6 +61,8 @@ ruleTester.run('no-user-controlled-redirect: a raw value handed on', noUserContr
     `import { redirect } from 'next/navigation'; ${LOCAL} export async function POST(request) { const { next } = await request.json(); if (LOCAL.test(next)) redirect(next); redirect('/'); }`,
     // A write to another entry of the holder, or of the entry itself, leaves the value alone.
     redirect(`box.other.push('//evil'); box.v = '//evil';`, 'const x = req.query.next; const box = { v: x, other: [] };'),
+    // A callee named like a member every object has, before the check.
+    redirect('', undefined, 'if (!hasOwnProperty.call(ROUTES, x) || !LOCAL.test(x)) return;'),
     // Nested deeper in what the call receives.
     redirect('db.find({ where: { x } });'),
   ],
@@ -93,7 +95,19 @@ ruleTester.run('no-user-controlled-redirect: a raw value handed on', noUserContr
       'track(x as string);',
       'if (verbose) { logger.info(x); }',
       'Array.from(x);',
+      'await globalThis.fetch(x);',
+      'globalThis.String(x);',
+      'btoa(x);',
     ].map((after) => reported(redirect(after))),
+    // A callee named like a member every object has.
+    ...['if (!hasOwnProperty.call(ROUTES, x)) return;', 'toString.call(x);', 'constructor.call(x);'].map((after) =>
+      reported(redirect(after)),
+    ),
+    ...[
+      'if (!hasOwnProperty.call(ROUTES, x)) return;',
+      `if (typeof x !== 'string' || !hasOwnProperty.call(ROUTES, x)) return;`,
+    ].map((check) => reported(redirect('', undefined, check))),
+    reported(`const { hasOwnProperty } = Object.prototype; ${redirect('', undefined, 'if (!hasOwnProperty.call(ROUTES, x)) return;')}`),
     reported(redirect('', undefined, 'if (!LOCAL.test(x) || !isSafe(x)) return;')),
     reported(redirect('', undefined, 'if (!LOCAL.test(x)) return; if (!isSafe(x)) return;')),
     // Through a holder.
@@ -149,7 +163,7 @@ ruleTester.run('no-user-controlled-fetch-url: a raw value handed on', noUserCont
     fetched(INLINE_HOST, 'const first = await fetch(x); if (first.ok) return;'),
     fetched(`if (typeof x !== 'string') return; ${HOST}`, 'logger.info(x);'),
   ],
-  invalid: [fetched(HOST, 'mutate(x);'), fetched(INLINE_HOST, 'mutate(x);'), fetched(INLINE_HOST, 'await got(x);')].map(
+  invalid: [fetched(HOST, 'mutate(x);'), fetched(INLINE_HOST, 'mutate(x);'), fetched(INLINE_HOST, 'await got(x);'), fetched('if (!hasOwnProperty.call(HOSTS, x)) return;', '')].map(
     (code) => ({ code, errors: [{ messageId: 'userControlledFetchUrl' }] }),
   ),
 });
@@ -161,6 +175,7 @@ ruleTester.run('no-shell-interpolation: a raw value handed on', noShellInterpola
   valid: [ran('console.log(x); exec(`ls ${x}`);'), ran('const cmd = `ls ${x}`; logger.info(x); exec(cmd);')],
   invalid: [
     ran('mutate(x); exec(`ls ${x}`);'),
+    ran('exec(`ls ${x}`);', 'if (!hasOwnProperty.call(DIRS, x)) return;'),
     ran('mutate(x); exec(`ls ${x}`);', `if (x != 'a' && x != 'b') return;`),
   ].map((code) => ({ code, errors: [{ messageId: 'shellInterpolation' }] })),
 });
@@ -174,8 +189,19 @@ ruleTester.run('require-path-containment: a raw value handed on', requirePathCon
     read(`const other = path.join('/tmp', x);`),
     read(`const other = path.posix.join('/tmp', x) + path.win32.basename(x);`),
     `import p2 from 'node:path/posix'; ${read(`const other = p2.join('/tmp', x);`)}`,
+    `import { join } from 'node:path'; ${read(`const other = join('/tmp', x);`)}`,
+    `const { join } = require('path'); ${read(`const other = join('/tmp', x);`)}`,
   ],
-  invalid: [{ code: read('mutate(x);'), errors: [{ messageId: 'unguardedPathJoin' }] }],
+  invalid: [
+    'mutate(x);',
+    'if (!hasOwnProperty.call(FILES, x)) return;',
+    // A function of `node:path` counts as a reader only on the import or `require` binding itself.
+    `const { join } = path; const other = join('/tmp', x);`,
+    `const other = require('path').join('/tmp', x);`,
+  ].map((after) => ({
+    code: read(after),
+    errors: [{ messageId: 'unguardedPathJoin' }],
+  })),
 });
 
 const sent = (after: string) =>
@@ -183,5 +209,8 @@ const sent = (after: string) =>
 
 ruleTester.run('no-unescaped-html-response: a raw value handed on', noUnescapedHtmlResponseRule, {
   valid: [sent(''), sent('console.log(x);')],
-  invalid: [{ code: sent('mutate(x);'), errors: [{ messageId: 'unescapedHtmlResponse' }] }],
+  invalid: ['mutate(x);', 'if (!hasOwnProperty.call(NAMES, x)) return;'].map((after) => ({
+    code: sent(after),
+    errors: [{ messageId: 'unescapedHtmlResponse' }],
+  })),
 });

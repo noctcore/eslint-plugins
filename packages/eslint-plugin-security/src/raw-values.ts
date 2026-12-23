@@ -28,10 +28,10 @@ type Variable = TSESLint.Scope.Variable;
 type Call = TSESTree.CallExpression | TSESTree.NewExpression;
 
 /** `Object.<name>` / `Reflect.<name>` functions that change their first argument. */
-const OBJECT_WRITERS: Readonly<Record<string, ReadonlySet<string>>> = {
-  Object: new Set(['assign', 'defineProperty', 'defineProperties', 'setPrototypeOf']),
-  Reflect: new Set(['set', 'defineProperty', 'deleteProperty', 'setPrototypeOf']),
-};
+const OBJECT_WRITERS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['Object', new Set(['assign', 'defineProperty', 'defineProperties', 'setPrototypeOf'])],
+  ['Reflect', new Set(['set', 'defineProperty', 'deleteProperty', 'setPrototypeOf'])],
+]);
 
 /** True for a call such as `Object.assign(x, ...)` whose first argument is `node`. */
 function isObjectWriterTarget(node: TSESTree.Node, call: TSESTree.Node | undefined): boolean {
@@ -45,7 +45,7 @@ function isObjectWriterTarget(node: TSESTree.Node, call: TSESTree.Node | undefin
   ) {
     return false;
   }
-  return OBJECT_WRITERS[call.callee.object.name]?.has(call.callee.property.name) === true;
+  return OBJECT_WRITERS.get(call.callee.object.name)?.has(call.callee.property.name) === true;
 }
 
 /**

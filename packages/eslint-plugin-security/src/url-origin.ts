@@ -769,16 +769,17 @@ const READING_FUNCTIONS: ReadonlySet<string> = new Set([
 /**
  * Static methods of globals that only read their arguments, matched when not
  * shadowed. `JSON.stringify` counts only without a replacer function, which
- * is handed every value under its argument.
+ * is handed every value under its argument. A `Map`, because the callee names
+ * the key: `hasOwnProperty.call(TABLE, x)` would find a member every object has.
  */
-const READING_METHODS: Readonly<Record<string, ReadonlySet<string> | 'any'>> = {
-  Object: new Set(['keys', 'freeze', 'isFrozen', 'getOwnPropertyNames', 'hasOwn']),
-  JSON: new Set(['stringify']),
-  Array: new Set(['isArray']),
-  Number: new Set(['isInteger', 'isFinite', 'isNaN', 'parseInt', 'parseFloat']),
-  console: 'any',
-  Math: 'any',
-};
+const READING_METHODS: ReadonlyMap<string, ReadonlySet<string> | 'any'> = new Map<string, ReadonlySet<string> | 'any'>([
+  ['Object', new Set(['keys', 'freeze', 'isFrozen', 'getOwnPropertyNames', 'hasOwn'])],
+  ['JSON', new Set(['stringify'])],
+  ['Array', new Set(['isArray'])],
+  ['Number', new Set(['isInteger', 'isFinite', 'isNaN', 'parseInt', 'parseFloat'])],
+  ['console', 'any'],
+  ['Math', 'any'],
+]);
 
 /**
  * True when a reference lets the source go where this check cannot follow
@@ -996,7 +997,7 @@ export function onlyReads(call: TSESTree.CallExpression | TSESTree.NewExpression
   if (callee.type !== AST_NODE_TYPES.MemberExpression || callee.object.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
-  const methods = READING_METHODS[callee.object.name];
+  const methods = READING_METHODS.get(callee.object.name);
   const name = memberKey(callee);
   if (callee.object.name === 'JSON' && name === 'stringify' && !isNoReplacer(call.arguments[1], walk)) {
     return false;
@@ -1030,9 +1031,9 @@ function isNoReplacer(argument: TSESTree.CallExpressionArgument | undefined, wal
 }
 
 /** Static methods whose result holds the objects under their argument: `Object.values`, `Object.entries`. */
-const PART_RETURNING_METHODS: Readonly<Record<string, ReadonlySet<string>>> = {
-  Object: new Set(['values', 'entries']),
-};
+const PART_RETURNING_METHODS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['Object', new Set(['values', 'entries'])],
+]);
 
 function returnsParts(call: TSESTree.CallExpression | TSESTree.NewExpression, walk: SourceWalk): boolean {
   const callee = unwrapChain(call.callee);
@@ -1042,7 +1043,7 @@ function returnsParts(call: TSESTree.CallExpression | TSESTree.NewExpression, wa
   const name = memberKey(callee);
   return (
     name !== undefined &&
-    PART_RETURNING_METHODS[callee.object.name]?.has(name) === true &&
+    PART_RETURNING_METHODS.get(callee.object.name)?.has(name) === true &&
     isUnshadowedGlobal(callee.object, walk)
   );
 }
