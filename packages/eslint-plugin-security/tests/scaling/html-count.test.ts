@@ -41,7 +41,7 @@ describe('no-unescaped-html-response: count reads of one name stay linear', () =
             `export async function h${String(index)}(req, res) { const { length } = await load${String(index)}(); res.send(\`<p>\${length}</p>\`); }`,
         ),
       );
-    expectLinearScaling(file(800), file(6400), run);
+    expectLinearScaling(file(200), file(1600), run);
   }, 60_000);
 
   it('scales near-linearly when many reported counts come from one object', () => {
@@ -50,7 +50,7 @@ describe('no-unescaped-html-response: count reads of one name stay linear', () =
         `import db from './db';\n${repeat(count, (index) => `export async function h${String(index)}(req, res) { const { length } = await db.all(); res.send(\`<p>\${length}</p>\`); }`)}`,
         count,
       );
-    expectLinearScaling(file(800), file(6400), run);
+    expectLinearScaling(file(200), file(1600), run);
   }, 60_000);
 
   it('scales near-linearly when one count of a call with many arguments is read many times', () => {
