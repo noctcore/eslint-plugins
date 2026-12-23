@@ -1474,8 +1474,6 @@ const locationIf = (test: string): string => `res.setHeader('Location', ${test} 
 ruleTester.run('no-user-controlled-redirect: a check result through a helper or a callback', noUserControlledRedirectRule, {
   valid: [
     { code: resultOf(locationIf('forward(ok)')), filename: TS },
-    { code: resultOf(`[ok].map(async (relay) => { ${locationIf('relay')} });`), filename: TS },
-    { code: resultOf(`Promise.resolve(ok).then(async (relay) => { await 0; ${locationIf('relay')} });`), filename: TS },
     { code: resultOf(`if (!forward(ok)) return; res.redirect(x);`), filename: TS },
     { code: resultOf(locationIf('pick(false, ok)')), filename: TS },
     { code: resultOf(`res.setHeader('Location', !forward(ok) ? '/' : x);`), filename: TS },
@@ -1515,6 +1513,7 @@ ruleTester.run('no-user-controlled-redirect: a check result through a helper or 
       errors: [error],
     },
     { code: resultOf(`const flags = [ok]; flags.forEach((relay) => { ${locationIf('relay')} });`), filename: TS, errors: [error] },
+    { code: resultOf(`[ok].map(async (relay) => { ${locationIf('relay')} });`), filename: TS, errors: [error] },
     { code: resultOf(`[ok].forEach(function (relay) { arguments[0] = true; ${locationIf('relay')} });`), filename: TS, errors: [error] },
     { code: resultOf(`[ok].forEach((relay) => { relay = true; ${locationIf('relay')} });`), filename: TS, errors: [error] },
     { code: resultOf(`emitter.on('done', (relay) => { ${locationIf('relay')} });`), filename: TS, errors: [error] },
@@ -1576,6 +1575,11 @@ ruleTester.run('no-user-controlled-redirect: a check result through a helper or 
     { code: resultOf(`const flags = [ok]; [1].forEach((v) => { ${locationIf('flags[0]')} });`), filename: TS, errors: [error] },
     {
       code: resultOf(`[1].forEach(async (v, i) => { await 0; if (!forward(ok)) return; res.redirect(x); });`),
+      filename: TS,
+      errors: [error],
+    },
+    {
+      code: resultOf(`Promise.resolve(ok).then(async (relay) => { await 0; ${locationIf('relay')} });`),
       filename: TS,
       errors: [error],
     },

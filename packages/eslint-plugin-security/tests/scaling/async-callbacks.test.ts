@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { noUserControlledFetchUrlRule } from '../../src/rules/no-user-controlled-fetch-url';
 
 /*
- * One checked value handed to `async` callbacks: every sink asks whether the value can change, here
- * or through the parameter, and each answer is kept. Each sample lints a parsed file, so it
- * times the rule and not the parser.
+ * One text handed to `async` callbacks: every sink asks whether the value is a primitive, and each
+ * answer is kept. No check precedes the sinks, so the walk to the value is all that is timed.
+ * Each sample lints a parsed file, so it times the rule and not the parser.
  */
 describe('no-user-controlled-fetch-url: many sinks behind async callbacks', () => {
   const linter = new Linter({ configType: 'flat' });
@@ -18,7 +18,7 @@ describe('no-user-controlled-fetch-url: many sinks behind async callbacks', () =
     expect(linter.verify(code, config as never)).toHaveLength(reports);
   };
   const handler = (body: string): string =>
-    `const HOSTS = ['a.example.com']; export async function h(req) { const u = String(req.body.url); if (!HOSTS.includes(new URL(u).hostname)) return; ${body} }`;
+    `export async function h(req) { const u = String(req.body.url); ${body} }`;
   const many = (count: number, line: (index: number) => string): string => Array.from({ length: count }, (_, i) => line(i)).join('\n');
   const scales = (code: (count: number) => string, reports: (count: number) => number, small: number, large: number): void => {
     const parsed = (count: number): { count: number; sourceCode: SourceCode } => {
@@ -31,17 +31,11 @@ describe('no-user-controlled-fetch-url: many sinks behind async callbacks', () =
   };
 
   it('stays near-linear in sinks of one callback', () => {
-    scales((count) => handler(`await Promise.resolve(u).then(async (r) => { ${many(count, () => 'await fetch(r);')} });`), () => 0, 15, 120);
+    scales((count) => handler(`await Promise.resolve(u).then(async (r) => { ${many(count, () => 'await fetch(r);')} });`), (count) => count, 15, 120);
   }, 60_000);
 
   it('stays near-linear in callbacks that receive one value', () => {
-    scales((count) => handler(many(count, () => 'await Promise.resolve(u).then(async (r) => { await fetch(r); });')), () => 0, 15, 120);
-  }, 60_000);
-
-  // Each element is a name of the value, and each of them reads every use of the parameter.
-  it('stays near-linear in one array that lists the value many times', () => {
-    const listed = (count: number): string => `[${many(count, () => 'u,')}].forEach((v) => { ${many(count, () => 'log(v);')} }); fetch(u);`;
-    scales((count) => handler(listed(count)), () => 0, 100, 800);
+    scales((count) => handler(many(count, () => 'await Promise.resolve(u).then(async (r) => { await fetch(r); });')), (count) => count, 15, 120);
   }, 60_000);
 
   // Past the number of moves the walk follows, so the call reports.
