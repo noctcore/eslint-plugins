@@ -1,8 +1,8 @@
 import { enclosingFunction, type FunctionNode, isFunctionNode, variableOf } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
-import type { KeyPath } from './raw-evidence';
 import { DETACHED_RESULT_METHODS, MUTATING_METHODS, onlyReadsArguments, peelChain } from './reading-calls';
+import { isInside, runsAfter } from './run-order';
 import { isWriteTarget, readShadowedByWith } from './utils';
 import {
   ELEMENT_CALLBACKS,
@@ -12,6 +12,8 @@ import {
   localFunction,
   MAX_FLOW_DEPTH,
   memberKey,
+  namesEval,
+  parametersOf,
   promiseResolveArgument,
   propertyKey,
   readsArguments,
@@ -29,7 +31,10 @@ import {
  *
  * A call is a change unless it is known to only read (see `onlyReadsArguments`)
  * or it calls a function of this file whose parameter, walked the same way,
- * is never changed. Storing the value on something that is not a local binding
+ * is never changed. A change inside such a function that runs after the call
+ * is over (`setTimeout(() => p.push(y))`) is marked as deferred, and one that
+ * stands outside of it (`last.push(y)` after `last = p`) is kept as a change
+ * of its own. Storing the value on something that is not a local binding
  * (`req.session.next = x`) is not a change, and is not followed.
  */
 
@@ -38,11 +43,14 @@ type Variable = TSESLint.Scope.Variable;
 type Reference = TSESLint.Scope.Reference;
 type Call = TSESTree.CallExpression | TSESTree.NewExpression;
 
+/** Where a value sits in an object that holds it. A number is a place in an array, {@link ANY_INDEX} for some place. */
+type HolderPath = readonly (string | number | null)[];
+
 export interface HandOffs {
-  /** The nodes that can change the value, in no order. */
-  readonly changes: ReadonlySet<TSESTree.Node>;
+  /** The nodes that can change the value, each with whether the change may still come after the node has run. */
+  readonly changes: ReadonlyMap<TSESTree.Node, boolean>;
   /** For a parameter: where the value sits in what its function returns. */
-  readonly returned: readonly KeyPath[];
+  readonly returned: readonly HolderPath[];
 }
 
 interface WalkOptions {
@@ -60,6 +68,11 @@ interface WalkOptions {
 
 /** A longer chain of helpers counts as a change; it also bounds the recursion. */
 const MAX_NESTING = 64;
+/** More paths than this into or out of one helper, or to one holder, count as a change: each level of a chain can double them. */
+const MAX_PATHS = 64;
+
+/** Some place in an array, not known which. */
+const ANY_INDEX = -1;
 
 /** Array methods that return one element. */
 const ELEMENT_METHODS: ReadonlySet<string> = new Set(['at', 'pop', 'shift', 'find', 'findLast']);
@@ -96,23 +109,53 @@ const PLAIN_RESULT_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 /** Path of the elements of a list: under some index, then the rest of the way. */
-function inList(path: KeyPath): KeyPath {
-  return [null, ...path.slice(1)];
+function inList(path: HolderPath): HolderPath {
+  return [ANY_INDEX, ...path.slice(1)];
+}
+
+/** The path in a plain object the entries were copied to (`{ ...list }`), which has no array methods. */
+function inObject(path: HolderPath): HolderPath {
+  const [first = null, ...rest] = path;
+  return [typeof first === 'number' ? (first === ANY_INDEX ? null : String(first)) : first, ...rest];
 }
 
 /** `path` below `key`, or null when the value is not there. The value itself (`[]`) has parts under every key. */
-function pathUnder(path: KeyPath, key: string | null): KeyPath | null {
-  if (path.length === 0) {
+function pathUnder(path: HolderPath, key: string | null): HolderPath | null {
+  const [first, ...rest] = path;
+  if (first === undefined) {
     return key === 'length' ? null : path;
   }
-  return key === null || path[0] === null || path[0] === key ? path.slice(1) : null;
+  return key === null || first === null || first === ANY_INDEX || String(first) === key ? rest : null;
 }
+
+/** True for a value in an array literal, or for the value itself: there the array methods are the built-in ones. */
+function isInList(path: HolderPath): boolean {
+  return path.length === 0 || typeof path[0] === 'number';
+}
+
+/** Parents that test, compare or drop the value, or name its type. */
+const ONLY_LOOKED_AT: ReadonlySet<string> = new Set([
+  AST_NODE_TYPES.BinaryExpression,
+  AST_NODE_TYPES.DoWhileStatement,
+  AST_NODE_TYPES.ExpressionStatement,
+  AST_NODE_TYPES.ForInStatement,
+  AST_NODE_TYPES.ForStatement,
+  AST_NODE_TYPES.IfStatement,
+  AST_NODE_TYPES.ImportExpression,
+  AST_NODE_TYPES.SwitchCase,
+  AST_NODE_TYPES.SwitchStatement,
+  AST_NODE_TYPES.TSQualifiedName,
+  AST_NODE_TYPES.TSTypeQuery,
+  AST_NODE_TYPES.UnaryExpression,
+  AST_NODE_TYPES.UpdateExpression,
+  AST_NODE_TYPES.WhileStatement,
+]);
 
 /** The names a pattern gives the value to, or null when it stores it anywhere else. */
 function boundNames(
   target: TSESTree.Node,
-  path: KeyPath,
-): { readonly name: TSESTree.Identifier; readonly path: KeyPath }[] | null {
+  path: HolderPath,
+): { readonly name: TSESTree.Identifier; readonly path: HolderPath }[] | null {
   switch (target.type) {
     case AST_NODE_TYPES.Identifier:
       return [{ name: target, path }];
@@ -122,7 +165,7 @@ function boundNames(
       return allNames(
         target.properties.map((property) => {
           if (property.type === AST_NODE_TYPES.RestElement) {
-            return boundNames(property.argument, path.length === 0 ? [null] : path);
+            return boundNames(property.argument, inObject(path));
           }
           const inner = pathUnder(path, propertyKey(property));
           return inner === null ? [] : boundNames(property.value, inner);
@@ -193,10 +236,10 @@ function referenceIndex(variable: Variable): ReferenceIndex {
  * many fields of one request (`req.query.a`, `req.query.b`, ...) asks once per
  * field, so the references that read another field are left out by key.
  */
-function referencesTo(variable: Variable, path: KeyPath): readonly Reference[] {
+function referencesTo(variable: Variable, path: HolderPath): readonly Reference[] {
   const [first, second] = path;
   const { all, open, byKeys } = referenceIndex(variable);
-  if (first == null || second == null) {
+  if (typeof first !== 'string' || typeof second !== 'string') {
     return all;
   }
   return [
@@ -215,7 +258,7 @@ const HAND_OFFS = new WeakMap<Variable, Map<string, HandOffs | 'open'>>();
  */
 export function handOffs(
   variable: Variable,
-  path: KeyPath,
+  path: HolderPath,
   sourceCode: SourceCode,
   { exact = false, helper = null, nesting = 0 }: Partial<WalkOptions> = {},
 ): HandOffs {
@@ -229,9 +272,9 @@ export function handOffs(
   if (cached !== undefined && cached !== 'open') {
     return cached;
   }
-  // A helper that reaches itself is not followed round: the inner call counts as a change.
-  if (cached === 'open' || nesting > MAX_NESTING) {
-    return { changes: new Set([variable.scope.block]), returned: [] };
+  // A helper that reaches itself is not followed round: the inner call counts as a change, at any time.
+  if (cached === 'open' || nesting > MAX_NESTING || (helper !== null && known.size >= MAX_PATHS)) {
+    return { changes: new Map([[variable.scope.block, true]]), returned: [] };
   }
   known.set(key, 'open');
   const result = new HandOffWalk(variable, sourceCode, { exact, helper, nesting }).run(path);
@@ -240,8 +283,9 @@ export function handOffs(
 }
 
 class HandOffWalk {
-  private readonly returned: KeyPath[] = [];
-  private readonly seen = new Map<Variable, Set<string>>();
+  /** Keyed by the path as text: helpers that each return the next one twice would double the list at every step. */
+  private readonly returned = new Map<string, HolderPath>();
+  private readonly seen = new Map<Variable | TSESTree.Node, Set<string>>();
   /** Takes over from an `exact` walk where it reaches the value: from there on every call counts. */
   private readonly valueWalk: HandOffWalk | null;
 
@@ -249,32 +293,51 @@ class HandOffWalk {
     private readonly start: Variable,
     private readonly sourceCode: SourceCode,
     private readonly options: WalkOptions,
-    private readonly changes = new Set<TSESTree.Node>(),
+    private readonly changes = new Map<TSESTree.Node, boolean>(),
     /** Callbacks run by the call they are passed to, with what to do with the value they return. */
-    private readonly callbacks = new Map<TSESTree.Node, (path: KeyPath) => void>(),
+    private readonly callbacks = new Map<TSESTree.Node, (path: HolderPath) => void>(),
   ) {
     this.valueWalk = options.exact
       ? new HandOffWalk(start, sourceCode, { ...options, exact: false }, changes, callbacks)
       : null;
   }
 
-  run(path: KeyPath): HandOffs {
+  run(path: HolderPath): HandOffs {
     this.followBinding(this.start, path, this.start.scope.block);
-    return { changes: this.changes, returned: this.returned };
+    return { changes: this.changes, returned: [...this.returned.values()] };
+  }
+
+  private addChange(node: TSESTree.Node, deferred = false): void {
+    this.changes.set(node, deferred || this.changes.get(node) === true);
+  }
+
+  /** False when the walk was at `place` with this path before, or cannot go there: then `at` is a change. */
+  private enters(place: Variable | TSESTree.Node, path: HolderPath, at: TSESTree.Node): boolean {
+    const key = JSON.stringify(path);
+    const seen = this.seen.get(place) ?? new Set<string>();
+    if (seen.has(key)) {
+      return false;
+    }
+    if (path.length > MAX_FLOW_DEPTH || seen.size >= MAX_PATHS) {
+      this.addChange(at, true);
+      return false;
+    }
+    this.seen.set(place, seen.add(key));
+    return true;
+  }
+
+  /** Follows the result of a call that holds the value at `path`. */
+  private followResult(call: Call, path: HolderPath): void {
+    if (this.enters(call, path, call)) {
+      this.follow(call, path);
+    }
   }
 
   /** Follows every read of a binding that holds the value at `path`; `at` is where it was given it. */
-  private followBinding(variable: Variable, path: KeyPath, at: TSESTree.Node): void {
-    const key = JSON.stringify(path);
-    const seen = this.seen.get(variable) ?? new Set<string>();
-    if (seen.has(key)) {
+  private followBinding(variable: Variable, path: HolderPath, at: TSESTree.Node): void {
+    if (!this.enters(variable, path, at)) {
       return;
     }
-    if (path.length > MAX_FLOW_DEPTH) {
-      this.changes.add(at);
-      return;
-    }
-    this.seen.set(variable, seen.add(key));
     for (const reference of referencesTo(variable, path)) {
       if (reference.isRead()) {
         this.follow(reference.identifier, path);
@@ -283,16 +346,16 @@ class HandOffWalk {
   }
 
   /** Follows the value into the names a pattern or plain target declares or assigns. */
-  private followTarget(target: TSESTree.Node, path: KeyPath, at: TSESTree.Node): void {
+  private followTarget(target: TSESTree.Node, path: HolderPath, at: TSESTree.Node): void {
     const names = boundNames(target, path);
     if (names === null) {
-      this.changes.add(at);
+      this.addChange(at);
       return;
     }
     for (const { name, path: inner } of names) {
       const variable = variableOf(name, this.sourceCode);
       if (variable === null) {
-        this.changes.add(at);
+        this.addChange(at);
       } else {
         this.followBinding(variable, inner, at);
       }
@@ -300,7 +363,7 @@ class HandOffWalk {
   }
 
   /** Follows the value from `node`, an expression that holds it at `path`, to what is done with it there. */
-  private follow(node: TSESTree.Node, path: KeyPath): void {
+  private follow(node: TSESTree.Node, path: HolderPath): void {
     if (this.valueWalk !== null && path.length === 0) {
       this.valueWalk.follow(node, path);
       return;
@@ -353,7 +416,7 @@ class HandOffWalk {
       case AST_NODE_TYPES.ArrayExpression: {
         const index = parent.elements.indexOf(node as TSESTree.Expression);
         const shifted = parent.elements.slice(0, index).some((element) => element?.type === AST_NODE_TYPES.SpreadElement);
-        this.follow(parent, [shifted ? null : String(index), ...path]);
+        this.follow(parent, [shifted ? ANY_INDEX : index, ...path]);
         return;
       }
       case AST_NODE_TYPES.VariableDeclarator:
@@ -385,23 +448,21 @@ class HandOffWalk {
       case AST_NODE_TYPES.TemplateLiteral:
         // A tag receives the value itself; a plain template only its text.
         if (parent.parent.type === AST_NODE_TYPES.TaggedTemplateExpression) {
-          this.changes.add(parent.parent);
+          this.addChange(parent.parent);
         }
         return;
       case AST_NODE_TYPES.WithStatement:
         // The body names the parts of the object without a reference to it.
         if (parent.object === node && !this.isAboveValue) {
-          this.changes.add(parent);
+          this.addChange(parent);
         }
         return;
-      case AST_NODE_TYPES.YieldExpression:
-      case AST_NODE_TYPES.ThrowStatement:
-      case AST_NODE_TYPES.AssignmentPattern:
-      case AST_NODE_TYPES.PropertyDefinition:
-        this.changes.add(parent);
-        return;
       default:
-        return;
+        // Anywhere else the value goes where the walk does not follow: `yield x`, `throw x`, a
+        // class field, a component (`<Item value={x} />`), a default (`{ v = x }`), an export.
+        if (parent !== undefined && !this.isAboveValue && !ONLY_LOOKED_AT.has(parent.type)) {
+          this.addChange(parent);
+        }
     }
   }
 
@@ -410,7 +471,7 @@ class HandOffWalk {
     return this.valueWalk !== null;
   }
 
-  private followMember(member: TSESTree.MemberExpression, path: KeyPath): void {
+  private followMember(member: TSESTree.MemberExpression, path: HolderPath): void {
     let outer: TSESTree.Node = member;
     while (outer.parent !== undefined && peelChain(outer.parent) === member) {
       outer = outer.parent;
@@ -420,13 +481,13 @@ class HandOffWalk {
     if (isWriteTarget(outer, use)) {
       // With keys left, the write gives the holder another value and leaves this one alone.
       if (path.length === 0) {
-        this.changes.add(use);
+        this.addChange(use);
       }
       return;
     }
     // Read in any way, not only called: `x.push.call(x, y)`, `const add = x.push`.
     if (path.length === 0 && key !== null && MUTATING_METHODS.has(key)) {
-      this.changes.add(member);
+      this.addChange(member);
       return;
     }
     if (use.type === AST_NODE_TYPES.CallExpression && use.callee === outer) {
@@ -440,9 +501,9 @@ class HandOffWalk {
   }
 
   /** A method called on the value (`path` empty) or on an object that holds it. */
-  private followMethod(call: TSESTree.CallExpression, method: string | null, path: KeyPath): void {
+  private followMethod(call: TSESTree.CallExpression, method: string | null, path: HolderPath): void {
     if (method === null) {
-      this.changes.add(call);
+      this.addChange(call);
       return;
     }
     if (this.isAboveValue) {
@@ -453,38 +514,44 @@ class HandOffWalk {
       return;
     }
     if (method === 'then' || method === 'catch' || method === 'finally') {
-      this.followCallback(call, method === 'then' ? [path] : [], (returned) => this.follow(call, returned));
+      this.followCallback(call, method === 'then' ? [path] : [], (returned) => this.followResult(call, returned));
       if (method !== 'then') {
-        this.follow(call, path);
+        this.followResult(call, path);
       }
       return;
     }
+    if (!isInList(path)) {
+      // A method of the holder's own can reach the value through `this`, whatever its name.
+      this.addChange(call);
+      return;
+    }
+    const element = pathUnder(path, null) ?? path;
     if (ELEMENT_CALLBACKS.has(method)) {
-      const element = pathUnder(path, null) ?? path;
       this.followCallback(call, [element, null, path], (returned) => {
         if (method === 'map' || method === 'flatMap') {
-          this.follow(call, [null, ...returned]);
+          this.followResult(call, [ANY_INDEX, ...returned]);
         }
       });
-    } else if (path.length === 0 && call.arguments.some((argument) => isFunctionNode(argument))) {
+    } else if (method === 'sort' || method === 'toSorted') {
+      this.followCallback(call, [element, element], () => undefined);
+    } else if (call.arguments.some((argument) => isFunctionNode(argument))) {
       // `reduce` and the like hand the elements to a callback in an order of their own.
-      this.changes.add(call);
+      this.addChange(call);
       return;
     }
     if (method === 'map' || method === 'flatMap') {
       return;
     }
     if (ELEMENT_METHODS.has(method)) {
-      this.follow(call, path.slice(1));
+      this.followResult(call, path.slice(1));
     } else if (LIST_METHODS.has(method)) {
-      this.follow(call, inList(path));
-    } else if (path.length === 0) {
-      if (!PLAIN_RESULT_METHODS.has(method)) {
-        this.follow(call, path);
-      }
+      this.followResult(call, inList(path));
     } else if (!PLAIN_RESULT_METHODS.has(method)) {
-      // A method of the holder's own can reach the value through `this`.
-      this.changes.add(call);
+      if (path.length === 0) {
+        this.followResult(call, path);
+      } else {
+        this.addChange(call);
+      }
     }
   }
 
@@ -495,8 +562,8 @@ class HandOffWalk {
    */
   private followCallback(
     call: TSESTree.CallExpression,
-    received: readonly (KeyPath | null)[],
-    onReturn: (path: KeyPath) => void,
+    received: readonly (HolderPath | null)[],
+    onReturn: (path: HolderPath) => void,
   ): void {
     const [callback] = call.arguments;
     if (callback === undefined || received.length === 0) {
@@ -508,7 +575,7 @@ class HandOffWalk {
         isGlobal(callback, name, this.sourceCode),
       );
       if (!reads) {
-        this.changes.add(call);
+        this.addChange(call);
       }
       return;
     }
@@ -517,11 +584,11 @@ class HandOffWalk {
       readsArguments(callback, this.sourceCode) ||
       callback.params.some((param) => param.type === AST_NODE_TYPES.RestElement)
     ) {
-      this.changes.add(call);
+      this.addChange(call);
       return;
     }
     this.callbacks.set(callback, onReturn);
-    for (const [index, param] of callback.params.entries()) {
+    for (const [index, param] of parametersOf(callback).entries()) {
       const path = received[index];
       if (path != null) {
         this.followTarget(param, path, call);
@@ -529,7 +596,7 @@ class HandOffWalk {
     }
   }
 
-  private followArgument(argument: TSESTree.Node, call: Call, path: KeyPath): void {
+  private followArgument(argument: TSESTree.Node, call: Call, path: HolderPath): void {
     if (this.isAboveValue) {
       return;
     }
@@ -541,7 +608,7 @@ class HandOffWalk {
         (method === 'freeze' && isGlobal(callee.object, 'Object', this.sourceCode) && call.arguments[0] === argument) ||
         promiseResolveArgument(call, this.sourceCode) === argument
       ) {
-        this.follow(call, path);
+        this.followResult(call, path);
         return;
       }
       if ((method === 'push' || method === 'unshift') && this.storeInList(callee.object, call, path)) {
@@ -549,8 +616,10 @@ class HandOffWalk {
       }
       if (method === 'concat' && peelChain(callee.object).type === AST_NODE_TYPES.ArrayExpression) {
         // `[].concat(x)` copies the elements of a list and keeps anything else whole.
-        this.follow(call, path.length === 0 ? [null] : path);
-        this.follow(call, [null, ...path]);
+        if (typeof path[0] === 'number') {
+          this.followResult(call, inList(path));
+        }
+        this.followResult(call, [ANY_INDEX, ...path]);
         return;
       }
     }
@@ -558,64 +627,81 @@ class HandOffWalk {
       return;
     }
     if (!this.followLocalCall(argument, call, path)) {
-      this.changes.add(call);
+      this.addChange(call);
     }
   }
 
+  /** True for a `const` bound to an array literal. */
+  private isListBinding(variable: Variable): boolean {
+    const def = variable.defs[0];
+    return (
+      isConstBinding(variable) &&
+      def?.type === 'Variable' &&
+      def.node.id.type === AST_NODE_TYPES.Identifier &&
+      def.node.init?.type === AST_NODE_TYPES.ArrayExpression
+    );
+  }
+
   /** `list.push(x)` on a list this file declares: the list holds the value from there on. */
-  private storeInList(receiver: TSESTree.Node, call: Call, path: KeyPath): boolean {
+  private storeInList(receiver: TSESTree.Node, call: Call, path: HolderPath): boolean {
     const name = peelChain(receiver);
     const variable = name.type === AST_NODE_TYPES.Identifier ? variableOf(name, this.sourceCode) : null;
-    const def = variable?.defs[0];
-    if (
-      variable === null ||
-      !isConstBinding(variable) ||
-      def?.type !== 'Variable' ||
-      def.node.id.type !== AST_NODE_TYPES.Identifier ||
-      def.node.init?.type !== AST_NODE_TYPES.ArrayExpression
-    ) {
+    if (variable === null || !this.isListBinding(variable)) {
       return false;
     }
-    this.followBinding(variable, [null, ...path], call);
+    this.followBinding(variable, [ANY_INDEX, ...path], call);
     return true;
   }
 
   /**
    * A call of a function of this file: a change when its parameter is changed
-   * inside, else the value goes on from what the function returns. False when
+   * inside, and the value goes on from what the function returns. False when
    * the function cannot be followed.
    */
-  private followLocalCall(argument: TSESTree.Node, call: Call, path: KeyPath): boolean {
+  private followLocalCall(argument: TSESTree.Node, call: Call, path: HolderPath): boolean {
     const fn = call.type === AST_NODE_TYPES.CallExpression ? localFunction(call.callee, this.sourceCode) : null;
     if (fn === null || this.mayBeReplaced(call.callee)) {
       return false;
     }
+    if (fn.generator) {
+      // Its body runs when the caller asks for the next value.
+      this.addChange(call, true);
+      return true;
+    }
     const index = call.arguments.indexOf(argument as TSESTree.CallExpressionArgument);
+    const scope = this.sourceCode.scopeManager?.acquire(fn);
     if (
       readsArguments(fn, this.sourceCode) ||
-      fn.generator ||
+      scope == null ||
+      namesEval(scope) ||
       call.arguments.slice(0, index).some((before) => before.type === AST_NODE_TYPES.SpreadElement) ||
       fn.params.some((param) => param.type === AST_NODE_TYPES.RestElement)
     ) {
       return false;
     }
-    const param = fn.params[index];
+    const param = parametersOf(fn)[index];
     const names = param === undefined ? [] : boundNames(param, path);
     if (names === null) {
       return false;
     }
     const declared = this.sourceCode.getDeclaredVariables(fn);
+    // `await helper(x)` waits for the whole body of an async helper; any other call of one does not.
+    const outlivesCall = fn.async && call.parent.type !== AST_NODE_TYPES.AwaitExpression;
     for (const { name, path: inner } of names) {
       const variable = declared.find((candidate) => candidate.name === name.name);
       if (variable === undefined) {
         return false;
       }
       const inside = handOffs(variable, inner, this.sourceCode, { helper: fn, nesting: this.options.nesting + 1 });
-      if (inside.changes.size > 0) {
-        return false;
+      for (const [change, deferred] of inside.changes) {
+        if (isInside(change, fn)) {
+          this.addChange(call, deferred || outlivesCall || runsAfter(change, fn, this.sourceCode));
+        } else {
+          this.addChange(change, deferred);
+        }
       }
       for (const returned of inside.returned) {
-        this.follow(call, returned);
+        this.followResult(call, returned);
       }
     }
     return true;
@@ -631,28 +717,28 @@ class HandOffWalk {
     );
   }
 
-  private followSpread(spread: TSESTree.SpreadElement, path: KeyPath): void {
+  private followSpread(spread: TSESTree.SpreadElement, path: HolderPath): void {
     const target = spread.parent;
     if (target.type === AST_NODE_TYPES.ArrayExpression) {
       this.follow(target, inList(path));
     } else if (target.type === AST_NODE_TYPES.ObjectExpression) {
-      this.follow(target, path.length === 0 ? [null] : path);
+      this.follow(target, inObject(path));
     } else if (
       (target.type === AST_NODE_TYPES.CallExpression || target.type === AST_NODE_TYPES.NewExpression) &&
       !this.isAboveValue &&
       !onlyReadsArguments(target, path.length <= 1, this.sourceCode)
     ) {
-      this.changes.add(target);
+      this.addChange(target);
     }
   }
 
-  private followAssignment(assignment: TSESTree.AssignmentExpression, path: KeyPath): void {
+  private followAssignment(assignment: TSESTree.AssignmentExpression, path: HolderPath): void {
     if (!['=', '||=', '??=', '&&='].includes(assignment.operator)) {
       return;
     }
     const target = peelChain(assignment.left);
     if (target.type === AST_NODE_TYPES.MemberExpression) {
-      const keys: (string | null)[] = [];
+      const keys: (string | number | null)[] = [];
       let root: TSESTree.Node = target;
       while (root.type === AST_NODE_TYPES.MemberExpression) {
         keys.unshift(memberKey(root));
@@ -660,6 +746,9 @@ class HandOffWalk {
       }
       const variable = root.type === AST_NODE_TYPES.Identifier ? variableOf(root, this.sourceCode) : null;
       if (variable?.defs[0]?.type === 'Variable') {
+        if (this.isListBinding(variable)) {
+          keys[0] = ANY_INDEX;
+        }
         this.followBinding(variable, [...keys, ...path], assignment);
       }
     } else {
@@ -675,15 +764,20 @@ class HandOffWalk {
    * reach by then; from a followed callback or helper it goes on in the call;
    * from any other nested function it goes to whoever calls that.
    */
-  private leaveFunction(node: TSESTree.Node, path: KeyPath): void {
+  private leaveFunction(node: TSESTree.Node, path: HolderPath): void {
     const fn = enclosingFunction(node);
     const onReturn = fn === null ? undefined : this.callbacks.get(fn);
     if (onReturn !== undefined) {
       onReturn(path);
     } else if (fn !== null && fn === this.options.helper) {
-      this.returned.push(path);
+      const key = JSON.stringify(path);
+      if (this.returned.size < MAX_PATHS || this.returned.has(key)) {
+        this.returned.set(key, path);
+      } else {
+        this.addChange(node, true);
+      }
     } else if (fn !== this.start.scope.variableScope.block && !this.isAboveValue) {
-      this.changes.add(node);
+      this.addChange(node);
     }
   }
 }

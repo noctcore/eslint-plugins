@@ -1,11 +1,8 @@
-import { variableOf } from '@noctcore/eslint-utils';
-import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import type { TSESLint, TSESTree } from '@typescript-eslint/utils';
 
 import { handOffs } from './hand-offs';
-import { rawEvidence } from './raw-evidence';
-import { peelChain } from './reading-calls';
-import { mayRunBetween, usesOf } from './run-order';
-import { memberKey } from './value-flow';
+import { rawEvidence, type StringProofs } from './raw-evidence';
+import { eitherReach, mayRunAfter, NEVER, passesCheck, type Reach, reachOf, usesOf } from './run-order';
 
 /*
  * A check such as `/^\/[a-z]+$/.test(x)` reads `x` as text, so it passes for
@@ -17,72 +14,74 @@ import { memberKey } from './value-flow';
 
 type SourceCode = Readonly<TSESLint.SourceCode>;
 
-interface RawValue {
-  readonly changes: readonly TSESTree.Node[];
-  /** The uses of the value, or a single null when they are not known. */
-  readonly uses: readonly (TSESTree.Node | null)[];
-}
+/** True when something may change the value after a check at this position and before its use. */
+type ChangedAfter = (position: number) => boolean;
 
-const RAW_VALUES = new WeakMap<TSESTree.Node, RawValue | null>();
+const CHANGED_AFTER = new WeakMap<TSESTree.Node, ChangedAfter>();
 
-function rawValueAt(
-  read: TSESTree.Node,
-  sourceCode: SourceCode,
-  isProvenString: (member: TSESTree.Node) => boolean,
-): RawValue | null {
-  const known = RAW_VALUES.get(read);
+/**
+ * Every guard in front of every sink asks about the same read, so the changes
+ * are held against the uses once, and a guard only compares positions.
+ */
+function changedAfter(read: TSESTree.Node, sourceCode: SourceCode, isString: StringProofs): ChangedAfter {
+  const known = CHANGED_AFTER.get(read);
   if (known !== undefined) {
     return known;
   }
-  const { raw, names, members } = rawEvidence(read, sourceCode, isProvenString);
-  let value: RawValue | null = null;
-  if (raw) {
-    const found = [
-      ...[...names].map((name) => handOffs(name, [], sourceCode)),
-      ...members.map(({ root, path }) => handOffs(root, path, sourceCode, { exact: true })),
-    ];
-    value = {
-      changes: [...new Set(found.flatMap(({ changes }) => [...changes]))],
-      uses: usesOf(read, sourceCode) ?? [null],
+  const { raw, names, members } = rawEvidence(read, sourceCode, isString);
+  const answer = raw
+    ? answerFor(
+        [
+          ...[...names].map((name) => handOffs(name, [], sourceCode)),
+          ...members.map(({ root, path }) => handOffs(root, path, sourceCode, { exact: true })),
+        ].flatMap(({ changes }) => [...changes]),
+        usesOf(read, sourceCode),
+        sourceCode,
+      )
+    : () => false;
+  CHANGED_AFTER.set(read, answer);
+  return answer;
+}
+
+function answerFor(
+  found: readonly (readonly [TSESTree.Node, boolean])[],
+  uses: readonly TSESTree.Node[] | null,
+  sourceCode: SourceCode,
+): ChangedAfter {
+  const changes = new Map<TSESTree.Node, boolean>();
+  for (const [change, deferred] of found) {
+    changes.set(change, deferred || changes.get(change) === true);
+  }
+  if (uses === null) {
+    const answers = new Map<number, boolean>();
+    return (position) => {
+      const answer =
+        answers.get(position) ??
+        [...changes].some(([change, deferred]) => mayRunAfter(change, deferred, position, sourceCode));
+      answers.set(position, answer);
+      return answer;
     };
   }
-  RAW_VALUES.set(read, value);
-  return value;
+  let reach: Reach = NEVER;
+  for (const [change, deferred] of changes) {
+    for (const use of uses) {
+      reach = eitherReach(reach, reachOf(change, deferred, use, sourceCode));
+    }
+  }
+  return (position) => passesCheck(reach, position);
 }
 
 /**
  * True when the value read at `read` may be a raw request field and something
  * can change what it holds after the check at `position` and before it is
- * used. False without evidence that it is raw. `isProvenString` says whether a
- * read of a request member was proven to be a string where it stands.
+ * used. False without evidence that it is raw, and for a value that `isString`
+ * says was proven to be a string.
  */
 export function rawChangeBefore(
   read: TSESTree.Node,
   position: number,
   sourceCode: SourceCode,
-  isProvenString: (member: TSESTree.Node) => boolean,
+  isString: StringProofs,
 ): boolean {
-  const value = rawValueAt(read, sourceCode, isProvenString);
-  return (
-    value !== null &&
-    value.changes.some((change) => value.uses.some((use) => mayRunBetween(change, position, use, sourceCode)))
-  );
-}
-
-/** True when something can change what the member expression `member` holds in place before it is used. */
-export function memberMayChange(member: TSESTree.Node, sourceCode: SourceCode): boolean {
-  const path: (string | null)[] = [];
-  let root = peelChain(member);
-  while (root.type === AST_NODE_TYPES.MemberExpression) {
-    path.unshift(memberKey(root));
-    root = peelChain(root.object);
-  }
-  const variable = root.type === AST_NODE_TYPES.Identifier ? variableOf(root, sourceCode) : null;
-  if (variable === null) {
-    return true;
-  }
-  const uses = usesOf(member, sourceCode) ?? [null];
-  return [...handOffs(variable, path, sourceCode, { exact: true }).changes].some((change) =>
-    uses.some((use) => mayRunBetween(change, 0, use, sourceCode)),
-  );
+  return changedAfter(read, sourceCode, isString)(position);
 }

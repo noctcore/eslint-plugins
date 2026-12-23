@@ -9,6 +9,7 @@ import {
   isGlobal,
   memberKey,
   peelTypeWrappers,
+  RESPONSE_NAMES,
   stringPieces,
 } from './value-flow';
 
@@ -178,8 +179,6 @@ const RESPONSE_METHODS: ReadonlySet<string> = new Set([
   'download',
 ]);
 
-const RESPONSE_NAMES: ReadonlySet<string> = new Set(['res', 'response', 'reply']);
-
 /** Methods of a regex, list or set that compare their argument with what they hold. */
 const CHECKING_METHODS: ReadonlySet<string> = new Set(['test', 'exec', 'includes', 'indexOf', 'has']);
 
@@ -233,21 +232,55 @@ function isBuiltInHolder(node: TSESTree.Node, sourceCode: SourceCode): boolean {
 /** Names that hold the global object, or run text as code. */
 const GLOBAL_REACH: ReadonlySet<string> = new Set(['globalThis', 'global', 'window', 'self', 'eval', 'Function']);
 
-/** The member read by a fixed name off `node` (`console.log`), else null. */
-function fixedMemberOf(node: TSESTree.Node | null): TSESTree.MemberExpression | null {
+/** The member read off `node` when the member itself is called: `console.log` in `console.log(x)`. */
+function isMethodCallOn(node: TSESTree.Node | null): boolean {
   const member = node?.parent;
-  return member?.type === AST_NODE_TYPES.MemberExpression && member.object === node && memberKey(member) !== null
-    ? member
-    : null;
+  return (
+    member?.type === AST_NODE_TYPES.MemberExpression &&
+    member.object === node &&
+    memberKey(member) !== null &&
+    member.parent.type === AST_NODE_TYPES.CallExpression &&
+    member.parent.callee === member
+  );
+}
+
+/**
+ * True for a use of the global object, `eval` or `Function` that cannot
+ * replace `console`: a test (`typeof window`, `window === undefined`), or a
+ * read of a member by a fixed name that is none of these itself. A member
+ * called `console` counts only as the object of a method call.
+ */
+function leavesConsole(node: TSESTree.Node): boolean {
+  const use = node.parent;
+  if (use?.type === AST_NODE_TYPES.UnaryExpression || use?.type === AST_NODE_TYPES.BinaryExpression) {
+    return true;
+  }
+  if (use?.type !== AST_NODE_TYPES.MemberExpression || use.object !== node) {
+    return false;
+  }
+  const key = memberKey(use);
+  return key !== null && (key === 'console' ? isMethodCallOn(use) : !GLOBAL_REACH.has(key) || leavesConsole(use));
+}
+
+/** True for a string that names `console` as a key or an argument: `globals['console']`, `require('console')`. */
+function isConsoleName(node: TSESTree.Node | null): boolean {
+  const use = node?.parent;
+  return (
+    (use?.type === AST_NODE_TYPES.MemberExpression && use.property === node) ||
+    use?.type === AST_NODE_TYPES.CallExpression ||
+    use?.type === AST_NODE_TYPES.ImportDeclaration ||
+    use?.type === AST_NODE_TYPES.ImportExpression
+  );
 }
 
 const CONSOLE_MAY_CHANGE = new WeakMap<TSESTree.Node, boolean>();
 
 /**
  * True when the file may replace a `console` method: it uses `console` other
- * than to call one of its methods, names it in a string, or uses the global
- * object other than to read a member by a fixed name. When unsure it is true,
- * and a `console` call then counts like any other call.
+ * than to call one of its methods, names it as a key or an argument, or uses
+ * the global object other than to test it or read another member by a fixed
+ * name. When unsure it is true, and a `console` call then counts like any
+ * other call.
  */
 function consoleMayChange(sourceCode: SourceCode): boolean {
   const known = CONSOLE_MAY_CHANGE.get(sourceCode.ast);
@@ -256,13 +289,17 @@ function consoleMayChange(sourceCode: SourceCode): boolean {
   }
   const named = sourceCode.ast.tokens.some((token) => {
     if (token.type === 'String' || token.type === 'Template') {
-      return token.value.includes('console');
+      if (!/^['"`](?:node:)?console['"`]$/u.test(token.value)) {
+        return false;
+      }
+      const node = sourceCode.getNodeByRangeIndex(token.range[0]);
+      return isConsoleName(node?.type === AST_NODE_TYPES.TemplateElement ? (node.parent ?? null) : node);
     }
-    if (token.type !== 'Identifier' || token.value !== 'console') {
-      return false;
-    }
-    const member = fixedMemberOf(sourceCode.getNodeByRangeIndex(token.range[0]));
-    return !(member?.parent.type === AST_NODE_TYPES.CallExpression && member.parent.callee === member);
+    return (
+      token.type === 'Identifier' &&
+      token.value === 'console' &&
+      !isMethodCallOn(sourceCode.getNodeByRangeIndex(token.range[0]))
+    );
   });
   const globalScope = sourceCode.scopeManager?.globalScope;
   const found =
@@ -272,7 +309,7 @@ function consoleMayChange(sourceCode: SourceCode): boolean {
       ...[...GLOBAL_REACH].flatMap((name) => globalScope?.set.get(name)?.references ?? []),
     ].some(
       ({ identifier, isTypeReference }) =>
-        GLOBAL_REACH.has(identifier.name as string) && isTypeReference !== true && fixedMemberOf(identifier) === null,
+        GLOBAL_REACH.has(identifier.name as string) && isTypeReference !== true && !leavesConsole(identifier),
     );
   CONSOLE_MAY_CHANGE.set(sourceCode.ast, found);
   return found;

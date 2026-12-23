@@ -181,7 +181,7 @@ const EVAL_SCOPES = new WeakMap<Scope, boolean>();
  * (`eval('C.httpOnly = false')`, `(0, eval)(code)`): that code can write any
  * binding it sees without a reference the scope manager can show.
  */
-function namesEval(scope: Scope): boolean {
+export function namesEval(scope: Scope): boolean {
   const known = EVAL_SCOPES.get(scope);
   if (known !== undefined) {
     return known;
@@ -1856,6 +1856,16 @@ function decoratorRole(param: TSESTree.Node, sourceCode: SourceCode): HandlerRol
  * it was sent: `@Query('q')` or `@Body('q')` with that name and no pipe.
  */
 export function isRawFieldParameter(param: TSESTree.Node, sourceCode: SourceCode): boolean {
+  // `@Query('q') q = 'a'` and `@Query('q') private q: string` wrap the name, and the decorator sits on the outside.
+  const wrapped =
+    param.type === AST_NODE_TYPES.TSParameterProperty
+      ? param.parameter
+      : param.type === AST_NODE_TYPES.AssignmentPattern
+        ? param.left
+        : null;
+  if (wrapped !== null && isRawFieldParameter(wrapped, sourceCode)) {
+    return true;
+  }
   return nestDecorators(param, sourceCode).some(({ name, call }) => {
     const [field] = call.arguments;
     return (
@@ -2007,4 +2017,66 @@ function hasResponseParameter(
       return !(parent?.type === AST_NODE_TYPES.CallExpression && parent.callee === reference.identifier);
     })
   );
+}
+
+/** The usual names of a response object. */
+export const RESPONSE_NAMES: ReadonlySet<string> = new Set(['res', 'response', 'reply']);
+
+/** The name a function is exported under, `default` included, or null when it is not exported in place. */
+function exportedName(fn: TSESTree.Node): string | null {
+  const parent = fn.parent;
+  if (parent?.type === AST_NODE_TYPES.ExportDefaultDeclaration) {
+    return 'default';
+  }
+  return parent?.type === AST_NODE_TYPES.ExportNamedDeclaration && fn.type === AST_NODE_TYPES.FunctionDeclaration
+    ? (fn.id?.name ?? null)
+    : null;
+}
+
+/**
+ * True when `param`, a pattern that reads `key` first, takes a request object
+ * apart: `({ query }, res) => ...`, the first parameter of a registered route
+ * handler, one annotated or decorated as a request, or the props of a Next.js
+ * page (`{ searchParams }`). An options object of a plain function
+ * (`search({ query, limit })`) is not one, whatever its keys are called.
+ */
+export function isRequestPattern(
+  fn: TSESTree.Node,
+  param: TSESTree.Parameter,
+  key: string | null,
+  sourceCode: SourceCode,
+): boolean {
+  if (
+    fn.type !== AST_NODE_TYPES.FunctionDeclaration &&
+    fn.type !== AST_NODE_TYPES.FunctionExpression &&
+    fn.type !== AST_NODE_TYPES.ArrowFunctionExpression
+  ) {
+    return false;
+  }
+  const pattern = param.type === AST_NODE_TYPES.AssignmentPattern ? param.left : param;
+  const declared = decoratorRole(param, sourceCode) ?? decoratorRole(pattern, sourceCode) ?? annotationRole(pattern);
+  if (declared !== null) {
+    return declared === 'request';
+  }
+  const [first, second] = parametersOf(fn);
+  if (first !== param) {
+    return false;
+  }
+  if (
+    second?.type === AST_NODE_TYPES.Identifier &&
+    (RESPONSE_NAMES.has(second.name) || annotationRole(second) === 'response')
+  ) {
+    return true;
+  }
+  const exported = exportedName(fn);
+  if (key === 'searchParams' && (exported === 'default' || exported === 'generateMetadata')) {
+    return true;
+  }
+  return (key === 'query' && exported === 'getServerSideProps') || isRegisteredHandler(fn, sourceCode);
+}
+
+/** The parameters a call fills in order: TypeScript's `this` parameter is written first and takes no argument. */
+export function parametersOf(fn: { readonly params: readonly TSESTree.Parameter[] }): readonly TSESTree.Parameter[] {
+  const [first] = fn.params;
+  return first?.type === AST_NODE_TYPES.Identifier && first.name === 'this' ? fn.params.slice(1) : fn.params;
 }

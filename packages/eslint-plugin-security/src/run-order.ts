@@ -23,9 +23,9 @@ const LOOPS: ReadonlySet<string> = new Set([
 ]);
 
 /** Most uses followed for one read; past it the use counts as unknown. */
-const MAX_USES = 64;
+const MAX_USES = 256;
 
-function isInside(node: TSESTree.Node, outer: TSESTree.Node): boolean {
+export function isInside(node: TSESTree.Node, outer: TSESTree.Node): boolean {
   return node.range[0] >= outer.range[0] && node.range[1] <= outer.range[1];
 }
 
@@ -152,24 +152,37 @@ function usesOfNames(
   return uses;
 }
 
-const JUMPS = new WeakMap<TSESTree.Node, boolean>();
+const JUMPS = new WeakMap<TSESTree.Node, ReadonlySet<string>>();
+const NO_JUMPS: ReadonlySet<string> = new Set();
 
-/** True when a `break` or `continue` sits anywhere in `node`, nested functions apart. */
-function hasJump(node: TSESTree.Node, sourceCode: SourceCode): boolean {
+/**
+ * Where the `break` and `continue` statements inside `node`, nested functions
+ * apart, go when it is outside of `node`: a label, or `break` / `continue` for
+ * the nearest loop or switch.
+ */
+function jumpsOut(node: TSESTree.Node, sourceCode: SourceCode): ReadonlySet<string> {
   const known = JUMPS.get(node);
   if (known !== undefined) {
     return known;
   }
-  const found =
-    node.type === AST_NODE_TYPES.BreakStatement ||
-    node.type === AST_NODE_TYPES.ContinueStatement ||
-    (!isFunctionNode(node) &&
-      (sourceCode.visitorKeys[node.type] ?? []).some((key) => {
-        const child = (node as unknown as Record<string, unknown>)[key];
-        return (Array.isArray(child) ? child : [child]).some(
-          (item) => item !== null && typeof item === 'object' && hasJump(item as TSESTree.Node, sourceCode),
-        );
-      }));
+  let found = NO_JUMPS;
+  if (node.type === AST_NODE_TYPES.BreakStatement || node.type === AST_NODE_TYPES.ContinueStatement) {
+    const unlabelled = node.type === AST_NODE_TYPES.BreakStatement ? 'break' : 'continue';
+    found = new Set([node.label === null ? unlabelled : `label ${node.label.name}`]);
+  } else if (!isFunctionNode(node)) {
+    const inner = (sourceCode.visitorKeys[node.type] ?? []).flatMap((key) => {
+      const child = (node as unknown as Record<string, unknown>)[key];
+      return (Array.isArray(child) ? child : [child]).flatMap((item) =>
+        item !== null && typeof item === 'object' ? [...jumpsOut(item as TSESTree.Node, sourceCode)] : [],
+      );
+    });
+    const landsHere = (jump: string): boolean =>
+      (jump === 'break' && (LOOPS.has(node.type) || node.type === AST_NODE_TYPES.SwitchStatement)) ||
+      (jump === 'continue' && LOOPS.has(node.type)) ||
+      (node.type === AST_NODE_TYPES.LabeledStatement && jump === `label ${node.label.name}`);
+    const out = inner.filter((jump) => !landsHere(jump));
+    found = out.length === 0 ? NO_JUMPS : new Set(out);
+  }
   JUMPS.set(node, found);
   return found;
 }
@@ -210,74 +223,130 @@ function runsInPlace(fn: TSESTree.Node, sourceCode: SourceCode): boolean {
   );
 }
 
-/**
- * True when `change` may run after the check at `position` and before `use`
- * (null when the use is not known). The order is read in the innermost function
- * that holds both.
- */
-export function mayRunBetween(
-  change: TSESTree.Node,
-  position: number,
-  use: TSESTree.Node | null,
-  sourceCode: SourceCode,
-): boolean {
-  if (change === use) {
-    return false;
+/** True when `node`, inside the function `fn`, can still run after a call of `fn` is over. */
+export function runsAfter(node: TSESTree.Node, fn: TSESTree.Node, sourceCode: SourceCode): boolean {
+  for (let home = homeOf(node); home !== fn && home.parent != null; home = homeOf(home)) {
+    if (!runsInPlace(home, sourceCode)) {
+      return true;
+    }
   }
-  // Lift the change out of the functions that do not hold the use (or the check, when that is all there is).
+  return false;
+}
+
+/**
+ * The checks after which a change can still reach a use: those that stand
+ * before `until`, and those outside the lines from `from` to `to` (a loop
+ * brings the change back to the use without a check outside of it).
+ */
+export interface Reach {
+  readonly until: number;
+  readonly from: number;
+  readonly to: number;
+}
+
+const ALWAYS: Reach = { until: Infinity, from: 0, to: Infinity };
+/** What no check lets through; the start for {@link eitherReach}. */
+export const NEVER: Reach = { until: -Infinity, from: 0, to: Infinity };
+
+/** The checks that either of two changes or uses gets past. */
+export function eitherReach(a: Reach, b: Reach): Reach {
+  return { until: Math.max(a.until, b.until), from: Math.max(a.from, b.from), to: Math.min(a.to, b.to) };
+}
+
+/** True when a check at `position` does not stop a change with this reach. */
+export function passesCheck({ until, from, to }: Reach, position: number): boolean {
+  return position < until || position < from || position > to;
+}
+
+/** `change` lifted out of every function that `holds` does not accept, or null when one of those can run at any time. */
+function liftChange(
+  change: TSESTree.Node,
+  deferred: boolean,
+  holds: (home: TSESTree.Node) => boolean,
+  sourceCode: SourceCode,
+): { readonly at: TSESTree.Node; readonly home: TSESTree.Node; readonly deferred: boolean } | null {
   let at = change;
-  let deferred = false;
+  let later = deferred;
   for (let home = homeOf(at); ; home = homeOf(at)) {
-    if (use === null ? position >= home.range[0] : isInside(use, home)) {
-      break;
+    if (holds(home)) {
+      return { at, home, deferred: later };
     }
     if (home.type === AST_NODE_TYPES.FunctionDeclaration || home.parent == null) {
-      return true;
+      return null;
     }
     // An expression cannot run before it is made; from then on it can run at any time.
-    deferred ||= !runsInPlace(home, sourceCode);
+    later ||= !runsInPlace(home, sourceCode);
     at = home;
   }
-  const home = homeOf(at);
-  const sameFunction = use !== null && homeOf(use) === home;
+}
+
+/**
+ * The checks that `change` may run after and still before `use`. `deferred`
+ * says that the change may come at any time after its node has run. The order
+ * is read in the innermost function that holds both.
+ */
+export function reachOf(change: TSESTree.Node, deferred: boolean, use: TSESTree.Node, sourceCode: SourceCode): Reach {
+  if (change === use) {
+    return NEVER;
+  }
+  const lifted = liftChange(change, deferred, (home) => isInside(use, home), sourceCode);
+  if (lifted === null) {
+    return ALWAYS;
+  }
+  const { at, home, deferred: later } = lifted;
+  const sameFunction = homeOf(use) === home;
+  let { from, to } = NEVER;
   for (let loop = at.parent; loop != null && loop !== home; loop = loop.parent) {
-    const repeats = LOOPS.has(loop.type) && (!sameFunction || isInside(use, loop));
     // The next round reaches the use again: only a check of its own in the loop stops that.
-    if (repeats && (deferred || position < loop.range[0] || position > loop.range[1])) {
+    if (LOOPS.has(loop.type) && (!sameFunction || isInside(use, loop))) {
+      if (later) {
+        return ALWAYS;
+      }
+      from = Math.max(from, loop.range[0]);
+      to = Math.min(to, loop.range[1]);
+    }
+  }
+  const comesFirst =
+    !sameFunction ||
+    (at.range[0] < use.range[1] &&
+      // A callback handed to the very call that uses the value (`readFile(x, () => log(x))`) runs after the call began.
+      !(later && use.type === AST_NODE_TYPES.CallExpression && use.arguments.includes(at as TSESTree.Expression)) &&
+      reachesUse(at, use, sourceCode));
+  return { until: comesFirst ? (later ? Infinity : at.range[1]) : -Infinity, from, to };
+}
+
+/** True when `change` may run after the check at `position`, for a value whose uses are not known. */
+export function mayRunAfter(
+  change: TSESTree.Node,
+  deferred: boolean,
+  position: number,
+  sourceCode: SourceCode,
+): boolean {
+  const lifted = liftChange(change, deferred, (home) => position >= home.range[0], sourceCode);
+  if (lifted === null || lifted.deferred || lifted.at.range[1] > position) {
+    return true;
+  }
+  for (let loop = lifted.at.parent; loop != null && loop !== lifted.home; loop = loop.parent) {
+    if (LOOPS.has(loop.type) && position > loop.range[1]) {
       return true;
     }
   }
-  if (at.range[1] <= position) {
-    return deferred;
-  }
-  if (!sameFunction) {
-    return true;
-  }
-  if (at.range[0] >= use.range[1]) {
-    return false;
-  }
-  // A callback handed to the very call that uses the value (`readFile(x, () => log(x))`) runs after the call began.
-  if (deferred && use.type === AST_NODE_TYPES.CallExpression && use.arguments.includes(at as TSESTree.Expression)) {
-    return false;
-  }
-  return reachesUse(at, use, sourceCode);
+  return false;
 }
 
 /** For a change written before the use in the same function: false when no path leads from one to the other. */
 function reachesUse(at: TSESTree.Node, use: TSESTree.Node, sourceCode: SourceCode): boolean {
   let branch = at;
   let leaves = false;
-  let caught = false;
   let common: TSESTree.Node = at;
-  while (!isInside(use, common) && common.parent != null) {
-    caught ||= common.type === AST_NODE_TYPES.TryStatement;
-    leaves ||= leavesFunction(common) && !hasJump(common, sourceCode);
+  for (; !isInside(use, common) && common.parent != null; common = common.parent) {
+    // After a `try` that failed or returned, its `catch` and `finally` go on, whatever the block inside it ends in.
+    leaves =
+      common.type !== AST_NODE_TYPES.TryStatement &&
+      (leaves || (leavesFunction(common) && jumpsOut(common, sourceCode).size === 0));
     branch = common;
-    common = common.parent;
   }
-  // A `catch` or `finally` runs the use after a change in the `try` that failed or returned.
-  caught ||= common.type === AST_NODE_TYPES.TryStatement;
-  if (leaves && !caught) {
+  if (leaves && common.type !== AST_NODE_TYPES.TryStatement) {
     return false;
   }
   const isOtherArm =

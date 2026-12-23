@@ -2,7 +2,8 @@ import { findVariable } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { publicSuffixLabels } from './public-suffixes';
-import { memberMayChange, rawChangeBefore } from './raw-values';
+import { type StringProofs, upstreamMembers } from './raw-evidence';
+import { rawChangeBefore } from './raw-values';
 import { MUTATING_METHODS } from './reading-calls';
 import { withMayShadow } from './utils';
 import {
@@ -14,6 +15,7 @@ import {
   isReachableElsewhere,
   isScriptGlobal,
   mayAddThen,
+  neverReassigned,
   stringPieces,
   takenAt,
 } from './value-flow';
@@ -1977,6 +1979,37 @@ function provesString(
   });
 }
 
+const MAY_BE_PROVEN = new WeakMap<Variable, boolean>();
+
+/**
+ * True when some read of `variable` stands where `provesString` looks for one:
+ * under `typeof`, in a comparison, as the receiver of a method, or as the
+ * argument of a list check. Most bindings have none, and then no guard needs reading.
+ */
+function mayBeProvenString(variable: Variable): boolean {
+  let found = MAY_BE_PROVEN.get(variable);
+  if (found === undefined) {
+    found = variable.references.some(({ identifier }) => {
+      const read = outerObject(identifier);
+      const use = read.parent;
+      switch (use?.type) {
+        case AST_NODE_TYPES.UnaryExpression:
+          return use.operator === 'typeof';
+        case AST_NODE_TYPES.BinaryExpression:
+          return true;
+        case AST_NODE_TYPES.MemberExpression:
+          return use.object === read;
+        case AST_NODE_TYPES.CallExpression:
+          return ['includes', 'has', 'indexOf'].some((method) => memberCall(use, method) !== null);
+        default:
+          return false;
+      }
+    });
+    MAY_BE_PROVEN.set(variable, found);
+  }
+  return found;
+}
+
 const STRING_PROOFS = new WeakMap<Variable, WeakMap<TSESTree.Node, boolean>>();
 
 /** True when a guard before `sink` proves that `variable` holds a string there (see `provesString`). */
@@ -1993,6 +2026,7 @@ function isStringAt(variable: Variable, sink: TSESTree.Node, sourceCode: SourceC
   const isGuard: GuardTest = (test, negated) => provesString(test, negated, variable, sourceCode);
   // Most code has no such guard, which costs less to find out than when each binding was last written.
   const proven =
+    mayBeProvenString(variable) &&
     guardedBefore(sink, isGuard, () => true, sourceCode) &&
     guardedBefore(sink, isGuard, (position, scope) => writtenOnlyBefore(variable, position, scope), sourceCode);
   known.set(sink, proven);
@@ -2017,6 +2051,46 @@ function hasMemberTypeTest(root: Variable): boolean {
   return found;
 }
 
+/**
+ * True when nothing but an assignment of `root` itself can write the member at
+ * `path` of the object it holds. The object may have been taken off the
+ * request (`const body = req.body`, `const { body } = req`), so the places it
+ * came from are held to the same, apart from the reads that hand it to `root`.
+ */
+function memberUnwritten(root: Variable, path: readonly string[], sourceCode: SourceCode): boolean {
+  const givenBy = root.references.flatMap((reference) =>
+    reference.isWrite() && reference.writeExpr != null ? [reference.writeExpr] : [],
+  );
+  const isGiving = ({ identifier }: Reference): boolean =>
+    givenBy.some(({ range }) => identifier.range[0] >= range[0] && identifier.range[1] <= range[1]);
+  return (
+    !root.references.some((reference) => !reference.isWrite() && changesMember(reference, path, sourceCode)) &&
+    upstreamMembers(root, sourceCode).every(({ root: source, path: way }) => {
+      const whole = [...way, ...path];
+      return (
+        whole.every((key): key is string => key !== null) &&
+        !source.references.some((reference) => !isGiving(reference) && changesMember(reference, whole, sourceCode))
+      );
+    })
+  );
+}
+
+const BODY_KEPT = new WeakMap<Variable, Map<string, boolean>>();
+
+/** True when `root` is not assigned after `position` (`let body; try { body = await req.json(); } catch {}`). */
+function rootKept(root: Variable, position: number, scope: Scope | null): boolean {
+  if (neverReassigned(root)) {
+    return true;
+  }
+  // Every member of one body asks about the same guards.
+  const known = BODY_KEPT.get(root) ?? new Map<string, boolean>();
+  BODY_KEPT.set(root, known);
+  const key = `${String(position)} ${String(scope?.block.range[0])}`;
+  const kept = known.get(key) ?? writtenOnlyBefore(root, position, scope);
+  known.set(key, kept);
+  return kept;
+}
+
 const STRING_MEMBERS = new WeakMap<TSESTree.Node, boolean>();
 
 /** True when `typeof` proved the request member read at `member` to be a string there, and nothing can write it. */
@@ -2025,6 +2099,7 @@ function isStringMember(member: TSESTree.Node, sourceCode: SourceCode): boolean 
   if (proven === undefined) {
     const root = memberPath(member)?.root;
     const variable = root === undefined ? null : variableOf(root, sourceCode);
+    let unwritten: boolean | null = null;
     proven =
       variable !== null &&
       hasMemberTypeTest(variable) &&
@@ -2033,11 +2108,23 @@ function isStringMember(member: TSESTree.Node, sourceCode: SourceCode): boolean 
         member,
         (isSame) => (test, negated) =>
           flattenLogical(test, negated ? '||' : '&&').some((term) => isStringTypeTest(term, negated, isSame)),
+        (path, position, scope) => {
+          unwritten ??= memberUnwritten(variable, path, sourceCode);
+          return unwritten && rootKept(variable, position, scope);
+        },
         sourceCode,
       );
     STRING_MEMBERS.set(member, proven);
   }
   return proven;
+}
+
+/** The proofs of a string that end the evidence for a raw request value (see `rawEvidence`). */
+function stringProofs(sourceCode: SourceCode): StringProofs {
+  return {
+    member: (member) => isStringMember(member, sourceCode),
+    name: (variable, read) => isStringAt(variable, read, sourceCode),
+  };
 }
 
 /**
@@ -2058,7 +2145,7 @@ function heldUnchanged(
 ): boolean {
   return (
     writtenOnlyBefore(variable, position, scope) &&
-    (!rawChangeBefore(read, position, sourceCode, (member) => isStringMember(member, sourceCode)) ||
+    (!rawChangeBefore(read, position, sourceCode, stringProofs(sourceCode)) ||
       isStringAt(variable, sink, sourceCode))
   );
 }
@@ -4465,17 +4552,15 @@ function changesMember(
 
 /**
  * True when a guard accepted by `guardFor` runs before `sink` on the member
- * expression `node` (`req.params.name`), and nothing can write that member, or
- * any object on its path, anywhere: a write (`req.params.name = x`,
- * `req.params[k] = x`, `(req.params as P).name = x`, `req.params = {}`,
- * `Object.assign(req.params, x)`), or an object on the path handed on to code
- * this check cannot follow (`const p = req.params; p.name = x`, `mutate(req)`).
- * `guardFor` is given a test for reads of the same member.
+ * expression `node` (`req.params.name`), and `holds` agrees that the member at
+ * that path is the same from there on. `guardFor` is given a test for reads of
+ * the same member.
  */
 function memberGuarded(
   node: TSESTree.Node,
   sink: TSESTree.Node,
   guardFor: (isSameMember: (candidate: TSESTree.Node) => boolean) => GuardTest,
+  holds: (path: readonly string[], position: number, scope: Scope | null) => boolean,
   sourceCode: SourceCode,
 ): boolean {
   const target = memberPath(node);
@@ -4492,26 +4577,37 @@ function memberGuarded(
       path.path.every((name, index) => name === target.path[index])
     );
   };
+  const isGuard = guardFor(isSameMember);
   return (
-    guardedBefore(sink, guardFor(isSameMember), () => true, sourceCode) &&
-    !root.references.some((reference) => changesMember(reference, target.path, sourceCode))
+    guardedBefore(sink, isGuard, () => true, sourceCode) &&
+    guardedBefore(sink, isGuard, (position, scope) => holds(target.path, position, scope), sourceCode)
   );
 }
 
 /**
  * True when the member expression `node` was checked against a literal
  * allowlist before `sink` (`if (!NAMES.includes(req.params.name)) return`) and
- * nothing can write it (see `memberGuarded`). Regex checks do not count. A
- * loose comparison (`req.query.n != 'a'`) lets the array `['a']` through, so
- * it counts only when nothing can change such an array in place before the
- * read is used (`req.query.n.push(y)`, `mutate(req.query.n)`).
+ * nothing can change that member, or any object on its path, anywhere: a write
+ * (`req.params.name = x`, `req.params[k] = x`, `(req.params as P).name = x`,
+ * `req.params = {}`, `Object.assign(req.params, x)`), or an object on the path
+ * handed on to code this check cannot follow (`const p = req.params;
+ * p.name = x`, `mutate(req)`). Regex checks do not count. A loose comparison
+ * (`req.query.n != 'a'`) lets the array `['a']` through, so for a raw request
+ * field it counts only when nothing can change such an array in place between
+ * the check and the use (`req.query.n.push(y)`, `mutate(req.query.n)`).
  */
 export function isAllowlistedMember(
   node: TSESTree.Node,
   sink: TSESTree.Node,
   sourceCode: SourceCode,
 ): boolean {
-  const isListed = (judge: RegexJudge): boolean =>
+  const root = memberPath(node)?.root;
+  const variable = root === undefined ? null : variableOf(root, sourceCode);
+  if (variable === null) {
+    return false;
+  }
+  let unwritten: boolean | null = null;
+  const isListed = (judge: RegexJudge, holdsText: (position: number) => boolean): boolean =>
     memberGuarded(
       node,
       sink,
@@ -4519,9 +4615,19 @@ export function isAllowlistedMember(
         negated
           ? failsUnlessChecked(test, isSameMember, judge, sourceCode)
           : holdsOnlyIfChecked(test, isSameMember, judge, sourceCode),
+      (path, position) => {
+        unwritten ??= !variable.references.some((reference) => changesMember(reference, path, sourceCode));
+        return unwritten && holdsText(position);
+      },
       sourceCode,
     );
-  return isListed(STRICT_CHECKS) || (isListed(() => false) && !memberMayChange(node, sourceCode));
+  return (
+    isListed(STRICT_CHECKS, () => true) ||
+    isListed(
+      () => false,
+      (position) => !rawChangeBefore(node, position, sourceCode, stringProofs(sourceCode)),
+    )
+  );
 }
 
 // ---------------------------------------------------------------------------

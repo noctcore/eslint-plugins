@@ -1,4 +1,4 @@
-import { variableOf } from '@noctcore/eslint-utils';
+import { isFunctionNode, variableOf } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { reachingValues } from './reaching-writes';
@@ -10,6 +10,7 @@ import {
   isConstBinding,
   isGlobal,
   isRawFieldParameter,
+  isRequestPattern,
   MAX_FLOW_DEPTH,
   memberKey,
   neverReassigned,
@@ -24,8 +25,8 @@ import {
  *
  * Not evidence: a string built from the value (`String(x)`, a template), the
  * result of any other call (`req.get(name)`, `searchParams.get(name)`, a
- * schema's output), a route parameter, a header, and a plain function
- * parameter, about which nothing is known.
+ * schema's output), a route parameter, a header, and a parameter of a function
+ * that is not known to be a request handler.
  */
 
 type SourceCode = Readonly<TSESLint.SourceCode>;
@@ -82,57 +83,151 @@ function under(read: RequestRead, keys: KeyPath): RequestRead {
   };
 }
 
-/** The place in a request object an expression reads, through `const` bindings and destructuring, or null. */
-function requestRead(raw: TSESTree.Node, sourceCode: SourceCode, depth = 0): RequestRead | null {
+/** More places than this for one expression are left out; it bounds the work on a long chain of defaults. */
+const MAX_READS = 16;
+
+function distinct(reads: readonly RequestRead[]): readonly RequestRead[] {
+  return reads.length < 2 ? reads : [...new Map(reads.map((read) => [readKey(read), read])).values()].slice(0, MAX_READS);
+}
+
+const VARIABLE_IDS = new WeakMap<Variable, number>();
+let lastVariableId = 0;
+
+function readKey({ below, members }: RequestRead): string {
+  return JSON.stringify([
+    below,
+    members.map(({ root, path }) => {
+      const id = VARIABLE_IDS.get(root) ?? (lastVariableId += 1);
+      VARIABLE_IDS.set(root, id);
+      return [id, path];
+    }),
+  ]);
+}
+
+const REQUEST_READS = new WeakMap<TSESTree.Node, readonly RequestRead[]>();
+
+/**
+ * The places in a request object an expression may read: through bindings and
+ * destructuring, a default (`(await req.json()) ?? {}`), and a binding filled
+ * later (`let body; try { body = await req.json(); } catch {}`). Empty when
+ * there is none.
+ */
+function requestReads(raw: TSESTree.Node, sourceCode: SourceCode, depth = 0): readonly RequestRead[] {
   if (depth > MAX_FLOW_DEPTH) {
-    return null;
+    return [];
   }
   const node = peelChain(raw);
+  const known = REQUEST_READS.get(node);
+  if (known !== undefined) {
+    return known;
+  }
+  // A binding met again inside its own write (`q = q || {}`) adds nothing there.
+  REQUEST_READS.set(node, []);
+  const reads = distinct(findRequestReads(node, sourceCode, depth));
+  REQUEST_READS.set(node, reads);
+  return reads;
+}
+
+function findRequestReads(node: TSESTree.Node, sourceCode: SourceCode, depth: number): readonly RequestRead[] {
+  const next = (inner: TSESTree.Node): readonly RequestRead[] => requestReads(inner, sourceCode, depth + 1);
   switch (node.type) {
     case AST_NODE_TYPES.AwaitExpression:
-      return requestRead(node.argument, sourceCode, depth + 1);
+      return next(node.argument);
+    case AST_NODE_TYPES.LogicalExpression:
+      return node.operator === '&&' ? next(node.right) : [...next(node.left), ...next(node.right)];
+    case AST_NODE_TYPES.ConditionalExpression:
+      return [...next(node.consequent), ...next(node.alternate)];
     case AST_NODE_TYPES.CallExpression: {
-      const parsed = parsedSource(node, sourceCode);
-      const source = parsed === null ? null : requestRead(parsed, sourceCode, depth + 1);
+      const callee = peelChain(node.callee);
+      if (callee.type !== AST_NODE_TYPES.MemberExpression) {
+        return [];
+      }
+      const method = memberKey(callee);
+      if (method === 'catch' || method === 'finally') {
+        return next(callee.object);
+      }
+      const parsed = parsedSource(node, callee, sourceCode);
       // The parsed value is a new object, so nothing done to the request changes it.
-      return source === null ? null : { below: ['body'], members: [] };
+      return parsed !== null && next(parsed).length > 0 ? [{ below: ['body'], members: [] }] : [];
     }
     case AST_NODE_TYPES.MemberExpression: {
       const key = memberKey(node);
-      const holder = requestRead(node.object, sourceCode, depth + 1);
-      if (key !== null && REQUEST_MEMBERS.has(key)) {
-        const object = peelChain(node.object);
-        const root = object.type === AST_NODE_TYPES.Identifier ? variableOf(object, sourceCode) : null;
-        return {
-          below: [],
-          members: holder !== null ? under(holder, [key]).members : root === null ? [] : [{ root, path: [key] }],
-        };
+      const holders = next(node.object).map((holder) => under(holder, [key]));
+      if (holders.length > 0 || key === null || !REQUEST_MEMBERS.has(key)) {
+        return holders;
       }
-      return holder === null ? null : under(holder, [key]);
+      const object = peelChain(node.object);
+      const root = object.type === AST_NODE_TYPES.Identifier ? variableOf(object, sourceCode) : null;
+      return [{ below: [], members: root === null ? [] : [{ root, path: [key] }] }];
     }
     case AST_NODE_TYPES.Identifier: {
       const variable = variableOf(node, sourceCode);
       const whole = variable === null ? [] : [{ root: variable, path: [] }];
       if (REQUEST_NAMES.has(node.name) || handlerRole(node, sourceCode) === 'request') {
-        return { below: [], members: whole };
+        return [{ below: [], members: whole }];
       }
-      if (variable === null || !neverReassigned(variable)) {
-        return null;
+      if (variable === null) {
+        return [];
       }
-      const declared = declarationRead(variable, sourceCode, depth + 1);
-      return declared !== null && declared.members.length === 0 ? { ...declared, members: whole } : declared;
+      const reads = neverReassigned(variable)
+        ? declarationReads(variable, sourceCode, depth + 1)
+        : writtenReads(variable, node, sourceCode, depth + 1);
+      return reads.map((read) => (read.members.length === 0 ? { ...read, members: whole } : read));
     }
     default:
-      return null;
+      return [];
   }
 }
 
-/** What `request.json()` or `JSON.parse(text)` parses, or null for any other call. */
-function parsedSource(call: TSESTree.CallExpression, sourceCode: SourceCode): TSESTree.Node | null {
-  const callee = peelChain(call.callee);
-  if (callee.type !== AST_NODE_TYPES.MemberExpression) {
-    return null;
+/** The places in a request object a reassigned binding may hold at `read`. */
+function writtenReads(
+  variable: Variable,
+  read: TSESTree.Identifier,
+  sourceCode: SourceCode,
+  depth: number,
+): readonly RequestRead[] {
+  const held = reachingValues(variable, read, sourceCode);
+  if (held.length > 0) {
+    return held.flatMap((value) => requestReads(value, sourceCode, depth));
   }
+  // The writes are not placed in order (`body ??= {}`): any other value may have replaced the request's.
+  const reads = [...declarationReads(variable, sourceCode, depth)];
+  for (const reference of variable.references) {
+    if (!reference.isWrite() || reference.init === true) {
+      continue;
+    }
+    const value = reference.writeExpr == null ? null : peelChain(reference.writeExpr);
+    const found = value === null ? [] : requestReads(value, sourceCode, depth);
+    if (found.length === 0 && value?.type !== AST_NODE_TYPES.Literal && value?.type !== AST_NODE_TYPES.ObjectExpression) {
+      return [];
+    }
+    reads.push(...found);
+  }
+  return reads;
+}
+
+/**
+ * The places in a request object that `variable` is given by any write, its
+ * declaration included. What is written on one of them is written on the
+ * binding too. Empty for an object of its own (`await req.json()`).
+ */
+export function upstreamMembers(variable: Variable, sourceCode: SourceCode): readonly MemberOf[] {
+  const written = variable.references.flatMap((reference) =>
+    reference.isWrite() && reference.init !== true && reference.writeExpr != null
+      ? requestReads(reference.writeExpr, sourceCode)
+      : [],
+  );
+  return [...declarationReads(variable, sourceCode), ...written]
+    .flatMap(({ members }) => members)
+    .filter(({ root }) => root !== variable);
+}
+
+/** What `request.json()` or `JSON.parse(text)` parses, or null for any other call. */
+function parsedSource(
+  call: TSESTree.CallExpression,
+  callee: TSESTree.MemberExpression,
+  sourceCode: SourceCode,
+): TSESTree.Node | null {
   const method = memberKey(callee);
   if (method === 'json') {
     return callee.object;
@@ -140,31 +235,32 @@ function parsedSource(call: TSESTree.CallExpression, sourceCode: SourceCode): TS
   return method === 'parse' && isGlobal(peelChain(callee.object), 'JSON', sourceCode) ? (call.arguments[0] ?? null) : null;
 }
 
-/** The place in a request object the declaration of a binding gives it, whatever is assigned later. */
-function declarationRead(variable: Variable, sourceCode: SourceCode, depth = 0): RequestRead | null {
+/** The places in a request object the declaration of a binding gives it, whatever is assigned later. */
+function declarationReads(variable: Variable, sourceCode: SourceCode, depth = 0): readonly RequestRead[] {
   const def = variable.defs[0];
   if (variable.defs.length !== 1 || def === undefined) {
-    return null;
+    return [];
   }
   if (def.type === 'Variable' && def.node.init !== null) {
-    const read = requestRead(def.node.init, sourceCode, depth);
-    return read === null ? null : under(read, patternKeys(def.node.id, def.name));
+    const keys = patternKeys(def.node.id, def.name);
+    return requestReads(def.node.init, sourceCode, depth).map((read) => under(read, keys));
   }
-  if (def.type !== 'Parameter') {
-    return null;
+  if (def.type !== 'Parameter' || !isFunctionNode(def.node)) {
+    return [];
   }
-  const whole: MemberOf[] = [{ root: variable, path: [] }];
-  if (isRawFieldParameter(def.name, sourceCode)) {
-    return { below: ['query'], members: whole };
+  const param = def.node.params.find(
+    ({ range }) => def.name.range[0] >= range[0] && def.name.range[1] <= range[1],
+  );
+  if (param === undefined) {
+    return [];
   }
-  // `({ query: { next } }) => ...`: the first parameter of a handler, taken apart in place.
-  const [first] = def.node.params;
-  const inFirst =
-    first !== undefined &&
-    first !== def.name &&
-    def.name.range[0] >= first.range[0] &&
-    def.name.range[1] <= first.range[1];
-  return inFirst ? { below: patternKeys(first, def.name), members: whole } : null;
+  const members: MemberOf[] = [{ root: variable, path: [] }];
+  const keys = patternKeys(param, def.name);
+  if (isRawFieldParameter(param, sourceCode)) {
+    return [{ below: ['query', ...keys], members }];
+  }
+  // `({ query: { next } }) => ...`: the request object of a handler, taken apart in place.
+  return keys.length > 0 && isRequestPattern(def.node, param, keys[0] ?? null, sourceCode) ? [{ below: keys, members }] : [];
 }
 
 /**
@@ -202,8 +298,10 @@ function declaredEntry(node: TSESTree.Node, sourceCode: SourceCode): TSESTree.No
   return entries.at(-1) ?? null;
 }
 
-function isParsedField(read: RequestRead | null): read is RequestRead {
-  return read !== null && read.below.some((key) => key !== null && PARSED_FIELDS.has(key));
+/** True for a place at or below `query`, `body` and the like, read directly off the request object. */
+function isParsedField({ below }: RequestRead): boolean {
+  const key = below.find((candidate) => candidate === null || !REQUEST_MEMBERS.has(candidate));
+  return key != null && PARSED_FIELDS.has(key);
 }
 
 /**
@@ -225,14 +323,50 @@ function provenText(test: TSESTree.Node, sourceCode: SourceCode): { text: string
 }
 
 /**
+ * True when `left` proves that `right` is a string in `left && right`. With
+ * further terms between the two (`typeof q === 'string' && q.length > 0 && q`)
+ * only a binding that is never reassigned is sure to hold the same value.
+ */
+function leftProvesRight(left: TSESTree.Node, right: TSESTree.Node, sourceCode: SourceCode): boolean {
+  const text = squash(sourceCode.getText(right));
+  const isProof = (term: TSESTree.Node): boolean => {
+    const proven = provenText(term, sourceCode);
+    return proven?.whenTrue === true && proven.text === text;
+  };
+  if (isProof(left)) {
+    return true;
+  }
+  const variable = right.type === AST_NODE_TYPES.Identifier ? variableOf(right, sourceCode) : null;
+  if (variable === null || !neverReassigned(variable)) {
+    return false;
+  }
+  let rest = peelChain(left);
+  while (rest.type === AST_NODE_TYPES.LogicalExpression && rest.operator === '&&') {
+    if (isProof(rest.right)) {
+      return true;
+    }
+    rest = peelChain(rest.left);
+  }
+  return isProof(rest);
+}
+
+/** What the guards of the file prove about a value where it is read. */
+export interface StringProofs {
+  /** True when the request member read at `member` is a string there. */
+  readonly member: (member: TSESTree.Node) => boolean;
+  /** True when the binding read at `read` holds a string there. */
+  readonly name: (variable: Variable, read: TSESTree.Identifier) => boolean;
+}
+
+/**
  * Looks for evidence that `read` may be a raw request field, and collects
- * the names the value goes by on the way. `isProvenString` is asked about each
- * read of a request member; a yes ends the evidence there.
+ * the names the value goes by on the way. Evidence ends at a read that
+ * `isString` says was proven to be a string.
  */
 export function rawEvidence(
   read: TSESTree.Node,
   sourceCode: SourceCode,
-  isProvenString: (member: TSESTree.Node) => boolean,
+  isString: StringProofs,
 ): Evidence {
   const names = new Set<Variable>();
   const members: MemberOf[] = [];
@@ -252,18 +386,18 @@ export function rawEvidence(
     return result;
   };
 
-  const takeMembers = (found: RequestRead | null): boolean => {
-    if (!isParsedField(found)) {
-      return false;
-    }
-    members.push(...found.members);
-    return true;
+  const takeMembers = (reads: readonly RequestRead[]): boolean => {
+    const fields = reads.filter(isParsedField);
+    members.push(...fields.flatMap((field) => field.members));
+    return fields.length > 0;
   };
 
   const visitValue = (node: TSESTree.Node, depth: number): boolean => {
-    const field = requestRead(node, sourceCode);
-    if (isParsedField(field)) {
-      return !isProvenString(node) && takeMembers(field);
+    // The operands of these are visited one by one, each with its own proof.
+    const isChoice = node.type === AST_NODE_TYPES.LogicalExpression || node.type === AST_NODE_TYPES.ConditionalExpression;
+    const reads = isChoice ? [] : requestReads(node, sourceCode);
+    if (reads.some(isParsedField)) {
+      return !isString.member(node) && takeMembers(reads);
     }
     switch (node.type) {
       case AST_NODE_TYPES.LogicalExpression: {
@@ -272,9 +406,7 @@ export function rawEvidence(
           return visit(node.right, depth + 1) || left;
         }
         // The left of `&&` is only the value when it is falsy, and an array or object never is.
-        const proven = provenText(node.left, sourceCode);
-        const right = squash(sourceCode.getText(peelChain(node.right)));
-        return !(proven?.whenTrue === true && proven.text === right) && visit(node.right, depth + 1);
+        return !leftProvesRight(node.left, peelChain(node.right), sourceCode) && visit(node.right, depth + 1);
       }
       case AST_NODE_TYPES.ConditionalExpression: {
         const proven = provenText(node.test, sourceCode);
@@ -296,7 +428,7 @@ export function rawEvidence(
 
   const visitName = (node: TSESTree.Identifier, depth: number): boolean => {
     const variable = variableOf(node, sourceCode);
-    const raw = variable !== null && holdsRaw(variable, node, depth);
+    const raw = variable !== null && holdsRaw(variable, node, depth) && !isString.name(variable, node);
     if (raw) {
       names.add(variable);
     }
@@ -309,7 +441,7 @@ export function rawEvidence(
       if (def?.type === 'Variable' && def.node.id.type === AST_NODE_TYPES.Identifier && def.node.init !== null) {
         return visit(def.node.init, depth + 1);
       }
-      if (takeMembers(declarationRead(variable, sourceCode))) {
+      if (takeMembers(declarationReads(variable, sourceCode))) {
         return true;
       }
       const step = flowStep(node, node, sourceCode, 'taint');
@@ -336,7 +468,7 @@ export function rawEvidence(
     const written: (TSESTree.Node | null)[] = variable.references
       .filter((reference) => reference.isWrite() && reference.init !== true)
       .map((reference) => reference.writeExpr ?? null);
-    let raw = takeMembers(declarationRead(variable, sourceCode));
+    let raw = takeMembers(declarationReads(variable, sourceCode));
     if (!raw) {
       if (def?.type !== 'Variable' || (def.node.id.type !== AST_NODE_TYPES.Identifier && def.node.init !== null)) {
         return false;
