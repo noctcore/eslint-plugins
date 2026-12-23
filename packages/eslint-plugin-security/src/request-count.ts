@@ -15,6 +15,8 @@ import {
   directCall,
   isAssigning,
   MERGE_FUNCTIONS,
+  ownerOfThis,
+  parametersOf,
   type Store,
   type Target,
 } from './count-facts';
@@ -81,7 +83,7 @@ import { evalReaches, importedBinding, isReachableElsewhere } from './value-flow
  * Not followed: values passed through `this`, class fields, `res.locals`,
  * `req.session` or `ctx.state`, `Map` entries, `Reflect.get`,
  * `Object.defineProperty`, a parser under another name, and a function of
- * another module that returns its argument. `const { length } = x` is held to
+ * another module that returns its argument, called or passed by name. `const { length } = x` is held to
  * more, by a walk that follows every route it can see (`./request-routes`).
  */
 
@@ -119,7 +121,9 @@ const KNOWN_GLOBALS: ReadonlySet<string> = new Set(['Array', 'Object', 'String']
  * Reads one question may look at, with the questions it asks on the way,
  * before it is refused. The answers for a binding are kept, those for a call
  * are not: N counts of `f(i)` with N returns in `f` take N times N reads, up
- * to this many each.
+ * to this many each. So do N keys of one object read through N names of it, N
+ * keys of one parameter with N callers, and N elements of a list written under
+ * N unknown keys.
  */
 const MAX_READS = 4000;
 /** Keys a path may hold. A longer one keeps its start and its end, so `n = n.next` in a loop comes to an end. */
@@ -222,7 +226,7 @@ class CountWalk {
       case AST_NODE_TYPES.Identifier:
         return this.identifier(read, node);
       case AST_NODE_TYPES.ThisExpression:
-        return readsThroughHop(want, text);
+        return readsThroughHop(want, text, true);
       case AST_NODE_TYPES.MemberExpression: {
         const key = memberKey(node);
         if (key !== 'length') {
@@ -363,10 +367,10 @@ class CountWalk {
       this.pass(read, statement.object, [node.name, ...want]);
     }
     if (this.facts.isRequest(node)) {
-      return readsInput(want, text);
+      return readsInput(want, text, true);
     }
     // h3 and Nitro hand the reader the event that holds the request: `readBody(event)`.
-    if ((readsThroughHop(want, text) && this.facts.isContext(node)) || (want[0] === WHOLE_REQUEST && node.name === 'event')) {
+    if ((readsThroughHop(want, text, true) && this.facts.isContext(node)) || (want[0] === WHOLE_REQUEST && node.name === 'event')) {
       return true;
     }
     if (node.name === 'arguments' && (variable === null || variable.defs.length === 0)) {
@@ -412,8 +416,9 @@ class CountWalk {
   }
 
   private parameter(read: Read, variable: Variable, name: TSESTree.Node, fn: FunctionNode): boolean {
-    const index = fn.params.findIndex((candidate) => isSelfOrAncestor(candidate, name));
-    const param = fn.params[index];
+    const params = parametersOf(fn);
+    const index = params.findIndex((candidate) => isSelfOrAncestor(candidate, name));
+    const param = params[index];
     const path = param === undefined ? null : throughPattern(name, param, read.want);
     if (param === undefined || path === null) {
       return false;
@@ -430,7 +435,7 @@ class CountWalk {
     const sites = this.facts.callSites(fn);
     // `({ body }, res) => ...` reads like a handler, unless the file itself calls it (`table({ headers, rows })`).
     const isCalled = sites.some((site) => site.kind === 'call' || site.kind === 'callback');
-    if (!isCalled && isRequestFieldParameter(variable) && readsInput(path, read.text)) {
+    if (!isCalled && isRequestFieldParameter(variable) && readsInput(path, read.text, true)) {
       return true;
     }
     sites.forEach((site) => this.site({ ...read, frame: null }, site, index, isRest, path));
@@ -838,8 +843,10 @@ class CountWalk {
       return true;
     }
     if (root === 'Array' && method === 'from') {
-      if (args[1] === undefined || !this.results(read, args[1].value, insideElement(want))) {
+      if (args[1] === undefined) {
         this.passArgument(read, first, anyElement(want));
+      } else if (!this.results(read, args[1].value, insideElement(want))) {
+        this.unshown(read, args[1].value, first?.value, anyElement(want));
       }
       return true;
     }
@@ -857,7 +864,9 @@ class CountWalk {
       return true;
     }
     if (ELEMENT_METHODS.has(method)) {
-      this.pass(read, object, fromList(want));
+      if (!this.keepsLists(method, first, read, want)) {
+        this.pass(read, object, fromList(want));
+      }
       return true;
     }
     if (args.length === 0 && (method === 'keys' || method === 'values' || method === 'entries')) {
@@ -890,7 +899,7 @@ class CountWalk {
   /** Follows what a promise settles with after `then`, `catch` or `finally`. */
   private settled(read: Read, object: TSESTree.Node, method: string, args: readonly Argument[]): void {
     const [first, second] = args;
-    if (method !== 'then' || first === undefined) {
+    if (method !== 'then' || first === undefined || isNothing(unwrap(first.value))) {
       this.pass(read, object);
     } else if (!this.results(read, first.value, read.want)) {
       this.unshown(read, first.value, object, read.want);
@@ -901,12 +910,18 @@ class CountWalk {
     }
   }
 
-  /** Follows a callback of another module over `value`: a parser reads its text, any other is taken to return it. */
-  private unshown(read: Read, callback: TSESTree.Node, value: TSESTree.Node, want: Path | null): void {
+  /**
+   * Follows a callback the file does not show over `value`, as a call of it
+   * would be: a parser, a decoder and a copy hand on the value, and what any
+   * other function returns is trusted.
+   */
+  private unshown(read: Read, callback: TSESTree.Node, value: TSESTree.Node | undefined, want: Path | null): void {
     const called = calledName(unwrap(callback));
-    if (called !== null && DATA_PARSER.test(called.root === null ? called.method : `${called.root}.${called.method}`)) {
+    const method = called?.method ?? '';
+    const name = called?.root == null ? method : `${called.root}.${method}`;
+    if (DATA_PARSER.test(name) || (read.text && (TEXT_FUNCTIONS.has(name) || DECODING_METHOD.test(method)))) {
       this.passText(read, value);
-    } else {
+    } else if (COPY_FUNCTIONS.has(method)) {
       this.pass(read, value, want);
     }
   }
@@ -954,12 +969,18 @@ class CountWalk {
     }
   }
 
+  /** True when `filter` or `find` lets only lists and strings through, and the count of one is read. */
+  private keepsLists(method: string, callback: Argument | undefined, read: Read, inside: Path): boolean {
+    const isPicking = method === 'filter' || method === 'find' || method === 'findLast';
+    return isPicking && !read.text && inside.length === 1 && inside[0] === 'length' && callback !== undefined && isListTest(callback.value, this.facts);
+  }
+
   /** Follows into the list an array method returns: the callback's results for `map`, the receiver's elements for the rest. */
   private listResult(read: Read, object: TSESTree.Node, method: string, args: readonly Argument[]): void {
     const inside = insideElement(read.want);
     const any = anyElement(read.want);
     // The pieces of a string are strings, whose own `length` is a number.
-    if (inside === null || (method === 'split' && !read.text)) {
+    if (inside === null || (method === 'split' && !read.text) || this.keepsLists(method, args[0], read, inside)) {
       return;
     }
     const callback = method === 'map' || method === 'flatMap' ? args[0]?.value : undefined;
@@ -1081,6 +1102,28 @@ function showsList(
   }
 }
 
+/** `null` and `undefined`, which `then` takes for no callback. */
+function isNothing(node: TSESTree.Node): boolean {
+  return (node.type === AST_NODE_TYPES.Literal && node.value === null) || (node.type === AST_NODE_TYPES.Identifier && node.name === 'undefined');
+}
+
+/** True for a callback that passes only an array or a string: `Array.isArray`, `(x) => typeof x === 'string'`. */
+function isListTest(callback: TSESTree.Node, facts: CountFacts): boolean {
+  const fn = unwrap(callback);
+  if (!isFunctionNode(fn)) {
+    const called = calledName(fn);
+    return called?.root === 'Array' && called.method === 'isArray' && facts.isGlobal('Array', fn);
+  }
+  const [param] = parametersOf(fn);
+  const [test, ...others] = facts.returnsOf(fn);
+  if (fn.async || fn.generator || param?.type !== AST_NODE_TYPES.Identifier || test === undefined || others.length > 0) {
+    return false;
+  }
+  const variable = facts.variable(param);
+  const isParam = (node: TSESTree.Node): boolean => node.type === AST_NODE_TYPES.Identifier && facts.variable(node) === variable;
+  return variable !== null && !variable.references.some((reference) => reference.isWrite()) && showsList(test, false, isParam, facts);
+}
+
 /** Answers, for one file, whether the requester may choose a count. */
 export class RequestCounts {
   private readonly facts: CountFacts;
@@ -1194,7 +1237,7 @@ export class RequestCounts {
     }
     const choice = branch.parent;
     const test = choice?.type === AST_NODE_TYPES.LogicalExpression ? choice.left : choice?.type === AST_NODE_TYPES.ConditionalExpression ? choice.test : null;
-    if (test === null || (chain.keys.length > 0 && this.mayReplace(test, chain.root))) {
+    if (test === null || (chain.keys.length > 0 && this.mayReplace(test, chain.root, isSame))) {
       return false;
     }
     if (choice?.type === AST_NODE_TYPES.LogicalExpression) {
@@ -1207,28 +1250,58 @@ export class RequestCounts {
     );
   }
 
-  /** True when a member may differ between a test and the read after it: the test assigns something or hands the object on. */
-  private mayReplace(test: TSESTree.Node, root: TSESTree.Node): boolean {
-    const variable = root.type === AST_NODE_TYPES.Identifier ? this.facts.variable(root) : null;
-    // A getter may give another value the second time.
-    let found =
-      variable !== null &&
-      this.facts.wholeStores(variable).some(({ value }) => {
-        const object = unwrap(value);
-        return (
-          object.type === AST_NODE_TYPES.ObjectExpression &&
-          object.properties.some((property) => property.type === AST_NODE_TYPES.Property && property.kind === 'get')
-        );
-      });
+  /**
+   * True when a member may differ between a test and the read after it: the
+   * test assigns something, hands the object on, or runs code of this file.
+   */
+  private mayReplace(test: TSESTree.Node, root: TSESTree.Node, isChecked: (node: TSESTree.Node) => boolean): boolean {
+    let found = this.hasGetter(root);
     const isRoot = (node: TSESTree.Node): boolean =>
       node.type === root.type && (node.type !== AST_NODE_TYPES.Identifier || node.name === (root as TSESTree.Identifier).name);
     forEachDescendant(test, this.facts.sourceCode.visitorKeys, (node) => {
       found ||=
         node.type === AST_NODE_TYPES.AssignmentExpression ||
+        node.type === AST_NODE_TYPES.NewExpression ||
+        node.type === AST_NODE_TYPES.TaggedTemplateExpression ||
         (node.type === AST_NODE_TYPES.UnaryExpression && node.operator === 'delete') ||
-        (node.type === AST_NODE_TYPES.CallExpression && node.arguments.some((argument) => isRoot(unwrap(argument))));
+        (node.type === AST_NODE_TYPES.CallExpression &&
+          (node.arguments.some((argument) => isRoot(unwrap(argument))) || this.runsFile(unwrap(node.callee), isRoot, isChecked)));
     });
     return found;
+  }
+
+  /** True when a callee may be a function of this file, or a method of the object itself and not of the checked member. */
+  private runsFile(callee: TSESTree.Node, isRoot: (node: TSESTree.Node) => boolean, isChecked: (node: TSESTree.Node) => boolean): boolean {
+    if (this.facts.functionsOf(callee).found.length > 0) {
+      return true;
+    }
+    if (callee.type !== AST_NODE_TYPES.MemberExpression || isChecked(unwrap(callee.object))) {
+      return false;
+    }
+    const chain = fixedChain(callee);
+    return chain === null || isRoot(chain.root);
+  }
+
+  /** True when reading a member of the object may run a getter of this file, which may give another value the second time. */
+  private hasGetter(root: TSESTree.Node): boolean {
+    const variable = root.type === AST_NODE_TYPES.Identifier ? this.facts.variable(root) : null;
+    const values = variable === null ? [ownerOfThis(root)] : this.facts.wholeStores(variable).map(({ value }) => unwrap(value));
+    return values.some((value) => {
+      switch (value?.type) {
+        case AST_NODE_TYPES.ObjectExpression:
+          return value.properties.some((property) => property.type === AST_NODE_TYPES.Property && property.kind === 'get');
+        case AST_NODE_TYPES.ClassDeclaration:
+        case AST_NODE_TYPES.ClassExpression:
+          return value.body.body.some((member) => member.type === AST_NODE_TYPES.MethodDefinition && member.kind === 'get');
+        case AST_NODE_TYPES.NewExpression: {
+          const callee = unwrap(value.callee);
+          const made = callee.type === AST_NODE_TYPES.Identifier ? this.facts.variable(callee) : null;
+          return made?.defs.some((def) => def.type === 'ClassName' || def.type === 'Variable') === true;
+        }
+        default:
+          return false;
+      }
+    });
   }
 
   /** True for `this` and for a name that keeps its first value: a `const`, or a `let` or parameter nothing writes. */

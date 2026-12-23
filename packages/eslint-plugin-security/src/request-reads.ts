@@ -1,7 +1,7 @@
 import { isFunctionNode } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
-import { ENTRY_NAME, isOpen, type Key, memberKey, type Path, WHOLE_REQUEST } from './count-paths';
+import { ANY_KEYS, ENTRY_NAME, isOpen, type Key, memberKey, type Path, WHOLE_REQUEST } from './count-paths';
 import { unwrap } from './expressions';
 import { importedBinding } from './value-flow';
 
@@ -17,6 +17,10 @@ type SourceCode = Readonly<TSESLint.SourceCode>;
 const REQUEST_DECORATORS: ReadonlySet<string> = new Set(['Body', 'Query', 'Param', 'Headers']);
 /** Keys that lead from one request object to another (`ctx.request`, `c.req`). */
 export const REQUEST_HOPS: ReadonlySet<string> = new Set(['req', 'request']);
+/** Keys that lead to the object a request hangs off (`event.node.req`, `this.ctx.request`). */
+export const CONTEXT_KEYS: ReadonlySet<string> = new Set(['ctx', 'context', 'event', 'node', 'res', 'raw']);
+/** Functions that hand over the request, or its context (`getRequest()`, `useRequestEvent()`). */
+export const REQUEST_GETTER = /^(?:get|use)\w*(?:request|req|ctx|context|event)$/iu;
 /** Keys of a request that still give the request: the object underneath, a copy, a stream method that returns it. */
 export const SAME_REQUEST: ReadonlySet<string> = new Set([
   ...REQUEST_HOPS,
@@ -191,8 +195,13 @@ function decoratorNames(decorator: TSESTree.Decorator, sourceCode: SourceCode): 
   return callee.type === AST_NODE_TYPES.Identifier ? [callee.name, importedBinding(callee, sourceCode)?.imported ?? null] : [];
 }
 
-/** True when a path read off the request object holds input: an object the requester fills, or text about to be parsed. */
-export function readsInput(want: Path, text: boolean): boolean {
+/**
+ * True when a path read off the request object holds input: an object the
+ * requester fills, or text about to be parsed. With `isExact`, not for a count
+ * of a string the server made: a header, or the name or value in an iterated
+ * list of cookies.
+ */
+export function readsInput(want: Path, text: boolean, isExact = false): boolean {
   const key = want.find((candidate) => candidate === null || !SAME_REQUEST.has(candidate));
   if (key === undefined) {
     // The stream of its own body: `for await (const chunk of req)`.
@@ -205,16 +214,32 @@ export function readsInput(want: Path, text: boolean): boolean {
   if (last === ENTRY_NAME) {
     return key !== null && NAMED_ENTRIES.has(key);
   }
+  if (isExact && !text && isStringOf(key, want.slice(want.indexOf(key) + 1))) {
+    return false;
+  }
   return isOpen(key) || OBJECT_FIELDS.has(key ?? '') || (text && TEXT_FIELDS.has(key ?? ''));
 }
 
-/** True when a path goes through a request object held elsewhere and on to a named input field (`c.req.query`). */
-export function readsThroughHop(want: Path, text: boolean): boolean {
+/** True when the count at the end of `rest` is one of a string: `headers.accept`, `[, value] of cookies`. */
+function isStringOf(field: Key, rest: Path): boolean {
+  if (field === 'headers') {
+    return rest.length > 1 && rest[0] !== ANY_KEYS;
+  }
+  return field === 'cookies' && rest[0] === null && (rest[1] === '0' || rest[1] === '1');
+}
+
+/**
+ * True when a path goes through a request object held elsewhere and on to a
+ * named input field (`c.req.query`). With `isExact`, only when everything
+ * before it is known to hold a request (`event.node.req`): a list of log
+ * entries may have a column called `request`.
+ */
+export function readsThroughHop(want: Path, text: boolean, isExact = false): boolean {
   const hop = want.findIndex((key) => key !== null && REQUEST_HOPS.has(key));
-  if (hop === -1) {
+  if (hop === -1 || (isExact && !want.slice(0, hop).every((key) => CONTEXT_KEYS.has(key ?? '')))) {
     return false;
   }
   const next = want[hop + 1];
   // `for await (const chunk of event.node.req)`. A column may be called `request`.
-  return next === undefined ? text && want[hop] === 'req' : next !== null && readsInput(want.slice(hop), text);
+  return next === undefined ? text && want[hop] === 'req' : next !== null && readsInput(want.slice(hop), text, isExact);
 }

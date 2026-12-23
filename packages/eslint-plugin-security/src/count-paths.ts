@@ -20,6 +20,11 @@ export type Path = readonly Key[];
 
 const LIST_INDEX = /^\d+$/u;
 
+/** True for a position in a list. */
+export function isListIndex(key: string): boolean {
+  return LIST_INDEX.test(key);
+}
+
 /** True for a key that may be any property. */
 export function isOpen(key: Key): boolean {
   return key === null || key === ANY_KEYS;
@@ -111,7 +116,7 @@ export function throughPattern(name: TSESTree.Node, top: TSESTree.Node, want: Pa
 }
 
 /** The object a global is read from under its own name: `globalThis.JSON`, `window.atob`. */
-const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(['globalThis', 'window', 'self', 'global']);
+export const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(['globalThis', 'window', 'self', 'global']);
 
 /** The dotted name a call goes by, up to one step: `JSON.parse`, `merge`. The root is `''` for a value without a name. */
 export function calledName(callee: TSESTree.Node): { readonly root: string | null; readonly method: string } | null {
@@ -132,4 +137,10 @@ export function calledName(callee: TSESTree.Node): { readonly root: string | nul
   const holder = object.type === AST_NODE_TYPES.MemberExpression ? unwrap(object.object) : null;
   const isGlobal = holder?.type === AST_NODE_TYPES.Identifier && GLOBAL_OBJECTS.has(holder.name);
   return { root: isGlobal ? memberKey(object as TSESTree.MemberExpression) : '', method };
+}
+
+/** `JSON.parse`, `merge`. Only the method for a callee whose object has no name. */
+export function dottedName(callee: TSESTree.Node): string {
+  const called = calledName(callee);
+  return called === null ? '' : called.root === null || called.root === '' ? called.method : `${called.root}.${called.method}`;
 }

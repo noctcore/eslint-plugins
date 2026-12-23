@@ -11,16 +11,16 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 
 import { calledName, type Key, memberKey, type Path, throughPattern } from './count-paths';
 import { outermost, propertyKey, returnedExpressions, unwrap, yieldedExpressions } from './expressions';
-import { REQUEST_HOPS, SAME_REQUEST } from './request-reads';
+import { CONTEXT_KEYS, REQUEST_GETTER, REQUEST_HOPS, SAME_REQUEST } from './request-reads';
 import { ARRAY_WRITERS } from './request-taint';
 import { withMayShadow } from './utils';
 import { ELEMENT_CALLBACKS, handlerRole, isConstBinding } from './value-flow';
 
 /*
- * What a file says about its bindings and functions, for the walk in
- * `./request-count`: what is written into a binding or into the object it
- * holds, which other names hold that object, which functions a call may run,
- * and where a function gets its arguments. Each is scanned once.
+ * What a file says about its bindings and functions, for the walks in
+ * `./request-count` and `./request-routes`: what is written into a binding or
+ * into the object it holds, which other names hold that object, which functions
+ * a call may run, and where a function gets its arguments. Each is scanned once.
  */
 
 type SourceCode = Readonly<TSESLint.SourceCode>;
@@ -164,6 +164,15 @@ export function directCall(node: TSESTree.CallExpression | TSESTree.NewExpressio
     args: method === 'call' ? argumentsOf(node.arguments.slice(1)) : appliedArguments(node.arguments[1]),
     self: self === undefined ? null : unwrap(self),
   };
+}
+
+/**
+ * The parameters a call fills, by the position of their argument. TypeScript
+ * writes the type of `this` as a first parameter no call passes.
+ */
+export function parametersOf(fn: FunctionNode): readonly TSESTree.Parameter[] {
+  const [first] = fn.params;
+  return first?.type === AST_NODE_TYPES.Identifier && first.name === 'this' ? fn.params.slice(1) : fn.params;
 }
 
 /** The function whose `arguments` a node reads: the closest one around it that is not an arrow function. */
@@ -354,9 +363,10 @@ export class CountFacts {
   }
 
   /**
-   * True when the name is the request object: by its name, unless the file
-   * shows it to be something else, or as the first parameter of a route
-   * handler.
+   * True when the name is the request object: a parameter or an undeclared
+   * name called so, a local taken from a request (`const { req } = ctx`), or
+   * the first parameter of a route handler. A local under the name with any
+   * other value is judged by that value.
    */
   isRequest(node: TSESTree.Node): boolean {
     if (node.type !== AST_NODE_TYPES.Identifier) {
@@ -366,10 +376,73 @@ export class CountFacts {
     if (variable === null) {
       return REQUEST_NAMES.has(node.name);
     }
-    return cached(this.requests, variable, () =>
-      REQUEST_NAMES.has(node.name)
-        ? !this.isModuleValue(variable) && awaitedSource(variable) === null
-        : handlerRole(node, this.sourceCode) === 'request',
+    const known = this.requests.get(variable);
+    if (known !== undefined) {
+      return known;
+    }
+    // `ctx = ctx || other` asks for itself.
+    this.requests.set(variable, false);
+    const answer = REQUEST_NAMES.has(node.name)
+      ? !this.isModuleValue(variable) && this.takesRequest(variable)
+      : handlerRole(node, this.sourceCode) === 'request' && !isErrorHandler(variable);
+    this.requests.set(variable, answer);
+    return answer;
+  }
+
+  /** True for a name of the request, unless it is a value of the module. */
+  isNamedRequest(node: TSESTree.Identifier): boolean {
+    const variable = this.variable(node);
+    return REQUEST_NAMES.has(node.name) && (variable === null || !this.isModuleValue(variable));
+  }
+
+  private takesRequest(variable: Variable): boolean {
+    const def = variable.defs[0];
+    if (def?.type === 'Parameter' && isFunctionNode(def.node)) {
+      // `pending.map((request) => ...)`, `fetch(url).then((req) => ...)`.
+      return this.callSites(def.node).every((site) => site.kind !== 'callback');
+    }
+    const stores = this.wholeStores(variable);
+    return (
+      stores.length === 0 ||
+      stores.some(({ value, pattern, each }) => each !== true && this.givesRequest(value, pattern === undefined ? [] : throughPattern(pattern.name, pattern.top, [])))
+    );
+  }
+
+  /** True when a part of a value is the request, or its context: `ctx.request`, `getRequest()`, `this.ctx`. */
+  private givesRequest(node: TSESTree.Node, path: Path | null): boolean {
+    const inner = unwrap(node);
+    const last = path?.at(-1);
+    if (last !== undefined) {
+      return last !== null && isRequestKey(last) && this.holdsRequest(inner);
+    }
+    switch (inner.type) {
+      case AST_NODE_TYPES.Identifier:
+        return this.isRequest(inner);
+      case AST_NODE_TYPES.MemberExpression: {
+        const key = memberKey(inner);
+        return key !== null && isRequestKey(key) && this.holdsRequest(unwrap(inner.object));
+      }
+      case AST_NODE_TYPES.LogicalExpression:
+        return this.givesRequest(inner.left, []) || this.givesRequest(inner.right, []);
+      case AST_NODE_TYPES.ConditionalExpression:
+        return this.givesRequest(inner.consequent, []) || this.givesRequest(inner.alternate, []);
+      case AST_NODE_TYPES.CallExpression:
+        return this.isRequestValue(inner) || REQUEST_GETTER.test(calledName(unwrap(inner.callee))?.method ?? '');
+      default:
+        return false;
+    }
+  }
+
+  /** True when a request may hang off a value: a context, `this`, the request itself, or a part of one. */
+  private holdsRequest(node: TSESTree.Node): boolean {
+    let root = node;
+    while (root.type === AST_NODE_TYPES.MemberExpression) {
+      root = unwrap(root.object);
+    }
+    return (
+      root.type === AST_NODE_TYPES.ThisExpression ||
+      (root.type === AST_NODE_TYPES.Identifier && (this.isRequest(root) || this.isContext(root))) ||
+      this.givesRequest(root, [])
     );
   }
 
@@ -408,11 +481,12 @@ export class CountFacts {
     if (variable === null || def === undefined) {
       return true;
     }
-    if (def.type !== 'Parameter' || !isFunctionNode(def.node)) {
+    if (def.type !== 'Parameter' || !isFunctionNode(def.node) || isErrorParameter(def.node, def.name)) {
       return false;
     }
-    return this.callSites(def.node).every(
-      (site) => site.kind === 'listener' || (site.kind === 'given' && site.method !== 'catch'),
+    const fn = def.node;
+    return this.callSites(fn).every(
+      (site) => (site.kind === 'listener' && listensToRequests(fn)) || (site.kind === 'given' && site.method !== 'catch'),
     );
   }
 
@@ -544,7 +618,7 @@ export class CountFacts {
   }
 
   private parameterNames(fn: FunctionNode, index: number, at: Path): Alias[] {
-    const param = fn.params[index];
+    const param = parametersOf(fn)[index];
     return param === undefined || param.type === AST_NODE_TYPES.RestElement ? [] : this.namesIn(fn, param, at);
   }
 
@@ -737,7 +811,7 @@ export class CountFacts {
 
   /** The calls of the value a function's parameter holds: `resolve(...)` in `new Promise((resolve) => ...)`. */
   callsOfParameter(fn: FunctionNode, index: number): readonly CallSite[] {
-    const param = fn.params[index];
+    const param = parametersOf(fn)[index];
     const variable =
       param?.type === AST_NODE_TYPES.Identifier
         ? this.sourceCode.getDeclaredVariables(fn).find((candidate) => candidate.defs[0]?.name === param)
@@ -844,7 +918,7 @@ export class CountFacts {
     const targets = this.callTargets(call).found;
     if (targets.length > 0) {
       return targets.flatMap((target) => {
-        const param = target.fn.params[target.args.findIndex((argument) => argument.value === place)];
+        const param = parametersOf(target.fn)[target.args.findIndex((argument) => argument.value === place)];
         const name = param?.type === AST_NODE_TYPES.AssignmentPattern ? param.left : param;
         const variable = this.sourceCode
           .getDeclaredVariables(target.fn)
@@ -910,6 +984,31 @@ export class CountFacts {
   }
 }
 
+function isRequestKey(key: string): boolean {
+  return SAME_REQUEST.has(key) || CONTEXT_KEYS.has(key);
+}
+
+/** `(err, req, res, next) => ...`, `onError(error, res)`: an error may keep the request that failed, one the server sent. */
+function isErrorParameter(fn: FunctionNode, name: TSESTree.Node): boolean {
+  const params = parametersOf(fn);
+  return params[0] === name && (params.length === 4 || (name.type === AST_NODE_TYPES.Identifier && /^e(?:rr(?:or)?)?$/iu.test(name.name)));
+}
+
+/** `(err, req, res, next) => ...`: the first parameter of four is the error, not the request. */
+function isErrorHandler({ defs: [def] }: Variable): boolean {
+  return def?.type === 'Parameter' && isFunctionNode(def.node) && parametersOf(def.node).length === 4;
+}
+
+/** True for a listener of a server (`on('request', ...)`), or of a router that takes a path (`app.on('GET', '/', ...)`). */
+function listensToRequests(fn: FunctionNode): boolean {
+  const call = fn.parent;
+  const event = call?.type === AST_NODE_TYPES.CallExpression ? call.arguments[0] : undefined;
+  return (
+    call?.type === AST_NODE_TYPES.CallExpression &&
+    (call.arguments.length > 2 || (event?.type === AST_NODE_TYPES.Literal && (event.value === 'request' || event.value === 'fetch')))
+  );
+}
+
 /**
  * The awaited call a binding is declared from, or the promise whose `then`
  * hands it over. A value waited for is an answer, not the incoming request,
@@ -922,7 +1021,7 @@ function awaitedSource(variable: Variable): TSESTree.Node | null {
     const call = unwrap(init);
     return init.type === AST_NODE_TYPES.AwaitExpression && call.type === AST_NODE_TYPES.CallExpression && !isRequestCopy(call) ? call : null;
   }
-  if (def?.type !== 'Parameter' || !isFunctionNode(def.node) || def.node.params[0] !== def.name) {
+  if (def?.type !== 'Parameter' || !isFunctionNode(def.node) || parametersOf(def.node)[0] !== def.name) {
     return null;
   }
   const call = def.node.parent;
@@ -950,7 +1049,7 @@ function isModuleExports(node: TSESTree.Node): boolean {
 }
 
 /** The class or the object literal whose method holds `this`. */
-function ownerOfThis(node: TSESTree.Node): TSESTree.Node | null {
+export function ownerOfThis(node: TSESTree.Node): TSESTree.Node | null {
   for (let current: TSESTree.Node | undefined = node.parent; current != null; current = current.parent) {
     if (current.type === AST_NODE_TYPES.ClassBody) {
       return current.parent;

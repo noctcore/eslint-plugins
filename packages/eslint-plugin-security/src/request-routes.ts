@@ -1,24 +1,15 @@
-import { enclosingFunction, forEachDescendant, type FunctionNode, isFunctionNode, isSelfOrAncestor } from '@noctcore/eslint-utils';
+import { forEachDescendant, type FunctionNode, isFunctionNode, isSelfOrAncestor } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
-import {
-  type Argument,
-  argumentsOwner,
-  cached,
-  CountFacts,
-  directCall,
-  isAssigning,
-  MERGE_FUNCTIONS,
-  patternTop,
-} from './count-facts';
-import { calledName, fromList, insideElement, isOpen, type Key, memberKey, type Path, pastWrite, throughPattern } from './count-paths';
+import { type Argument, argumentsOwner, cached, CountFacts, directCall, MERGE_FUNCTIONS, ownerOfThis, parametersOf } from './count-facts';
+import { calledName, dottedName, ENTRY_NAME, fromList, insideElement, isListIndex, isOpen, type Key, type Path, throughPattern } from './count-paths';
 import { outermost, propertyKey, unwrap } from './expressions';
+import { type Cell, keyOf, nameOf, ObjectCells, type ObjectWrite, plainKey } from './object-cells';
 import {
   BODY_READER,
   COPY_FUNCTIONS,
   DATA_PARSER,
   DECODING_METHOD,
-  ELEMENT_METHODS,
   isRequestDecorated,
   LIST_METHODS,
   NAMED_TEXT_READERS,
@@ -28,7 +19,8 @@ import {
   readsThroughHop,
   TEXT_FUNCTIONS,
 } from './request-reads';
-import { ARRAY_WRITERS, isRequestFieldParameter } from './request-taint';
+import { isRequestFieldParameter } from './request-taint';
+import { ELEMENT_CALLBACKS } from './value-flow';
 
 /*
  * Whether the file shows any route from the request to a value, for
@@ -39,8 +31,8 @@ import { ARRAY_WRITERS, isRequestFieldParameter } from './request-taint';
  * resolve. That suits `x.length`, which is nearly always a number. This walk
  * errs the other way: a function the file calls in a way it cannot tie to one
  * definition may return any of its arguments, and a write into an object
- * counts through every name, literal, call and return the object passes. It
- * does not keep the calls of a function apart, nor the order of statements.
+ * counts through every name the object may go by (`./object-cells`). It does
+ * not keep the calls of a function apart, nor the order of statements.
  *
  * Trusted are only what the design of the rule asks for: a call into another
  * module, whatever it is given (`await db.search(req.query.q)`), a new list or
@@ -51,14 +43,11 @@ type Variable = TSESLint.Scope.Variable;
 type CallNode = TSESTree.CallExpression | TSESTree.NewExpression;
 type ClassNode = TSESTree.ClassDeclaration | TSESTree.ClassExpression;
 
-/** What to follow next: what a node gives, or what is written into an object where it stands. */
+/** A value to follow next. */
 interface Step {
-  readonly kind: 'value' | 'object';
   readonly node: TSESTree.Node;
   /** The keys still to be read, cut to the first few. */
   readonly keys: Path;
-  /** For `object`: the part of the object followed that `node` holds. */
-  readonly at: Path;
   /** Text counts too, not only an object the requester built. */
   readonly text: boolean;
 }
@@ -66,13 +55,9 @@ interface Step {
 /** Any part of a value. */
 const ANYWHERE: Path = [null];
 /** Keys a step keeps. What is cut off reads as "any part". */
-const MAX_KEYS = 4;
+const MAX_KEYS = 8;
 /** Steps one question may take before it is refused. */
 const MAX_STEPS = 6000;
-/** Bindings looked through for the function behind a call before it is taken for one of the file. */
-const MAX_LOOKED = 200;
-/** Methods that put a value into the collection they are called on. */
-const WRITING_METHODS: ReadonlySet<string> = new Set([...ARRAY_WRITERS, 'set', 'add', 'append', 'with', 'concat']);
 /** Methods of a string that return a string, or a new list. */
 const STRING_METHODS: ReadonlySet<string> = new Set([
   'trim',
@@ -102,25 +87,8 @@ const HANDS_ON =
 const PASSES_ON = /^(?:each\w*|forEach\w*|map\w*|filter|reduce|tap|setTimeout|setImmediate|nextTick)$/u;
 /** Functions of the language whose result has the parts of their argument. */
 const SAME_SHAPE = /^(?:Object|Object\.create|Proxy|Promise\.(?:all|resolve))$/u;
-/** Containers and copies that keep the object they are given. */
-const KEEPS_OBJECT = /^(?:Object|Object\.create|Proxy|Set|Map|Array\.(?:from|of)|Promise\.\w+)$/u;
 /** Clients whose result is the answer of another server, also under the name `req`. */
 const HTTP_CLIENT = /^(?:fetch|got|axios|ky|superagent|undici)$/u;
-
-/** A key, with `#name` for a private one. */
-function keyOf(node: TSESTree.Node, computed: boolean): Key {
-  if (node.type === AST_NODE_TYPES.PrivateIdentifier) {
-    return `#${node.name}`;
-  }
-  if (node.type === AST_NODE_TYPES.Literal) {
-    return String(node.value);
-  }
-  return !computed && node.type === AST_NODE_TYPES.Identifier ? node.name : null;
-}
-
-function memberName(node: TSESTree.MemberExpression): Key {
-  return memberKey(node) ?? keyOf(node.property, node.computed);
-}
 
 function isClass(node: TSESTree.Node): node is ClassNode {
   return node.type === AST_NODE_TYPES.ClassDeclaration || node.type === AST_NODE_TYPES.ClassExpression;
@@ -128,12 +96,6 @@ function isClass(node: TSESTree.Node): node is ClassNode {
 
 function isCall(node: TSESTree.Node | undefined | null): node is CallNode {
   return node?.type === AST_NODE_TYPES.CallExpression || node?.type === AST_NODE_TYPES.NewExpression;
-}
-
-/** `JSON.parse`, `merge`. Only the method for a callee whose object has no name. */
-function dottedName(callee: TSESTree.Node): string {
-  const called = calledName(callee);
-  return called === null ? '' : called.root === null || called.root === '' ? called.method : `${called.root}.${called.method}`;
 }
 
 /** True when only the value's own `length` is asked for. */
@@ -153,45 +115,47 @@ function functionName(fn: FunctionNode): Key {
       return keyOf(parent.key, parent.computed);
     case AST_NODE_TYPES.AssignmentExpression: {
       const { left } = parent;
-      return left.type === AST_NODE_TYPES.MemberExpression ? memberName(left) : keyOf(left, false);
+      return left.type === AST_NODE_TYPES.MemberExpression ? nameOf(left) : keyOf(left, false);
     }
     default:
       return fn.type === AST_NODE_TYPES.ArrowFunctionExpression ? null : (fn.id?.name ?? null);
   }
 }
 
-/** Where a binding is used, by the key read from it there. Null for any other use, and for a key known only at run time. */
-function usesByKey(variable: Variable): ReadonlyMap<Key, readonly TSESTree.Node[]> {
-  const uses = new Map<Key, TSESTree.Node[]>();
-  for (const reference of variable.references) {
-    const { identifier } = reference;
-    const user = identifier.parent;
-    if (reference.isRead()) {
-      const key = user?.type === AST_NODE_TYPES.MemberExpression && user.object === identifier ? memberName(user) : null;
-      // `o.push(x)` and `o.forEach(...)` write under other keys.
-      const isCalled = key !== null && isCall(user?.parent);
-      cached(uses, isCalled ? null : key, () => []).push(identifier);
-    } else if (user?.type === AST_NODE_TYPES.AssignmentExpression && user.left === identifier) {
-      // `(o = {}).items = value`.
-      cached(uses, null, () => []).push(user);
-    }
-  }
-  return uses;
+/** True for a function that runs when a property is written. */
+function isSetter(fn: FunctionNode): boolean {
+  const { parent } = fn;
+  return (parent?.type === AST_NODE_TYPES.Property || parent?.type === AST_NODE_TYPES.MethodDefinition) && parent.kind === 'set';
 }
 
-/** The keys to read from a holder that keeps the part `at` of an object under `under`. Null when that part is not read. */
-function keysUnder(keys: Path, at: Path, under: Path): Path | null {
-  const rest = pastWrite(keys, at);
-  return rest === null ? null : [...under, ...(rest === 'short' || rest.length === 0 ? ANYWHERE : rest)];
+/** `const [a, b] = [x, y]`, `const [a, b] = await Promise.all([x, y])`, and the same with `then(([a, b]) => ...)`. */
+function isTakenApart(list: TSESTree.Node): boolean {
+  let place = outermost(list);
+  if (isCall(place.parent) && calledName(unwrap(place.parent.callee))?.root === 'Promise') {
+    place = outermost(place.parent);
+  }
+  const user = place.parent;
+  if (user?.type === AST_NODE_TYPES.MemberExpression && nameOf(user) === 'then') {
+    const call = outermost(user).parent;
+    const callback = isCall(call) ? call.arguments[0] : undefined;
+    return callback !== undefined && isFunctionNode(callback) && parametersOf(callback)[0]?.type === AST_NODE_TYPES.ArrayPattern;
+  }
+  return user?.type === AST_NODE_TYPES.VariableDeclarator && user.id.type === AST_NODE_TYPES.ArrayPattern;
+}
+
+/** Every list together, or null when one is missing or there is none. */
+function allOf(lists: readonly (readonly TSESTree.Node[] | null)[]): readonly TSESTree.Node[] | null {
+  const found = lists.filter((list) => list !== null);
+  return found.length === lists.length && lists.length > 0 ? found.flat() : null;
 }
 
 /** Answers, for one file, whether request data may reach a value. */
 export class RequestRoutes {
   /** The steps of every question answered with no: nothing they lead to is the request's. */
-  private readonly clean = new Map<TSESTree.Node | Variable, Set<string>>();
-  private readonly shown = new Map<TSESTree.Node | Variable, boolean>();
-  private readonly uses = new Map<Variable, ReadonlyMap<Key, readonly TSESTree.Node[]>>();
-  private seen = new Map<TSESTree.Node | Variable, Set<string>>();
+  private readonly clean = new Map<TSESTree.Node | Variable | Cell, Set<string>>();
+  private seen = new Map<TSESTree.Node | Variable | Cell, Set<string>>();
+  private readonly open = new Map<Cell, readonly CallNode[]>();
+  private known: ObjectCells | null = null;
   private pending: Step[] = [];
   private names: { readonly functions: Map<string, FunctionNode[]>; readonly calls: Map<string, CallNode[]> } | null = null;
 
@@ -200,6 +164,11 @@ export class RequestRoutes {
     /** True when a check shows the value to be a list or a string where it stands. */
     private readonly isProvenList: (node: TSESTree.Node) => boolean,
   ) {}
+
+  /** Built for the first question: most files ask none. */
+  private get cells(): ObjectCells {
+    return (this.known ??= new ObjectCells(this.facts));
+  }
 
   /** True when request data may reach the value whose `length` is read, or the walk runs out of steps. */
   reach(object: TSESTree.Node): boolean {
@@ -224,7 +193,7 @@ export class RequestRoutes {
 
   private value(node: TSESTree.Node | null | undefined, keys: Path | null, text: boolean): void {
     if (node != null && keys !== null) {
-      this.pending.push({ kind: 'value', node: unwrap(node), keys: keys.length === 0 ? ANYWHERE : keys.slice(0, MAX_KEYS), at: [], text });
+      this.pending.push({ node: unwrap(node), keys: keys.length === 0 ? ANYWHERE : keys.slice(0, MAX_KEYS), text });
     }
   }
 
@@ -233,24 +202,17 @@ export class RequestRoutes {
     this.value(node, ANYWHERE, true);
   }
 
-  private object(node: TSESTree.Node, at: Path, { keys, text }: Pick<Step, 'keys' | 'text'>): void {
-    this.pending.push({ kind: 'object', node, keys: keys.slice(0, MAX_KEYS), at: at.slice(0, MAX_KEYS), text });
-  }
-
   private take(step: Step): boolean {
-    const { kind, node, keys, at, text } = step;
-    if (this.visited(node, `${kind}${text ? 't' : 'c'}${JSON.stringify(keys)}${JSON.stringify(at)}`)) {
+    const { node, keys, text } = step;
+    if (this.visited(node, `${text ? 't' : 'c'}${JSON.stringify(keys)}`)) {
       return false;
     }
-    if (kind === 'object') {
-      this.climb(step);
-      return false;
-    }
+    this.written(step);
     return this.read(step);
   }
 
   /** Records a state. One seen before, in this question or in one answered with no, adds nothing. */
-  private visited(at: TSESTree.Node | Variable, state: string): boolean {
+  private visited(at: TSESTree.Node | Variable | Cell, state: string): boolean {
     const states = cached(this.seen, at, () => new Set<string>());
     if (states.has(state) || this.clean.get(at)?.has(state) === true) {
       return true;
@@ -276,10 +238,11 @@ export class RequestRoutes {
       case AST_NODE_TYPES.Identifier:
         return (own && this.isProvenList(node)) ? false : this.identifier(step, node);
       case AST_NODE_TYPES.ThisExpression:
+        this.value(ownerOfThis(node), keys, text);
         this.named(keys[0] ?? null).forEach((fn) => this.value(fn, keys.slice(1), text));
         return readsThroughHop(keys, true);
       case AST_NODE_TYPES.MemberExpression: {
-        const key = memberName(node);
+        const key = nameOf(node);
         if (key !== 'length' && !(own && this.isProvenList(node))) {
           this.value(node.object, [key, ...keys], text);
         }
@@ -313,7 +276,7 @@ export class RequestRoutes {
         }
         return false;
       case AST_NODE_TYPES.TaggedTemplateExpression:
-        if (this.isShown(node.tag, true)) {
+        if (this.cells.holdsFunction(node.tag)) {
           this.value(node.tag, keys, text);
           this.all(node.quasi);
         } else if (!own && calledName(unwrap(node.tag))?.root === 'String') {
@@ -347,10 +310,7 @@ export class RequestRoutes {
     }
     const head = keys[0] ?? null;
     // Only a list that is taken apart on the spot still has its elements where they are written.
-    const place = outermost(node).parent;
-    const isFixed =
-      (place?.type === AST_NODE_TYPES.VariableDeclarator && place.id.type === AST_NODE_TYPES.ArrayPattern) ||
-      (isCall(place) && calledName(unwrap(place.callee))?.root === 'Promise');
+    const isFixed = isTakenApart(node);
     const hasSpread = node.elements.some((element) => element?.type === AST_NODE_TYPES.SpreadElement);
     const elements = isFixed && !hasSpread && !isOpen(head) ? [node.elements[Number(head)]] : node.elements;
     for (const element of elements) {
@@ -443,18 +403,24 @@ export class RequestRoutes {
       const path = store.pattern === undefined ? keys : throughPattern(store.pattern.name, store.pattern.top, keys);
       this.value(store.value, path !== null && store.each === true ? fromList(path) : path, text);
     }
-    this.objectOf(variable, [], step);
     return false;
   }
 
-  /** True for the request object by name, also one the file waits for, unless it is the answer of an HTTP client. */
+  /**
+   * True for the request object, and for any name of one the file does not
+   * show to hold something else for good, unless it is the answer of an HTTP
+   * client.
+   */
   private isRequest(node: TSESTree.Identifier): boolean {
     if (this.facts.isRequest(node)) {
       return true;
     }
+    if (!this.facts.isNamedRequest(node)) {
+      return false;
+    }
     const source = this.facts.awaitedRequest(node);
     if (source === null) {
-      return false;
+      return true;
     }
     let root = unwrap(source);
     while (isCall(root) || root.type === AST_NODE_TYPES.MemberExpression) {
@@ -466,8 +432,9 @@ export class RequestRoutes {
   /** Follows what the calls of a function give a parameter. True when it is request input by itself. */
   private parameter(step: Step, variable: Variable, name: TSESTree.Node, fn: FunctionNode): boolean {
     const { keys, text } = step;
-    const index = fn.params.findIndex((candidate) => isSelfOrAncestor(candidate, name));
-    const param = fn.params[index];
+    const params = parametersOf(fn);
+    const index = params.findIndex((candidate) => isSelfOrAncestor(candidate, name));
+    const param = params[index];
     const inner = param === undefined ? null : throughPattern(name, param, keys);
     if (param === undefined || inner === null) {
       return false;
@@ -509,10 +476,20 @@ export class RequestRoutes {
           break;
       }
     }
-    // Calls of the same name on an object the file does not tie to the function.
-    this.callsOf(fn).forEach((call) => this.argument(directCall(call).args, index, isRest, path, text));
+    // The functions of one cell that share a name share these calls.
+    const cell = this.cells.cellOf(fn);
+    if (!this.visited(cell, `argument${text ? 't' : 'c'}${JSON.stringify([functionName(fn), index, isRest, path])}`)) {
+      this.callsOf(fn, cell).forEach((call) => this.argument(directCall(call).args, index, isRest, path, text));
+    }
+    if (isSetter(fn)) {
+      const { parent } = fn;
+      const owner = parent?.type === AST_NODE_TYPES.MethodDefinition ? parent.parent.parent : parent?.parent;
+      this.cells
+        .writesTo(this.cells.cellOf(owner as TSESTree.Node), functionName(fn))
+        .forEach((write) => this.wrote(write, path, text));
+    }
     const call = outermost(fn).parent;
-    if (isCall(call) && call.callee !== outermost(fn) && this.isShown(call.callee, true)) {
+    if (isCall(call) && call.callee !== outermost(fn) && this.cells.holdsFunction(call.callee)) {
       call.arguments.forEach((argument) => {
         if (argument !== outermost(fn)) {
           this.all(argument);
@@ -537,7 +514,7 @@ export class RequestRoutes {
     const fn = argumentsOwner(node);
     if (fn !== null) {
       const sites = this.facts.callSites(fn).flatMap((site) => (site.kind === 'call' ? site.args : []));
-      const calls = this.callsOf(fn).flatMap((call) => directCall(call).args);
+      const calls = this.callsOf(fn, this.cells.cellOf(fn)).flatMap((call) => directCall(call).args);
       [...sites, ...calls].forEach((argument) => this.all(argument.value));
     }
   }
@@ -558,12 +535,12 @@ export class RequestRoutes {
       }
       return false;
     }
-    if (callee.type === AST_NODE_TYPES.MemberExpression && memberName(callee) === 'bind') {
+    if (callee.type === AST_NODE_TYPES.MemberExpression && nameOf(callee) === 'bind') {
       this.value(callee.object, keys, text);
       args.forEach((argument) => this.all(argument.value));
       return false;
     }
-    if (this.isShown(callee, true)) {
+    if (this.cells.holdsFunction(callee)) {
       // A function of this file, but not which one: what it returns may be any of its arguments.
       this.value(callee, keys, text);
       args.forEach((argument) => this.all(argument.value));
@@ -579,10 +556,13 @@ export class RequestRoutes {
     if (callee.type === AST_NODE_TYPES.MemberExpression) {
       const holder = unwrap(callee.object);
       const isBorrowed =
-        holder.type === AST_NODE_TYPES.ArrayExpression || (holder.type === AST_NODE_TYPES.MemberExpression && memberName(holder) === 'prototype');
+        holder.type === AST_NODE_TYPES.ArrayExpression || (holder.type === AST_NODE_TYPES.MemberExpression && nameOf(holder) === 'prototype');
       const object = self !== null && isBorrowed ? self : holder;
-      if (this.facts.isRequestValue(object)) {
+      if (this.isRequestValue(object)) {
         // `req.get('x')` and `c.req.query('q')` return a string, `request.query(sql)` the rows of a database.
+        if (keys[0] === ENTRY_NAME) {
+          return method === 'formData';
+        }
         const isNamed = args.length > 0 && (NAMED_TEXT_READERS.has(method) || (method === 'param' && object.type === AST_NODE_TYPES.MemberExpression));
         return !isNamed || (text && method !== 'query') || (text && object.type === AST_NODE_TYPES.MemberExpression);
       }
@@ -590,12 +570,17 @@ export class RequestRoutes {
         return false;
       }
       // The parameters of a callback in this file lead back to the list or the promise it runs on.
-      const isMapped = object !== self && inner.length > 0 && (method === 'map' || method === 'flatMap' || method === 'then' || (method === 'reduce' && args.length > 1));
+      const isShownFirst = args[0] !== undefined && this.facts.functionsOf(args[0].value).found.length > 0;
+      const isMapped = object !== self && isShownFirst && (method === 'map' || method === 'flatMap' || method === 'then' || (method === 'reduce' && args.length > 1));
       if (method === 'reduce') {
         this.value(args[1]?.value, keys, text);
       }
       // `headers.get('accept')`, `form.get('q')`: a string or a file.
       const isNamedText = own && method === 'get' && args.length === 1;
+      if (isNamedText) {
+        // `map.get('items')` after `map.set('items', x)`.
+        this.written({ node: object, keys: [null, ...keys], text });
+      }
       if (!isMapped && !isNamedText && !NUMBER_METHODS.has(method)) {
         this.value(object, ANYWHERE, text);
       }
@@ -607,7 +592,9 @@ export class RequestRoutes {
     } else {
       this.value(callee, ANYWHERE, text);
     }
-    this.handedOn(step, node, name, method, args);
+    if (keys[0] !== ENTRY_NAME || !DATA_PARSER.test(name)) {
+      this.handedOn(step, node, name, method, args);
+    }
     const isList = LIST_METHODS.has(method);
     inner.forEach((fn) => this.value(fn, isList ? insideElement(keys) : keys, text));
     return (BODY_READER.test(method) || (!own && RAW_BODY_READER.test(method))) && args.some(({ value }) => this.isEvent(unwrap(value)));
@@ -643,397 +630,192 @@ export class RequestRoutes {
     }
   }
 
-  private isEvent(node: TSESTree.Node): boolean {
-    return this.facts.isRequestValue(node) || (node.type === AST_NODE_TYPES.Identifier && node.name === 'event');
+  private isRequestValue(node: TSESTree.Node): boolean {
+    return this.facts.isRequestValue(node) || (node.type === AST_NODE_TYPES.Identifier && this.isRequest(node));
   }
 
-  /** The function a plain name is bound to for good, or one called where it is written. */
+  private isEvent(node: TSESTree.Node): boolean {
+    return this.isRequestValue(node) || (node.type === AST_NODE_TYPES.Identifier && node.name === 'event');
+  }
+
+  /** The function a plain name is bound to for good, one called where it is written, or the only one kept under a key. */
   private onlyFunction(callee: TSESTree.Node): FunctionNode | null {
     if (isFunctionNode(callee)) {
       return callee;
     }
-    const variable = callee.type === AST_NODE_TYPES.Identifier ? this.facts.variable(callee) : null;
-    const def = variable?.defs[0];
-    if (variable === null || def === undefined || variable.defs.length !== 1) {
-      return null;
+    if (callee.type === AST_NODE_TYPES.MemberExpression) {
+      return this.onlyMethod(callee);
     }
-    const isWritten = variable.references.some((reference) => reference.isWrite() && reference.init !== true);
-    if (isWritten) {
-      return null;
-    }
-    if (def.type === 'FunctionName') {
-      return isFunctionNode(def.node) ? def.node : null;
-    }
-    const init = def.type === 'Variable' && def.node.id === def.name && def.node.init !== null ? unwrap(def.node.init) : null;
-    return init !== null && isFunctionNode(init) ? init : null;
+    const def = callee.type === AST_NODE_TYPES.Identifier ? this.onlyDefinition(callee) : null;
+    const value = def?.type === 'FunctionName' ? def.node : this.initialValue(def);
+    return value !== null && isFunctionNode(value) ? value : null;
   }
 
-  /**
-   * True when the function behind a callee may be one of this file: a name, a
-   * parameter given one, a key of an object or class that holds functions, or
-   * what such a function returns.
-   */
-  private isShown(callee: TSESTree.Node, isCalled: boolean): boolean {
-    const node = unwrap(callee);
-    return cached(this.shown, node, () => this.holdsFunction(node, isCalled, new Set()));
-  }
-
-  private holdsFunction(value: TSESTree.Node | null, isCalled: boolean, seen: Set<TSESTree.Node | Variable>): boolean {
-    if (value === null) {
-      return false;
-    }
-    const node = unwrap(value);
-    if (seen.has(node)) {
-      return false;
-    }
-    if (seen.size > MAX_LOOKED) {
-      return true;
-    }
-    seen.add(node);
-    const any = (nodes: readonly (TSESTree.Node | null)[], called = isCalled): boolean =>
-      nodes.some((inner) => this.holdsFunction(inner, called, seen));
-    if (isFunctionNode(node) || isClass(node)) {
-      return true;
-    }
-    switch (node.type) {
-      case AST_NODE_TYPES.Identifier:
-        return this.nameHoldsFunction(node, any, seen);
-      case AST_NODE_TYPES.MemberExpression: {
-        const object = unwrap(node.object);
-        const key = memberName(node);
-        const isOwner =
-          object.type === AST_NODE_TYPES.ThisExpression ||
-          object.type === AST_NODE_TYPES.Super ||
-          (object.type === AST_NODE_TYPES.Identifier && object.name === 'exports') ||
-          (object.type === AST_NODE_TYPES.MemberExpression && calledName(object)?.root === 'module');
-        return isOwner ? this.named(key).length > 0 : any([object], false);
-      }
-      case AST_NODE_TYPES.CallExpression:
-      case AST_NODE_TYPES.NewExpression: {
-        const made = unwrap(node.callee);
-        const method = calledName(made)?.method ?? '';
-        const target = this.onlyFunction(made);
-        if (target !== null) {
-          // What a constructor function builds has the methods of its prototype.
-          return node.type === AST_NODE_TYPES.NewExpression || any(this.facts.returnsOf(target));
-        }
-        if (method === 'bind' && made.type === AST_NODE_TYPES.MemberExpression) {
-          return any([made.object]);
-        }
-        // `memoize(fn)(x)` runs `fn`. `createClient({ onError() {} }).find(x)` does not.
-        const isHolder = isCalled || MERGE_FUNCTIONS.has(method) || COPY_FUNCTIONS.has(method) || KEEPS_OBJECT.test(dottedName(made));
-        return any([made], true) || (isHolder && any(node.arguments));
-      }
-      case AST_NODE_TYPES.SpreadElement:
-        return any([node.argument]);
-      case AST_NODE_TYPES.ObjectExpression:
-        return any(node.properties.map((property) => (property.type === AST_NODE_TYPES.SpreadElement ? property.argument : property.value)));
-      case AST_NODE_TYPES.ArrayExpression:
-        return any(node.elements);
-      case AST_NODE_TYPES.LogicalExpression:
-        return any([node.left, node.right]);
-      case AST_NODE_TYPES.ConditionalExpression:
-        return any([node.consequent, node.alternate]);
-      case AST_NODE_TYPES.SequenceExpression:
-        return any(node.expressions.slice(-1));
-      case AST_NODE_TYPES.AssignmentExpression:
-        return any([node.right]);
-      default:
-        return false;
-    }
-  }
-
-  private nameHoldsFunction(
-    node: TSESTree.Identifier,
-    any: (nodes: readonly (TSESTree.Node | null)[]) => boolean,
-    seen: Set<TSESTree.Node | Variable>,
-  ): boolean {
+  /** The definition of a name nothing writes again. */
+  private onlyDefinition(node: TSESTree.Identifier): TSESLint.Scope.Definition | null {
     const variable = this.facts.variable(node);
-    if (variable === null || seen.has(variable)) {
-      return false;
-    }
-    seen.add(variable);
-    const written = [...this.facts.wholeStores(variable), ...this.facts.partStores(variable)].map((store) => store.value);
-    const given = variable.defs.flatMap((def) => {
-      if (def.type === 'FunctionName' || def.type === 'ClassName') {
-        return [def.node as TSESTree.Node];
-      }
-      if (def.type === 'TSModuleName') {
-        return this.functionsIn(def.node);
-      }
-      if (def.type !== 'Parameter' || !isFunctionNode(def.node)) {
-        return [];
-      }
-      const fn = def.node;
-      const index = fn.params.findIndex((param) => isSelfOrAncestor(param, def.name));
-      const sites = this.facts.callSites(fn).flatMap((site) =>
-        site.kind === 'call'
-          ? site.args.filter((argument, position) => position === index || argument.spread).map((argument) => argument.value)
-          : site.kind === 'callback'
-            ? [site.receiver]
-            : [],
-      );
-      return [...sites, ...this.callsOf(fn).flatMap((call) => call.arguments[index] ?? [])];
-    });
-    return any([...given, ...written]);
+    const isWritten = variable?.references.some((reference) => reference.isWrite() && reference.init !== true) !== false;
+    return isWritten || variable.defs.length !== 1 ? null : (variable.defs[0] ?? null);
   }
 
-  private functionsIn(node: TSESTree.Node): FunctionNode[] {
-    const found: FunctionNode[] = [];
-    forEachDescendant(node, this.facts.sourceCode.visitorKeys, (inner) => {
-      if (isFunctionNode(inner)) {
-        found.push(inner);
-      }
-    });
-    return found;
+  private initialValue(def: TSESLint.Scope.Definition | null): TSESTree.Node | null {
+    return def?.type === 'Variable' && def.node.id === def.name && def.node.init !== null ? unwrap(def.node.init) : null;
+  }
+
+  /** `repo.list` where `repo` is a literal or an instance of a class of the file, with one `list` nothing replaces. */
+  private onlyMethod(callee: TSESTree.MemberExpression): FunctionNode | null {
+    const object = unwrap(callee.object);
+    const key = nameOf(callee);
+    let value = object.type === AST_NODE_TYPES.Identifier ? this.initialValue(this.onlyDefinition(object)) : null;
+    if (value?.type === AST_NODE_TYPES.NewExpression) {
+      const made = unwrap(value.callee);
+      const def = made.type === AST_NODE_TYPES.Identifier ? this.onlyDefinition(made) : null;
+      value = def?.type === 'ClassName' ? def.node : null;
+    }
+    if (value === null || key === null || this.cells.writesTo(this.cells.cellOf(object), key).length > 0 || this.cells.cellOf(object).merged.length > 0) {
+      return null;
+    }
+    const members =
+      value.type === AST_NODE_TYPES.ObjectExpression
+        ? value.properties.map((property) =>
+            property.type === AST_NODE_TYPES.SpreadElement || property.kind !== 'init' ? null : { key: propertyKey(property), value: property.value },
+          )
+        : isClass(value) && value.superClass === null
+          ? value.body.body.map((member) =>
+              member.type === AST_NODE_TYPES.MethodDefinition && (member.kind === 'method' || member.kind === 'constructor')
+                ? { key: keyOf(member.key, member.computed), value: member.value }
+                : null,
+            )
+          : [null];
+    const found = members.filter((member) => member?.key === key);
+    const [only] = found;
+    // An accessor, a spread, a field or a computed key may put another function there.
+    const isKnown = found.length === 1 && members.every((member) => member !== null && member.key !== null);
+    return isKnown && only?.value != null && isFunctionNode(only.value) ? only.value : null;
   }
 
   /* ---- writes into an object -------------------------------------------- */
 
-  private objectOf(variable: Variable, at: Path, step: Pick<Step, 'keys' | 'text'>): void {
-    if (this.visited(variable, `object${step.text ? 't' : 'c'}${JSON.stringify(step.keys)}${JSON.stringify(at)}`)) {
+  /** Follows what the file writes, through any name of the object, into the parts a step reads. */
+  private written({ node, keys, text }: Step): void {
+    if (keys.at(-1) === ENTRY_NAME) {
       return;
     }
-    const uses = cached(this.uses, variable, () => usesByKey(variable));
-    const head = at.length === 0 ? (step.keys[0] ?? null) : null;
-    const nodes = isOpen(head) ? [...uses.values()].flat() : [...(uses.get(head) ?? []), ...(uses.get(null) ?? [])];
-    nodes.forEach((node) => this.object(node, at, step));
+    const holder = node.type === AST_NODE_TYPES.Identifier ? this.cells.globalHolder(node) : null;
+    // A name nobody declares is a property of the global object.
+    let cells = [holder ?? this.cells.cellOf(node)];
+    const path = holder === null ? keys : [(node as TSESTree.Identifier).name, ...keys];
+    path.forEach((key, index) => {
+      const rest = path.slice(index + 1);
+      const isLast = index === path.length - 1;
+      cells = cells.flatMap((cell) => this.writtenTo(cell, key, rest, text, isLast));
+    });
+    if (path.at(-1) !== 'length') {
+      this.writtenBelow(cells, text);
+    }
   }
 
-  /** Follows what the names of a pattern or a declaration have written into them. */
-  private objectsIn(declaration: TSESTree.Node, at: Path, step: Pick<Step, 'keys' | 'text'>, top?: TSESTree.Node): void {
-    for (const variable of this.facts.sourceCode.getDeclaredVariables(declaration)) {
-      const name = variable.defs[0]?.name;
-      if (name !== undefined && (top === undefined || isSelfOrAncestor(top, name))) {
-        const pattern = top ?? (declaration.type === AST_NODE_TYPES.VariableDeclarator ? declaration.id : null);
-        const inside = pattern === null ? ANYWHERE : (throughPattern(name, pattern, []) ?? ANYWHERE);
-        this.objectOf(variable, pattern === null ? ANYWHERE : [...at, ...inside], step);
+  /** Follows the writes to one key of an object. Returns the cells of that property, none when they were asked before. */
+  private writtenTo(cell: Cell, key: Key, rest: Path, text: boolean, isLast: boolean): readonly Cell[] {
+    if (this.visited(cell, `${text ? 't' : 'c'}${JSON.stringify([key === null ? null : plainKey(key), ...rest])}`)) {
+      return [];
+    }
+    const isCount = isLast && key === 'length' && !text;
+    for (const write of this.cells.writesTo(cell, key)) {
+      if (isCount && write.stored === true) {
+        continue;
+      }
+      if (!isCount) {
+        this.wrote(write, rest, text);
+        continue;
+      }
+      // `o[key] = value` is a count when the key can be `length`. A position in a list cannot.
+      const names = write.computed === undefined ? [] : this.namesBehind(write.computed);
+      if (write.computed !== undefined && names !== null) {
+        names.forEach((collection) => this.value(collection, [ENTRY_NAME], true));
+      } else {
+        this.wrote(write, rest, text);
+        this.all(write.computed);
       }
     }
+    cell.merged.forEach(({ value, spread }) => this.value(value, spread ? fromList([key, ...rest]) : [key, ...rest], text));
+    return this.cells.below(cell, key);
   }
 
-  /** Follows a value written at `to` in the object, when that is a part the question reads. */
-  private wrote(step: Step, value: TSESTree.Node | null | undefined, to: Path, isListItem = false): void {
-    if (to.length === 0) {
-      return;
+  /** Follows everything written into the parts of an object, however deep. */
+  private writtenBelow(cells: readonly Cell[], text: boolean): void {
+    const pending = [...cells];
+    for (let cell = pending.pop(); cell !== undefined; cell = pending.pop()) {
+      this.writtenTo(cell, null, [], text, true).forEach((inner) => pending.push(inner));
     }
-    const rest = pastWrite(step.keys, to, isListItem);
-    // A count kept under an open key (`o[i] = x`) is judged where the exact path is known.
-    if (rest === null || (isOwnLength(step) && to.at(-1) === null)) {
-      return;
-    }
-    if (rest === 'short' || rest.length === 0) {
+  }
+
+  private wrote({ value, pattern, each, whole }: ObjectWrite, rest: Path, text: boolean): void {
+    if (whole === true || rest.length === 0) {
       this.all(value);
-    } else {
-      this.value(value, rest, step.text);
-    }
-  }
-
-  /** Climbs from where an object stands to everything that writes into it, or passes it on under another name. */
-  private climb(step: Step): void {
-    let place = outermost(step.node);
-    let to = step.at;
-    let from: Step = step;
-    /** Goes on with the literal the object is written in. False when it takes no part the question reads. */
-    const moveUp = (under: Path): boolean => {
-      const keys = keysUnder(from.keys, to, under);
-      from = { ...from, keys: keys ?? from.keys };
-      to = [];
-      return keys !== null;
-    };
-    for (let user = place.parent; user != null; user = place.parent) {
-      switch (user.type) {
-        case AST_NODE_TYPES.MemberExpression:
-          if (user.object !== place) {
-            return;
-          }
-          to = [...to, memberName(user)];
-          break;
-        case AST_NODE_TYPES.LogicalExpression:
-          break;
-        case AST_NODE_TYPES.ConditionalExpression:
-          if (user.test === place) {
-            return;
-          }
-          break;
-        case AST_NODE_TYPES.SequenceExpression:
-          if (user.expressions.at(-1) !== place) {
-            return;
-          }
-          break;
-        case AST_NODE_TYPES.AssignmentExpression:
-          if (user.left === place) {
-            this.wrote(from, user.right, to);
-          } else if (isAssigning(user.operator)) {
-            this.assigned(from, user.left, to);
-          }
-          break;
-        case AST_NODE_TYPES.VariableDeclarator:
-          this.objectsIn(user, to, from);
-          return;
-        case AST_NODE_TYPES.ForOfStatement:
-        case AST_NODE_TYPES.ForInStatement:
-          if (user.left === place) {
-            this.wrote(from, user.right, to);
-          } else if (user.right === place && user.left.type === AST_NODE_TYPES.VariableDeclaration) {
-            this.objectsIn(user.left.declarations[0] as TSESTree.Node, [...to, null], from);
-          }
-          return;
-        case AST_NODE_TYPES.Property:
-          if (user.value !== place) {
-            return;
-          }
-          if (user.parent.type === AST_NODE_TYPES.ObjectPattern) {
-            this.patternTarget(from, place, to);
-            return;
-          }
-          if (!moveUp([propertyKey(user)])) {
-            return;
-          }
-          user = user.parent;
-          break;
-        case AST_NODE_TYPES.ArrayPattern:
-        case AST_NODE_TYPES.RestElement:
-        case AST_NODE_TYPES.AssignmentPattern:
-          this.patternTarget(from, place, to);
-          return;
-        case AST_NODE_TYPES.ArrayExpression:
-          if (!moveUp(ANYWHERE)) {
-            return;
-          }
-          break;
-        case AST_NODE_TYPES.SpreadElement:
-          // A copy: only what is written into the parts it shares is a write to the object.
-          if (isOwnLength(from) || user.parent.type !== AST_NODE_TYPES.ObjectExpression) {
-            return;
-          }
-          this.spreadCopy(from, user.parent, to);
-          return;
-        case AST_NODE_TYPES.ReturnStatement:
-        case AST_NODE_TYPES.ArrowFunctionExpression: {
-          const fn = enclosingFunction(place);
-          if (fn !== null && (user.type === AST_NODE_TYPES.ReturnStatement || user.body === place)) {
-            for (const call of this.callsOf(fn)) {
-              this.object(call, to, from);
-            }
-          }
-          return;
-        }
-        case AST_NODE_TYPES.CallExpression:
-        case AST_NODE_TYPES.NewExpression:
-          if (!this.climbCall(from, user, place, to)) {
-            return;
-          }
-          if (user.callee === place) {
-            to = ANYWHERE;
-          }
-          break;
-        default:
-          return;
-      }
-      place = outermost(user);
-    }
-  }
-
-  /** `({ a: o.items } = value)`, `for ([o.items] of list)`. */
-  private patternTarget(step: Step, place: TSESTree.Node, to: Path): void {
-    if (place.parent?.type === AST_NODE_TYPES.AssignmentPattern) {
-      this.wrote(step, place.parent.right, to);
-    }
-    const user = patternTop(place).parent;
-    if (user?.type === AST_NODE_TYPES.AssignmentExpression || user?.type === AST_NODE_TYPES.ForOfStatement) {
-      if (to.length > 0 && pastWrite(step.keys, to) !== null) {
-        this.all(user.right);
-      }
-    }
-  }
-
-  /** The object is assigned: the target is another name of it, or holds it. */
-  private assigned(step: Step, left: TSESTree.Node, to: Path): void {
-    if (left.type === AST_NODE_TYPES.ObjectPattern || left.type === AST_NODE_TYPES.ArrayPattern) {
-      forEachDescendant(left, this.facts.sourceCode.visitorKeys, (node) => {
-        const variable = node.type === AST_NODE_TYPES.Identifier ? this.facts.variable(node) : null;
-        if (variable !== null) {
-          this.objectOf(variable, [...to, ...(throughPattern(node, left, []) ?? ANYWHERE)], step);
-        }
-      });
       return;
     }
-    const under: Key[] = [];
-    let root: TSESTree.Node = left;
-    while (root.type === AST_NODE_TYPES.MemberExpression) {
-      under.unshift(memberName(root));
-      root = unwrap(root.object);
-    }
-    const variable = root.type === AST_NODE_TYPES.Identifier ? this.facts.variable(root) : null;
-    const keys = under.length === 0 ? step.keys : keysUnder(step.keys, to, under);
-    if (variable !== null && keys !== null) {
-      this.objectOf(variable, under.length === 0 ? to : [], { ...step, keys });
+    const path = pattern === undefined ? rest : throughPattern(pattern.name, pattern.top, rest);
+    this.value(value, path !== null && each === true ? fromList(path) : path, text);
+  }
+
+  /**
+   * For a key that counts (a number, a loop counter, the position a list
+   * method or `entries()` gives), the collections that would give a name
+   * instead of a position if they were a form or headers. Null for any other key.
+   */
+  private namesBehind(key: TSESTree.Node, seen: ReadonlySet<Variable> = new Set()): readonly TSESTree.Node[] | null {
+    const node = unwrap(key);
+    switch (node.type) {
+      case AST_NODE_TYPES.Literal:
+        return isListIndex(String(node.value)) ? [] : null;
+      case AST_NODE_TYPES.UpdateExpression:
+        return [];
+      case AST_NODE_TYPES.MemberExpression:
+        return nameOf(node) === 'length' ? [] : null;
+      case AST_NODE_TYPES.BinaryExpression:
+        return ['-', '*', '/', '%'].includes(node.operator) ? [] : null;
+      case AST_NODE_TYPES.Identifier: {
+        const variable = this.facts.variable(node);
+        if (variable === null || variable.defs.length !== 1 || seen.has(variable)) {
+          return null;
+        }
+        return allOf([...this.positionsGiven(variable), ...this.positionsStored(variable, new Set([...seen, variable]))]);
+      }
+      default:
+        return null;
     }
   }
 
-  /** Follows writes into the parts a spread copy shares with the object: `p.a.b = x` after `const p = { ...o }`. */
-  private spreadCopy(step: Step, copy: TSESTree.ObjectExpression, to: Path): void {
-    const place = outermost(copy);
-    const user = place.parent;
-    if (user?.type !== AST_NODE_TYPES.VariableDeclarator || user.id.type !== AST_NODE_TYPES.Identifier) {
-      return;
+  /** The lists whose methods call the function with a position under this parameter: `(item, i) => ...`. */
+  private positionsGiven(variable: Variable): (readonly TSESTree.Node[] | null)[] {
+    const [def] = variable.defs;
+    if (def?.type !== 'Parameter' || !isFunctionNode(def.node)) {
+      return [];
     }
-    const variable = this.facts.variable(user.id);
-    for (const reference of variable?.references ?? []) {
-      const member = outermost(reference.identifier).parent;
-      const isPart = member?.type === AST_NODE_TYPES.MemberExpression && outermost(member).parent?.type === AST_NODE_TYPES.MemberExpression;
-      if (reference.isRead() && isPart) {
-        this.object(member, [...to, memberName(member)], step);
-      }
-    }
+    const index = parametersOf(def.node).indexOf(def.name as TSESTree.Parameter);
+    const sites = this.facts.callSites(def.node);
+    return sites.length === 0
+      ? [null]
+      : sites.map((site) =>
+          site.kind === 'callback' && ((ELEMENT_CALLBACKS.has(site.method) && index === 1) || (site.method.startsWith('reduce') && index === 2))
+            ? [site.receiver]
+            : null,
+        );
   }
 
-  /** Follows what a call the object takes part in writes into it. True when the call may return the object, or a part of it. */
-  private climbCall(step: Step, call: CallNode, place: TSESTree.Node, to: Path): boolean {
-    const { callee, args, self } = directCall(call);
-    const method = calledName(callee)?.method ?? '';
-    const functions = args.flatMap(({ value }) => this.facts.functionsOf(value).found.map(({ fn }) => fn));
-    const isReceiver = call.callee === place || (self !== null && outermost(self) === place);
-    if (isReceiver) {
-      if (WRITING_METHODS.has(method)) {
-        const holder = call.callee === place ? to.slice(0, self === null ? -1 : -2) : to;
-        args.forEach((argument) => this.wrote(step, argument.value, [...holder, null], true));
+  private positionsStored(variable: Variable, seen: ReadonlySet<Variable>): (readonly TSESTree.Node[] | null)[] {
+    return this.facts.wholeStores(variable).map(({ value, pattern, each }) => {
+      if (each !== true) {
+        return pattern?.name === pattern?.top ? this.namesBehind(value, seen) : null;
       }
-      // `list.forEach((item) => { item.x = ...; })`.
-      functions.forEach((fn) => this.objectsIn(fn, ANYWHERE, step));
-      // `list.at(0).x = value`. What `db.create(...)` returns is not a part of `db`.
-      return !isOwnLength(step) && (ELEMENT_METHODS.has(method) || LIST_METHODS.has(method) || method === 'values');
-    }
-    const others = args.filter(({ value }) => value !== place);
-    if (MERGE_FUNCTIONS.has(method)) {
-      const target = args.find(({ value }) => value.type !== AST_NODE_TYPES.Literal);
-      if (target?.value !== place) {
-        return !isOwnLength(step);
-      }
-      for (const { value, spread } of others) {
-        const rest = to.length === 0 ? step.keys : pastWrite(step.keys, to);
-        this.value(value, rest === null || rest === 'short' ? rest && ANYWHERE : spread ? fromList(rest) : rest, step.text);
-      }
-      return true;
-    }
-    if (COPY_FUNCTIONS.has(method) || KEEPS_OBJECT.test(dottedName(callee))) {
-      return true;
-    }
-    const target = this.onlyFunction(callee);
-    if (target !== null) {
-      const index = args.findIndex(({ value }) => value === place);
-      const param = target.params[index];
-      const isPlain = param !== undefined && param.type !== AST_NODE_TYPES.RestElement && !args.some((argument) => argument.spread);
-      this.objectsIn(target, isPlain ? to : ANYWHERE, step, isPlain ? param : undefined);
-      return true;
-    }
-    if (this.isShown(callee, true)) {
-      others.forEach((argument) => this.all(argument.value));
-      return true;
-    }
-    functions.forEach((fn) => this.objectsIn(fn, ANYWHERE, step));
-    return false;
+      // `for (const [i, item] of list.entries())`.
+      const call = unwrap(value);
+      const pair = pattern?.name.parent;
+      const isFirst = pair?.type === AST_NODE_TYPES.ArrayPattern && pair === pattern?.top && pair.elements[0] === pattern.name;
+      const callee = call.type === AST_NODE_TYPES.CallExpression && call.arguments.length === 0 ? unwrap(call.callee) : null;
+      return isFirst && callee?.type === AST_NODE_TYPES.MemberExpression && nameOf(callee) === 'entries' ? [callee.object] : null;
+    });
   }
 
   /* ---- names ------------------------------------------------------------ */
@@ -1043,10 +825,11 @@ export class RequestRoutes {
     return key === null ? [] : (this.index().functions.get(key) ?? []);
   }
 
-  /** The calls of a name or a key the function goes by. */
-  private callsOf(fn: FunctionNode): readonly CallNode[] {
+  /** The calls of a name or a key the function goes by, and those of a value that may be any function of its cell. */
+  private callsOf(fn: FunctionNode, cell: Cell): readonly CallNode[] {
     const name = functionName(fn);
-    return name === null ? [] : (this.index().calls.get(name) ?? []);
+    const byValue = cached(this.open, cell, () => cell.calls.filter((call) => this.onlyFunction(directCall(call).callee) === null));
+    return [...(name === null ? [] : (this.index().calls.get(name) ?? [])), ...byValue];
   }
 
   private index(): NonNullable<typeof this.names> {
@@ -1061,7 +844,7 @@ export class RequestRoutes {
           }
         } else if (isCall(node)) {
           const { callee } = directCall(node);
-          const name = callee.type === AST_NODE_TYPES.MemberExpression ? memberName(callee) : keyOf(callee, false);
+          const name = callee.type === AST_NODE_TYPES.MemberExpression ? nameOf(callee) : keyOf(callee, false);
           if (name !== null) {
             cached(names.calls, name, () => []).push(node);
           }
