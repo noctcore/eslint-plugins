@@ -1,0 +1,2115 @@
+{
+  "totals": {
+    "projects": 21,
+    "files": 11060,
+    "lines": 1493755,
+    "productionLines": 1113158,
+    "findings": 4284,
+    "production": 2881,
+    "parseFailures": 6,
+    "crashes": 0
+  },
+  "notMeasured": [
+    "architecture",
+    "dates",
+    "monorepo"
+  ],
+  "projects": {
+    "TryGhost/Ghost": {
+      "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
+      "files": 2008,
+      "lines": 206761,
+      "productionLines": 205178,
+      "skipped": {
+        "declaration": 12,
+        "minified": 2
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/forward-abort-signal": {
+          "findings": 2,
+          "production": 2
+        },
+        "async-safety/require-fetch-timeout": {
+          "findings": 14,
+          "production": 11
+        },
+        "code-quality/no-historical-comments": {
+          "findings": 7,
+          "production": 7
+        },
+        "code-quality/no-narration-comments": {
+          "findings": 2,
+          "production": 2
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 52,
+          "production": 52
+        },
+        "code-quality/no-process-exit": {
+          "findings": 7,
+          "production": 7
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 2,
+          "production": 1
+        },
+        "contracts/money-must-be-decimal": {
+          "findings": 14,
+          "production": 14
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 51,
+          "production": 51
+        },
+        "contracts/no-error-stringify": {
+          "findings": 3,
+          "production": 3
+        },
+        "contracts/require-error-cause": {
+          "findings": 69,
+          "production": 68
+        },
+        "contracts/schema-enum-field-consistency": {
+          "findings": 1,
+          "production": 1
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 5,
+          "production": 1
+        },
+        "observability/structured-log-arguments": {
+          "findings": 26,
+          "production": 8
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 16,
+          "production": 13
+        },
+        "security/no-user-controlled-redirect": {
+          "findings": 25,
+          "production": 25
+        }
+      }
+    },
+    "alan2207/bulletproof-react": {
+      "commit": "9506629ed003a561c6627735480cce4994244bb4",
+      "files": 440,
+      "lines": 23715,
+      "productionLines": 14800,
+      "skipped": {
+        "declaration": 7
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/require-fetch-timeout": {
+          "findings": 4,
+          "production": 4
+        },
+        "code-quality/no-narration-comments": {
+          "findings": 3,
+          "production": 3
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 21,
+          "production": 16
+        },
+        "observability/structured-log-arguments": {
+          "findings": 3,
+          "production": 3
+        },
+        "prisma/no-request-body-in-write": {
+          "findings": 6,
+          "production": 0
+        },
+        "react/context-value-must-be-memoized": {
+          "findings": 6,
+          "production": 6
+        },
+        "react/no-unguarded-web-storage": {
+          "findings": 9,
+          "production": 0
+        },
+        "react/password-input-requires-autocomplete": {
+          "findings": 6,
+          "production": 6
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 27,
+          "production": 6
+        }
+      }
+    },
+    "brocoders/nestjs-boilerplate": {
+      "commit": "9620f159eefe38f47747d02ab162852367c5472c",
+      "files": 157,
+      "lines": 6268,
+      "productionLines": 6268,
+      "skipped": {},
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/require-fetch-timeout": {
+          "findings": 1,
+          "production": 1
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 3,
+          "production": 3
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 18,
+          "production": 18
+        },
+        "contracts/require-error-cause": {
+          "findings": 4,
+          "production": 4
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 3,
+          "production": 3
+        }
+      }
+    },
+    "calcom/cal.diy": {
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "files": 1450,
+      "lines": 168645,
+      "productionLines": 127819,
+      "skipped": {
+        "declaration": 1
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/require-fetch-timeout": {
+          "findings": 40,
+          "production": 40
+        },
+        "code-quality/no-conditional-expect": {
+          "findings": 585,
+          "production": 0
+        },
+        "code-quality/no-historical-comments": {
+          "findings": 1,
+          "production": 1
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 3,
+          "production": 3
+        },
+        "code-quality/no-process-exit": {
+          "findings": 4,
+          "production": 4
+        },
+        "code-quality/no-vacuous-expect": {
+          "findings": 17,
+          "production": 0
+        },
+        "code-quality/skipped-tests-need-tracking": {
+          "findings": 3,
+          "production": 0
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 21,
+          "production": 21
+        },
+        "contracts/money-must-be-decimal": {
+          "findings": 3,
+          "production": 3
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 133,
+          "production": 120
+        },
+        "contracts/no-error-stringify": {
+          "findings": 5,
+          "production": 5
+        },
+        "contracts/require-error-cause": {
+          "findings": 45,
+          "production": 44
+        },
+        "contracts/schema-enum-field-consistency": {
+          "findings": 1,
+          "production": 1
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 3,
+          "production": 3
+        },
+        "observability/no-sensitive-fields-in-logs": {
+          "findings": 2,
+          "production": 2
+        },
+        "observability/structured-log-arguments": {
+          "findings": 98,
+          "production": 97
+        },
+        "prisma/prisma-write-in-transaction": {
+          "findings": 6,
+          "production": 5
+        },
+        "react/context-value-must-be-memoized": {
+          "findings": 2,
+          "production": 2
+        },
+        "react/no-prop-drilling": {
+          "findings": 7,
+          "production": 7
+        },
+        "react/no-unguarded-web-storage": {
+          "findings": 7,
+          "production": 7
+        },
+        "react/password-input-requires-autocomplete": {
+          "findings": 2,
+          "production": 1
+        },
+        "react/props-must-be-visual": {
+          "findings": 27,
+          "production": 27
+        },
+        "react/require-effect-cancellation": {
+          "findings": 5,
+          "production": 5
+        },
+        "security/no-shell-interpolation": {
+          "findings": 1,
+          "production": 0
+        },
+        "security/no-timing-unsafe-compare": {
+          "findings": 1,
+          "production": 1
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 8,
+          "production": 8
+        },
+        "security/no-user-controlled-redirect": {
+          "findings": 19,
+          "production": 19
+        }
+      }
+    },
+    "cnpm/cnpmcore": {
+      "commit": "9e14233d428dbc1d01c0e37f312bf0c72275b3f6",
+      "files": 209,
+      "lines": 23790,
+      "productionLines": 23790,
+      "skipped": {
+        "declaration": 1
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "code-quality/no-pr-reference-comments": {
+          "findings": 45,
+          "production": 45
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 10,
+          "production": 10
+        },
+        "contracts/no-error-stringify": {
+          "findings": 12,
+          "production": 12
+        },
+        "contracts/require-error-cause": {
+          "findings": 1,
+          "production": 1
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 2,
+          "production": 2
+        },
+        "observability/no-sensitive-fields-in-logs": {
+          "findings": 2,
+          "production": 2
+        },
+        "observability/structured-log-arguments": {
+          "findings": 2,
+          "production": 2
+        }
+      }
+    },
+    "desktop/desktop": {
+      "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
+      "files": 928,
+      "lines": 187951,
+      "productionLines": 187951,
+      "skipped": {
+        "built-or-vendored": 1,
+        "declaration": 2
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/require-fetch-timeout": {
+          "findings": 3,
+          "production": 3
+        },
+        "code-quality/no-historical-comments": {
+          "findings": 4,
+          "production": 4
+        },
+        "code-quality/no-narration-comments": {
+          "findings": 12,
+          "production": 12
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 80,
+          "production": 80
+        },
+        "contracts/money-must-be-decimal": {
+          "findings": 2,
+          "production": 2
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 59,
+          "production": 59
+        },
+        "contracts/no-error-stringify": {
+          "findings": 7,
+          "production": 7
+        },
+        "contracts/require-error-cause": {
+          "findings": 23,
+          "production": 23
+        },
+        "electron/webpreferences-locked": {
+          "findings": 4,
+          "production": 4
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 1,
+          "production": 1
+        },
+        "observability/structured-log-arguments": {
+          "findings": 277,
+          "production": 277
+        },
+        "react/context-value-must-be-memoized": {
+          "findings": 1,
+          "production": 1
+        },
+        "react/no-unguarded-web-storage": {
+          "findings": 78,
+          "production": 78
+        },
+        "react/password-input-requires-autocomplete": {
+          "findings": 1,
+          "production": 1
+        },
+        "react/props-must-be-visual": {
+          "findings": 5,
+          "production": 5
+        },
+        "security/no-shell-interpolation": {
+          "findings": 10,
+          "production": 10
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 7,
+          "production": 7
+        }
+      }
+    },
+    "electron/fiddle": {
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "files": 396,
+      "lines": 62976,
+      "productionLines": 31402,
+      "skipped": {
+        "built-or-vendored": 262,
+        "declaration": 1
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/forward-abort-signal": {
+          "findings": 2,
+          "production": 1
+        },
+        "async-safety/require-fetch-timeout": {
+          "findings": 2,
+          "production": 1
+        },
+        "code-quality/fake-timers-must-be-restored": {
+          "findings": 2,
+          "production": 0
+        },
+        "code-quality/no-conditional-expect": {
+          "findings": 19,
+          "production": 0
+        },
+        "code-quality/no-real-network-in-unit-tests": {
+          "findings": 1,
+          "production": 0
+        },
+        "code-quality/no-vacuous-expect": {
+          "findings": 6,
+          "production": 0
+        },
+        "contracts/money-must-be-decimal": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 28,
+          "production": 28
+        },
+        "contracts/require-error-cause": {
+          "findings": 7,
+          "production": 7
+        },
+        "observability/structured-log-arguments": {
+          "findings": 18,
+          "production": 18
+        },
+        "react/context-value-must-be-memoized": {
+          "findings": 1,
+          "production": 1
+        },
+        "react/password-input-requires-autocomplete": {
+          "findings": 1,
+          "production": 1
+        },
+        "react/require-effect-cancellation": {
+          "findings": 1,
+          "production": 1
+        },
+        "security/no-shell-interpolation": {
+          "findings": 1,
+          "production": 1
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 3,
+          "production": 2
+        }
+      }
+    },
+    "excalidraw/excalidraw": {
+      "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+      "files": 569,
+      "lines": 196121,
+      "productionLines": 109820,
+      "skipped": {
+        "declaration": 4
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/forward-abort-signal": {
+          "findings": 4,
+          "production": 4
+        },
+        "async-safety/require-fetch-timeout": {
+          "findings": 6,
+          "production": 6
+        },
+        "code-quality/no-conditional-expect": {
+          "findings": 76,
+          "production": 1
+        },
+        "code-quality/no-historical-comments": {
+          "findings": 8,
+          "production": 5
+        },
+        "code-quality/no-narration-comments": {
+          "findings": 7,
+          "production": 0
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 42,
+          "production": 27
+        },
+        "code-quality/no-process-exit": {
+          "findings": 1,
+          "production": 1
+        },
+        "code-quality/no-vacuous-expect": {
+          "findings": 8,
+          "production": 0
+        },
+        "code-quality/skipped-tests-need-tracking": {
+          "findings": 29,
+          "production": 0
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/no-error-stringify": {
+          "findings": 4,
+          "production": 4
+        },
+        "contracts/require-error-cause": {
+          "findings": 18,
+          "production": 18
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 11,
+          "production": 11
+        },
+        "observability/structured-log-arguments": {
+          "findings": 38,
+          "production": 37
+        },
+        "react/context-value-must-be-memoized": {
+          "findings": 2,
+          "production": 2
+        },
+        "react/no-prop-drilling": {
+          "findings": 4,
+          "production": 4
+        },
+        "react/props-must-be-visual": {
+          "findings": 3,
+          "production": 3
+        },
+        "react/require-effect-cancellation": {
+          "findings": 3,
+          "production": 3
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 7,
+          "production": 7
+        }
+      }
+    },
+    "ferdium/ferdium-app": {
+      "commit": "2abc3f06f186930f5b99df9c9e3fbe58208062b7",
+      "files": 322,
+      "lines": 40655,
+      "productionLines": 40655,
+      "skipped": {},
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/require-fetch-timeout": {
+          "findings": 6,
+          "production": 6
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 14,
+          "production": 14
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 3,
+          "production": 3
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 23,
+          "production": 23
+        },
+        "contracts/no-error-stringify": {
+          "findings": 5,
+          "production": 5
+        },
+        "electron/webpreferences-locked": {
+          "findings": 3,
+          "production": 3
+        },
+        "observability/structured-log-arguments": {
+          "findings": 6,
+          "production": 6
+        },
+        "react/no-unguarded-web-storage": {
+          "findings": 10,
+          "production": 10
+        },
+        "react/password-input-requires-autocomplete": {
+          "findings": 1,
+          "production": 1
+        },
+        "react/require-effect-cancellation": {
+          "findings": 1,
+          "production": 1
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 6,
+          "production": 6
+        },
+        "security/no-user-controlled-redirect": {
+          "findings": 1,
+          "production": 1
+        }
+      }
+    },
+    "hagopj13/node-express-boilerplate": {
+      "commit": "179ae84efec61b14206d0305d941daed6c6d07f9",
+      "files": 38,
+      "lines": 1909,
+      "productionLines": 1909,
+      "skipped": {},
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "code-quality/no-process-exit": {
+          "findings": 2,
+          "production": 2
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/require-error-cause": {
+          "findings": 3,
+          "production": 3
+        },
+        "observability/structured-log-arguments": {
+          "findings": 1,
+          "production": 1
+        }
+      }
+    },
+    "hoppscotch/hoppscotch": {
+      "commit": "f690151d3f262c97305f87ddf141c6c39699b21e",
+      "files": 213,
+      "lines": 44425,
+      "productionLines": 27337,
+      "skipped": {
+        "declaration": 1
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "code-quality/no-conditional-expect": {
+          "findings": 105,
+          "production": 0
+        },
+        "code-quality/no-process-exit": {
+          "findings": 8,
+          "production": 8
+        },
+        "code-quality/no-vacuous-expect": {
+          "findings": 14,
+          "production": 0
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 18,
+          "production": 18
+        },
+        "contracts/require-error-cause": {
+          "findings": 17,
+          "production": 17
+        },
+        "nestjs/schedule-states-time-zone": {
+          "findings": 1,
+          "production": 1
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 1,
+          "production": 1
+        },
+        "observability/structured-log-arguments": {
+          "findings": 23,
+          "production": 23
+        },
+        "prisma/no-raw-sql-outside-allowlist": {
+          "findings": 12,
+          "production": 8
+        },
+        "prisma/prisma-write-in-transaction": {
+          "findings": 5,
+          "production": 5
+        },
+        "security/no-user-controlled-redirect": {
+          "findings": 1,
+          "production": 1
+        }
+      }
+    },
+    "javieraviles/node-typescript-koa-rest": {
+      "commit": "3233861f5894606653bf7114473821a002d91d8b",
+      "files": 10,
+      "lines": 413,
+      "productionLines": 413,
+      "skipped": {},
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "contracts/no-direct-process-env": {
+          "findings": 4,
+          "production": 4
+        },
+        "observability/structured-log-arguments": {
+          "findings": 1,
+          "production": 1
+        }
+      }
+    },
+    "logto-io/logto": {
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "files": 1063,
+      "lines": 203011,
+      "productionLines": 93355,
+      "skipped": {
+        "declaration": 21
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "code-quality/fake-timers-must-be-restored": {
+          "findings": 5,
+          "production": 0
+        },
+        "code-quality/no-conditional-expect": {
+          "findings": 127,
+          "production": 1
+        },
+        "code-quality/no-narration-comments": {
+          "findings": 1,
+          "production": 1
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 10,
+          "production": 9
+        },
+        "code-quality/no-process-exit": {
+          "findings": 1,
+          "production": 1
+        },
+        "code-quality/no-vacuous-expect": {
+          "findings": 45,
+          "production": 0
+        },
+        "contracts/money-must-be-decimal": {
+          "findings": 6,
+          "production": 6
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 2,
+          "production": 2
+        },
+        "contracts/require-error-cause": {
+          "findings": 66,
+          "production": 66
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 3,
+          "production": 3
+        }
+      }
+    },
+    "louislam/uptime-kuma": {
+      "commit": "b689c38f897586a93880792cc7e9b39c587a5e11",
+      "files": 251,
+      "lines": 34069,
+      "productionLines": 34069,
+      "skipped": {},
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/require-fetch-timeout": {
+          "findings": 2,
+          "production": 2
+        },
+        "code-quality/no-narration-comments": {
+          "findings": 1,
+          "production": 1
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 29,
+          "production": 29
+        },
+        "code-quality/no-process-exit": {
+          "findings": 7,
+          "production": 7
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 80,
+          "production": 80
+        },
+        "contracts/no-error-stringify": {
+          "findings": 3,
+          "production": 3
+        },
+        "contracts/require-error-cause": {
+          "findings": 36,
+          "production": 36
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 26,
+          "production": 26
+        },
+        "observability/no-sensitive-fields-in-logs": {
+          "findings": 2,
+          "production": 2
+        },
+        "observability/structured-log-arguments": {
+          "findings": 144,
+          "production": 144
+        },
+        "security/no-shell-interpolation": {
+          "findings": 2,
+          "production": 2
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 168,
+          "production": 168
+        }
+      }
+    },
+    "mickasmt/next-saas-stripe-starter": {
+      "commit": "c6df229ae73c207e87356d5e592779c511a9b56d",
+      "files": 168,
+      "lines": 14057,
+      "productionLines": 13662,
+      "skipped": {},
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/require-fetch-timeout": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 29,
+          "production": 29
+        },
+        "observability/structured-log-arguments": {
+          "findings": 6,
+          "production": 1
+        },
+        "security/no-user-controlled-redirect": {
+          "findings": 1,
+          "production": 1
+        }
+      }
+    },
+    "notiz-dev/nestjs-prisma-starter": {
+      "commit": "225e5a906865df237a681c1ad228a3ecf2909326",
+      "files": 45,
+      "lines": 1140,
+      "productionLines": 1059,
+      "skipped": {},
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "code-quality/no-vacuous-expect": {
+          "findings": 1,
+          "production": 0
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/require-error-cause": {
+          "findings": 3,
+          "production": 3
+        }
+      }
+    },
+    "parse-community/parse-server": {
+      "commit": "cc2b6620940c0b3ea9d0e736504328a41d6ee60e",
+      "files": 197,
+      "lines": 42435,
+      "productionLines": 42435,
+      "skipped": {
+        "built-or-vendored": 1
+      },
+      "parseFailures": [
+        "src/Adapters/Storage/Postgres/PostgresStorageAdapter.js",
+        "src/Controllers/DatabaseController.js",
+        "src/Controllers/SchemaController.js",
+        "src/Options/index.js",
+        "src/SchemaMigrations/DefinedSchemas.js"
+      ],
+      "crashes": [],
+      "rules": {
+        "async-safety/require-fetch-timeout": {
+          "findings": 24,
+          "production": 24
+        },
+        "code-quality/no-narration-comments": {
+          "findings": 2,
+          "production": 2
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 6,
+          "production": 6
+        },
+        "code-quality/no-process-exit": {
+          "findings": 2,
+          "production": 2
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 4,
+          "production": 4
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 24,
+          "production": 24
+        },
+        "contracts/no-error-stringify": {
+          "findings": 2,
+          "production": 2
+        },
+        "contracts/require-error-cause": {
+          "findings": 16,
+          "production": 16
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 4,
+          "production": 4
+        },
+        "observability/no-sensitive-fields-in-logs": {
+          "findings": 7,
+          "production": 7
+        },
+        "observability/structured-log-arguments": {
+          "findings": 34,
+          "production": 34
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 5,
+          "production": 5
+        },
+        "security/no-user-controlled-redirect": {
+          "findings": 3,
+          "production": 3
+        }
+      }
+    },
+    "pmndrs/drei": {
+      "commit": "cde4f6aedb2a8a2cc22ea6b6b5209ce4dca3d823",
+      "files": 159,
+      "lines": 20295,
+      "productionLines": 20295,
+      "skipped": {},
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/require-fetch-timeout": {
+          "findings": 5,
+          "production": 5
+        },
+        "code-quality/no-narration-comments": {
+          "findings": 1,
+          "production": 1
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 16,
+          "production": 16
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 4,
+          "production": 4
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 3,
+          "production": 3
+        },
+        "three/update-projection-matrix-after-camera-change": {
+          "findings": 1,
+          "production": 1
+        }
+      }
+    },
+    "umami-software/umami": {
+      "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
+      "files": 1349,
+      "lines": 112776,
+      "productionLines": 85367,
+      "skipped": {
+        "built-or-vendored": 108,
+        "declaration": 6
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/require-fetch-timeout": {
+          "findings": 6,
+          "production": 6
+        },
+        "code-quality/no-conditional-expect": {
+          "findings": 1,
+          "production": 0
+        },
+        "code-quality/no-historical-comments": {
+          "findings": 8,
+          "production": 0
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 8,
+          "production": 2
+        },
+        "code-quality/no-process-exit": {
+          "findings": 1,
+          "production": 1
+        },
+        "code-quality/no-vacuous-expect": {
+          "findings": 4,
+          "production": 0
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 2,
+          "production": 2
+        },
+        "contracts/money-must-be-decimal": {
+          "findings": 2,
+          "production": 2
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 168,
+          "production": 168
+        },
+        "contracts/no-error-stringify": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/require-error-cause": {
+          "findings": 1,
+          "production": 1
+        },
+        "prisma/no-raw-sql-outside-allowlist": {
+          "findings": 16,
+          "production": 9
+        },
+        "prisma/prisma-write-in-transaction": {
+          "findings": 10,
+          "production": 10
+        },
+        "react/context-value-must-be-memoized": {
+          "findings": 4,
+          "production": 3
+        },
+        "react/no-unguarded-web-storage": {
+          "findings": 5,
+          "production": 5
+        },
+        "react/require-effect-cancellation": {
+          "findings": 2,
+          "production": 2
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 7,
+          "production": 7
+        },
+        "security/no-user-controlled-redirect": {
+          "findings": 1,
+          "production": 1
+        }
+      }
+    },
+    "verdaccio/verdaccio": {
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "files": 1032,
+      "lines": 94912,
+      "productionLines": 38143,
+      "skipped": {
+        "declaration": 13
+      },
+      "parseFailures": [
+        "packages/config/test/partials/config/js/invalid.js"
+      ],
+      "crashes": [],
+      "rules": {
+        "async-safety/forward-abort-signal": {
+          "findings": 1,
+          "production": 1
+        },
+        "async-safety/require-fetch-timeout": {
+          "findings": 7,
+          "production": 2
+        },
+        "code-quality/no-conditional-expect": {
+          "findings": 39,
+          "production": 0
+        },
+        "code-quality/no-historical-comments": {
+          "findings": 2,
+          "production": 0
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 15,
+          "production": 7
+        },
+        "code-quality/no-process-exit": {
+          "findings": 3,
+          "production": 2
+        },
+        "code-quality/no-real-network-in-unit-tests": {
+          "findings": 5,
+          "production": 0
+        },
+        "code-quality/no-vacuous-expect": {
+          "findings": 122,
+          "production": 0
+        },
+        "code-quality/skipped-tests-need-tracking": {
+          "findings": 10,
+          "production": 0
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 1,
+          "production": 0
+        },
+        "contracts/money-must-be-decimal": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 26,
+          "production": 26
+        },
+        "contracts/no-error-stringify": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/require-error-cause": {
+          "findings": 2,
+          "production": 2
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 4,
+          "production": 4
+        },
+        "observability/no-sensitive-fields-in-logs": {
+          "findings": 15,
+          "production": 6
+        },
+        "observability/structured-log-arguments": {
+          "findings": 8,
+          "production": 6
+        },
+        "react/context-value-must-be-memoized": {
+          "findings": 5,
+          "production": 5
+        },
+        "react/no-prop-drilling": {
+          "findings": 1,
+          "production": 1
+        },
+        "react/password-input-requires-autocomplete": {
+          "findings": 3,
+          "production": 3
+        },
+        "react/require-effect-cancellation": {
+          "findings": 1,
+          "production": 1
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 6,
+          "production": 3
+        }
+      }
+    },
+    "zulip/zulip-desktop": {
+      "commit": "4a5471e967047fd30325a1f4c865710af7287629",
+      "files": 56,
+      "lines": 7431,
+      "productionLines": 7431,
+      "skipped": {},
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/require-fetch-timeout": {
+          "findings": 2,
+          "production": 2
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 6,
+          "production": 6
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 6,
+          "production": 6
+        },
+        "electron/webpreferences-locked": {
+          "findings": 2,
+          "production": 2
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 2,
+          "production": 2
+        }
+      }
+    }
+  },
+  "rules": {
+    "async-safety/forward-abort-signal": {
+      "findings": 9,
+      "production": 8,
+      "perThousandLines": 0.006,
+      "productionPerThousandLines": 0.007,
+      "projects": 4,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "async-safety/no-concurrent-shared-mutation": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "async-safety/no-leaky-race-timeout": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "async-safety/require-fetch-timeout": {
+      "findings": 123,
+      "production": 114,
+      "perThousandLines": 0.082,
+      "productionPerThousandLines": 0.102,
+      "projects": 15,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "code-quality/fake-timers-must-be-restored": {
+      "findings": 7,
+      "production": 0,
+      "perThousandLines": 0.005,
+      "productionPerThousandLines": 0,
+      "projects": 2,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "code-quality/no-conditional-expect": {
+      "findings": 952,
+      "production": 2,
+      "perThousandLines": 0.637,
+      "productionPerThousandLines": 0.002,
+      "projects": 7,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "code-quality/no-elided-code-comments": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "code-quality/no-focused-tests": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "code-quality/no-historical-comments": {
+      "findings": 30,
+      "production": 17,
+      "perThousandLines": 0.02,
+      "productionPerThousandLines": 0.015,
+      "projects": 6,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "code-quality/no-narration-comments": {
+      "findings": 29,
+      "production": 22,
+      "perThousandLines": 0.019,
+      "productionPerThousandLines": 0.02,
+      "projects": 8,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "code-quality/no-pr-reference-comments": {
+      "findings": 329,
+      "production": 299,
+      "perThousandLines": 0.22,
+      "productionPerThousandLines": 0.269,
+      "projects": 14,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "code-quality/no-process-exit": {
+      "findings": 36,
+      "production": 35,
+      "perThousandLines": 0.024,
+      "productionPerThousandLines": 0.031,
+      "projects": 10,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "code-quality/no-real-network-in-unit-tests": {
+      "findings": 6,
+      "production": 0,
+      "perThousandLines": 0.004,
+      "productionPerThousandLines": 0,
+      "projects": 2,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "code-quality/no-swallowed-assertion": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "code-quality/no-vacuous-expect": {
+      "findings": 217,
+      "production": 0,
+      "perThousandLines": 0.145,
+      "productionPerThousandLines": 0,
+      "projects": 8,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "code-quality/skipped-tests-need-tracking": {
+      "findings": 42,
+      "production": 0,
+      "perThousandLines": 0.028,
+      "productionPerThousandLines": 0,
+      "projects": 3,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "contracts/fetch-must-check-ok": {
+      "findings": 40,
+      "production": 38,
+      "perThousandLines": 0.027,
+      "productionPerThousandLines": 0.034,
+      "projects": 10,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "contracts/money-must-be-decimal": {
+      "findings": 29,
+      "production": 29,
+      "perThousandLines": 0.019,
+      "productionPerThousandLines": 0.026,
+      "projects": 7,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "contracts/no-direct-process-env": {
+      "findings": 702,
+      "production": 684,
+      "perThousandLines": 0.47,
+      "productionPerThousandLines": 0.614,
+      "projects": 19,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "contracts/no-error-stringify": {
+      "findings": 43,
+      "production": 43,
+      "perThousandLines": 0.029,
+      "productionPerThousandLines": 0.039,
+      "projects": 10,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "contracts/require-error-cause": {
+      "findings": 311,
+      "production": 309,
+      "perThousandLines": 0.208,
+      "productionPerThousandLines": 0.278,
+      "projects": 15,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "contracts/schema-enum-field-consistency": {
+      "findings": 2,
+      "production": 2,
+      "perThousandLines": 0.001,
+      "productionPerThousandLines": 0.002,
+      "projects": 2,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "electron/webpreferences-locked": {
+      "findings": 9,
+      "production": 9,
+      "perThousandLines": 0.006,
+      "productionPerThousandLines": 0.008,
+      "projects": 3,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "llm/no-llm-output-to-sink": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "nestjs/add-requires-dedupe": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "nestjs/no-direct-rate-limit": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "nestjs/no-dynamic-job-name": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "nestjs/no-raw-bullmq-queue-add": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "nestjs/queue-registration-through-define-queue": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "nestjs/schedule-states-time-zone": {
+      "findings": 1,
+      "production": 1,
+      "perThousandLines": 0.001,
+      "productionPerThousandLines": 0.001,
+      "projects": 1,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "nestjs/worker-extends-job-host": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "nestjs/worker-must-implement-close": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "nestjs/worker-must-listen-failed": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "observability/no-error-detail-loss": {
+      "findings": 57,
+      "production": 53,
+      "perThousandLines": 0.038,
+      "productionPerThousandLines": 0.048,
+      "projects": 9,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "observability/no-sensitive-fields-in-logs": {
+      "findings": 28,
+      "production": 19,
+      "perThousandLines": 0.019,
+      "productionPerThousandLines": 0.017,
+      "projects": 5,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "observability/structured-log-arguments": {
+      "findings": 685,
+      "production": 658,
+      "perThousandLines": 0.459,
+      "productionPerThousandLines": 0.591,
+      "projects": 15,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "prisma/no-audit-write-in-transaction": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "prisma/no-cross-tenant-id-in-where": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "prisma/no-raw-sql-outside-allowlist": {
+      "findings": 28,
+      "production": 17,
+      "perThousandLines": 0.019,
+      "productionPerThousandLines": 0.015,
+      "projects": 2,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "prisma/no-request-body-in-write": {
+      "findings": 6,
+      "production": 0,
+      "perThousandLines": 0.004,
+      "productionPerThousandLines": 0,
+      "projects": 1,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "prisma/no-unscoped-prisma-outside-allowlist": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "prisma/prisma-tx-uses-tx-not-client": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "prisma/prisma-write-in-transaction": {
+      "findings": 21,
+      "production": 20,
+      "perThousandLines": 0.014,
+      "productionPerThousandLines": 0.018,
+      "projects": 3,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "query/effect-fired-mutation-must-bind-callbacks": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "query/trpc-invalidate-with-path-key": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "react/context-value-must-be-memoized": {
+      "findings": 21,
+      "production": 20,
+      "perThousandLines": 0.014,
+      "productionPerThousandLines": 0.018,
+      "projects": 7,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "react/no-effect-derived-state": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "react/no-jsx-in-hooks": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "react/no-prop-drilling": {
+      "findings": 12,
+      "production": 12,
+      "perThousandLines": 0.008,
+      "productionPerThousandLines": 0.011,
+      "projects": 3,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "react/no-unguarded-web-storage": {
+      "findings": 109,
+      "production": 100,
+      "perThousandLines": 0.073,
+      "productionPerThousandLines": 0.09,
+      "projects": 5,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "react/password-input-requires-autocomplete": {
+      "findings": 14,
+      "production": 13,
+      "perThousandLines": 0.009,
+      "productionPerThousandLines": 0.012,
+      "projects": 6,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "react/prefer-lazy-state-init": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "react/props-must-be-visual": {
+      "findings": 35,
+      "production": 35,
+      "perThousandLines": 0.023,
+      "productionPerThousandLines": 0.031,
+      "projects": 3,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "react/require-effect-cancellation": {
+      "findings": 13,
+      "production": 13,
+      "perThousandLines": 0.009,
+      "productionPerThousandLines": 0.012,
+      "projects": 6,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "rsc/no-navigation-throw-in-try": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "security/no-shell-interpolation": {
+      "findings": 14,
+      "production": 13,
+      "perThousandLines": 0.009,
+      "productionPerThousandLines": 0.012,
+      "projects": 4,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "security/no-timing-unsafe-compare": {
+      "findings": 1,
+      "production": 1,
+      "perThousandLines": 0.001,
+      "productionPerThousandLines": 0.001,
+      "projects": 1,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "security/no-user-controlled-fetch-url": {
+      "findings": 271,
+      "production": 243,
+      "perThousandLines": 0.181,
+      "productionPerThousandLines": 0.218,
+      "projects": 15,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "security/no-user-controlled-redirect": {
+      "findings": 51,
+      "production": 51,
+      "perThousandLines": 0.034,
+      "productionPerThousandLines": 0.046,
+      "projects": 7,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "security/presigned-post-requires-policy": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "three/instanced-mesh-needs-update": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "three/no-allocation-in-frame-loop": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "three/no-react-state-in-frame-loop": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "three/no-resource-creation-in-render": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "three/renderer-dpr-cap": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "three/require-dispose": {
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    },
+    "three/update-projection-matrix-after-camera-change": {
+      "findings": 1,
+      "production": 1,
+      "perThousandLines": 0.001,
+      "productionPerThousandLines": 0.001,
+      "projects": 1,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 0,
+      "debatable": 0,
+      "decided": 0,
+      "precision": null
+    }
+  }
+}

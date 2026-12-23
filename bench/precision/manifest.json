@@ -1,0 +1,172 @@
+{
+  "projects": [
+    {
+      "repo": "parse-community/parse-server",
+      "commit": "cc2b6620940c0b3ea9d0e736504328a41d6ee60e",
+      "license": "Apache-2.0",
+      "ecosystems": ["express"],
+      "paths": ["src"],
+      "note": "Backend server on Express with REST and GraphQL APIs, in JavaScript."
+    },
+    {
+      "repo": "TryGhost/Ghost",
+      "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
+      "license": "MIT",
+      "ecosystems": ["express"],
+      "paths": ["ghost/core"],
+      "note": "Publishing platform; its Express server."
+    },
+    {
+      "repo": "louislam/uptime-kuma",
+      "commit": "b689c38f897586a93880792cc7e9b39c587a5e11",
+      "license": "MIT",
+      "ecosystems": ["express"],
+      "paths": ["server"],
+      "note": "Monitoring tool; its Express and Socket.IO server, in JavaScript."
+    },
+    {
+      "repo": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "license": "MIT",
+      "ecosystems": ["express"],
+      "paths": ["packages"],
+      "note": "Private npm registry on Express, a monorepo of small packages."
+    },
+    {
+      "repo": "hagopj13/node-express-boilerplate",
+      "commit": "179ae84efec61b14206d0305d941daed6c6d07f9",
+      "license": "MIT",
+      "ecosystems": ["express"],
+      "paths": ["src"],
+      "note": "REST API starter on Express and Mongoose."
+    },
+    {
+      "repo": "hoppscotch/hoppscotch",
+      "commit": "f690151d3f262c97305f87ddf141c6c39699b21e",
+      "license": "MIT",
+      "ecosystems": ["nest", "prisma"],
+      "paths": ["packages/hoppscotch-backend"],
+      "note": "API client; its NestJS and Prisma backend."
+    },
+    {
+      "repo": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "license": "MIT",
+      "ecosystems": ["nest", "prisma", "next", "react"],
+      "paths": ["apps/api", "apps/web/app", "apps/web/components", "apps/web/lib", "apps/web/modules"],
+      "note": "Scheduling platform; its NestJS API and its Next.js app."
+    },
+    {
+      "repo": "brocoders/nestjs-boilerplate",
+      "commit": "9620f159eefe38f47747d02ab162852367c5472c",
+      "license": "MIT",
+      "ecosystems": ["nest"],
+      "paths": ["src"],
+      "note": "REST API starter on NestJS with TypeORM and Mongoose."
+    },
+    {
+      "repo": "notiz-dev/nestjs-prisma-starter",
+      "commit": "225e5a906865df237a681c1ad228a3ecf2909326",
+      "license": "MIT",
+      "ecosystems": ["nest", "prisma"],
+      "paths": ["src"],
+      "note": "GraphQL API starter on NestJS and Prisma."
+    },
+    {
+      "repo": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "license": "MPL-2.0",
+      "ecosystems": ["koa"],
+      "paths": ["packages/core/src"],
+      "note": "Identity server on Koa."
+    },
+    {
+      "repo": "cnpm/cnpmcore",
+      "commit": "9e14233d428dbc1d01c0e37f312bf0c72275b3f6",
+      "license": "MIT",
+      "ecosystems": ["koa"],
+      "paths": ["app"],
+      "note": "Private npm registry on Egg, which is built on Koa."
+    },
+    {
+      "repo": "javieraviles/node-typescript-koa-rest",
+      "commit": "3233861f5894606653bf7114473821a002d91d8b",
+      "license": "MIT",
+      "ecosystems": ["koa"],
+      "paths": ["src"],
+      "note": "REST API starter on Koa and TypeORM."
+    },
+    {
+      "repo": "umami-software/umami",
+      "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
+      "license": "MIT",
+      "ecosystems": ["next", "react", "prisma"],
+      "paths": ["src", "packages"],
+      "note": "Web analytics on Next.js and Prisma."
+    },
+    {
+      "repo": "excalidraw/excalidraw",
+      "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+      "license": "MIT",
+      "ecosystems": ["react"],
+      "paths": ["packages/excalidraw"],
+      "note": "Whiteboard; its React editor package."
+    },
+    {
+      "repo": "alan2207/bulletproof-react",
+      "commit": "9506629ed003a561c6627735480cce4994244bb4",
+      "license": "MIT",
+      "ecosystems": ["react", "next"],
+      "paths": ["apps"],
+      "note": "One React app built three times: Vite, Next.js app router and pages router."
+    },
+    {
+      "repo": "mickasmt/next-saas-stripe-starter",
+      "commit": "c6df229ae73c207e87356d5e592779c511a9b56d",
+      "license": "MIT",
+      "ecosystems": ["next", "react", "prisma"],
+      "paths": ["."],
+      "note": "Subscription app starter on Next.js, Prisma and Stripe."
+    },
+    {
+      "repo": "pmndrs/drei",
+      "commit": "cde4f6aedb2a8a2cc22ea6b6b5209ce4dca3d823",
+      "license": "MIT",
+      "ecosystems": ["three", "react"],
+      "paths": ["src"],
+      "note": "Helpers for React Three Fiber; the only source for the three plugin."
+    },
+    {
+      "repo": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "license": "MIT",
+      "ecosystems": ["electron", "react"],
+      "paths": ["packages/app/src"],
+      "note": "Playground for Electron, itself an Electron and React app."
+    },
+    {
+      "repo": "desktop/desktop",
+      "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
+      "license": "MIT",
+      "ecosystems": ["electron", "react"],
+      "paths": ["app/src"],
+      "note": "GitHub Desktop, an Electron and React app that runs git."
+    },
+    {
+      "repo": "zulip/zulip-desktop",
+      "commit": "4a5471e967047fd30325a1f4c865710af7287629",
+      "license": "Apache-2.0",
+      "ecosystems": ["electron"],
+      "paths": ["app"],
+      "note": "Chat client, an Electron shell around a web app."
+    },
+    {
+      "repo": "ferdium/ferdium-app",
+      "commit": "2abc3f06f186930f5b99df9c9e3fbe58208062b7",
+      "license": "Apache-2.0",
+      "ecosystems": ["electron", "react"],
+      "paths": ["src"],
+      "note": "Messaging client on Electron and React that hosts other web apps."
+    }
+  ]
+}

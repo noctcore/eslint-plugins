@@ -29,7 +29,8 @@
     "check:package": "bun scripts/check-package-shape.ts",
     "lint": "eslint .",
     "bench": "bun bench/src/cli.ts",
-    "bench:replay": "bun bench/src/replay/cli.ts"
+    "bench:replay": "bun bench/src/replay/cli.ts",
+    "bench:precision": "bun bench/src/precision/cli.ts"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",

@@ -1,0 +1,96 @@
+/** Renders a precision run as Markdown: the job summary and `bench/out/precision/report.md`. */
+import { percent } from '../metrics';
+import type { Location, PrecisionBaseline, RuleBaseline } from './baseline';
+import type { ProjectResult } from './lint';
+import type { PrecisionProject } from './manifest';
+import type { PrecisionComparison } from './ratchet';
+import { needsIssue, type TriageEntry } from './triage';
+
+/** Findings listed per section; a job summary has a size limit. */
+const LISTED = 200;
+
+export interface ReportInput {
+  readonly baseline: PrecisionBaseline;
+  readonly projects: readonly PrecisionProject[];
+  readonly results: readonly ProjectResult[];
+  /** Rule time in milliseconds over the whole run. */
+  readonly milliseconds: Readonly<Record<string, number>>;
+  readonly triage: readonly TriageEntry[];
+  readonly comparison: PrecisionComparison;
+}
+
+/** How often the first two judges gave the same answer, as a sentence. */
+export function agreement(triage: readonly TriageEntry[]): string {
+  if (triage.length === 0) return 'No finding has been judged yet, so no rule has a precision.';
+  const agreed = triage.filter((entry) => entry.judged[0] === entry.judged[1]).length;
+  return `${triage.length} findings were judged by agents, no person reviewed them, and the two judges agreed on ${percent(agreed / triage.length)}.`;
+}
+
+/** Text from a linted project or an error, made safe for one line of Markdown. */
+function plain(text: string): string {
+  return text.replace(/\s+/gu, ' ').replace(/[\\`*_[\]<>|]/gu, '\\$&');
+}
+
+function ruleRow(rule: string, r: RuleBaseline, share: string): string {
+  return `| \`${rule}\` | ${r.findings} | ${r.production} | ${r.perThousandLines} | ${r.productionPerThousandLines} | ${r.projects} | ${percent(r.precision)} | ${r.decided} | ${r.debatable} | ${r.crashes} | ${share} |`;
+}
+
+export function renderPrecisionMarkdown({ baseline, projects, results, milliseconds, triage, comparison }: ReportInput): string {
+  const { totals } = baseline;
+  const totalTime = Object.values(milliseconds).reduce((sum, ms) => sum + ms, 0);
+  const share = (rule: string): string => (totalTime === 0 ? '-' : `${(((milliseconds[rule] ?? 0) / totalTime) * 100).toFixed(1)}%`);
+  const byFindings = Object.entries(baseline.rules).sort(([a, x], [b, y]) => y.findings - x.findings || (a < b ? -1 : 1));
+  const reported = byFindings.filter(([, r]) => r.findings > 0 || r.crashes > 0);
+  const lines: string[] = [
+    '# Precision run',
+    '',
+    `${totals.projects} open-source projects at pinned commits, ${totals.files} files, ${totals.lines} lines (${totals.productionLines} in production code), linted with every plugin's \`recommended\` preset: ${Object.keys(baseline.rules).length} rules, ${totals.findings} findings, ${totals.crashes} rule crashes, ${totals.parseFailures} files that do not parse.`,
+    '',
+    `Precision is true findings over true findings and false alarms; debatable ones are left out and counted beside it. ${agreement(triage)}`,
+    '',
+    `Not measured, because \`recommended\` turns none of their rules on: ${baseline.notMeasured.join(', ')}. Rules outside \`recommended\` are not measured either.`,
+    '',
+    '## Rules with findings',
+    '',
+    '| Rule | Findings | In production code | Per 1,000 lines | Per 1,000 production lines | Projects | Precision | Decided | Debatable | Crashes | Share of rule time |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    ...reported.map(([rule, r]) => ruleRow(rule, r, share(rule))),
+    '',
+    `Silent on every project: ${byFindings.filter(([, r]) => r.findings === 0 && r.crashes === 0).map(([rule]) => `\`${rule}\``).join(', ') || 'none'}.`,
+  ];
+  const noisy = byFindings.filter(([, r]) => needsIssue(r));
+  if (triage.length > 0) lines.push('', `Below the precision that asks for an issue: ${noisy.map(([rule]) => `\`${rule}\``).join(', ') || 'none'}.`);
+
+  const slowest = Object.entries(milliseconds).sort(([, a], [, b]) => b - a).slice(0, 10);
+  lines.push('', '## Slowest rules', '', '| Rule | Seconds | Share of rule time |', '| --- | ---: | ---: |');
+  for (const [rule, ms] of slowest) lines.push(`| \`${rule}\` | ${(ms / 1000).toFixed(2)} | ${share(rule)} |`);
+  lines.push('', 'Times depend on the machine and are never compared.');
+
+  lines.push('', '## Projects', '', '| Project | Commit | Licence | Ecosystems | Files | Lines | Findings | Per 1,000 lines | Skipped |', '| --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |');
+  for (const p of projects) {
+    const recorded = baseline.projects[p.repo];
+    if (recorded === undefined) {
+      lines.push(`| ${plain(p.repo)} | ${p.commit.slice(0, 8)} | ${p.license} | ${p.ecosystems.join(', ')} | not fetched | | | | |`);
+      continue;
+    }
+    const findings = Object.values(recorded.rules).reduce((sum, r) => sum + r.findings, 0);
+    const skipped = Object.entries(recorded.skipped).map(([reason, count]) => `${count} ${reason}`).join(', ');
+    const link = `[${p.commit.slice(0, 8)}](https://github.com/${p.repo}/tree/${p.commit})`;
+    lines.push(`| ${plain(p.repo)} | ${link} | ${p.license} | ${p.ecosystems.join(', ')} | ${recorded.files} | ${recorded.lines} | ${findings} | ${((findings / Math.max(recorded.lines, 1)) * 1000).toFixed(2)} | ${skipped || '-'} |`);
+  }
+
+  const section = (title: string, items: readonly string[], count = items.length): void => {
+    if (count > 0) lines.push('', `## ${title} (${count})`, '', ...items);
+  };
+  section('Rule crashes', results.flatMap((r) => r.crashes.map((c) => `- \`${c.rule}\` on ${plain(`${r.repo}/${c.path}`)}: ${plain(c.message)}`)));
+  section('Files that do not parse', results.flatMap((r) => r.parseFailures.map((p) => `- ${plain(`${r.repo}/${p.path}`)}: ${plain(p.message)}`)));
+  const placed = (items: readonly Location[]): string[] => {
+    const listed = items.slice(0, LISTED).map((l) => `- \`${l.rule}\` at ${plain(`${l.project}/${l.path}:${l.line}`)}`);
+    return items.length > LISTED ? [...listed, `- ... and ${items.length - LISTED} more, in report.json`] : listed;
+  };
+  section('Problems against the committed record', comparison.blockers.map((b) => `- ${plain(b)}`));
+  section('Findings gained since the committed record', placed(comparison.gained), comparison.gained.length);
+  section('Findings lost since the committed record', placed(comparison.lost), comparison.lost.length);
+  if (comparison.carried.length > 0) lines.push('', `Not fetched this run, recorded values shown: ${comparison.carried.join(', ')}.`);
+  return `${lines.join('\n')}\n`;
+}
