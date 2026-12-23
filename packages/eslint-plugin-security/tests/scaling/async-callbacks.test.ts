@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { noUserControlledFetchUrlRule } from '../../src/rules/no-user-controlled-fetch-url';
 
 /*
- * One text handed to `async` callbacks: every sink asks whether the value is a primitive, and each
- * answer is kept. No check precedes the sinks, so the walk to the value is all that is timed.
+ * One text handed to `async` callbacks: every sink asks whether the value is a primitive, and
+ * the answer is looked for a fixed number of names and operands deep. Unless a case says otherwise,
+ * no check precedes the sinks, so the walk to the value is all that is timed.
  * Each sample lints a parsed file, so it times the rule and not the parser.
  */
 describe('no-user-controlled-fetch-url: many sinks behind async callbacks', () => {
@@ -45,7 +46,7 @@ describe('no-user-controlled-fetch-url: many sinks behind async callbacks', () =
     scales((count) => handler(`const r0 = u; ${nested(count)}`), () => 1, 10, 20);
   }, 60_000);
 
-  // Each name is read twice from the one before it, so an answer that is not kept doubles per name.
+  // Each name is read twice from the one before it, so a walk without a limit doubles per name.
   it('stays near-linear in names with a fallback', () => {
     const chain = (count: number): string => many(count, (i) => `const r${i + 1} = r${i} ?? r${i};`);
     scales(
@@ -54,5 +55,27 @@ describe('no-user-controlled-fetch-url: many sinks behind async callbacks', () =
       6,
       12,
     );
+  }, 60_000);
+
+  const raw = (body: string): string => `export async function h(req, evil) { const r0 = req.body.url; ${body} }`;
+  const handedOn = (value: string): string => `await Promise.resolve(${value}).then(async (v) => { await fetch(v); });`;
+
+  // A raw value is never found to be a primitive, so a walk without a limit runs to the first name.
+  it('stays near-linear in a long chain of raw names', () => {
+    const chain = (count: number): string => many(count, (i) => `const r${i + 1} = r${i} || '';`);
+    scales((count) => raw(`${chain(count)} ${handedOn(`r${count}`)}`), () => 1, 300, 2400);
+  }, 60_000);
+
+  // Asking whether a check proves a name a string reads the statements before it.
+  it('stays near-linear in raw names with a check before each one', () => {
+    const chain = (count: number): string =>
+      many(count, (i) => `if (!LIST.includes(evil.a${i})) return; const r${i + 1} = r${i};`);
+    scales((count) => raw(`${chain(count)} ${handedOn(`r${count}`)}`), () => 1, 400, 3200);
+  }, 60_000);
+
+  it('stays near-linear in a choice between raw names with a check for each one', () => {
+    const checks = (count: number): string => many(count, (i) => `const x${i} = evil.a${i}; if (!LIST.includes(x${i})) return;`);
+    const choice = (count: number): string => `${Array.from({ length: count }, (_, i) => `x${i}`).join(' || ')} || r0`;
+    scales((count) => raw(`${checks(count)} ${handedOn(choice(count))}`), () => 1, 50, 400);
   }, 60_000);
 });

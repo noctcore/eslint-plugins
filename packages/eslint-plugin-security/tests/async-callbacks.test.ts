@@ -81,8 +81,12 @@ ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControll
       'await Promise.resolve(u).then(async (r) => { const s = r; await mutate(s); return fetch(s); });',
       `${pending} mutate(u); await p;`,
     ].map((body) => fetched(body)),
-    // The check inside the callback, on the outer name that never changes.
-    fetched(`await Promise.resolve(u).then(async (r) => { await 0; ${CHECK} return fetch(r); });`, TEXT, ''),
+    // Checked before the call, wherever the callback uses it.
+    fetched('await Promise.resolve(u).then(async (r) => { setTimeout(() => fetch(r)); });'),
+    // The parameter itself, checked inside the callback.
+    fetched(`await Promise.resolve(u).then(async (r) => { await 0; if (!HOSTS.includes(new URL(r).hostname)) return; return fetch(r); });`, TEXT, ''),
+    // Text taken after the check does not change with the array it was taken from.
+    fetched('const p = Promise.resolve(String(u)).then(async (r) => { await 0; return fetch(r); }); dedupe(u); await p;', RAW),
     // The text of a checked URL object.
     fetched('await Promise.resolve(o.href).then(async (r) => { await 0; return fetch(r); });', URL_OBJECT, URL_CHECK),
   ].map((code) => ({ code, filename: TS })),
@@ -146,8 +150,21 @@ ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControll
       '[u, evil].forEach(async (r) => { await fetch(r); });',
       'await Promise.resolve(u).then(async (r) => { await 0; r = evil; return fetch(r); });',
       'await Promise.resolve(u).then(async (r) => { later(() => { r = evil; }); await 0; return fetch(r); });',
-      'await Promise.resolve(u).then(async (r) => { setTimeout(() => fetch(r)); });',
     ].map((body) => fetched(body)),
+    // Text taken from an array before a check of that array: the array may change in between.
+    ...[
+      `const p = Promise.all([String(u)].map(async (r) => { await 0; ${CHECK} return fetch(r); })); dedupe(u); await p;`,
+      `const p = Promise.resolve(String(u)).then(async (r) => { await 0; ${CHECK} return fetch(r); }); dedupe(u); await p;`,
+      'const p = Promise.resolve(`${u}`).then(async (r) => { await 0; ' + CHECK + ' return fetch(r); }); dedupe(u); await p;',
+      `const s = String(u); const p = Promise.resolve(s).then(async (r) => { await 0; ${CHECK} return fetch(r); }); dedupe(u); await p;`,
+      `const p = Promise.resolve(String(u)).then(async (r) => { await 0; ${CHECK} [r].forEach((q) => { fetch(q); }); }); dedupe(u); await p;`,
+      `const p = Promise.resolve(String(u)).then(async (q) => { await 0; ${CHECK} return Promise.resolve(q).then(async (r) => fetch(r)); }); dedupe(u); await p;`,
+      `await Promise.resolve(String(u)).then(async (r) => { normalize(u); ${CHECK} return fetch(r); });`,
+      `await Promise.resolve(String(u)).then(async (r) => { await tidy(req); ${CHECK} return fetch(r); });`,
+      `const p = Promise.resolve(String(u)).then(async (r) => { await 0; ${CHECK} return fetch(r); }); [u].forEach((x) => { x.shift(); }); await p;`,
+    ].map((body) => fetched(body, RAW, '')),
+    // A check of the outer name inside the callback does not count, even when that name holds text.
+    fetched(`await Promise.resolve(u).then(async (r) => { await 0; ${CHECK} return fetch(r); });`, TEXT, ''),
     // No check, a check after the call, or a check on a name that is written again.
     fetched(relayed, TEXT, ''),
     fetched(`${pending} ${CHECK} await p;`, TEXT, ''),
@@ -206,6 +223,8 @@ ruleTester.run('no-shell-interpolation: an async callback', noShellInterpolation
     ran(dig, ''),
     // A type says nothing about the value at run time.
     ran(dig, WORD),
+    // Text taken from an array before a check of that array.
+    ran('const p = Promise.resolve(String(x)).then(async (r) => { await 0; ' + WORD + ' exec(`dig ${r}`); }); dedupe(x); await p;', ''),
     ...NAMED_LIKE_TEXT.map(inBlock),
   ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'shellInterpolation' }] as const })),
 });

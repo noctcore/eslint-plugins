@@ -39,7 +39,8 @@ import { closesRuntimeKey, withMayShadow } from './utils';
  *   - a `let` written once counts only when that write runs unconditionally
  *     before the read, earlier in the same statement list;
  *   - a callback value counts only for a callback with exactly one parameter,
- *     and for an `async` one only when it is a primitive (see `isAsyncMove`);
+ *     and for an `async` one only when it is a primitive (see `isAsyncMove`),
+ *     which moves the sink to where the value was handed over;
  *   - a move that lands on a binding written again after its declaration
  *     (`const box = [u]; u = other`) moves the sink to where the value was
  *     taken, so a check on `u` before the sink does not count for `box[0]`;
@@ -1193,7 +1194,12 @@ type CallbackFunction = TSESTree.ArrowFunctionExpression | TSESTree.FunctionExpr
  * value, not to be a generator, and to hand on exactly when it is `async` (see
  * {@link isAsyncMove}).
  */
-function callbackValue(variable: Variable, sourceCode: SourceCode, mode: FlowMode): TSESTree.Node | null {
+function callbackValue(
+  variable: Variable,
+  sourceCode: SourceCode,
+  mode: FlowMode,
+  depth = 0,
+): TSESTree.Node | null {
   const def = variable.defs[0];
   if (variable.defs.length !== 1 || def?.type !== 'Parameter' || !neverReassigned(variable)) {
     return null;
@@ -1208,7 +1214,13 @@ function callbackValue(variable: Variable, sourceCode: SourceCode, mode: FlowMod
     return null;
   }
   const value = handedValue(fn, sourceCode);
-  return value !== null && mode === 'proof' && fn.async && !isAsyncMove(fn, value, sourceCode) ? null : value;
+  return value !== null && mode === 'proof' && fn.async && !isAsyncMove(fn, value, sourceCode, depth) ? null : value;
+}
+
+/** True for a parameter of an `async` function. */
+function isAsyncParameter(variable: Variable): boolean {
+  const fn = variable.defs[0]?.node;
+  return fn !== undefined && 'async' in fn && fn.async;
 }
 
 /** The one value the call around the callback `fn` hands to its first parameter, or null. */
@@ -1243,7 +1255,7 @@ function handedValue(fn: CallbackFunction, sourceCode: SourceCode): TSESTree.Nod
  * be called by again and be the only argument of the call, and a `.then` needs
  * a file that leaves `Promise` alone.
  */
-function isAsyncMove(fn: CallbackFunction, value: TSESTree.Node, sourceCode: SourceCode): boolean {
+function isAsyncMove(fn: CallbackFunction, value: TSESTree.Node, sourceCode: SourceCode, depth: number): boolean {
   const call = fn.parent;
   return (
     fn.id === null &&
@@ -1253,32 +1265,26 @@ function isAsyncMove(fn: CallbackFunction, value: TSESTree.Node, sourceCode: Sou
     call.callee.type === AST_NODE_TYPES.MemberExpression &&
     !call.callee.optional &&
     (memberKey(call.callee) !== 'then' || promiseUntouched(sourceCode)) &&
-    isPrimitive(value, sourceCode)
+    isPrimitive(value, sourceCode, depth)
   );
 }
 
-const PRIMITIVE = new WeakMap<TSESTree.Node, boolean>();
-
 /**
  * True when the value at `node` is a primitive for certain, by a closed list
- * of expressions and names. Kept per node: a name can be asked for many times
- * on the way (`a ?? a`).
+ * of expressions and names, up to {@link MAX_FLOW_DEPTH} of them deep.
  */
-function isPrimitive(node: TSESTree.Node, sourceCode: SourceCode): boolean {
-  const inner = peelTypeWrappers(node);
-  let known = PRIMITIVE.get(inner);
-  if (known === undefined) {
-    // A value that leads back to itself (`const a = a ?? ''`) is not proven.
-    PRIMITIVE.set(inner, false);
-    known =
-      inner.type === AST_NODE_TYPES.Identifier ? namesPrimitive(inner, sourceCode) : givesPrimitive(inner, sourceCode);
-    PRIMITIVE.set(inner, known);
+function isPrimitive(node: TSESTree.Node, sourceCode: SourceCode, depth: number): boolean {
+  if (depth > MAX_FLOW_DEPTH) {
+    return false;
   }
-  return known;
+  const inner = peelTypeWrappers(node);
+  return inner.type === AST_NODE_TYPES.Identifier
+    ? namesPrimitive(inner, sourceCode, depth)
+    : givesPrimitive(inner, sourceCode, depth);
 }
 
 /** True for a name never assigned again that is given a primitive, or that a check before `name` proves a string. */
-function namesPrimitive(name: TSESTree.Identifier, sourceCode: SourceCode): boolean {
+function namesPrimitive(name: TSESTree.Identifier, sourceCode: SourceCode, depth: number): boolean {
   const variable = variableOf(name, sourceCode);
   const def = variable?.defs[0];
   if (variable === null || mayChange(variable) || withMayShadow(name, variable)) {
@@ -1288,15 +1294,15 @@ function namesPrimitive(name: TSESTree.Identifier, sourceCode: SourceCode): bool
   if (def?.type === 'Variable') {
     given = def.node.id.type === AST_NODE_TYPES.Identifier ? def.node.init : null;
   } else if (def?.type === 'Parameter' && !readsArguments(def.node, sourceCode)) {
-    given = callbackValue(variable, sourceCode, 'proof');
+    given = callbackValue(variable, sourceCode, 'proof', depth + 1);
   } else {
     return false;
   }
-  return (given !== null && isPrimitive(given, sourceCode)) || isProvenString(variable, name, sourceCode);
+  return (given !== null && isPrimitive(given, sourceCode, depth + 1)) || isProvenString(variable, name, sourceCode);
 }
 
 /** True for an expression that gives a primitive whatever it reads, or that hands on only primitives. */
-function givesPrimitive(node: TSESTree.Node, sourceCode: SourceCode): boolean {
+function givesPrimitive(node: TSESTree.Node, sourceCode: SourceCode, depth: number): boolean {
   switch (node.type) {
     case AST_NODE_TYPES.Literal:
       return !('regex' in node);
@@ -1305,15 +1311,15 @@ function givesPrimitive(node: TSESTree.Node, sourceCode: SourceCode): boolean {
     case AST_NODE_TYPES.UnaryExpression:
       return true;
     case AST_NODE_TYPES.LogicalExpression:
-      return isPrimitive(node.left, sourceCode) && isPrimitive(node.right, sourceCode);
+      return isPrimitive(node.left, sourceCode, depth + 1) && isPrimitive(node.right, sourceCode, depth + 1);
     case AST_NODE_TYPES.ConditionalExpression:
-      return isPrimitive(node.consequent, sourceCode) && isPrimitive(node.alternate, sourceCode);
+      return isPrimitive(node.consequent, sourceCode, depth + 1) && isPrimitive(node.alternate, sourceCode, depth + 1);
     case AST_NODE_TYPES.MemberExpression:
       return memberKey(node) === 'href' && holdsNewUrl(node.object, sourceCode);
     case AST_NODE_TYPES.CallExpression: {
       const [text, ...options] = node.arguments;
       if (text !== undefined && isEscaperCall(node, sourceCode)) {
-        return isPrimitive(text, sourceCode) && options.every((option) => isFixedLiteral(option, sourceCode));
+        return isPrimitive(text, sourceCode, depth + 1) && options.every((option) => isFixedLiteral(option, sourceCode, depth + 1));
       }
       const read = node.callee.type === AST_NODE_TYPES.MemberExpression ? node.callee : null;
       const query = read === null ? null : peelTypeWrappers(read.object);
@@ -1363,18 +1369,18 @@ function isEscaperCall(call: TSESTree.CallExpression, sourceCode: SourceCode): b
 }
 
 /** True for a primitive, or an object or array literal that holds only such values, at any depth. */
-function isFixedLiteral(node: TSESTree.Node | null, sourceCode: SourceCode): boolean {
+function isFixedLiteral(node: TSESTree.Node | null, sourceCode: SourceCode, depth: number): boolean {
   const inner = node === null ? null : peelTypeWrappers(node);
   if (inner?.type === AST_NODE_TYPES.ArrayExpression) {
-    return inner.elements.every((element) => isFixedLiteral(element, sourceCode));
+    return inner.elements.every((element) => isFixedLiteral(element, sourceCode, depth));
   }
   if (inner?.type === AST_NODE_TYPES.ObjectExpression) {
     return inner.properties.every(
       (property) =>
-        property.type === AST_NODE_TYPES.Property && !property.computed && isFixedLiteral(property.value, sourceCode),
+        property.type === AST_NODE_TYPES.Property && !property.computed && isFixedLiteral(property.value, sourceCode, depth),
     );
   }
-  return inner !== null && isPrimitive(inner, sourceCode);
+  return inner !== null && isPrimitive(inner, sourceCode, depth);
 }
 
 /**
@@ -1670,7 +1676,10 @@ function moveBack(
       // so checks before that call still count at the sink inside it.
       const received = callbackValue(variable, sourceCode, mode);
       if (received !== null) {
-        return { node: received, sink };
+        // An `async` one may wait, and what the value was made from may change
+        // meanwhile, so only a check before the call counts.
+        const waits = mode === 'proof' && isAsyncParameter(variable);
+        return { node: received, sink: waits ? received : sink };
       }
       // A write may sit in a nested function: a proof must hold where it was written.
       const written = singleWriteValue(variable, node, mode);
