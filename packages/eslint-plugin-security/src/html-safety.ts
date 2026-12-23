@@ -3123,7 +3123,8 @@ function isLoneLength(pattern: TSESTree.Node): boolean {
 
 /**
  * True when a use of a list can neither change it nor hand it on: a member read, `for...of`, a spread, a reading method. An
- * optional read is refused, because `(list?.fill)(x)` runs a method outside the chain that names it.
+ * optional read and type arguments without a call are refused, because `(list?.fill)(x)` and `(list.fill<T>)(x)` run a method
+ * outside the expression that names it.
  */
 function onlyReadsList(node: TSESTree.Node): boolean {
   const use = outerOf(node);
@@ -3135,7 +3136,8 @@ function onlyReadsList(node: TSESTree.Node): boolean {
     // A list method hands its callback the list as the third argument.
     const keepsList = (arg: TSESTree.Node): boolean =>
       isLiteral(arg) || (arg.type === AST_NODE_TYPES.ArrowFunctionExpression && arg.params.length < 3 && arg.params.at(-1)?.type !== AST_NODE_TYPES.RestElement);
-    return !parent.optional && !isWriteTarget(parent) && (!run || (user.type === AST_NODE_TYPES.CallExpression && LIST_READS.has(propertyName(parent) ?? '') && user.arguments.every(keepsList)));
+    const detached = parent.optional || user?.type === AST_NODE_TYPES.TSInstantiationExpression;
+    return !detached && !isWriteTarget(parent) && (!run || (user.type === AST_NODE_TYPES.CallExpression && LIST_READS.has(propertyName(parent) ?? '') && user.arguments.every(keepsList)));
   }
   const listed = parent?.type === AST_NODE_TYPES.SpreadElement || (parent?.type === AST_NODE_TYPES.ForOfStatement && parent.right === use);
   return listed || (parent?.type === AST_NODE_TYPES.VariableDeclarator && isLoneLength(parent.id));

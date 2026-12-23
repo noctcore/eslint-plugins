@@ -325,7 +325,7 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     reported(handler('const found = await db.all(); fill(found, req.body); const { length } = found;', 'length')),
     reported(handler('const found = await db.all(); found.length = req.body.n; const { length } = found;', 'length')),
     reported(handler('const found = await db.all(); [found.length] = req.body.n; const { length } = found;', 'length')),
-    ...['found.fill`${req.body}`;', '(found.fill as any)`${req.body}`;', 'new found.Fill(req.body);', 'found.map`${req.body}`;', 'new found.map(req.body);', '(found?.fill)(req.body);', '(found?.fill as any)!(req.body);'].map((use) =>
+    ...['found.fill`${req.body}`;', '(found.fill as any)`${req.body}`;', 'new found.Fill(req.body);', 'found.map`${req.body}`;', 'new found.map(req.body);', '(found?.fill)(req.body);', '(found?.fill as any)!(req.body);', '(found.fill<string>)(req.body);', '(found.fill<string>)!(req.body);', '(found.fill<string>)`${req.body}`;', 'new (found.Fill<string>)(req.body);'].map((use) =>
       reported(handler(`const found = await db.all(); ${use} const { length } = found;`, 'length', DB)),
     ),
     reported(handler('const found = await db.all(); found.push(req.body); const { length } = found;', 'length')),

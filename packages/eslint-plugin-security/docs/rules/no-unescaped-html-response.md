@@ -288,8 +288,9 @@ awaited or not (`const rows = await db.all(); const { length } = rows`), and all
   holding one;
 - the `const` that holds the result is only read: its members, `for...of`, a spread, `.map(...)`,
   `.filter(...)` and other methods that read a list, given only literals and arrow functions of at most
-  two parameters (the third is the list itself). A member run as a tag or with `new`, and an optional
-  read (`rows?.map(...)`), keep the report;
+  two parameters (the third is the list itself). A member run as a tag or with `new`, an optional
+  read (`rows?.map(...)`), and a member given type arguments without a call (`(rows.map<Row>)(...)`)
+  keep the report;
 - the file does not write `eval`, `Function` or `createRequire`, also as a member (`window.eval`) or a word
   within a string, has no `with` or `import()`, and does not use `require` for anything but loading modules
   by a fixed path other than its own.
