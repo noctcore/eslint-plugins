@@ -18,7 +18,7 @@ import { fetchArchive, withoutTopFolder, type ArchiveOptions } from '../archive'
 import { RefusedDownload, runLimited } from '../download';
 import { isCommitSha, isRepo } from '../replay/manifest';
 import type { TarHandlers } from '../tar';
-import { isWritablePath, selectFile, SELECTION_RULES, type SkipReason } from './files';
+import { isWritablePath, printable, sameFileKey, selectFile, SELECTION_RULES, type SkipReason } from './files';
 import type { PrecisionProject } from './manifest';
 
 const CONCURRENCY = 3;
@@ -61,7 +61,8 @@ export function pathInside(base: string, path: string): string {
 
 /** The cached copy of one file. */
 export function fetchedFile(root: string, project: Pick<PrecisionProject, 'repo' | 'commit'>, path: string): string {
-  return pathInside(projectRoot(root, project), `${path}.fetched`);
+  // The path is checked without the suffix, as it was when it was selected.
+  return `${pathInside(projectRoot(root, project), path)}.fetched`;
 }
 
 function indexFile(root: string, project: Pick<PrecisionProject, 'repo' | 'commit'>): string {
@@ -120,19 +121,20 @@ export async function fetchProject(project: PrecisionProject, root: string, opti
           count(selection);
           return false;
         }
-        // Two names that differ only by case are one file on macOS and Windows; every host keeps the first.
-        if (taken.has(path.toLowerCase())) {
+        // Two names that are one file on macOS or Windows would overwrite each other there; every host keeps the first.
+        const key = sameFileKey(path);
+        if (taken.has(key)) {
           count('case-collision');
           return false;
         }
-        taken.add(path.toLowerCase());
+        taken.add(key);
         (selection === 'source' ? sources : manifests).push(path);
         return true;
       },
       file: (entry, bytes) => {
         const path = withoutTopFolder(entry.name) ?? '';
-        const target = fetchedFile(root, project, path);
         storing(path, () => {
+          const target = fetchedFile(root, project, path);
           mkdirSync(dirname(target), { recursive: true });
           writeFileSync(target, bytes);
         });
@@ -140,7 +142,8 @@ export async function fetchProject(project: PrecisionProject, root: string, opti
     };
   };
   const reason = await fetchArchive(project.repo, project.commit, begin, options);
-  if (reason !== null) return { repo: project.repo, reason };
+  // It may quote the archive: a name, an entry type, the commit it says it is of.
+  if (reason !== null) return { repo: project.repo, reason: printable(reason) };
   if (sources.length === 0) return { repo: project.repo, reason: 'no source file under its paths' };
   const index: ProjectIndex = {
     selection: selectionOf(project),

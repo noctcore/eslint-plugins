@@ -266,6 +266,49 @@ describe('fetching a project', () => {
     expect(readIndex(root, demo)).toBeNull();
   });
 
+  it.each<[string, () => Buffer]>([
+    ['a name that climbs', () => archive([{ name: `${TOP}/../\u009b31m\u202e.ts`, content: '1' }])],
+    ['an entry type', () => archive([{ name: `${TOP}/a.ts`, type: '\u001b' }])],
+    ['a commit comment', () => archive(good, '\u009b31m')],
+  ])('shows no control character of %s it refuses', async (_name, bytes) => {
+    const failure = await fetchProject(demo, freshRoot(), { fetcher: () => Promise.resolve(answer(bytes())), wait });
+    expect(failure?.reason).toContain('?');
+    expect(failure?.reason).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u202e]/u);
+  });
+
+  it.each([
+    ['composed and decomposed', '\u00e9.ts', 'e\u0301.ts'],
+    ['a sharp s and two', 'stra\u00dfe.ts', 'strasse.ts'],
+    ['the two small sigmas', '\u03c3.ts', '\u03c2.ts'],
+  ])('keeps the first of two names that are one file on some disks: %s', async (_name, first, second) => {
+    const root = freshRoot();
+    const items = [{ name: `${TOP}/src/${first}`, content: 'first' }, { name: `${TOP}/src/${second}`, content: 'second' }];
+    expect(await fetchProject(demo, root, { fetcher: () => Promise.resolve(answer(archive(items))), wait })).toBeNull();
+    expect(readIndex(root, demo)).toMatchObject({ sources: [`src/${first}`], skipped: { 'case-collision': 1 } });
+    expect(readFileSync(fetchedFile(root, demo, `src/${first}`), 'utf8')).toBe('first');
+  });
+
+  it.each([
+    [392, { sources: 2, skipped: {} }],
+    [393, { sources: 2, skipped: {} }],
+    [400, { sources: 2, skipped: {} }],
+    [401, { sources: 1, skipped: { 'unsafe-name': 1 } }],
+  ])('stores or skips a path of %i characters in one download', async (length, { sources, skipped }) => {
+    const root = freshRoot();
+    const folder = `src/${'folder/'.repeat(40)}`;
+    const path = `${folder}${'x'.repeat(length - folder.length - 3)}.ts`;
+    let calls = 0;
+    const fetcher: Fetcher = () => {
+      calls++;
+      return Promise.resolve(answer(archive([{ name: `${TOP}/src/a.ts`, content: '1' }, { name: `${TOP}/${path}`, content: '2' }])));
+    };
+    expect(path).toHaveLength(length);
+    expect(await fetchProject(demo, root, { fetcher, wait })).toBeNull();
+    expect(calls).toBe(1);
+    expect(readIndex(root, demo)?.sources).toHaveLength(sources);
+    expect(readIndex(root, demo)?.skipped).toEqual(skipped);
+  });
+
   it('stops at both size caps without a content-length', async () => {
     const fetcher: Fetcher = () => Promise.resolve(answer(archive(good)));
     expect((await fetchProject(demo, freshRoot(), { fetcher, wait, maxCompressedBytes: 100 }))?.reason).toBe('larger than 100 bytes');

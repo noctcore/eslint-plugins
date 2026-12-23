@@ -32,7 +32,7 @@ export function printable(text: string): string {
 
 /** Everything the choice depends on besides the project, so a cache made under another version is fetched again. */
 export const SELECTION_RULES = [
-  SOURCE.source, DECLARATION.source, MINIFIED.source, GENERATED.source, UNPRINTABLE.source, RESERVED.source, [...SKIPPED_FOLDERS].join(), MAX_SOURCE_BYTES, 'v2',
+  SOURCE.source, DECLARATION.source, MINIFIED.source, GENERATED.source, UNPRINTABLE.source, RESERVED.source, [...SKIPPED_FOLDERS].join(), MAX_SOURCE_BYTES, 'v3',
 ].join('|');
 
 /**
@@ -43,6 +43,16 @@ export const SELECTION_RULES = [
  */
 export function isWritablePath(path: string): boolean {
   return path.length <= 400 && isContainedPath(path) && !UNPRINTABLE.test(path) && !RESERVED.test(path);
+}
+
+/**
+ * Equal for two paths that some disk keeps as one file. macOS ignores case by
+ * Unicode's full folding (`ß` is `ss`) and ignores how an accent is composed;
+ * going through upper case folds what lower case alone leaves apart. It also
+ * merges `ı` with `I`, which macOS does not: one file fewer, on every host.
+ */
+export function sameFileKey(path: string): string {
+  return path.normalize('NFD').toLowerCase().toUpperCase().normalize('NFC');
 }
 
 function isUnder(path: string, folder: string): boolean {

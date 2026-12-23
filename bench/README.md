@@ -332,7 +332,8 @@ Docker must be running. No pull request check runs this: after a change to a rul
 `paths` to lint, optionally `exclude`, and a `note`. No code is stored here. A licence must be on the allowlist in
 `src/precision/manifest.ts`, which is OSI approved ones only. Linted are JavaScript and TypeScript files under
 `paths`, except declarations, minified and generated files, anything in `node_modules`, `dist`, `build`, `vendor` or
-`generated`, files over 1 MB and links; the report counts what was skipped, per reason.
+`generated`, files over 1 MB and links; of two names that macOS or Windows keeps as one file, the first is linted on every
+host. The report counts what was skipped, per reason.
 
 **What is not measured.** Rules outside `recommended`, and the plugins whose `recommended` preset turns nothing on
 (architecture, dates and monorepo). Flow is not TypeScript, so a JavaScript file with Flow annotations often does not
