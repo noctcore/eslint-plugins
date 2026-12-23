@@ -54,12 +54,15 @@ function loadedModule(node: TSESTree.Node, sourceCode: SourceCode): string | nul
     : requiredModule(node, sourceCode);
 }
 
-/** What a `const` or an `import x = require('m')` binds, else null. */
+/** What a variable that is declared once and never assigned again, or an `import x = require('m')`, starts with, else null. */
 function boundTo(variable: TSESLint.Scope.Variable): TSESTree.Node | null {
   const node = variable.defs[0]?.node;
-  return node?.type === AST_NODE_TYPES.TSImportEqualsDeclaration
-    ? node.moduleReference
-    : (constDeclarator(variable)?.init ?? null);
+  if (node?.type === AST_NODE_TYPES.TSImportEqualsDeclaration) {
+    return node.moduleReference;
+  }
+  return node?.type === AST_NODE_TYPES.VariableDeclarator && variable.defs.length === 1 && neverReassigned(variable)
+    ? node.init
+    : null;
 }
 
 /** True for a function of React or Preact: from a loaded module, or `React.x` / `ReactDOM.x` with no binding of that name. */
@@ -107,21 +110,10 @@ function isFunctionOrClass(node: TSESTree.Node | null | undefined): boolean {
   );
 }
 
-/**
- * True for a function or class written in this file, which is not followed, and
- * for a state setter. A parameter is neither: the caller chooses it. Of several
- * declarations the last one counts, which is the body of an overloaded function.
- */
-function isDeclaredHere(callee: TSESTree.Node, sourceCode: SourceCode): boolean {
-  if (callee.type !== AST_NODE_TYPES.Identifier) {
-    return isFunctionOrClass(callee);
-  }
-  const variable = findVariable(sourceCode.getScope(callee), callee);
-  const def = variable?.defs.at(-1);
-  if (variable === null || def === undefined || !neverReassigned(variable)) {
-    return false;
-  }
+/** True when a declaration gives its name a function or class written there, or a state setter. */
+function declaresFunction(def: TSESLint.Scope.Definition, sourceCode: SourceCode): boolean {
   if (def.type !== 'Variable') {
+    // The node of a parameter is its function, but the caller chooses the value.
     return def.type !== 'Parameter' && isFunctionOrClass(def.node);
   }
   const { id } = def.node;
@@ -130,9 +122,37 @@ function isDeclaredHere(callee: TSESTree.Node, sourceCode: SourceCode): boolean 
     return id.type === AST_NODE_TYPES.Identifier && isFunctionOrClass(init);
   }
   const hook = isFromReact(init.callee, sourceCode) ? calledName(init.callee, sourceCode) : null;
+  const [first] = init.arguments;
   return id.type === AST_NODE_TYPES.ArrayPattern
     ? hook === 'useState' && id.elements[1] === def.name
-    : hook === 'useCallback' && isFunctionOrClass(init.arguments[0]);
+    : hook === 'useCallback' && first !== undefined && isFunctionOrClass(peelTypeWrappers(first));
+}
+
+const DECLARED_HERE = new WeakMap<TSESLint.Scope.Variable, boolean>();
+
+/**
+ * True for a function or class written in this file, which is not followed, and
+ * for a state setter. Every declaration of the name has to be one, apart from
+ * those that hold no code of their own: overloads, interfaces and namespaces.
+ */
+function isDeclaredHere(callee: TSESTree.Node, sourceCode: SourceCode): boolean {
+  if (callee.type !== AST_NODE_TYPES.Identifier) {
+    return isFunctionOrClass(callee);
+  }
+  const variable = findVariable(sourceCode.getScope(callee), callee);
+  if (variable === null) {
+    return false;
+  }
+  let declared = DECLARED_HERE.get(variable);
+  if (declared === undefined) {
+    const defs = variable.defs.filter(
+      ({ type, node }) =>
+        type !== 'Type' && type !== 'TSModuleName' && node.type !== AST_NODE_TYPES.TSDeclareFunction,
+    );
+    declared = defs.length > 0 && neverReassigned(variable) && defs.every((def) => declaresFunction(def, sourceCode));
+    DECLARED_HERE.set(variable, declared);
+  }
+  return declared;
 }
 
 /** True when `argument` is handed to a call that is not known to leave an element as it is. */

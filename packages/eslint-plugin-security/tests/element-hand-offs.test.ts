@@ -81,6 +81,18 @@ const handedOn = [
   // Loaded, but not from React.
   handler('const { wrap } = await import("./layout"); wrap(el);'),
   handler('require("./layout").wrap(el);'),
+  handler('var L = require("./layout"); L.wrap(el);'),
+  // React, but not where its variable is declared, or declared again as something else.
+  handler('let S; S ??= await import("react-dom/server"); S.renderToReadableStream(el);'),
+  handler('var R = require("react"); var R = patch; R.wrap(el);'),
+  handler('const [R, S] = await Promise.all([import("react"), import("react-dom/server")]); S.prerender(el);'),
+  // Other declarations of the name hold imported code.
+  handler('var run = patch; function run(node) { return node; } run(el);'),
+  handler('var run = patch; run(el); var run = function (node) { return node; };'),
+  handler('var run = (node) => node; for (var run of [patch]) { run(el); }'),
+  handler('declare function run(node: object): void; run(el);'),
+  // A key known only at run time may be the markup prop.
+  handler('patch(el.props[key]);'),
 ];
 
 const unchanged = [
@@ -101,6 +113,11 @@ const unchanged = [
   handler('const S = (await import("react-dom/server")).default; S.renderToPipeableStream(el);'),
   handler('require("react-dom/client").hydrateRoot(node, el);'),
   `import R = require('react');${handler('R.cloneElement(el, {});')}`,
+  handler('var R = require("react"); var [body, setBody] = R.useState(null); setBody(R.cloneElement(el, {})); setBody(el);'),
+  handler('var { cloneElement: clone } = require("react"); clone(el);'),
+  handler('var portal = require("react-dom").createPortal; portal(el, document.body);'),
+  handler('let S = await import("react-dom/server"); S.renderToReadableStream(el);'),
+  handler('let { renderToReadableStream } = await import("react-dom/server"); renderToReadableStream(el);'),
   handler('const onChange = React.useCallback((next) => next, []); onChange(el);'),
   // Reads.
   handler('patch(el.props.children, el.key, el.props.dangerouslySetInnerHTML.__html);'),
@@ -115,6 +132,10 @@ const unchanged = [
   handler('const wrap = (node) => node; wrap(el); ((node) => node)(el);'),
   handler('class Page { constructor(node) { this.node = node; } } new Page(el);'),
   handler('function wrap(node: string): string; function wrap(node: object): object; function wrap(node) { return node; } wrap(el);'),
+  handler('class Page { constructor(node) {} } interface Page { title?: string } new Page(el);'),
+  handler('function wrap(node) { return node; } namespace wrap { export const x = 1; } wrap(el);'),
+  handler('var wrap = function (node) { return node; }; var wrap = (node) => node; wrap(el);'),
+  handler('const wrap = useCallback(((node) => node) as any, []); wrap(el);'),
   // No markup on the element, or an element that is not the initial value of a variable declared once.
   handler('patch(el);', 'el', 'const el = <div title={raw} />;'),
   handler('patch(<div dangerouslySetInnerHTML={markup} />);', '<p />', ''),
