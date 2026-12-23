@@ -1585,6 +1585,7 @@ export class HtmlSafety {
           break;
         case AST_NODE_TYPES.Identifier:
         case AST_NODE_TYPES.JSXIdentifier:
+        case AST_NODE_TYPES.PrivateIdentifier:
           count(node.name);
           // A tag (`<found.Fill />`) uses the name, and ESLint 9 may record no reference for it.
           count(node.type === AST_NODE_TYPES.JSXIdentifier && node.parent.type !== AST_NODE_TYPES.JSXAttribute ? `<${node.name}` : '');
@@ -1595,7 +1596,11 @@ export class HtmlSafety {
           // The path of an import or a `require` names a module, not a member.
           if (node.parent.type !== AST_NODE_TYPES.ImportDeclaration && !(node.parent.type === AST_NODE_TYPES.CallExpression && this.isGlobal(node.parent.callee, 'require'))) {
             const parts = node.type === AST_NODE_TYPES.Literal ? [staticString(node)] : node.quasis.map(({ value }) => value.cooked);
-            parts.join(' ').split(/[^\p{ID_Continue}$\u200c\u200d]+/u).forEach((word) => texts.add(word));
+            for (const part of parts.map((text) => text ?? '')) {
+              // A text without a space may be a path to a member (`'jobs.queue'`), and one with a space is prose.
+              const mark = /\s/u.test(part) ? '' : '.';
+              part.split(/[^\p{ID_Continue}$\u200c\u200d]+/u).forEach((word) => texts.add(word).add(mark + word));
+            }
           }
           break;
         default:
@@ -2784,15 +2789,15 @@ export class HtmlSafety {
    */
   private isOutsideRoot(root: TSESTree.Identifier): boolean {
     const { words, texts } = this.fileFacts();
-    const unset = words.get(root.name) === 1 && !texts.has(root.name) && this.globalObjectUses().read;
+    const unset = words.get(root.name) === 1 && !texts.has(root.name) && !words.has(`'${root.name}`) && this.globalObjectUses().read;
     return !NOT_OUTSIDE.has(root.name) && !namesReader(root.name) && (this.variableOf(root)?.defs.length ? this.isSoleImport(root) : unset);
   }
 
   /**
    * True for the one use of a name that is all the file takes from a module, whose path is written once, with no reader word in
    * either. Neither the name nor what it is called in the module is written anywhere else, because `other.all = f` may replace
-   * the function and `other.queue.push(x)` may fill the object. The name the path gives the module counts too, and a whole
-   * module goes by no other.
+   * the function and `other.queue.push(x)` may fill the object. Another module path that ends in one of them may load that
+   * object again. The name the path gives the module counts too, and a whole module goes by no other.
    */
   private isSoleImport(name: TSESTree.Identifier): boolean {
     const { words, texts } = this.fileFacts();
@@ -2804,13 +2809,12 @@ export class HtmlSafety {
     }
     const { module, imported } = binding;
     const taken = this.sourceCode.getDeclaredVariables(def.type === 'ImportBinding' ? def.parent : def.node);
-    const written = (word: string, times: number): boolean => words.get(word) === times && !texts.has(word);
+    const pathName = moduleWord(module).slice(1);
+    const written = (word: string, times: number): boolean => words.get(word) === times && !texts.has(word) && (word === pathName || !words.has(`'${word}`));
     const whole = imported === '*' || imported === 'default';
     // `import { all }` writes the name as the export and as the binding, and the call writes it again.
     const same = imported === name.name;
-    // The name the path gives the module: `jobQueue` for `./job-queue`.
-    const pathName = moduleWord(module).slice(1).replace(/[^\p{ID_Continue}$]+(.)/gu, (_match, next: string) => next.toUpperCase());
-    const known = (whole || same || written(imported, 1)) && (pathName === name.name || (!whole && !words.has(pathName)));
+    const known = (whole || same || written(imported, 1)) && (pathName === name.name || (!whole && !words.has(pathName) && !texts.has(`.${pathName}`)));
     const once = taken.length === 1 && words.get(moduleWord(module)) === 1 && written(name.name, same ? 3 : 2) && known;
     return once && !namesReader(module) && !namesReader(imported);
   }
@@ -3083,9 +3087,10 @@ export class HtmlSafety {
   }
 }
 
-/** The last part of a module path, quoted and without its extension: `'db` for `./db`, `../lib/db.js` and `./db/index`. */
+/** The name a module path gives, after a quote: `'db` for `./db`, `../lib/db.js`, `#db` and `./db/index`, `'jobQueue` for `./job-queue`. */
 function moduleWord(path: string): string {
-  return `'${path.replace(/^node:|\.[cm]?[jt]sx?$/gu, '').replace(/\/(?:index)?$/u, '').split('/').at(-1) ?? path}`;
+  const last = path.replace(/^node:|\.[cm]?[jt]sx?$/gu, '').replace(/\/(?:index)?$/u, '').split('/').at(-1) ?? path;
+  return `'${last.replace(/[^\p{ID_Continue}$]+(.?)/gu, (_match, next: string, at: number) => (at === 0 ? next : next.toUpperCase()))}`;
 }
 
 /** The keys an object pattern reads down to the name it binds (none for a rest), or null through an array pattern. */
@@ -3114,7 +3119,10 @@ function isLoneLength(pattern: TSESTree.Node): boolean {
   return property?.type === AST_NODE_TYPES.Property && propertyKey(property) === 'length' && others.length === 0;
 }
 
-/** True when a use of a list can neither change it nor hand it on: a member read, `for...of`, a spread, a reading method. */
+/**
+ * True when a use of a list can neither change it nor hand it on: a member read, `for...of`, a spread, a reading method. An
+ * optional read is refused, because `(list?.fill)(x)` runs a method outside the chain that names it.
+ */
 function onlyReadsList(node: TSESTree.Node): boolean {
   const use = outerOf(node);
   const parent = use.parent;
@@ -3125,7 +3133,7 @@ function onlyReadsList(node: TSESTree.Node): boolean {
     // A list method hands its callback the list as the third argument.
     const keepsList = (arg: TSESTree.Node): boolean =>
       isLiteral(arg) || (arg.type === AST_NODE_TYPES.ArrowFunctionExpression && arg.params.length < 3 && arg.params.at(-1)?.type !== AST_NODE_TYPES.RestElement);
-    return !isWriteTarget(parent) && (!run || (user.type === AST_NODE_TYPES.CallExpression && LIST_READS.has(propertyName(parent) ?? '') && user.arguments.every(keepsList)));
+    return !parent.optional && !isWriteTarget(parent) && (!run || (user.type === AST_NODE_TYPES.CallExpression && LIST_READS.has(propertyName(parent) ?? '') && user.arguments.every(keepsList)));
   }
   const listed = parent?.type === AST_NODE_TYPES.SpreadElement || (parent?.type === AST_NODE_TYPES.ForOfStatement && parent.right === use);
   return listed || (parent?.type === AST_NODE_TYPES.VariableDeclarator && isLoneLength(parent.id));
@@ -3242,7 +3250,7 @@ interface FileFacts {
   readonly accesses: readonly NamedAccess[];
   /** How often the file writes each identifier, each name in a tag (`<Db`), each string (`moduleWord`) and, as `[]`, a computed key. */
   readonly words: ReadonlyMap<string, number>;
-  /** Every word within a string or a fixed part of a template, other than an import path. */
+  /** Every word within a string or a fixed part of a template, other than an import path, and as `.word` those of a text without a space. */
   readonly texts: ReadonlySet<string>;
   /** The file lists or copies the members of some object without naming them (`Object.values`, `for...in`, `{ ...x }`). */
   readonly enumerates: boolean;

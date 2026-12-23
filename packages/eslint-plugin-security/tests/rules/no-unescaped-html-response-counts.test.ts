@@ -18,6 +18,10 @@ const koa = (body: string, count: string): string => `export async function h(ct
 const nest = (body: string, count = 'length', head = ''): string =>
   `${SERVICE} ${head}\nexport class C { constructor(private readonly search: SearchService) {} async page(@Query('tags') tags, @Res() res) { ${body} res.send(\`<p>\${${count}}</p>\`); } }`;
 
+/** A class that keeps `queue` or `db` in a private field, fills it by `fill` and counts what `call` returns. */
+const held = (fill: string, call: string, head: string): string =>
+  `${head}\nexport class C { #queue = inject(Jobs); #db = inject(Rows); add(req) { ${fill} } async page(req, res) { const { length } = ${call}; res.send(\`<p>\${length}</p>\`); } }`;
+
 const ts = (code: string): { code: string; filename: string } => ({ code, filename: 'handler.ts' });
 const reported = (code: string): { code: string; filename: string; errors: typeof errors } => ({ ...ts(code), errors });
 
@@ -101,6 +105,12 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     // The path of an import or a `require` is not a second writing of it.
     ts(handler('const { length } = await db.all();', 'length', `${DB} import x from 'lib/all/y';`)),
     ts(handler('const { length } = await db.all();', 'length', `${DB} const x = require('lib/all/y');`)),
+    // Nor of a name of the call, when a module of that name is loaded.
+    ts(handler('const { length } = await db.all();', 'length', `${DB} import x from './all';`)),
+    // A private field of another name.
+    ts(held('this.#queue.push(req.body);', 'await users.all()', "import users from './users';")),
+    // Nor is a page text a writing of the module a function is taken from.
+    ts(handler('const { length } = await searchArticles(String(req.query.q));', 'length} articles found, ${1', "import { searchArticles } from './articles';")),
     // A whole module goes by the name its path gives it.
     ts(handler('const { length } = await searchIndex.all();', 'length', "import searchIndex from '../lib/search-index.js';")),
     ts(handler('const { length } = await db.all();', 'length', "import { default as db } from './db';")),
@@ -244,12 +254,30 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
         'sinon.stub(container.queue).returns(req.body);',
       ].map((line) => reported(handler(`${line} const { length } = queue.shift();`, 'length', head))),
     ),
+    // A private field of that name may hold the same object.
+    ...["import queue from './queue';", "import { queue } from './jobs';", "const queue = require('./queue');", ''].map((head) =>
+      reported(held('this.#queue.push(req.body);', 'queue.shift()', head)),
+    ),
+    reported(held('this.#queue.push(req.body);', 'last()', "import { last } from './queue';")),
+    reported(held('this.#db.rows = req.body;', 'await db.all()', DB)),
+    // The object is loaded again by a path that ends in its name.
+    ...["import { queue } from './jobs';", "import queue from './queue';", "const { queue } = require('./jobs');", ''].flatMap((head) =>
+      ["'./jobs/queue'", "'#queue'", "'@queue'", "'~queue'"].map((path) =>
+        reported(handler(`require(${path}).push(req.body); const { length } = queue.shift();`, 'length', head)),
+      ),
+    ),
+    reported(handler('q.push(req.body); const { length } = queue.shift();', 'length', "import { queue } from './jobs'; import q from './jobs/queue';")),
+    reported(handler('q.push(req.body); const { length } = jobs.shift();', 'length', "import { queue as jobs } from './jobs'; import q from './jobs/queue';")),
+    reported(handler('q.push(req.body); const { length } = jobQueue.shift();', 'length', "import { jobQueue } from './jobs'; import q from './jobs/job-queue';")),
     reported(handler('const { length } = queue.shift();', 'length', "import queue from './queue'; export function put(req) { req.app.queue.push(req.body); }")),
     // A module under another name than its path gives it may be named by that one.
     ...["import { default as q } from './queue';", "import q from './queue';", "import * as q from './queue';", "const q = require('./queue');"].map((head) =>
       reported(handler('container.queue.push(req.body); const { length } = q.shift();', 'length', head)),
     ),
     reported(handler('container.queue.push(req.body); const { length } = last();', 'length', "import { last } from './queue';")),
+    ...["_.get(container, 'jobs.queue')", '_.get(container, `jobs.queue.${rows}`)'].map((filled) =>
+      reported(handler(`${filled}.push(req.body); const { length } = last();`, 'length', "import { last } from './queue';")),
+    ),
     reported(handler('container.jobQueue.push(req.body); const { length } = last();', 'length', "import { last } from './job-queue';")),
     // A name with letters outside ASCII, in a string.
     ...["container.db['tâches'] = async () => req.body;", "sinon.stub(container.db, 'tâches').returns(req.body);"].flatMap((line) => [
@@ -297,7 +325,7 @@ ruleTester.run('no-unescaped-html-response (a destructured length of a call resu
     reported(handler('const found = await db.all(); fill(found, req.body); const { length } = found;', 'length')),
     reported(handler('const found = await db.all(); found.length = req.body.n; const { length } = found;', 'length')),
     reported(handler('const found = await db.all(); [found.length] = req.body.n; const { length } = found;', 'length')),
-    ...['found.fill`${req.body}`;', '(found.fill as any)`${req.body}`;', 'new found.Fill(req.body);', 'found.map`${req.body}`;', 'new found.map(req.body);'].map((use) =>
+    ...['found.fill`${req.body}`;', '(found.fill as any)`${req.body}`;', 'new found.Fill(req.body);', 'found.map`${req.body}`;', 'new found.map(req.body);', '(found?.fill)(req.body);', '(found?.fill as any)!(req.body);'].map((use) =>
       reported(handler(`const found = await db.all(); ${use} const { length } = found;`, 'length', DB)),
     ),
     reported(handler('const found = await db.all(); found.push(req.body); const { length } = found;', 'length')),
