@@ -11,7 +11,7 @@ import { cachePath, SIDES } from '../replay/fetch';
 import { functionSpans, nearTouched, touchedLines, type Span } from '../replay/locate';
 import type { Manifest } from '../replay/manifest';
 import { classesOf, type ClassId } from './classes';
-import { advisorySource, answerKeyPath, corpusSource, parseAnswerKey, type CompareInputs, type SourcePlaces } from './inputs';
+import { advisorySource, answerKeyPath, corpusSource, inputFiles, parseAnswerKey, type CompareInputs, type SourcePlaces } from './inputs';
 
 export const SETS = [
   { id: 'corpus', title: 'Our own corpus' },
@@ -35,16 +35,22 @@ export interface CompareCase {
   readonly classId: ClassId;
   readonly flaw: boolean;
   /**
-   * A labelled line: a finding answers the nearest label of its class within
-   * {@link NEAR_LINES}. Otherwise any finding of the class in a region does.
+   * A labelled line: a finding answers the nearest label of its class in the
+   * file, if that is at most `within` lines away. Otherwise any finding of the
+   * class in a region does.
    */
-  readonly target: { readonly file: string; readonly line: number } | { readonly regions: readonly Region[] };
+  readonly target: { readonly file: string; readonly line: number; readonly within: number } | { readonly regions: readonly Region[] };
 }
 
-/** Tools anchor one flaw on different nodes: the call, its argument, the start of the statement. */
+/**
+ * How far from a mark of CodeQL's tests a finding may start: tools anchor one
+ * flaw on different nodes (the call, its argument, the start of the statement).
+ * Those files hold flaws nobody marked too, so a finding far from every mark is
+ * not taken for an answer to one.
+ */
 export const NEAR_LINES = 2;
 
-/** Files whose cases could not be made: not fetched, or not parsed. */
+/** An input that was not fetched, or whose cases could not be made. */
 export interface MissingInput {
   readonly input: string;
   readonly reason: string;
@@ -52,6 +58,11 @@ export interface MissingInput {
 
 const wholeFile = (file: string): Region => ({ file, holds: () => true });
 
+/**
+ * Our labels sit where our rules anchor, so a distance limit would count
+ * another tool's report of the same flaw as a miss. A finding of the class
+ * counts wherever it starts in the vulnerable file, as it does in the safe twin.
+ */
 export function corpusCases(corpusRoot: string): CompareCase[] {
   return loadCorpus(corpusRoot, ['security']).categories.flatMap((category) =>
     category.cases.flatMap((testCase): CompareCase[] => {
@@ -61,7 +72,7 @@ export function corpusCases(corpusRoot: string): CompareCase[] {
       const id = `corpus/${testCase.file.slice('security/'.length, -'.case'.length)}`;
       if (testCase.kind === 'safe') return [{ id, set: 'corpus', classId, flaw: false, target: { regions: [wholeFile(file)] } }];
       // Two rules may be expected on one line; for another tool that is one flaw.
-      return [...new Set(testCase.expects.map((label) => label.line))].map((line) => ({ id: `${id}:${line}`, set: 'corpus', classId, flaw: true, target: { file, line } }));
+      return [...new Set(testCase.expects.map((label) => label.line))].map((line) => ({ id: `${id}:${line}`, set: 'corpus', classId, flaw: true, target: { file, line, within: Number.POSITIVE_INFINITY } }));
     }),
   );
 }
@@ -70,16 +81,13 @@ export function benchProctorCases(inputs: CompareInputs, cache: string, sources:
   return inputs.benchproctor.suites.flatMap((suite) => {
     const key = answerKeyPath(cache, inputs, suite);
     if (!existsSync(key)) {
-      missing.push({ input: `benchproctor/${suite.path}`, reason: 'its answer key was not fetched' });
+      missing.push({ input: `benchproctor/${suite.path}`, reason: 'its answer key was not fetched, so all its cases are left out' });
       return [];
     }
     return parseAnswerKey(readFileSync(key, 'utf8'), suite.extension).flatMap((c): CompareCase[] => {
       const file = `open/benchproctor/${suite.path}/${c.file}`;
       const id = `benchproctor/${suite.path}/${c.name}`;
-      if (!existsSync(pathInside(sources, file))) {
-        missing.push({ input: id, reason: 'not fetched' });
-        return [];
-      }
+      if (!existsSync(pathInside(sources, file))) return [];
       return [{ id, set: 'benchproctor', classId: c.classId, flaw: c.flaw, target: { regions: [wholeFile(file)] } }];
     });
   });
@@ -111,12 +119,10 @@ export function codeqlCases(inputs: CompareInputs, sources: string, missing: Mis
     if (path.endsWith('.json')) return [];
     const file = `open/codeql/${path}`;
     const [classId] = classesOf([Number(/^CWE-(\d+)\//u.exec(path)?.[1])]);
-    if (classId === undefined || !existsSync(pathInside(sources, file))) {
-      missing.push({ input: `codeql/${path}`, reason: classId === undefined ? 'in no compared class' : 'not fetched' });
-      return [];
-    }
+    if (classId === undefined) missing.push({ input: file, reason: 'in no compared class' });
+    if (classId === undefined || !existsSync(pathInside(sources, file))) return [];
     return alertLines(readFileSync(pathInside(sources, file), 'utf8')).map(
-      (line): CompareCase => ({ id: `codeql/${path}:${line}`, set: 'codeql', classId, flaw: true, target: { file, line } }),
+      (line): CompareCase => ({ id: `codeql/${path}:${line}`, set: 'codeql', classId, flaw: true, target: { file, line, within: NEAR_LINES } }),
     );
   });
 }
@@ -133,10 +139,7 @@ export function advisoryCases(inputs: CompareInputs, manifest: Manifest, replayC
     const regions: { before: Region[]; after: Region[] } = { before: [], after: [] };
     for (const file of entry.files) {
       const [before, after] = SIDES.map((side) => cachePath(replayCache, entry.id, side, file.path)).map((path) => (existsSync(path) ? readFileSync(path, 'utf8') : null));
-      if (before === null || before === undefined || after === null || after === undefined) {
-        missing.push({ input: `advisories/${entry.id}`, reason: `${file.path} was not fetched` });
-        return [];
-      }
+      if (before === null || before === undefined || after === null || after === undefined) return [];
       const touched = touchedLines(before, after);
       for (const side of SIDES) {
         const place = advisorySource(inputs, entry.repo, entry.id, side, file.path);
@@ -161,8 +164,11 @@ export function advisoryCases(inputs: CompareInputs, manifest: Manifest, replayC
   });
 }
 
+/** The cases of every input set, and what is missing: each input file that was not laid out, helper files included, and what could not be read. */
 export function allCases(inputs: CompareInputs, manifest: Manifest, places: SourcePlaces, sources: string): { readonly cases: CompareCase[]; readonly missing: MissingInput[] } {
-  const missing: MissingInput[] = [];
+  const missing = inputFiles(inputs, manifest, places)
+    .filter((file) => !existsSync(pathInside(sources, file.source)))
+    .map((file): MissingInput => ({ input: file.source, reason: `not fetched: ${file.loss}` }));
   const cases = [
     ...corpusCases(places.corpus),
     ...advisoryCases(inputs, manifest, places.replayCache, missing),

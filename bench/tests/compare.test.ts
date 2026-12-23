@@ -1,21 +1,26 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 
 import { describe, expect, it } from 'vitest';
 
-import { alertLines, corpusCases, type CompareCase } from '../src/compare/cases';
+import { alertLines, allCases, corpusCases, NEAR_LINES, type CompareCase } from '../src/compare/cases';
 import { CLASSES, classesOf, cwesInTags, RULE_CWES } from '../src/compare/classes';
-import { advisorySource, corpusSource, fetchCodeqlBundle, parseAnswerKey, parseInputs, readInputs, writeSources, type CompareInputs } from '../src/compare/inputs';
+import {
+  advisorySource, answerKeyPath, corpusSource, fetchCodeqlBundle, fetchSemgrepRules, inputFiles, parseAnswerKey, parseInputs, readInputs, semgrepRulesPath, sourcesDigest, writeSources,
+  type CompareInputs,
+} from '../src/compare/inputs';
 import { communitySetups, lintSources, ourSetups } from '../src/compare/lint';
 import { buildReport, renderMarkdown } from '../src/compare/report';
 import { notifiedFiles, readSarif, sourcePath } from '../src/compare/sarif';
 import { findDisagreements, KINDS, parseTriage, scoreTool, tabulate, type Kind } from '../src/compare/score';
-import { codeqlArgs, semgrepArgs, semgrepRuleName, type ColumnId, type ToolResult } from '../src/compare/tools';
+import { codeqlArgs, semgrepArgs, semgrepErrors, semgrepRuleName, type ColumnId, type StoredResult, type ToolResult } from '../src/compare/tools';
 import { loadCorpus } from '../src/corpus';
 import type { Fetcher } from '../src/download';
 import { readManifest } from '../src/replay/manifest';
+import { archive } from './tar-fixture';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..');
 const BENCH = join(REPO_ROOT, 'bench');
@@ -38,12 +43,16 @@ function tool(column: ColumnId, overrides: Partial<ToolResult> = {}): ToolResult
     unmapped: {},
     filesRead: 1,
     unparsed: [],
+    unfinished: [],
     ...overrides,
   };
 }
 
+const SOURCES = 'the digest of what every tool was given';
+const stored = (results: readonly ToolResult[], sources = SOURCES): StoredResult[] => results.map((result) => ({ ...result, sources }));
+
 const ssrf = (file: string, line: number): ToolResult['findings'][number] => ({ rule: 'r', file, line, column: 1, classes: ['ssrf'] });
-const labelled = (line: number, id = `a:${line}`): CompareCase => ({ id, set: 'corpus', classId: 'ssrf', flaw: true, target: { file: 'a.js', line } });
+const labelled = (line: number, id = `a:${line}`): CompareCase => ({ id, set: 'codeql', classId: 'ssrf', flaw: true, target: { file: 'a.js', line, within: NEAR_LINES } });
 const whole = (id: string, flaw: boolean): CompareCase => ({ id, set: 'benchproctor', classId: 'ssrf', flaw, target: { regions: [{ file: `${id}.js`, holds: () => true }] } });
 
 describe('classes', () => {
@@ -151,6 +160,25 @@ describe('matching', () => {
     expect(hits([labelled(10), labelled(12)], [ssrf('a.js', 11)])).toEqual([true, true]);
   });
 
+  // The label sits on the cookie option and on the variable our rule reports; other tools report the call around it.
+  it.each([
+    ['cookie-flags/express-session-config.vuln.js', 10, 'cookie-flags'],
+    ['server-side-xss/node-report-concat.vuln.ts', 17, 'xss'],
+  ] as const)('in our corpus a finding of the class answers the only label from anywhere in the file: %s', (name, line, classId) => {
+    const cases = corpusCases(CORPUS).filter((c) => c.id.startsWith(`corpus/${name}:`));
+    const [target] = cases.map((c) => c.target);
+    if (cases.length !== 1 || target === undefined || !('line' in target)) throw new Error(`${name} has one label`);
+    expect(Math.abs(target.line - line)).toBeGreaterThan(NEAR_LINES);
+    const finding = { ...ssrf(target.file, line), classes: [classId] };
+    expect(hits(cases, [finding])).toEqual([true]);
+    expect(hits(cases, [{ ...finding, classes: ['ssrf'] }])).toEqual([false]);
+  });
+
+  it('in a corpus file with several labels a finding still answers only the nearest', () => {
+    const far = (line: number): CompareCase => ({ ...labelled(line), set: 'corpus', target: { file: 'a.js', line, within: Number.POSITIVE_INFINITY } });
+    expect(hits([far(10), far(40)], [ssrf('a.js', 20)])).toEqual([true, false]);
+  });
+
   it('another class or another file does not answer', () => {
     expect(hits([labelled(10)], [{ ...ssrf('a.js', 10), classes: ['xss'] }, ssrf('b.js', 10)])).toEqual([false]);
   });
@@ -177,7 +205,7 @@ describe('matching', () => {
 
   it('counts findings near no mark in the CodeQL tests, of the class the folder tests', () => {
     const file = 'open/codeql/CWE-918/a.js';
-    const label: CompareCase = { id: 'q', set: 'codeql', classId: 'ssrf', flaw: true, target: { file, line: 5 } };
+    const label: CompareCase = { id: 'q', set: 'codeql', classId: 'ssrf', flaw: true, target: { file, line: 5, within: NEAR_LINES } };
     const xss = { ...ssrf(file, 40), classes: ['xss'] as const };
     const { unlabelled } = scoreTool(tool('ours', { findings: [ssrf(file, 5), ssrf(file, 20), ssrf('open/codeql/CWE-918/none.js', 1), xss] }), [label]);
     expect(Object.fromEntries(unlabelled)).toEqual({ ssrf: 2 });
@@ -218,7 +246,7 @@ describe('disagreements', () => {
       { id: 'x#missed-by-us', decision: 'rule-issue', link: 'https://example.com/1' },
       { id: 'z#label-doubt', decision: 'label-error', link: null },
     ]);
-    const report = buildReport([whole('x', true), whole('y', true)], [], results, triage);
+    const report = buildReport([whole('x', true), whole('y', true)], [], stored(results), SOURCES, triage);
     expect(report.disagreements.map((d) => d.id)).toEqual(['y#missed-by-us']);
     expect(report).toMatchObject({ triaged: 1, settled: ['z#label-doubt'], absent: ['ours-recommended', 'community', 'codeql'] });
   });
@@ -310,6 +338,83 @@ describe('the sources folder', () => {
   });
 });
 
+describe('what a report was made from', () => {
+  // Two suites and two tests: enough for each kind of file, without writing thousands.
+  const [js, ts] = INPUTS.benchproctor.suites;
+  if (js === undefined || ts === undefined) throw new Error('BenchProctor has suites');
+  const small: CompareInputs = {
+    ...INPUTS,
+    benchproctor: { ...INPUTS.benchproctor, suites: [js, ts] },
+    codeqlTests: { ...INPUTS.codeqlTests, files: ['CWE-918/a.js', 'CWE-918/package.json'] },
+  };
+  const manifest = { ...MANIFEST, entries: MANIFEST.entries.slice(0, 1) };
+
+  /** A complete cache, with the files `lost` matches taken out again, and what the report would say is missing. */
+  const missingWithout = (lost: RegExp): string[] => {
+    const root = scratch();
+    const places = { corpus: CORPUS, replayCache: join(root, 'replay'), compareCache: join(root, 'cache') };
+    const target = join(root, 'src');
+    const store = (path: string, content: string): void => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, content);
+    };
+    for (const suite of [js, ts]) store(answerKeyPath(places.compareCache, small, suite), 'BenchmarkTest00001,cmdi,true,78,x\n');
+    const files = inputFiles(small, manifest, places);
+    for (const file of files) store(file.cached, 'f();');
+    for (const file of files.filter((f) => lost.test(f.source))) rmSync(file.cached);
+    if (lost.test('answer key')) rmSync(answerKeyPath(places.compareCache, small, js));
+    writeSources(small, manifest, places, target);
+    return allCases(small, manifest, places, target).missing.map((m) => `${m.input}: ${m.reason}`);
+  };
+
+  it('names nothing as missing when every file is there', () => {
+    expect(missingWithout(/^$/u)).toEqual([]);
+  });
+
+  it('names a helper file that was not fetched, though no case is lost', () => {
+    const reason = 'not fetched: a helper file, so the cases beside it were compared without it';
+    expect(missingWithout(/shared\.js$|CWE-918\/package\.json$/u)).toEqual([
+      `open/benchproctor/${js.path}/testcode/shared.js: ${reason}`,
+      `open/benchproctor/${ts.path}/testcode/shared.js: ${reason}`,
+      `open/codeql/CWE-918/package.json: ${reason}`,
+    ]);
+  });
+
+  it('names a case, a test, an advisory and an answer key that were not fetched, once each', () => {
+    expect(missingWithout(/test_00001|CWE-918\/a\.js$|\/before\//u).map((line) => line.replace(/^.*: /u, ''))).toEqual([
+      ...Array.from({ length: 2 }, () => 'its case is left out'),
+      'its marked lines are left out',
+      ...(manifest.entries[0]?.files ?? []).map(() => 'its advisory is left out'),
+    ]);
+    expect(missingWithout(/answer key/u)).toEqual([`benchproctor/${js.path}: its answer key was not fetched, so all its cases are left out`]);
+  });
+
+  it('has a digest that a missing, renamed or changed file changes, and a second look does not', () => {
+    const digestOf = (files: Record<string, string>): string => {
+      const root = scratch();
+      for (const [name, content] of Object.entries(files)) writeFileSync(join(root, name), content);
+      return sourcesDigest(root);
+    };
+    const digest = digestOf({ 'a.js': '1', 'b.js': '2' });
+    expect(digestOf({ 'b.js': '2', 'a.js': '1' })).toBe(digest);
+    const others: Record<string, string>[] = [{ 'a.js': '1' }, { 'a.js': '1', 'c.js': '2' }, { 'a.js': '1', 'b.js': '3' }];
+    for (const files of others) expect(digestOf(files)).not.toBe(digest);
+  });
+
+  it('keeps benchmark files of another commit apart', () => {
+    const other = { ...INPUTS, benchproctor: { ...INPUTS.benchproctor, commit: '0'.repeat(40) } };
+    expect(answerKeyPath('/cache', other, js)).not.toBe(answerKeyPath('/cache', INPUTS, js));
+  });
+
+  it('does not score a tool that was given other sources, and says so', () => {
+    const given = stored([tool('ours')]);
+    const report = buildReport([whole('x', true)], [], [...given, ...stored([tool('semgrep')], 'fewer files')], SOURCES, []);
+    expect(report).toMatchObject({ refused: ['semgrep'], disagreements: [], absent: ['ours-recommended', 'community', 'codeql'] });
+    expect(report.rows[0]?.cells.semgrep).toBeUndefined();
+    expect(renderMarkdown(report, INPUTS)).toContain('| Semgrep | **ran on other sources, not scored** |');
+  });
+});
+
 describe('the pinned inputs', () => {
   it('state a licence, or that there is none, for every replayed repository', () => {
     expect([...new Set(MANIFEST.entries.map((e) => e.repo))].filter((repo) => !(repo in INPUTS.advisoryLicenses))).toEqual([]);
@@ -341,10 +446,56 @@ describe('the CodeQL bundle', () => {
     expect(await fetched(pinned(sha256), 'https://release-assets.githubusercontent.com/x')).toEqual({ reason: null, written: true });
   });
 
+  const refusals = async (first: Fetcher): Promise<{ reason: string | null; requests: number }> => {
+    let requests = 0;
+    const fetcher: Fetcher = (url, init) => {
+      requests++;
+      return first(url, init);
+    };
+    const reason = await fetchCodeqlBundle(pinned(sha256), join(scratch(), 'bundle.tar.zst'), { fetcher, wait: () => Promise.resolve() });
+    return { reason, requests };
+  };
+
+  it('is asked for again after a failure that says nothing about it, and a last one is a reason', async () => {
+    expect(await refusals(() => Promise.resolve(new Response(null, { status: 503 })))).toEqual({ reason: 'HTTP 503 (after 3 tries)', requests: 3 });
+    expect(await refusals(() => Promise.reject(new Error('ECONNRESET')))).toEqual({ reason: 'ECONNRESET (after 3 tries)', requests: 3 });
+    expect(await refusals(() => Promise.resolve(new Response(null, { status: 404 })))).toEqual({ reason: 'HTTP 404', requests: 1 });
+    expect(await refusals(serving('https://'))).toEqual({ reason: expect.stringContaining('not a redirect to'), requests: 1 });
+  });
+
   it('is refused with another hash, or from another host', async () => {
     expect(await fetched(pinned('0'.repeat(64)), 'https://release-assets.githubusercontent.com/x')).toEqual({ reason: expect.stringContaining('its SHA-256 is'), written: false });
     expect(await fetched(pinned(sha256), 'https://example.com/x')).toEqual({ reason: expect.stringContaining('not a redirect to'), written: false });
     expect(await fetched(pinned(sha256), 'http://release-assets.githubusercontent.com/x')).toEqual({ reason: expect.stringContaining('not a redirect to'), written: false });
+  });
+});
+
+describe('the Semgrep rules', () => {
+  const unpacked = async (path: string, comment = INPUTS.semgrepRules.commit): Promise<{ reason: string | null; requests: number; files: string[] }> => {
+    const rules = scratch();
+    const bytes = Uint8Array.from(gzipSync(archive([{ name: 'r-1/rule', pax: { path: `r-1/${path}` }, content: 'rules: []' }], comment)));
+    let requests = 0;
+    const fetcher: Fetcher = () => {
+      requests++;
+      return Promise.resolve(new Response(bytes));
+    };
+    const reason = await fetchSemgrepRules(INPUTS, rules, { fetcher, wait: () => Promise.resolve() });
+    const target = semgrepRulesPath(rules, INPUTS);
+    return { reason, requests, files: existsSync(target) ? readdirSync(target, { recursive: true }).map(String).filter((name) => name.endsWith('.yml')) : [] };
+  };
+
+  it('are unpacked into a folder of their commit, so another pin is fetched again', async () => {
+    expect(await unpacked('javascript/a.yml')).toEqual({ reason: null, requests: 1, files: [join('javascript', 'a.yml')] });
+    const other = { ...INPUTS, semgrepRules: { ...INPUTS.semgrepRules, commit: '0'.repeat(40) } };
+    expect(semgrepRulesPath('/rules', other)).not.toBe(semgrepRulesPath('/rules', INPUTS));
+  });
+
+  it('are refused at once for an unsafe name, and a reason never starts a line of the job log with text of the archive', async () => {
+    const named = await unpacked('javascript/a\n::error::INJECTED\n.yml');
+    expect(named).toEqual({ reason: expect.stringContaining('unsafe name'), requests: 1, files: [] });
+    const commented = await unpacked('javascript/a.yml', 'x\n::error::INJECTED');
+    expect(commented.reason).toContain('INJECTED');
+    for (const { reason } of [named, commented]) expect(reason).not.toMatch(/[\r\n]/u);
   });
 });
 
@@ -370,9 +521,24 @@ describe('the ESLint tools', () => {
   });
 });
 
+describe('the errors of Semgrep', () => {
+  it('tell a file it could not read from one it stopped a rule on', () => {
+    expect(
+      semgrepErrors([
+        { type: 'Syntax error', path: './open/b.js' },
+        { type: ['PartialParsing', [{ path: 'open/a.js' }]], path: 'open/a.js' },
+        { type: 'Timeout', path: 'open/routes.js' },
+        { type: 'Timeout', path: 'open/routes.js' },
+        { type: 'Out of memory', path: 'open/c.js' },
+        { type: 'Timeout' },
+      ]),
+    ).toEqual({ unparsed: ['open/a.js', 'open/b.js'], unfinished: ['open/c.js', 'open/routes.js'] });
+  });
+});
+
 describe('the other tools', () => {
   const places = { repoRoot: '/r', sources: '/s', raw: '/o', rules: '/rules', codeqlBundle: '/b', codeql: '/c' };
-  const all = [semgrepArgs(places), ...codeqlArgs(places)];
+  const all = [semgrepArgs(places, INPUTS), ...codeqlArgs(places)];
 
   it('run without network, with one writable mount', () => {
     for (const args of all) {
@@ -389,8 +555,8 @@ describe('the other tools', () => {
 
 describe('the report', () => {
   const cases = [...corpusCases(CORPUS), whole('x', true), whole('x-safe', false)];
-  const results = [tool('ours', { findings: [ssrf('x.js', 1)] }), tool('community', { covers: ['command-injection'] }), tool('semgrep')];
-  const report = buildReport(cases, [{ input: 'benchproctor/y', reason: 'not fetched' }], results, []);
+  const results = [tool('ours', { findings: [ssrf('x.js', 1)] }), tool('community', { covers: ['command-injection'] }), tool('semgrep', { unfinished: ['open/routes.js'] })];
+  const report = buildReport(cases, [{ input: 'benchproctor/y', reason: 'not fetched' }], stored(results), SOURCES, []);
   const markdown = renderMarkdown(report, INPUTS);
 
   it('says that no side is the truth, whose corpus it is, and that Semgrep is not at its best', () => {
@@ -404,6 +570,17 @@ describe('the report', () => {
     expect(markdown).toContain('| CodeQL | **did not run** |');
     expect(markdown).toContain('- `benchproctor/y`: not fetched');
     expect(report.absent).toEqual(['ours-recommended', 'codeql']);
+  });
+
+  it('says how a finding is matched, per input set, and which files a rule was cut short on', () => {
+    expect(markdown).toContain('A finding of the class counts wherever it starts in the file, for every tool');
+    expect(markdown).toContain(`if it starts at most ${NEAR_LINES} lines from it, for every tool`);
+    expect(markdown).toContain('Semgrep stopped at least one rule early, at a limit or on an error, so it may have missed something in: `open/routes.js`.');
+  });
+
+  it('claims that every input was read only when nothing is missing', () => {
+    expect(markdown).not.toContain('Every pinned input');
+    expect(renderMarkdown({ ...report, missing: [] }, INPUTS)).toContain('Every pinned input was fetched and read.');
   });
 
   it('lists each disagreement under its kind', () => {

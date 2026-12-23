@@ -36,7 +36,7 @@ export interface DownloadLimits {
 }
 
 /** One try: what was read, or why not and whether another try could go differently. */
-type Attempt<T> = { readonly value: T } | { readonly reason: string; readonly transient: boolean };
+export type Attempt<T> = { readonly value: T } | { readonly reason: string; readonly transient: boolean };
 
 /**
  * Yields a body's chunks and throws {@link RefusedDownload} once more than
@@ -86,6 +86,10 @@ function isRedirectError(error: unknown): boolean {
  * error or timeout, a rate limit (429) or a server error (5xx). A redirect, any
  * other status and a refused body are answers, and stay answers.
  */
+export function failedStatus(status: number): Attempt<never> {
+  return { reason: `HTTP ${status}`, transient: status === 429 || status >= 500 };
+}
+
 async function attempt<T>(url: URL, limits: DownloadLimits, fetcher: Fetcher, read: (response: Response) => Promise<T>): Promise<Attempt<T>> {
   const refused = (reason: string): Attempt<T> => ({ reason, transient: false });
   try {
@@ -94,7 +98,7 @@ async function attempt<T>(url: URL, limits: DownloadLimits, fetcher: Fetcher, re
     const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(limits.timeoutMs) });
     // `redirect: 'error'` already rejects; this holds should a fetch implementation ignore it.
     if (response.redirected || (response.url !== '' && new URL(response.url).host !== limits.host)) return refused(`redirected off ${limits.host}`);
-    if (!response.ok) return { reason: `HTTP ${response.status}`, transient: response.status === 429 || response.status >= 500 };
+    if (!response.ok) return failedStatus(response.status);
     const length = Number(response.headers.get('content-length') ?? '0');
     if (length > limits.maxBytes) return refused(`larger than ${limits.maxBytes} bytes`);
     return { value: await read(response) };
@@ -107,11 +111,23 @@ function pause(ms: number): Promise<void> {
   return new Promise((done) => setTimeout(done, ms));
 }
 
+/** Runs `once` until it succeeds or fails for good, a transient failure a bounded number of times with a doubling wait. */
+export async function retrying<T>(once: () => Promise<Attempt<T>>, options: DownloadOptions = {}): Promise<{ readonly value: T } | { readonly reason: string }> {
+  const { attempts = MAX_ATTEMPTS, wait = pause } = options;
+  for (let tried = 1; ; tried++) {
+    const result = await once();
+    if ('value' in result) return result;
+    if (!result.transient || tried >= attempts) {
+      return { reason: `${result.reason}${tried === 1 ? '' : ` (after ${tried} tries)`}` };
+    }
+    await wait(RETRY_BASE_MS * 2 ** (tried - 1));
+  }
+}
+
 /**
- * Requests `url` and hands the response to `read`, trying a transient failure
- * again a bounded number of times with a doubling wait. `read` runs once per
- * try, so it must start from nothing each time; it throws
- * {@link RefusedDownload} for content no other try would change.
+ * Requests `url` and hands the response to `read`, trying as {@link retrying}
+ * does. `read` runs once per try, so it must start from nothing each time; it
+ * throws {@link RefusedDownload} for content no other try would change.
  */
 export async function download<T>(
   url: URL,
@@ -119,15 +135,7 @@ export async function download<T>(
   read: (response: Response) => Promise<T>,
   options: DownloadOptions = {},
 ): Promise<{ readonly value: T } | { readonly reason: string }> {
-  const { fetcher = fetch, attempts = MAX_ATTEMPTS, wait = pause } = options;
-  for (let tried = 1; ; tried++) {
-    const result = await attempt(url, limits, fetcher, read);
-    if ('value' in result) return result;
-    if (!result.transient || tried >= attempts) {
-      return { reason: `${result.reason}${tried === 1 ? '' : ` (after ${tried} tries)`}` };
-    }
-    await wait(RETRY_BASE_MS * 2 ** (tried - 1));
-  }
+  return retrying(() => attempt(url, limits, options.fetcher ?? fetch, read), options);
 }
 
 /** Runs the jobs, at most `limit` at a time, and returns their results in job order. */

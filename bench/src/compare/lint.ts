@@ -5,13 +5,14 @@
  * go through the SARIF formatter our plugin ships, so a finding is matched by
  * the CWE a consumer's SARIF log would carry.
  */
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import formatSarif from '@noctcore/eslint-plugin-security/sarif';
 import { Linter, type ESLint } from 'eslint';
 
 import { LANGUAGE, loadPlugin } from '../score';
+import { filesUnder } from './inputs';
 import { readSarif, type SarifInput } from './sarif';
 import { CONTAINER_SRC, SOURCE_FILE, type ColumnId, type ToolResult } from './tools';
 
@@ -58,10 +59,7 @@ export async function communitySetups(repoRoot: string): Promise<LintSetup[]> {
 
 /** Every file ESLint is given, relative to `root` and with `/`. Declarations hold no code to report. */
 export function lintedFiles(root: string): string[] {
-  return readdirSync(root, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && SOURCE_FILE.test(entry.name) && !entry.name.endsWith('.d.ts'))
-    .map((entry) => relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'))
-    .sort();
+  return filesUnder(root).filter((file) => SOURCE_FILE.test(file) && !file.endsWith('.d.ts'));
 }
 
 export function lintSources(setup: LintSetup, root: string): ToolResult {
@@ -106,5 +104,6 @@ export function lintSources(setup: LintSetup, root: string): ToolResult {
     ...readSarif(log, { root: CONTAINER_SRC, rulesRun: Object.entries(metas).map(([rule, meta]) => ({ id: rule, properties: { tags: meta.docs?.cwe ?? [] } })) }),
     filesRead: files.length,
     unparsed,
+    unfinished: [],
   };
 }

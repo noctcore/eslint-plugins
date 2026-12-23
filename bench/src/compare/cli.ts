@@ -6,8 +6,8 @@
  *
  *   bun run bench:compare                        fetch, run ours, community and semgrep, report
  *   bun run bench:compare --tools ours,codeql    the same with the named tools
- *   bun run bench:compare fetch [--tools ...]    only download the inputs and what the tools need
- *   bun run bench:compare scan [--tools ...]     only run the tools (one nightly job each)
+ *   bun run bench:compare fetch                  only download the inputs
+ *   bun run bench:compare scan [--tools ...]     only run the tools, with what each one needs (one nightly job each)
  *   bun run bench:compare report [--tools ...]   only report on the results in bench/out/compare/tools
  *
  * CodeQL is a 136 MB download and needs 6 GB of memory and an x64 Linux
@@ -28,11 +28,11 @@ import { runDocker } from '../container';
 import { fetchManifest } from '../replay/fetch';
 import { readManifest } from '../replay/manifest';
 import { allCases, SETS } from './cases';
-import { fetchBenchmarks, readInputs, writeSources, type SourcePlaces } from './inputs';
+import { fetchBenchmarks, readInputs, sourcesDigest, writeSources, type SourcePlaces } from './inputs';
 import { communitySetups, lintSources, ourSetups } from './lint';
 import { buildReport, renderMarkdown, type ComparisonReport } from './report';
 import { parseTriage } from './score';
-import { COLUMNS, CONTAINER_OUT, CONTAINER_SRC, fetchTool, IN_CONTAINER, ownContainerArgs, runTool, TOOLS, type Places, type Tool, type ToolResult } from './tools';
+import { COLUMNS, CONTAINER_OUT, CONTAINER_SRC, fetchTool, IN_CONTAINER, ownContainerArgs, runTool, TOOLS, type Places, type StoredResult, type Tool } from './tools';
 
 const BENCH_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const REPO_ROOT = resolve(BENCH_DIR, '..');
@@ -49,7 +49,7 @@ const PLACES: Places = {
   repoRoot: REPO_ROOT,
   sources: join(OUT, 'src'),
   raw: join(OUT, 'raw'),
-  rules: join(BENCH_OUT, COMPARE_CACHE, 'semgrep-rules'),
+  rules: join(BENCH_OUT, 'semgrep-rules'),
   codeqlBundle: join(BENCH_OUT, 'codeql-bundle', 'bundle.tar.zst'),
   codeql: join(OUT, 'codeql'),
 };
@@ -72,8 +72,8 @@ function parseFlags(argv: readonly string[]): Flags {
   if (flag === undefined) return { command, tools: ['ours', 'community', 'semgrep'] };
   const names = new Set(list.split(','));
   const tools = TOOLS.filter((tool) => names.has(tool));
-  if (flag !== '--tools' || rest.length > 0 || tools.length !== names.size) {
-    throw new Error(`usage: bench:compare [fetch|scan|report] [--tools ${TOOLS.join(',')}]`);
+  if (command === 'fetch' || flag !== '--tools' || rest.length > 0 || tools.length !== names.size) {
+    throw new Error(`usage: bench:compare [fetch | [scan|report] [--tools ${TOOLS.join(',')}]]`);
   }
   return { command, tools };
 }
@@ -83,23 +83,22 @@ function env(name: string): string | undefined {
   return process.env[name];
 }
 
-/** Downloads the inputs, then what each tool needs. An input that fails is told and left out; a tool whose files fail cannot run. */
-async function fetchAll(tools: readonly Tool[]): Promise<boolean> {
+/**
+ * Downloads the inputs. One that fails is told and left out of the report, so it
+ * is no failure here; the workflow reads `complete` before it keeps the files
+ * for later runs.
+ */
+async function fetchSources(): Promise<void> {
   const inputs = readInputs(INPUTS);
   const places = sourcePlaces(BENCH_OUT);
   const advisories = await fetchManifest(readManifest(MANIFEST), places.replayCache);
   for (const f of advisories) console.error(`  not fetched: ${f.id} ${f.side} ${f.path}: ${f.reason}`);
   const benchmarks = await fetchBenchmarks(inputs, places.compareCache);
   for (const f of benchmarks) console.error(`  not fetched: ${f.input}: ${f.reason}`);
-  console.log(`Fetched the inputs; ${advisories.length + benchmarks.length} file(s) failed.`);
-  let ok = true;
-  for (const tool of tools) {
-    const reason = await fetchTool(tool, inputs, PLACES);
-    if (reason === null) continue;
-    ok = false;
-    console.error(`  ${tool}: its files were not fetched: ${reason}`);
-  }
-  return ok;
+  const failed = advisories.length + benchmarks.length;
+  console.log(`Fetched the inputs; ${failed} file(s) failed.`);
+  const output = env('GITHUB_OUTPUT');
+  if (output !== undefined && output !== '') writeFileSync(output, `complete=${failed === 0}\n`, { flag: 'a' });
 }
 
 function layOutSources(): void {
@@ -107,12 +106,16 @@ function layOutSources(): void {
 }
 
 /** Runs the tools one after the other and keeps each one's reduced result; an empty one says that the tool did not run. */
-function scan(tools: readonly Tool[]): boolean {
+async function scan(tools: readonly Tool[]): Promise<boolean> {
   layOutSources();
+  const inputs = readInputs(INPUTS);
+  const sources = sourcesDigest(PLACES.sources);
   mkdirSync(RESULTS, { recursive: true });
   let ok = true;
   for (const tool of tools) {
-    const results = runTool(tool, readInputs(INPUTS), PLACES);
+    const reason = await fetchTool(tool, inputs, PLACES);
+    if (reason !== null) console.error(`${tool}: its files were not fetched: ${reason}`);
+    const results = reason === null ? (runTool(tool, inputs, PLACES)?.map((result): StoredResult => ({ ...result, sources })) ?? null) : null;
     writeFileSync(join(RESULTS, `${tool}.json`), `${JSON.stringify(results ?? [])}\n`);
     ok &&= results !== null;
     for (const r of results ?? []) console.log(`${r.column}: ${r.rules} rules, ${r.findings.length} findings in the compared classes, ${r.filesRead ?? 'an unknown number of'} files read`);
@@ -129,9 +132,10 @@ function report(tools: readonly Tool[]): boolean {
   console.log(markdown);
   const stepSummary = env('GITHUB_STEP_SUMMARY');
   if (stepSummary !== undefined && stepSummary !== '') writeFileSync(stepSummary, markdown, { flag: 'a' });
-  const { absent, cases } = JSON.parse(readFileSync(join(OUT, 'report.json'), 'utf8')) as ComparisonReport;
+  const { absent, refused, cases } = JSON.parse(readFileSync(join(OUT, 'report.json'), 'utf8')) as ComparisonReport;
   const problems = [
     ...COLUMNS.filter((column) => tools.includes(column.tool) && absent.includes(column.id)).map((column) => `${column.title} did not run`),
+    ...COLUMNS.filter((column) => tools.includes(column.tool) && refused.includes(column.id)).map((column) => `${column.title} ran on other sources than this report's: scan again`),
     ...SETS.filter((set) => cases[set.id] === undefined).map((set) => `no case in "${set.title}"`),
   ];
   for (const problem of problems) console.error(problem);
@@ -150,11 +154,12 @@ async function lint(tools: readonly Tool[]): Promise<void> {
 function score(): void {
   const inputs = readInputs(INPUTS);
   const compared = join(CONTAINER_SRC, 'compare');
-  const { cases, missing } = allCases(inputs, readManifest(MANIFEST), sourcePlaces(CONTAINER_SRC), join(compared, 'src'));
+  const sources = join(compared, 'src');
+  const { cases, missing } = allCases(inputs, readManifest(MANIFEST), sourcePlaces(CONTAINER_SRC), sources);
   const results = TOOLS.map((tool) => join(compared, 'tools', `${tool}.json`))
     .filter((path) => existsSync(path))
-    .flatMap((path) => JSON.parse(readFileSync(path, 'utf8')) as ToolResult[]);
-  const built = buildReport(cases, missing, results, parseTriage(JSON.parse(readFileSync(TRIAGE, 'utf8'))));
+    .flatMap((path) => JSON.parse(readFileSync(path, 'utf8')) as StoredResult[]);
+  const built = buildReport(cases, missing, results, sourcesDigest(sources), parseTriage(JSON.parse(readFileSync(TRIAGE, 'utf8'))));
   writeFileSync(join(CONTAINER_OUT, 'report.json'), `${JSON.stringify(built, null, 2)}\n`);
   writeFileSync(join(CONTAINER_OUT, 'report.md'), renderMarkdown(built, inputs));
 }
@@ -170,11 +175,14 @@ async function main(): Promise<boolean> {
     else score();
     return true;
   }
-  if (command === 'fetch') return fetchAll(tools);
+  if (command === 'fetch') {
+    await fetchSources();
+    return true;
+  }
   if (command === 'scan') return scan(tools);
   if (command === 'report') return report(tools);
-  if (!(await fetchAll(tools))) return false;
-  const ran = scan(tools);
+  await fetchSources();
+  const ran = await scan(tools);
   return report(tools) && ran;
 }
 

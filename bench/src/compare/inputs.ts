@@ -3,23 +3,23 @@
  * benchmarks, the rules Semgrep runs with and the CodeQL bundle, each pinned.
  * No code and no rule text is stored in the repository, only names.
  *
- * `fetchInputs` downloads them. `writeSources` lays every input out under real
+ * `fetchBenchmarks` downloads the cases. `writeSources` lays every input out under real
  * file names, because other tools choose files by extension:
  *
  *   open/        code under a licence CodeQL may be run on
  *   restricted/  replayed advisories of repositories with no such licence on record
  */
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-import { fetchArchive, withoutTopFolder } from '../archive';
+import { fetchArchive, withoutTopFolder, type ArchiveOptions } from '../archive';
 import { loadCorpus } from '../corpus';
-import { cappedChunks, download, RefusedDownload, runLimited, type DownloadOptions } from '../download';
+import { cappedChunks, download, failedStatus, RefusedDownload, retrying, runLimited, type Attempt, type DownloadOptions } from '../download';
 import { pathInside } from '../precision/fetch';
-import { isWritablePath } from '../precision/files';
+import { isWritablePath, printable } from '../precision/files';
 import { LICENSES } from '../precision/manifest';
 import { cachePath, fetchRaw, rawUrl, SIDES, type Side } from '../replay/fetch';
 import { isCommitSha, isRepo, type Manifest } from '../replay/manifest';
@@ -56,6 +56,7 @@ const RELEASE_HOST = 'github.com';
 const ASSET_HOST = 'release-assets.githubusercontent.com';
 const MAX_BUNDLE_BYTES = 1024 * 1024 * 1024;
 const BUNDLE_TIMEOUT_MS = 10 * 60_000;
+const REDIRECT_TIMEOUT_MS = 30_000;
 
 export function parseInputs(raw: unknown): CompareInputs {
   const inputs = raw as CompareInputs;
@@ -106,14 +107,14 @@ export function parseAnswerKey(csv: string, extension: string): BenchProctorCase
   });
 }
 
-/** The cached copy of one benchmark file, under a name no tool takes for source. */
-function cachedFile(cache: string, benchmark: 'benchproctor' | 'codeql', path: string): string {
-  return `${pathInside(join(cache, benchmark), path)}.fetched`;
+/** The cached copy of one benchmark file, under its commit and a name no tool takes for source. */
+function cachedFile(cache: string, benchmark: 'benchproctor' | 'codeql', { commit }: PinnedRepo, path: string): string {
+  return `${pathInside(join(cache, benchmark, commit), path)}.fetched`;
 }
 
 /** Where a suite's answer key is in the download cache. */
 export function answerKeyPath(cache: string, inputs: CompareInputs, suite: Suite): string {
-  return cachedFile(cache, 'benchproctor', `${suite.path}/expectedresults-${inputs.benchproctor.release}.csv`);
+  return cachedFile(cache, 'benchproctor', inputs.benchproctor, `${suite.path}/expectedresults-${inputs.benchproctor.release}.csv`);
 }
 
 export interface InputFailure {
@@ -141,16 +142,22 @@ export async function fetchBenchmarks(inputs: CompareInputs, cache: string): Pro
   });
   const files = await runLimited(
     [
-      ...cases.map((path) => () => fetchFile(benchproctor, path, cachedFile(cache, 'benchproctor', path))),
-      ...codeqlTests.files.map((path) => () => fetchFile(codeqlTests, path, cachedFile(cache, 'codeql', path))),
+      ...cases.map((path) => () => fetchFile(benchproctor, path, cachedFile(cache, 'benchproctor', benchproctor, path))),
+      ...codeqlTests.files.map((path) => () => fetchFile(codeqlTests, path, cachedFile(cache, 'codeql', codeqlTests, path))),
     ],
     CONCURRENCY,
   );
   return [...keys, ...files].filter((failure) => failure !== null);
 }
 
-/** Unpacks the YAML files of the pinned Semgrep rules into `target`; returns why it could not, or null. */
-export async function fetchSemgrepRules(inputs: CompareInputs, target: string): Promise<string | null> {
+/** Where the pinned Semgrep rules are unpacked below `rules`: a folder of their commit. */
+export function semgrepRulesPath(rules: string, inputs: CompareInputs): string {
+  return join(rules, inputs.semgrepRules.commit);
+}
+
+/** Unpacks the YAML files of the pinned Semgrep rules below `rules`; returns why it could not, or null. */
+export async function fetchSemgrepRules(inputs: CompareInputs, rules: string, options: ArchiveOptions = {}): Promise<string | null> {
+  const target = semgrepRulesPath(rules, inputs);
   if (existsSync(target)) return null;
   const { repo, commit, folders } = inputs.semgrepRules;
   const partial = `${target}.partial`;
@@ -160,7 +167,9 @@ export async function fetchSemgrepRules(inputs: CompareInputs, target: string): 
     return {
       wants: (entry) => {
         const path = withoutTopFolder(entry.name);
-        return entry.type === 'file' && path !== null && /\.ya?ml$/u.test(path) && folders.some((folder) => path.startsWith(`${folder}/`));
+        if (entry.type !== 'file' || path === null || !/\.ya?ml$/u.test(path) || !folders.some((folder) => path.startsWith(`${folder}/`))) return false;
+        if (!isWritablePath(path)) throw new RefusedDownload(`a rule file has an unsafe name: ${path}`);
+        return true;
       },
       file: (entry, bytes) => {
         const file = pathInside(partial, withoutTopFolder(entry.name) ?? '');
@@ -168,9 +177,11 @@ export async function fetchSemgrepRules(inputs: CompareInputs, target: string): 
         writeFileSync(file, bytes);
       },
     };
-  });
-  if (reason === null) renameSync(partial, target);
-  return reason;
+  }, options);
+  // It may quote the archive: a name, an entry type, the commit it says it is of.
+  if (reason !== null) return printable(reason);
+  renameSync(partial, target);
+  return null;
 }
 
 async function sha256Of(path: string): Promise<string> {
@@ -179,22 +190,31 @@ async function sha256Of(path: string): Promise<string> {
   return hash.digest('hex');
 }
 
-/**
- * Downloads the CodeQL bundle; returns why it could not, or null. GitHub
- * answers a release URL with a redirect to its file host, so that one is read
- * by hand and only that host is accepted; the pinned SHA-256 decides.
- */
+/** Asks where GitHub serves a release file from. The redirect is read by hand, and only one to the release file host is accepted. */
+async function locateAsset(release: URL, options: DownloadOptions): Promise<Attempt<URL>> {
+  try {
+    const answer = await (options.fetcher ?? fetch)(release, { redirect: 'manual', signal: AbortSignal.timeout(REDIRECT_TIMEOUT_MS) });
+    if (answer.status >= 400) return failedStatus(answer.status);
+    const header = answer.headers.get('location') ?? '';
+    const location = URL.canParse(header, release.href) ? new URL(header, release) : null;
+    if (location?.protocol === 'https:' && location.host === ASSET_HOST) return { value: location };
+    return { reason: `HTTP ${answer.status}, not a redirect to ${ASSET_HOST}`, transient: false };
+  } catch (error) {
+    return { reason: (error as Error).message, transient: true };
+  }
+}
+
+/** Downloads the CodeQL bundle; returns why it could not, or null. The pinned SHA-256 decides whether it is the right one. */
 export async function fetchCodeqlBundle(inputs: CompareInputs, target: string, options: DownloadOptions = {}): Promise<string | null> {
   const { version, asset, sha256 } = inputs.codeql;
   if (existsSync(target) && (await sha256Of(target)) === sha256) return null;
   const release = new URL(`https://${RELEASE_HOST}/github/codeql-action/releases/download/codeql-bundle-v${version}/${asset}`);
-  const answer = await (options.fetcher ?? fetch)(release, { redirect: 'manual', signal: AbortSignal.timeout(BUNDLE_TIMEOUT_MS) });
-  const location = new URL(answer.headers.get('location') ?? '', release);
-  if (location.protocol !== 'https:' || location.host !== ASSET_HOST) return `HTTP ${answer.status}, not a redirect to ${ASSET_HOST}`;
+  const location = await retrying(() => locateAsset(release, options), options);
+  if ('reason' in location) return location.reason;
   mkdirSync(dirname(target), { recursive: true });
   const partial = `${target}.partial`;
   const result = await download(
-    location,
+    location.value,
     { host: ASSET_HOST, maxBytes: MAX_BUNDLE_BYTES, timeoutMs: BUNDLE_TIMEOUT_MS },
     async (response) => {
       await pipeline(Readable.from(cappedChunks(response, MAX_BUNDLE_BYTES)), createWriteStream(partial));
@@ -227,6 +247,46 @@ export interface SourcePlaces {
   readonly compareCache: string;
 }
 
+/** One fetched file: where the cache holds it, and where the tools read it. */
+interface InputFile {
+  readonly cached: string;
+  /** Relative to the sources folder. */
+  readonly source: string;
+  /** What the comparison loses without it. */
+  readonly loss: string;
+}
+
+/** Every file the tools are given besides our corpus. A suite whose answer key was not fetched has only its helper files here. */
+export function inputFiles(inputs: CompareInputs, manifest: Manifest, places: SourcePlaces): InputFile[] {
+  const { benchproctor, codeqlTests } = inputs;
+  const helper = 'a helper file, so the cases beside it were compared without it';
+  const suites = benchproctor.suites.flatMap((suite) => {
+    const file = (path: string, loss: string): InputFile => ({
+      cached: cachedFile(places.compareCache, 'benchproctor', benchproctor, `${suite.path}/${path}`),
+      source: `open/benchproctor/${suite.path}/${path}`,
+      loss,
+    });
+    const key = answerKeyPath(places.compareCache, inputs, suite);
+    const cases = existsSync(key) ? parseAnswerKey(readFileSync(key, 'utf8'), suite.extension) : [];
+    return [...suite.support.map((path) => file(path, helper)), ...cases.map((c) => file(c.file, 'its case is left out'))];
+  });
+  const tests = codeqlTests.files.map((path) => ({
+    cached: cachedFile(places.compareCache, 'codeql', codeqlTests, path),
+    source: `open/codeql/${path}`,
+    loss: path.endsWith('.json') ? helper : 'its marked lines are left out',
+  }));
+  const advisories = manifest.entries.flatMap((entry) =>
+    entry.files.flatMap((file) =>
+      SIDES.map((side) => ({
+        cached: cachePath(places.replayCache, entry.id, side, file.path),
+        source: advisorySource(inputs, entry.repo, entry.id, side, file.path),
+        loss: 'its advisory is left out',
+      })),
+    ),
+  );
+  return [...suites, ...tests, ...advisories];
+}
+
 /** Lays out every fetched input and the corpus under `target`, which is emptied first. */
 export function writeSources(inputs: CompareInputs, manifest: Manifest, places: SourcePlaces, target: string): void {
   rmSync(target, { recursive: true, force: true });
@@ -235,26 +295,25 @@ export function writeSources(inputs: CompareInputs, manifest: Manifest, places: 
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, content);
   };
-  const copy = (from: string, path: string): void => {
-    if (existsSync(from)) write(path, readFileSync(from));
-  };
   for (const category of loadCorpus(places.corpus, ['security']).categories) {
     for (const testCase of category.cases) write(corpusSource(testCase.file), testCase.lintSource);
   }
-  for (const suite of inputs.benchproctor.suites) {
-    const key = answerKeyPath(places.compareCache, inputs, suite);
-    const cases = existsSync(key) ? parseAnswerKey(readFileSync(key, 'utf8'), suite.extension).map((c) => c.file) : [];
-    for (const file of [...suite.support, ...cases]) {
-      const path = `${suite.path}/${file}`;
-      copy(cachedFile(places.compareCache, 'benchproctor', path), `open/benchproctor/${path}`);
-    }
-  }
-  for (const path of inputs.codeqlTests.files) copy(cachedFile(places.compareCache, 'codeql', path), `open/codeql/${path}`);
-  for (const entry of manifest.entries) {
-    for (const file of entry.files) {
-      for (const side of SIDES) copy(cachePath(places.replayCache, entry.id, side, file.path), advisorySource(inputs, entry.repo, entry.id, side, file.path));
-    }
-  }
+  for (const { cached, source } of inputFiles(inputs, manifest, places)) if (existsSync(cached)) write(source, readFileSync(cached));
   // An empty list, so Semgrep reads a folder named `test` or `vendor` like the other tools do.
   writeFileSync(join(target, '.semgrepignore'), '');
+}
+
+/** Every file under `root`, relative to it and with `/`, sorted. */
+export function filesUnder(root: string): string[] {
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'))
+    .sort();
+}
+
+/** One hash over the names and the bytes of every laid-out file: two runs with the same one were given the same code. */
+export function sourcesDigest(root: string): string {
+  const hash = createHash('sha256');
+  for (const file of filesUnder(root)) hash.update(`${file}\0${createHash('sha256').update(readFileSync(join(root, file))).digest('hex')}\n`);
+  return hash.digest('hex');
 }

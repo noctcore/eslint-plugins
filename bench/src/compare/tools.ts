@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, posix } from 'node:path';
 
 import { BUN_IMAGE, CONTAINER_REPO, hostUser, isolatedContainerArgs, offlineContainerArgs, runDocker, type IsolatedContainer } from '../container';
-import { fetchCodeqlBundle, fetchSemgrepRules, type CompareInputs } from './inputs';
+import { fetchCodeqlBundle, fetchSemgrepRules, semgrepRulesPath, type CompareInputs } from './inputs';
 import { notifiedFiles, readSarif, type SarifInput, type ToolLog } from './sarif';
 
 /** One `--tools` name. `ours` gives two results: the recommended preset, and every rule. */
@@ -33,6 +33,13 @@ export interface ToolResult extends ToolLog {
   readonly filesRead: number | null;
   /** Files it could not parse, or not wholly. */
   readonly unparsed: readonly string[];
+  /** Files on which it gave up on a rule, for example at a time limit. */
+  readonly unfinished: readonly string[];
+}
+
+/** A result with the {@link sourcesDigest} of what the tool was given, so it is never held against other sources. */
+export interface StoredResult extends ToolResult {
+  readonly sources: string;
 }
 
 /** semgrep/semgrep, engine only (LGPL-2.1), pinned by digest. */
@@ -54,6 +61,7 @@ export interface Places {
   readonly sources: string;
   /** Raw tool output. It quotes rule texts, so it is never published. */
   readonly raw: string;
+  /** Holds a folder per commit of the Semgrep rules. */
   readonly rules: string;
   readonly codeqlBundle: string;
   readonly codeql: string;
@@ -77,7 +85,7 @@ export function ownContainerArgs(places: Places, sources: string, out: string, c
   });
 }
 
-export function semgrepArgs(places: Places): string[] {
+export function semgrepArgs(places: Places, inputs: CompareInputs): string[] {
   return isolatedContainerArgs({
     image: SEMGREP_IMAGE,
     user: hostUser(),
@@ -87,7 +95,7 @@ export function semgrepArgs(places: Places): string[] {
     env: { SEMGREP_SEND_METRICS: 'off', SEMGREP_ENABLE_VERSION_CHECK: '0' },
     readOnly: [
       { source: places.sources, target: CONTAINER_SRC },
-      { source: places.rules, target: CONTAINER_RULES },
+      { source: semgrepRulesPath(places.rules, inputs), target: CONTAINER_RULES },
     ],
     out: { source: places.raw, target: CONTAINER_OUT },
     workdir: CONTAINER_SRC,
@@ -160,7 +168,21 @@ function readJson<T>(path: string): T {
 
 interface SemgrepJson {
   readonly paths?: { readonly scanned?: readonly string[] };
-  readonly errors?: readonly { readonly path?: string }[];
+  readonly errors?: readonly SemgrepError[];
+}
+
+interface SemgrepError {
+  /** `Timeout`, or a list that starts with the name, as in `["PartialParsing", [...]]`. */
+  readonly type?: unknown;
+  readonly path?: string;
+}
+
+/** The files Semgrep names in an error, apart by whether it could not read them or stopped a rule on them (time, memory, a crash). */
+export function semgrepErrors(errors: readonly SemgrepError[]): Pick<ToolResult, 'unparsed' | 'unfinished'> {
+  const isParsing = ({ type }: SemgrepError): boolean => /syntax|lexical|parsing|AST builder/iu.test(String(Array.isArray(type) ? type[0] : type));
+  const files = (list: readonly SemgrepError[]): string[] =>
+    [...new Set(list.flatMap(({ path }) => (path === undefined ? [] : [path.replace(/^\.\//u, '')])))].sort();
+  return { unparsed: files(errors.filter(isParsing)), unfinished: files(errors.filter((error) => !isParsing(error))) };
 }
 
 function semgrepResult(places: Places, inputs: CompareInputs): ToolResult {
@@ -172,7 +194,7 @@ function semgrepResult(places: Places, inputs: CompareInputs): ToolResult {
     setup: `the JavaScript and TypeScript rules of ${repo} at ${commit.slice(0, 7)}`,
     ...readSarif(readJson<SarifInput>(join(places.raw, 'semgrep.sarif')), { root: CONTAINER_SRC, ruleName: semgrepRuleName }),
     filesRead: report.paths?.scanned?.filter((path) => SOURCE_FILE.test(path)).length ?? null,
-    unparsed: [...new Set((report.errors ?? []).flatMap((error) => (error.path === undefined ? [] : [error.path.replace(/^\.\//u, '')])))].sort(),
+    ...semgrepErrors(report.errors ?? []),
   };
 }
 
@@ -186,6 +208,7 @@ function codeqlResult(places: Places, inputs: CompareInputs): ToolResult {
     ...readSarif(log, { root: CONTAINER_SRC }),
     filesRead: read.length === 0 ? null : read.length,
     unparsed: notifiedFiles(log, 'js/diagnostics/extraction-errors', CONTAINER_SRC),
+    unfinished: [],
   };
 }
 
@@ -195,7 +218,7 @@ export function runTool(tool: Tool, inputs: CompareInputs, places: Places): Tool
   // An earlier run's output must not be read as this one's.
   const outputs = tool === 'ours' || tool === 'community' ? [`${tool}.json`] : [`${tool}.sarif`, `${tool}.json`];
   for (const output of outputs) rmSync(join(places.raw, output), { force: true });
-  if (tool === 'semgrep') return runDocker(semgrepArgs(places)) === 0 ? [semgrepResult(places, inputs)] : null;
+  if (tool === 'semgrep') return runDocker(semgrepArgs(places, inputs)) === 0 ? [semgrepResult(places, inputs)] : null;
   if (tool === 'codeql') {
     if (unpackCodeql(places) !== 0) return null;
     return codeqlArgs(places).every((args) => runDocker(args) === 0) ? [codeqlResult(places, inputs)] : null;

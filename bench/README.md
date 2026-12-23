@@ -449,7 +449,8 @@ disagreement is something to look at, and may end as a corpus case, a rule issue
 bun run build
 bun run bench:compare                        # ours, community and semgrep: write out/compare/report.md and report.json
 bun run bench:compare --tools ours,codeql    # CodeQL only when named: a 136 MB download, 6 GB of memory, an x64 container
-bun run bench:compare fetch|scan|report [--tools ...]   # one step, as the jobs of the workflow run them
+bun run bench:compare fetch                  # one step, as the jobs of the workflow run them
+bun run bench:compare scan|report [--tools ...]
 ```
 
 Docker must be running. The `bench compare` workflow runs all four tools and uploads both reports as the
@@ -475,9 +476,23 @@ none (`advisoryLicenses`) are laid out apart, never mounted for CodeQL, and show
 new repository, add its licence there; a test fails until it is.
 
 **Matching.** A finding belongs to a class by the CWE its rule declares, and members of one CWE family count as one class
-(`src/compare/classes.ts`, with a short table for rules that declare none or another). On a labelled line, a finding
-answers the nearest label within two lines, because tools anchor one flaw on different nodes. A class a tool has no rule for shows
-`-`, not a zero.
+(`src/compare/classes.ts`, with a short table for rules that declare none or another). A class a tool has no rule for
+shows `-`, not a zero. Where a finding must start is the same for every tool, and the report says it for each input:
+
+- Our corpus: anywhere in the file. In a vulnerable file it answers the nearest label, in a safe twin it is a false alarm.
+  Our labels sit where our rules anchor, so a distance limit would count other tools' reports of the same flaw as misses.
+- CodeQL's tests: it answers the nearest mark, if that is within two lines, because tools anchor one flaw on different
+  nodes. Those files hold unmarked flaws too, so a finding further away is counted as "other".
+- BenchProctor: anywhere in the file, as in its own scorer. The advisories: near the fix.
+
+**The same code for every tool.** Each result carries a hash of the files the tool was given, and `report` does not score
+one whose files differ from its own: a file a tool never saw would read as its silence. A pinned file that could not be
+fetched, helper files included, is listed under "Not compared". The workflow fetches in one job and hands the files on
+through the cache; a set with a gap is kept for that run only. Downloads are stored under their commit.
+
+**Semgrep's numbers can move a little on a slow machine.** It gives each rule 30 seconds per file, and on a loaded one a
+few findings went missing. The report lists the files where a rule was cut short, but some went missing without any error, so
+compare Semgrep's numbers between runs on GitHub, not with a local one.
 
 **Isolation.** The runner only downloads, by the replay's rules; CodeQL's bundle must match its pinned SHA-256. Each tool,
 and the step that scores, runs in a container without network, with read-only sources and one writable folder. Raw tool
