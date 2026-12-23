@@ -19,9 +19,9 @@ export interface ReportInput {
   readonly comparison: PrecisionComparison;
 }
 
-/** How often the first two judges gave the same answer, as a sentence. */
+/** How often the first two judges gave the same answer on the findings still reported, as a sentence. */
 export function agreement(triage: readonly TriageEntry[]): string {
-  if (triage.length === 0) return 'No finding has been judged yet, so no rule has a precision.';
+  if (triage.length === 0) return 'No reported finding has been judged yet, so no rule has a precision.';
   const agreed = triage.filter((entry) => entry.judged[0] === entry.judged[1]).length;
   return `${triage.length} findings were judged by agents, no person reviewed them, and the two judges agreed on ${percent(agreed / triage.length)}.`;
 }
@@ -37,6 +37,8 @@ function ruleRow(rule: string, r: RuleBaseline, share: string): string {
 
 export function renderPrecisionMarkdown({ baseline, projects, results, milliseconds, triage, comparison }: ReportInput): string {
   const { totals } = baseline;
+  const unmatched = new Set(comparison.unmatched);
+  const applied = triage.filter((entry) => !unmatched.has(entry));
   const totalTime = Object.values(milliseconds).reduce((sum, ms) => sum + ms, 0);
   const share = (rule: string): string => (totalTime === 0 ? '-' : `${(((milliseconds[rule] ?? 0) / totalTime) * 100).toFixed(1)}%`);
   const byFindings = Object.entries(baseline.rules).sort(([a, x], [b, y]) => y.findings - x.findings || (a < b ? -1 : 1));
@@ -46,7 +48,7 @@ export function renderPrecisionMarkdown({ baseline, projects, results, milliseco
     '',
     `${totals.projects} open-source projects at pinned commits, ${totals.files} files, ${totals.lines} lines (${totals.productionLines} in production code), linted with every plugin's \`recommended\` preset: ${Object.keys(baseline.rules).length} rules, ${totals.findings} findings, ${totals.crashes} rule crashes, ${totals.parseFailures} files that do not parse.`,
     '',
-    `Precision is true findings over true findings and false alarms; debatable ones are left out and counted beside it. ${agreement(triage)}`,
+    `Precision is true findings over true findings and false alarms; debatable ones are left out and counted beside it. ${agreement(applied)}`,
     '',
     `Not measured, because \`recommended\` turns none of their rules on: ${baseline.notMeasured.join(', ')}. Rules outside \`recommended\` are not measured either.`,
     '',
@@ -59,7 +61,7 @@ export function renderPrecisionMarkdown({ baseline, projects, results, milliseco
     `Silent on every project: ${byFindings.filter(([, r]) => r.findings === 0 && r.crashes === 0).map(([rule]) => `\`${rule}\``).join(', ') || 'none'}.`,
   ];
   const noisy = byFindings.filter(([, r]) => needsIssue(r));
-  if (triage.length > 0) lines.push('', `Below the precision that asks for an issue: ${noisy.map(([rule]) => `\`${rule}\``).join(', ') || 'none'}.`);
+  if (applied.length > 0) lines.push('', `Below the precision that asks for an issue: ${noisy.map(([rule]) => `\`${rule}\``).join(', ') || 'none'}.`);
 
   const slowest = Object.entries(milliseconds).sort(([, a], [, b]) => b - a).slice(0, 10);
   lines.push('', '## Slowest rules', '', '| Rule | Seconds | Share of rule time |', '| --- | ---: | ---: |');
@@ -84,11 +86,12 @@ export function renderPrecisionMarkdown({ baseline, projects, results, milliseco
   };
   section('Rule crashes', results.flatMap((r) => r.crashes.map((c) => `- \`${c.rule}\` on ${plain(`${r.repo}/${c.path}`)}: ${plain(c.message)}`)));
   section('Files that do not parse', results.flatMap((r) => r.parseFailures.map((p) => `- ${plain(`${r.repo}/${p.path}`)}: ${plain(p.message)}`)));
-  const placed = (items: readonly Location[]): string[] => {
-    const listed = items.slice(0, LISTED).map((l) => `- \`${l.rule}\` at ${plain(`${l.project}/${l.path}:${l.line}`)}`);
+  const placed = (items: readonly Location[], before: (item: Location) => string = () => ''): string[] => {
+    const listed = items.slice(0, LISTED).map((l) => `- ${before(l)}\`${l.rule}\` at ${plain(`${l.project}/${l.path}:${l.line}`)}`);
     return items.length > LISTED ? [...listed, `- ... and ${items.length - LISTED} more, in report.json`] : listed;
   };
   section('Problems against the committed record', comparison.blockers.map((b) => `- ${plain(b)}`));
+  section('Verdicts that match no finding', placed(comparison.unmatched, (l) => `\`${l.key}\` `), comparison.unmatched.length);
   section('Findings gained since the committed record', placed(comparison.gained), comparison.gained.length);
   section('Findings lost since the committed record', placed(comparison.lost), comparison.lost.length);
   if (comparison.carried.length > 0) lines.push('', `Not fetched this run, recorded values shown: ${comparison.carried.join(', ')}.`);

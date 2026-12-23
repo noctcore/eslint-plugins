@@ -229,7 +229,7 @@ function sample(flags: Flags): number {
     const file = project === undefined ? '' : fetchedFile(CACHE, project, l.path);
     if (project === undefined || !existsSync(file)) throw new UsageError(`${l.project} is not in the cache; run \`bun run bench:precision fetch\` first`);
     const url = `https://github.com/${project.repo}/blob/${project.commit}/${l.path.split('/').map(encodeURIComponent).join('/')}#L${l.line}`;
-    return { ...l, class: pathClass(l.path), url, excerpt: excerpt(readFileSync(file, 'utf8'), l.line, context) };
+    return { ...l, commit: project.commit, class: pathClass(l.path), url, excerpt: excerpt(readFileSync(file, 'utf8'), l.line, context) };
   });
   if (flags.switches.has('--json')) console.log(JSON.stringify(items, null, 2));
   else for (const i of items) console.log(`${i.key}  ${i.rule}  ${i.class}\n${i.project} ${i.path}:${i.line}\n${i.url}\n${i.excerpt}\n`);

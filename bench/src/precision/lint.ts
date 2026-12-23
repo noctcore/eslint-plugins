@@ -18,7 +18,7 @@ import { Linter } from 'eslint';
 
 import { benchRuleId } from '../score';
 import { fetchedFile, pathInside, projectFolder, readIndex, type SkipCounts } from './fetch';
-import { pathClass, sourceLines } from './files';
+import { pathClass, printable, sourceLines } from './files';
 import type { PrecisionProject } from './manifest';
 import type { PrecisionRules } from './rules';
 
@@ -53,21 +53,46 @@ export interface ProjectResult {
   readonly findings: readonly Finding[];
 }
 
+/** Where a rule reported: ESLint's line and column, both from 1. */
+export interface ReportPlace {
+  readonly rule: string;
+  readonly line: number;
+  readonly column: number;
+}
+
 /**
- * The key of a finding: project, rule, path and the trimmed text of the
- * reported line, plus which of the equal ones it is. The line number is not
- * part of it, so code moving down a file keeps its verdicts, and an edit to the
- * line ends them.
+ * The key of a finding: project, rule, path, the trimmed text of the reported
+ * line, which of the file's equal lines it is and of how many, and the column
+ * within that text. The line number is not part of it, so code moving down a
+ * file keeps its verdicts, and an edit to the line ends them.
+ *
+ * Everything in it is read from the file, not from the rule's other reports:
+ * otherwise a rule that stops reporting one of two equal lines would hand that
+ * line's verdict to the other. The number of equal lines is there because one
+ * more or one less in a later commit would shift them in the same way.
  */
-export function findingKeys(repo: string, path: string, lines: readonly string[], reports: readonly { readonly rule: string; readonly line: number }[]): string[] {
+export function findingKeys(repo: string, path: string, lines: readonly string[], reports: readonly ReportPlace[]): string[] {
+  const texts = lines.map((text) => text.trim());
+  const equal = new Map<string, number>();
+  const positions = texts.map((text) => {
+    const position = equal.get(text) ?? 0;
+    equal.set(text, position + 1);
+    return position;
+  });
   const seen = new Map<string, number>();
-  return reports.map(({ rule, line }) => {
-    const identity = JSON.stringify([repo, rule, path, (lines[line - 1] ?? '').trim()]);
-    const occurrence = seen.get(identity) ?? 0;
-    seen.set(identity, occurrence + 1);
-    return createHash('sha256').update(`${identity}#${occurrence}`).digest('hex').slice(0, 16);
+  return reports.map(({ rule, line, column }) => {
+    const text = texts[line - 1] ?? '';
+    const indent = (lines[line - 1] ?? '').indexOf(text);
+    const identity = JSON.stringify([repo, rule, path, text, positions[line - 1] ?? 0, equal.get(text) ?? 0, column - 1 - indent]);
+    // Only reports of one rule at the very same place are left to be told apart by their order.
+    const repeat = seen.get(identity) ?? 0;
+    seen.set(identity, repeat + 1);
+    return createHash('sha256').update(`${identity}#${repeat}`).digest('hex').slice(0, 16);
   });
 }
+
+/** How ESLint words the one message without a rule id that says nothing is wrong: a config comment it ignored. */
+const IGNORED_COMMENT = /has no effect because you have 'noInlineConfig' setting/u;
 
 /** Writes the project under its real names, with a `.git` folder that marks its root for the rules that look for one. */
 function materialize(project: PrecisionProject, cacheRoot: string, target: string, files: readonly string[]): void {
@@ -102,15 +127,18 @@ export function lintProject(project: PrecisionProject, cacheRoot: string, scratc
       // sends a message without a rule id for every config comment it ignored.
       const fatal = messages.find((m) => m.fatal === true);
       if (fatal !== undefined) {
-        parseFailures.push({ path, message: `${fatal.line}: ${fatal.message}` });
+        parseFailures.push({ path, message: printable(`${fatal.line}: ${fatal.message}`) });
         continue;
       }
+      // Any other message without a rule id, such as "No matching configuration found", means that no rule ran.
+      const unlinted = messages.find((m) => m.ruleId === null && !IGNORED_COMMENT.test(m.message));
+      if (unlinted !== undefined) throw new Error(`${project.repo}/${path} was not linted: ${printable(unlinted.message)}`);
       const count = lines.at(-1) === '' ? lines.length - 1 : lines.length;
       lineCount += count;
       if (pathClass(path) === 'production') productionLines += count;
       const crashed = rules.monitor.crashes();
-      for (const [rule, message] of crashed) crashes.push({ rule, path, message });
-      const reports = messages.flatMap((m) => (m.ruleId === null ? [] : [{ rule: benchRuleId(m.ruleId), line: m.line, message: m.message }]))
+      for (const [rule, message] of crashed) crashes.push({ rule, path, message: printable(message) });
+      const reports = messages.flatMap((m) => (m.ruleId === null ? [] : [{ rule: benchRuleId(m.ruleId), line: m.line, column: m.column, message: m.message }]))
         // What a rule reported before it threw is not its verdict on the file.
         .filter((report) => !crashed.has(report.rule));
       const keys = findingKeys(project.repo, path, lines, reports);

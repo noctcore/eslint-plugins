@@ -24,6 +24,8 @@ export interface PrecisionComparison {
   readonly lost: readonly Location[];
   /** Projects not fetched this run whose recorded values stand. */
   readonly carried: readonly string[];
+  /** Verdicts whose key no reported finding has: the finding is gone, or the key is mistyped. */
+  readonly unmatched: readonly TriageEntry[];
   readonly upToDate: boolean;
 }
 
@@ -83,7 +85,10 @@ export function comparePrecision(input: ComparisonInput): PrecisionComparison {
   const places = new Map(now.map((l) => [l.key, l]));
   const misplaced = triage.flatMap((entry) => {
     const found = places.get(entry.key);
-    return found === undefined || (found.project === entry.project && found.rule === entry.rule && found.path === entry.path)
+    if (found === undefined) return [];
+    // A line number holds for one commit; a verdict from an earlier one may have moved with its code.
+    const sameLine = found.line === entry.line || current.baseline.projects[found.project]?.commit !== entry.commit;
+    return found.project === entry.project && found.rule === entry.rule && found.path === entry.path && sameLine
       ? []
       : [`verdict ${entry.key} names ${place(entry)}, but the finding is ${place(found)}`];
   });
@@ -107,6 +112,7 @@ export function comparePrecision(input: ComparisonInput): PrecisionComparison {
     gained,
     lost,
     carried,
+    unmatched: triage.filter((entry) => !nowKeys.has(entry.key)),
     upToDate:
       committed !== null &&
       serialize(committed.baseline) === serialize(current.baseline) &&
@@ -137,22 +143,29 @@ function listed(label: string, items: readonly Location[]): string[] {
 
 /** What to print, whether to exit 1 and whether to write. A plain run prints the same and exits 0. */
 export function judgePrecision(comparison: PrecisionComparison, mode: PrecisionMode): PrecisionVerdict {
-  const { blockers, gained, lost, carried } = comparison;
+  const { blockers, gained, lost, carried, unmatched } = comparison;
   const indented = blockers.map((b) => `  ${b}`);
   const changes = [...listed('gained', gained), ...listed('lost', lost)];
+  const orphans =
+    unmatched.length === 0
+      ? []
+      : [
+          `${unmatched.length} verdict(s) match no reported finding, because it is gone or because the key is wrong. They count for nothing:`,
+          ...listed('unmatched verdict', unmatched.map((entry) => ({ ...entry, rule: `${entry.key} ${entry.rule}` }))),
+        ];
   if (mode.update) {
     if (blockers.length > 0 && !mode.allowRegressions) {
       return {
         ok: false,
         write: false,
-        lines: [`Refusing to update: ${blockers.length} problem(s) would be recorded.`, ...indented, 'Fix them, or pass --allow-regressions to record them on purpose.'],
+        lines: [`Refusing to update: ${blockers.length} problem(s) would be recorded.`, ...indented, 'Fix them, or pass --allow-regressions to record them on purpose.', ...orphans],
       };
     }
     const recorded = blockers.length === 0 ? [] : [`Recording ${blockers.length} problem(s) on purpose (--allow-regressions):`, ...indented];
-    return { ok: true, write: true, lines: [...recorded, ...changes] };
+    return { ok: true, write: true, lines: [...recorded, ...changes, ...orphans] };
   }
   if (blockers.length > 0) {
-    return { ok: !mode.check, write: false, lines: [`Precision ratchet failed: ${blockers.length} problem(s).`, ...indented] };
+    return { ok: !mode.check, write: false, lines: [`Precision ratchet failed: ${blockers.length} problem(s).`, ...indented, ...orphans] };
   }
   if (!comparison.upToDate) {
     return {
@@ -162,9 +175,10 @@ export function judgePrecision(comparison: PrecisionComparison, mode: PrecisionM
         'bench/precision/baseline.json or findings.json is out of date (no regressions).',
         ...changes,
         'Run `bun run bench:precision --update` and commit both files.',
+        ...orphans,
       ],
     };
   }
   const kept = carried.length === 0 ? '' : ` Not fetched, recorded values kept: ${carried.join(', ')}.`;
-  return { ok: true, write: false, lines: [`Precision ratchet: no regressions, record up to date.${kept}`] };
+  return { ok: true, write: false, lines: [`Precision ratchet: no regressions, record up to date.${kept}`, ...orphans] };
 }

@@ -343,13 +343,16 @@ parse; it is listed, and its lines are not counted. Dependencies are not install
 timeout, up to three tries), capped at 200 MB packed and 1 GB unpacked. A small reader (`src/tar.ts`) unpacks it
 without the system `tar`: it writes only regular files that were asked for, never a link, refuses an archive with an
 absolute or climbing name, and refuses one whose header does not name the pinned commit. Files are stored as
-`<path>.fetched` under `out/precision-cache/`. The lint step runs in the replay's container (no network, read-only
-mounts, no capabilities, 2 GB); there the files get their real names back in an in-memory folder, one project at a
-time, because some rules read a helper or a `package.json` beside the linted file. ESLint reads the code as text, with
-its inline config ignored. Nothing fetched is installed, imported or run.
+`<path>.fetched` under `out/precision-cache/<owner>__<name>/<sha>/`, and the list of them in `<sha>.json` beside that
+folder. The lint step runs in the replay's container (no network, read-only mounts, no capabilities, 2 GB); there the
+files get their real names back in an in-memory folder, one project at a time, because some rules read a helper or a
+`package.json` beside the linted file. ESLint reads the code as text, with its inline config ignored. Nothing fetched is
+installed, imported or run.
 
-**Findings** are identified by a hash of the project, the rule, the path and the trimmed text of the reported line,
-plus a counter for equal lines. So a verdict survives code moving down a file, and ends when the line changes.
+**Findings** are identified by a hash of the project, the rule, the path, the trimmed text of the reported line, the
+column within it, and which of the file's equal lines it is and of how many. All of it is read from the file and none
+from what else the rule reports, so a verdict stays on its own line when the rule stops reporting an equal one. It
+survives code moving down a file. It ends when the line changes, or when the file gains or loses an equal line.
 `precision/findings.json` lists every finding as `<key>: <path>:<line>`, without source text: a rule change shows in
 review as the places it starts and stops reporting. `precision/baseline.json` holds the counts per project and per rule:
 findings, findings per 1,000 lines (all code, and production code only), crashes and verdicts. A path is production
@@ -372,6 +375,7 @@ is not what its answers add up to is refused:
 {
   "key": "0123456789abcdef",
   "project": "owner/repo",
+  "commit": "<the 40-character commit it was judged at>",
   "rule": "contracts/no-error-stringify",
   "path": "src/server.ts",
   "line": 12,
@@ -382,10 +386,13 @@ is not what its answers add up to is refused:
 }
 ```
 
-`sample` picks what is judged, so nobody chooses: a rule with up to 30 findings in full, otherwise 30 with at most
-five per project, production code first, in the order of the key hashes. **Precision** is true findings over true
-findings and false alarms, with the debatable ones beside it, and only means something next to the number decided. A
-rule gets an issue below 80% with at least 10 decided, or, with fewer, below 80% with at least three false alarms.
+`sample` picks what is judged, so nobody chooses: a rule with up to 30 findings in full, otherwise at most 30 and at
+most five per project, production code first, in the order of the key hashes. So a rule with more than 30 findings that
+sit in few projects gets fewer than 30: one project's habits should not decide for the rule.
+
+**Precision** is true findings over true findings and false alarms, with the debatable ones beside it, and only means
+something next to the number decided. A rule gets an issue below 80% with at least 10 decided, or, with fewer, below 80%
+with at least three false alarms.
 
 **The ratchet.** `--check` fails, and `--update` refuses without `--allow-regressions`, on:
 
@@ -394,9 +401,12 @@ rule gets an issue below 80% with at least 10 decided, or, with fewer, below 80%
 - a finding judged `true` that is gone, or one judged `false-alarm` that had gone and came back;
 - a rule that gains more than five findings nobody has judged, on code it read before;
 - a project that is no longer in the manifest, or lints fewer files at the same commit;
-- a verdict whose project, rule or path is not that of its finding;
+- a verdict whose project, rule or path is not that of its finding, or whose line is not, at the commit it was judged at;
 - more than one project that could not be fetched, or one with no recorded values to keep. A single failed project
   keeps its recorded values and is listed.
+
+A verdict whose key no reported finding has is listed, in the output and in the report, and counts for nothing. That is
+where a false alarm ends up once its rule is fixed, so it does not fail, but a mistyped key ends up there too.
 
 Any other difference makes the record out of date, which fails `--check` too. Time per rule is in the report and never
 compared: it depends on the machine.

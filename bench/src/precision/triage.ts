@@ -8,6 +8,8 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 
+import { isCommitSha } from '../replay/manifest';
+
 /** What each verdict means. Fixed before any finding was judged. */
 export const VERDICTS = {
   true: 'the defect the rule\'s docs describe is present on that line',
@@ -21,6 +23,8 @@ export interface TriageEntry {
   /** The finding's key; see `findingKeys`. */
   readonly key: string;
   readonly project: string;
+  /** The project's commit the finding was judged at, which is what `line` refers to. */
+  readonly commit: string;
   readonly rule: string;
   readonly path: string;
   readonly line: number;
@@ -66,6 +70,7 @@ export function parseTriage(raw: unknown): readonly TriageEntry[] {
       const text = value[field];
       if (typeof text !== 'string' || text.trim() === '') problems.push(`${label}: "${field}" must not be empty`);
     }
+    if (typeof value.commit !== 'string' || !isCommitSha(value.commit)) problems.push(`${label}: "commit" must be the full commit the finding was judged at`);
     if (!Number.isInteger(value.line) || (value.line as number) < 1) problems.push(`${label}: "line" must be a line number`);
     if (value.reviewer !== 'agent') problems.push(`${label}: "reviewer" must be "agent"`);
     const { judged, verdict } = value;

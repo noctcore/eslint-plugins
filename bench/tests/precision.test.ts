@@ -118,6 +118,20 @@ describe('linting a project', () => {
     expect(readdirSync(work)).toEqual([]);
   });
 
+  it('lints a source whose extension is in capitals', async () => {
+    const root = await cached({ 'src/run.JS': 'one;\n', 'src/Run.Ts': 'two;\n', 'src/App.TSX': '(<p />);\nthree;\n' });
+    const result = lintProject(DEMO, root, scratch(), precisionRules([pluginOf({ 'all-names': reportIdentifiers })])) as ProjectResult;
+    expect(result).toMatchObject({ files: 3, lines: 4, parseFailures: [] });
+    expect(result.findings.map((f) => `${f.path}:${f.line}`)).toEqual(['src/App.TSX:2', 'src/Run.Ts:1', 'src/run.JS:1']);
+  });
+
+  it('stops when no config applies to a file, instead of counting it as linted', async () => {
+    const root = await cached({ 'src/a.ts': 'x;\n' });
+    const rules = precisionRules([pluginOf({ 'all-names': reportIdentifiers })]);
+    const config = rules.config.map((c) => ({ ...c, files: ['**/*.js'] }));
+    expect(() => lintProject(DEMO, root, scratch(), { ...rules, config })).toThrow(/owner\/demo\/src\/a\.ts was not linted: No matching configuration/u);
+  });
+
   it('has no result for a project that was not fetched', () => {
     expect(lintProject(DEMO, scratch(), scratch(), precisionRules([]))).toBeNull();
   });
@@ -135,20 +149,39 @@ describe('linting a project', () => {
 });
 
 describe('finding keys', () => {
-  const keys = (lines: string[], ...at: number[]): string[] => findingKeys('owner/demo', 'src/a.ts', lines, at.map((line) => ({ rule: 'demo/x', line })));
+  /** Keys of reports by rule demo/x, each at a line and the text it starts at there. */
+  const keys = (lines: string[], ...at: [line: number, text?: string][]): string[] =>
+    findingKeys('owner/demo', 'src/a.ts', lines, at.map(([line, text]) => ({ rule: 'demo/x', line, column: (lines[line - 1] ?? '').indexOf(text ?? (lines[line - 1] ?? '').trim()) + 1 })));
 
   it('tells equal lines apart, and two reports on one line', () => {
-    expect(new Set(keys(['log(a);', '  log(a);'], 1, 2)).size).toBe(2);
-    expect(new Set(keys(['log(a);'], 1, 1)).size).toBe(2);
+    expect(new Set(keys(['log(a);', '  log(a);'], [1], [2])).size).toBe(2);
+    expect(new Set(keys(['log(a);'], [1], [1])).size).toBe(2);
+    expect(new Set(keys(['log(a);'], [1], [1, 'a'])).size).toBe(2);
   });
 
   it('survives a line moving or being indented, and not a change to its text', () => {
-    expect(keys(['', '', '    log(a);'], 3)).toEqual(keys(['log(a);'], 1));
-    expect(keys(['log(b);'], 1)).not.toEqual(keys(['log(a);'], 1));
+    expect(keys(['', '', '    log(a);'], [3])).toEqual(keys(['log(a);'], [1]));
+    expect(keys(['log(b);'], [1])).not.toEqual(keys(['log(a);'], [1]));
+  });
+
+  it('does not depend on what else the rule reports', () => {
+    const lines = ['log(err);', 'x;', '  log(err);', 'env.A || env.B;'];
+    const [, second, , right] = keys(lines, [1], [3], [4, 'env.A'], [4, 'env.B']);
+    expect(keys(lines, [3])).toEqual([second]);
+    expect(keys(lines, [4, 'env.B'])).toEqual([right]);
+    // Nor on the order of the reports.
+    expect(keys(lines, [3], [1])[0]).toBe(second);
+  });
+
+  it('ends when the file gains or loses an equal line, which would shift the count', () => {
+    const [first, second] = keys(['log(err);', 'log(err);'], [1], [2]);
+    const three = keys(['log(err);', 'log(err);', 'log(err);'], [1], [2], [3]);
+    expect(three).not.toContain(first);
+    expect(three).not.toContain(second);
   });
 
   it('depends on the project, the rule and the path', () => {
-    const one = (repo: string, path: string, rule: string): string => findingKeys(repo, path, ['x'], [{ rule, line: 1 }])[0] ?? '';
+    const one = (repo: string, path: string, rule: string): string => findingKeys(repo, path, ['x'], [{ rule, line: 1, column: 1 }])[0] ?? '';
     expect(new Set([one('a/b', 'c', 'd/e'), one('a/x', 'c', 'd/e'), one('a/b', 'x', 'd/e'), one('a/b', 'c', 'd/x')]).size).toBe(4);
   });
 });
@@ -178,12 +211,12 @@ describe('sampling', () => {
   });
 
   it('marks the reported line and strips control characters', () => {
-    expect(excerpt('one\ntwo\u001b[2J\nthree\nfour', 2, 1)).toBe('  1 | one\n> 2 | two?[2J\n  3 | three');
+    expect(excerpt('one\ntwo\u001b[2J\nthree\u202e\tx\nfour', 2, 1)).toBe('  1 | one\n> 2 | two?[2J\n  3 | three?\tx');
   });
 });
 
 function entry(l: Location, judged: TriageEntry['judged'], overrides: Record<string, unknown> = {}): TriageEntry {
-  return { ...l, verdict: settle(judged), reason: 'Read the code.', reviewer: 'agent', judged, ...overrides } as TriageEntry;
+  return { ...l, commit: SHA, verdict: settle(judged), reason: 'Read the code.', reviewer: 'agent', judged, ...overrides } as TriageEntry;
 }
 
 describe('triage', () => {
@@ -209,7 +242,7 @@ describe('triage', () => {
     expect(problems({ ...good, verdict: 'false-alarm' })).toEqual([expect.stringContaining('"verdict" must be true')]);
     expect(problems({ ...good, judged: ['true'] })).toEqual([expect.stringContaining('"judged" must hold')]);
     expect(problems({ ...good, judged: ['true', 'toString'] })).toEqual([expect.stringContaining('"judged" must hold')]);
-    expect(problems({ ...good, reviewer: 'owner', reason: '', key: 'x', line: 0 })).toHaveLength(4);
+    expect(problems({ ...good, reviewer: 'owner', reason: '', key: 'x', line: 0, commit: 'main' })).toHaveLength(5);
   });
 
   it('reads the committed file', () => {
@@ -296,6 +329,7 @@ describe('the ratchet', () => {
     ['two projects not fetched', () => compare(before, { results: [], unfetched: ['owner/demo', 'owner/other'] }), '2 projects could not be fetched'],
     ['an unfetched project with nothing recorded', () => compare({ projects: [DEMO], results: [result('owner/demo', base)] }, { results: [result('owner/demo', base)], unfetched: ['owner/other'] }), 'has no recorded values'],
     ['a verdict that names another place', () => compare(before, { ...now(base), triage: [entry(location(1), ['true', 'true'], { path: 'src/b.ts' })] }), 'but the finding is'],
+    ['a verdict that names another line of the same commit', () => compare(before, { ...now(base), triage: [entry(location(1), ['true', 'true'], { line: 999 })] }), 'src/a.ts:999, but the finding is demo/x at owner/demo/src/a.ts:2'],
   ])('blocks %s, unless it is recorded on purpose', (_name, comparison, blocker) => {
     const compared = comparison();
     expect(compared.blockers).toEqual([expect.stringContaining(blocker)]);
@@ -309,6 +343,41 @@ describe('the ratchet', () => {
     expect(compare(before, { ...now([location(1)]), triage: [entry(location(2), ['false-alarm', 'false-alarm'])] }).blockers).toEqual([]);
     const failing = { parseFailures: [{ path: 'src/b.ts', message: '1: no' }] };
     expect(compare(now(base, failing), now(base, failing))).toMatchObject({ blockers: [], upToDate: true });
+  });
+
+  it('keeps each verdict on its own line when the rule stops reporting an equal one', () => {
+    const lines = ['log(err);', '', 'log(err);'];
+    const at = (...reported: number[]): Location[] => {
+      const reports = reported.map((line) => ({ rule: 'demo/x', line, column: 1 }));
+      return findingKeys('owner/demo', 'src/a.ts', lines, reports).map((key, i) => ({ key, project: 'owner/demo', rule: 'demo/x', path: 'src/a.ts', line: reported[i] ?? 0 }));
+    };
+    const [alarm, real] = at(1, 3) as [Location, Location];
+    const triage = [entry(alarm, ['false-alarm', 'false-alarm']), entry(real, ['true', 'true'])];
+    const comparison = compare({ results: [result('owner/demo', [alarm, real])], projects: [DEMO], triage }, { results: [result('owner/demo', at(3))], projects: [DEMO], triage });
+    expect(comparison).toMatchObject({ blockers: [], gained: [], lost: [{ line: 1 }], unmatched: [{ line: 1 }] });
+    expect(record({ results: [result('owner/demo', at(3))], projects: [DEMO], triage }, null).baseline.rules['demo/x']).toMatchObject({ true: 1, falseAlarm: 0, precision: 1 });
+  });
+
+  it('lets a verdict given at an earlier commit follow its code to another line', () => {
+    const triage = [entry(location(1), ['true', 'true'], { line: 999, commit: 'b'.repeat(40) })];
+    expect(compare(before, { ...now(base), triage })).toMatchObject({ blockers: [], unmatched: [] });
+  });
+
+  it('names a verdict that matches no finding, whatever the outcome, without failing for it', () => {
+    const triage = [entry(location(1), ['true', 'false-alarm']), entry(location(99), ['true', 'true'])];
+    const comparison = compare({ ...before, triage }, { ...now(base), triage });
+    expect(comparison).toMatchObject({ blockers: [], upToDate: true, unmatched: [{ line: 100 }] });
+    const named = expect.stringContaining('unmatched verdict 000000') as string;
+    for (const mode of [CHECK, UPDATE]) {
+      expect(judgePrecision(comparison, mode)).toMatchObject({ ok: true });
+      expect(judgePrecision(comparison, mode).lines).toContainEqual(named);
+      expect(judgePrecision({ ...comparison, blockers: ['x'] }, mode).lines).toContainEqual(named);
+    }
+    expect(judgePrecision({ ...comparison, upToDate: false }, CHECK).lines).toContainEqual(named);
+    const run = now(base);
+    const markdown = renderPrecisionMarkdown({ baseline: record({ ...run, triage }, null).baseline, projects: [DEMO, OTHER], results: run.results, milliseconds: {}, triage, comparison });
+    expect(markdown).toContain('1 findings were judged by agents, no person reviewed them, and the two judges agreed on 0%');
+    expect(markdown).toContain('## Verdicts that match no finding (1)');
   });
 
   it('counts only gains where the same rule read the same code before', () => {
