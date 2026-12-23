@@ -13963,11 +13963,11 @@
     "security/no-unescaped-html-response": {
       "tp": 539,
       "fn": 35,
-      "fp": 4,
-      "tn": 638,
+      "fp": 5,
+      "tn": 637,
       "detection": 0.939,
-      "falseAlarm": 0.0062,
-      "j": 0.9328,
+      "falseAlarm": 0.0078,
+      "j": 0.9312,
       "transforms": {
         "arrow-to-function": {
           "variants": 57,
@@ -14027,9 +14027,9 @@
         },
         "promise-then": {
           "variants": 38,
-          "holds": 35,
+          "holds": 34,
           "missed": 3,
-          "falseAlarms": 0,
+          "falseAlarms": 1,
           "gained": 0
         },
         "rename-locals": {
@@ -22200,7 +22200,7 @@
     "security/server-side-xss/node-profile-bio.safe.js.case~node-prefix#security/require-sanitized-html": "TN",
     "security/server-side-xss/node-profile-bio.safe.js.case~promise-await#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/node-profile-bio.safe.js.case~promise-await#security/require-sanitized-html": "TN",
-    "security/server-side-xss/node-profile-bio.safe.js.case~promise-then#security/no-unescaped-html-response": "TN",
+    "security/server-side-xss/node-profile-bio.safe.js.case~promise-then#security/no-unescaped-html-response": "FP",
     "security/server-side-xss/node-profile-bio.safe.js.case~promise-then#security/require-sanitized-html": "TN",
     "security/server-side-xss/node-profile-bio.safe.js.case~rename-locals#security/no-unescaped-html-response": "TN",
     "security/server-side-xss/node-profile-bio.safe.js.case~rename-locals#security/require-sanitized-html": "TN",
