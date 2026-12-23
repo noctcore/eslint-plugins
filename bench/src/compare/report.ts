@@ -64,7 +64,7 @@ function setNotes(inputs: CompareInputs): Readonly<Record<SetId, string>> {
     corpus:
       'We wrote these cases, and our rules were changed until they handled most of them. That favours our columns: read this table as a regression record, not as a contest. The Benchmark page scores the same corpus with the options a project would set; here our rules run with their defaults.',
     advisories:
-      'Published npm vulnerabilities: the code before the fix holds the flaw, the code after it does not. Only a finding near the fix counts, for every tool. "In scope" was decided by reading each fix, for a rule that sees one file. Every tool gets only the files the fix touched, so CodeQL cannot follow a value through the rest of the package as it would in a real scan.',
+      'Published npm vulnerabilities: the code before the fix holds the flaw, the code after it does not. Only a finding near the fix counts, for every tool. "In scope" was decided by reading each fix, for a rule that sees one file. Every tool gets only the files the fix touched, so CodeQL cannot follow a value through the rest of the package as it would in a real scan. Many of these packages are libraries, where the bad value is a parameter of an exported function: a tool that looks for a request as the source has nothing to start from.',
     'advisories-out': 'The same, for flaws that a rule reading one file cannot see in principle, for example because the value arrives through another file.',
     'advisories-restricted':
       "GitHub reports no OSI-approved licence for these repositories, and CodeQL's terms allow it on code under such a licence only. They are kept apart, in scope or not, so that every other table holds the same cases for every tool.",
@@ -154,7 +154,7 @@ export function renderMarkdown(report: ComparisonReport, inputs: CompareInputs):
     '',
     `**Semgrep is not shown at its best.** Its current rules are licensed for internal business use only, so it runs with [${repo}](https://github.com/${repo}/tree/${commit}), an archived copy of an earlier public set (${license}). A Semgrep user today has newer rules, and Semgrep's paid engine follows values across files.`,
     '',
-    'A finding belongs to a class by the CWE its rule declares. A `-` means that the tool has no rule for the class, or was not run on the code: it is not a zero. A tool can also have a rule for a class that looks for one shape of it only: the one XSS rule of eslint-plugin-security looks for disabled template escaping, and the cookie rules of Semgrep read the options of express-session. Only our plugin is scored twice, with the preset it recommends and with every rule on; the disagreements use the second.',
+    'A finding belongs to a class by the CWE its rule declares. A `-` means that the tool has no rule for the class, or was not run on the code: it is not a zero. A tool can also have a rule for a class that looks for one shape of it only: the one XSS rule of eslint-plugin-security looks for disabled template escaping, the cookie rules of Semgrep read the options of express-session, and the cookie queries of CodeQL look at cookies whose name they take for sensitive. Only our plugin is scored twice, with the preset it recommends and with every rule on; the disagreements use the second.',
     '',
     '## Tools',
     '',
