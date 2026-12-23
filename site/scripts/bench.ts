@@ -100,6 +100,15 @@ function ruleLink(rule: string): string {
   return `[\`noctcore-${short}/${name}\`](${SITE_BASE}/rules/${short}/${name}/)`;
 }
 
+/**
+ * A rule link whose id may break after the slash, for the narrow first column of the precision table:
+ * a browser does not break at a slash by itself, and splits a long id inside a word instead.
+ */
+function wrappingRuleLink(rule: string): string {
+  const [short, name] = rule.split('/') as [string, string];
+  return `[<code>noctcore-${short}/<wbr />${name}</code>](${SITE_BASE}/rules/${short}/${name}/)`;
+}
+
 function scoreCells(score: Score & { readonly extra: number }): string {
   return `${score.tp} | ${score.fn} | ${score.fp} | ${score.tn} | ${score.extra} | ${percent(score.detection)} | ${percent(score.falseAlarm)} | **${signed(score.j)}**`;
 }
@@ -167,7 +176,7 @@ function renderPrecision({ baseline, triage }: Precision): string[] {
     '| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |',
     ...rules.map(([id, r]) => {
       const issue = r.decided === 0 ? '-' : needsIssue(r) ? 'yes' : 'no';
-      return `| ${ruleLink(id)} | ${precisionCell(r)} | ${r.decided} | ${r.debatable} | ${r.true + r.falseAlarm + r.debatable} | ${count(r.findings)} | ${r.perThousandLines.toFixed(3)} | ${issue} |`;
+      return `| ${wrappingRuleLink(id)} | ${precisionCell(r)} | ${r.decided} | ${r.debatable} | ${r.true + r.falseAlarm + r.debatable} | ${count(r.findings)} | ${r.perThousandLines.toFixed(3)} | ${issue} |`;
     }),
     '',
     '</div>',

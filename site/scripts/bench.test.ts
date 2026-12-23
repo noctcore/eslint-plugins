@@ -48,7 +48,7 @@ const PRECISION: Precision = {
 /** The table row of a rule, as its cells after the rule's link. */
 function row(page: string, rule: string): string[] {
   const section = page.slice(page.indexOf('## False alarms on real projects'));
-  const line = section.split('\n').find((l) => l.startsWith(`| [\`noctcore-security/${rule}\`]`)) ?? '';
+  const line = section.split('\n').find((l) => l.startsWith(`| [<code>noctcore-security/<wbr />${rule}</code>]`)) ?? '';
   return line.split(' | ').slice(1).map((cell) => cell.replace(/ ?\|$/, ''));
 }
 
@@ -57,8 +57,12 @@ describe('false alarms on real projects', () => {
 
   test('lists the rules with findings first, most findings first', () => {
     const section = page.slice(page.indexOf('### Every rule in a'));
-    const order = [...section.matchAll(/^\| \[`noctcore-security\/([a-z-]+)`\]/gm)].map((m) => m[1]);
+    const order = [...section.matchAll(/^\| \[<code>noctcore-security\/<wbr \/>([a-z-]+)<\/code>\]/gm)].map((m) => m[1]);
     expect(order).toEqual(['noisy', 'good', 'thin-noisy', 'thin-zero', 'silent']);
+  });
+
+  test('lets a long rule id break after the plugin, not inside a word', () => {
+    expect(page).toContain('| [<code>noctcore-security/<wbr />noisy</code>](/eslint-plugins/rules/security/noisy/) |');
   });
 
   test('describes the corpus as vulnerable cases with safe twins', () => {
