@@ -671,8 +671,10 @@ argument, one copied to another name first, and a call written inside another fu
 same function holds the check or builds the path directly.
 Other calls count when the rule cannot tell that they only read, also a method or class of the same
 file and an earlier use in an `fs` call.
-So does a call in a branch that leaves, unless the last statement of that branch is itself a
-`return`, `throw`, `break` or `continue`.
+So does a call in a branch that leaves, unless that branch is an arm of an `if`, a `case` or a
+`catch` block whose last statement is itself a `return`, `throw`, `break` or `continue`. A `try` or
+`finally` block and a loop body that end that way still count:
+`try { return res.send(await cache.get(x)); } catch {}`.
 
 For `node:path`, the call has to be made on the import, or on a `const` bound to `require('path')`:
 `path.join`, `path.posix.join`, or `join` from `import { join }` or `const { join } = require('path')`.
