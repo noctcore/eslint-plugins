@@ -256,26 +256,34 @@ destructured to be an array, a string, a `Map` or a `Set`: an array, string or t
 awaited or not (`const rows = await db.all(); const { length } = rows`), and all of this holds:
 
 - the function is one of two kinds:
-  - an import, a `require`, a name the file neither declares nor may set on the global object, a
-    `const` made by an imported function or class, or a member of one of these. The arguments given to
-    that function or class must be literals, numbers, or objects and lists of those: `new Pool()` and
-    `new Pool({ max: 3 })` are accepted, `new Pool({ url: process.env.DB })` keeps the report;
+  - an import, a `require`, an undeclared name, or a member of one of these, and the file uses that
+    name once: in this call. An import or `require` must be the only name the file takes from its
+    module, and the path of the module must be written once. For an undeclared name the file may not
+    use the global object other than to read it, nor a member under a computed key;
   - a method of a `readonly` constructor property typed by an import (`this.search.find(q)`), called in
-    a method of that class that is not static, in a file that does not name the class again
-    (`new Logger(SearchController.name)` keeps the report) and uses no `this` whole or under a computed
-    key;
-- the file only calls that object or property (and any member of the property's name) and whatever else
-  it takes from the same module. One that is stored, passed on, returned, exported or written keeps the
-  report (`const users = db.users`, `const db = require('./db').db`, `export { db }`);
+    a method of that class that is not static. The file writes `this` and the class name once, names
+    the property nowhere else, and the constructor holds only such properties and no code. The class
+    extends nothing, and every decorator in the file is imported and given only literals and numbers;
 - no name in the call, nor the import behind it, has a word for reading input, parsing or keeping
   state (`parse`, `json`, `body`, `query`, `params`, `cookies`, `request`, `decode`, `store`, ...), and
   no name is `get`;
-- its arguments are literals, numbers, or objects and lists written in the call that hold only those.
-  A function whose name starts with `search`, `find` or `list` may also be given text, `String(x)` or
-  a template, and a parameter bound to one named field (`@Query('q') q`);
+- its arguments are literals, numbers, or objects and lists written in the call that hold only those. A
+  number here is a literal, a `const` holding a literal, or a direct call such as `Number(x)`,
+  `parseInt(x)` or `Math.max(a, b)`. Arithmetic, `-1`, `undefined` and a name holding a computed
+  number keep the report. A method, or a function imported by name, whose name starts with `search` or
+  `find` may also be given text as an argument of its own: `String(x)`, a template, or a `const`
+  holding one. The method of a constructor property may instead be given one parameter bound to a named
+  field (`@Query('q') q`) and nothing else. Such a field can hold an object, so a service that
+  returns its argument is not seen;
 - the `const` that holds the result is only read: its members, `for...of`, a spread, `.map(...)`,
   `.filter(...)` and other methods that read a list;
-- the file has no `eval`, `Function`, `with` or `import()`.
+- the file has no `eval`, `Function`, `with` or `import()`, and does not use `require` for anything but
+  loading modules by a fixed path other than its own.
+
+A second use of the called object keeps the report because it may put request data in or replace the
+function (`queue.push(req.body)` before `queue.shift()`). An object the file makes (`new Pool()`) keeps
+it too. A module that hands back request data by itself, or that got it through another module, is not
+seen, as it is not for `rows.length`.
 
 Anything else keeps the report: a parameter, a member (`req.body`, `ctx.request.body`), a function of
 this file, a call given an argument not named above (`await load(req)`, `await db.find(id)`), `||` /
