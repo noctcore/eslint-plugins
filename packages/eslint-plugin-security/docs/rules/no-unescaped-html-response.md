@@ -307,17 +307,17 @@ written with a character reference (`text&#47;javascript`). The HTML escape stat
   constant, or sanitized). The `{ __html }` object is read inline or through the exact moves
   below: a `const` holding it counts only while nothing can change it (the same rule as any held
   object). The `dangerouslySetInnerHTML` being judged, on a plain element such as `<div>`, is the
-  one use that does not end the trust; the same object on another element, on a component, a
-  custom element or in a `createElement` props object, a write, an alias that is written, or a
-  helper with a default parameter does. A JSX element is a value too: when it is bound to a
-  variable, a write through it (`el.props.dangerouslySetInnerHTML.__html = x`, also through
-  `const p = el.props`) or a direct hand-off to a function or constructor the rule cannot read
-  (`patch(el)`, `new Layout(el)`) ends the trust. Functions of React and Preact, calls named
-  `render`, `console` and a list's `push` do not. An element handed to a function or class of the
-  same file, to a component as a child or a prop, put in a list or an object, or made by a local
-  `@jsx` factory is not followed. A
-  component imported from another file or received as a parameter cannot be read, and counts as
-  safe.
+  one use that does not end the trust; the same object on another element, on a component, a custom
+  element or in a `createElement` props object, a write, an alias that is written, or a helper
+  with a default parameter does. A JSX element is a value too: when it is the initial value of a
+  variable (`const el = <div ... />`), a write through it
+  (`el.props.dangerouslySetInnerHTML.__html = x`, also through `const p = el.props`) or a direct
+  hand-off to a function or constructor the rule cannot read (`patch(el)`, `new Layout(el)`, a
+  callback received as a parameter) ends the trust. The calls that do not are listed in
+  [require-sanitized-html](./require-sanitized-html.md). An element handed to a function or class
+  of the same file, to a component as a child or a prop, put in a list or an object, assigned to
+  its variable later, or made by a local `@jsx` factory is not followed. A component imported from
+  another file or received as a parameter cannot be read, and counts as safe.
 - **A configured escaper** in `sanitizers`, trusted to encode `&`, `<`, `>` and `"`: element text
   and double-quoted attributes. The name is trusted only for a helper the rule cannot read: one
   imported from another file, or not declared in this file. A function declared in this file is

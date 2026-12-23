@@ -147,14 +147,16 @@ the value in `trustedSources`, or keep the parser in one function and disable th
 line with the reason.
 
 A JSX element is a value: code holding the element a markup object is rendered on can write
-`el.props.dangerouslySetInnerHTML.__html` after the check. So the markup of an element bound to a
-variable is reported when the file, through that variable or a `const` taken from it
-(`const p = el.props`, `const { props } = el`, `const e2 = el`):
+`el.props.dangerouslySetInnerHTML.__html` after the check. So the markup of an element that is
+the initial value of a variable (`const el = <div ... />`) is reported when the file, through that
+variable or a `const` taken from it (`const p = el.props`, `const { props } = el`,
+`const e2 = el`):
 
 - writes the props, the markup object or its `__html` (an assignment, `delete`, a destructuring
   target, `Object.assign(el.props, x)`, `Reflect.set(...)`); or
 - hands the element, its props or its markup object straight to a function or constructor the rule
-  cannot read, such as an imported `patch(el)` or `new Layout(el)`.
+  cannot read, such as an imported `patch(el)` or `new Layout(el)`, or a callback received as a
+  parameter or a prop (`onBuild(el)`, `resolve(el)`).
 
 ```tsx bad
 import DOMPurify from 'dompurify';
@@ -175,16 +177,30 @@ export function Bio({ bio }: { bio: string }) {
 }
 ```
 
-These calls keep the element as it is: functions of React, ReactDOM, Preact and
-`preact-render-to-string`, a `useState` setter, anything named `render`, `rerender`, `hydrate`,
-`renderToString` or `renderToStaticMarkup`, a list's `push` and `unshift`, and `console` and other
-built-ins that only read. Any other call reports even when it is harmless (`cache.set(id, el)`,
-`this.wrap(el)`, `expect(el)`): build the element in the call, or where it is rendered.
+These calls keep the element as it is:
 
-Not seen: a write by a function or class of the same file that receives the element, by a component
-that gets it as a child or a prop, by code that gets it returned, exported or inside a list or an
-object, or through an element that is not bound to a variable. A local `@jsx` factory that keeps
-or changes the element is not read either.
+- functions of `react`, `react-dom`, `preact` and `preact-render-to-string`, loaded with `import`,
+  `require` or `await import(...)`, and `React.x` or `ReactDOM.x` when the file declares no such name;
+- the setter of a `useState`;
+- anything named `render`, `rerender`, `hydrate`, `renderToString` or `renderToStaticMarkup`, and a
+  list's `push` and `unshift`;
+- `console` methods, `JSON.stringify` without a replacer, `Object.keys`, `Object.freeze`,
+  `Object.isFrozen`, `Object.getOwnPropertyNames`, `Object.hasOwn`, `Array.isArray`, `String`,
+  `Boolean` and the other conversion functions of the language, and a method of `Object` that gets
+  it after its first argument, such as `Object.assign({}, el.props)`;
+- a function or class written in the same file, `useCallback((node) => ...)` included, unless its
+  name is assigned again.
+
+Any other call reports even when it is harmless (`cache.set(id, el)`, `this.wrap(el)`,
+`expect(el)`, `Object.is(el, previous)`, `list.includes(el)`, the `dispatch(el)` of a reducer, a
+method of an object of the same file, or a React function received in
+`import('react-dom/server').then(...)`): build the element in the call, or where it is rendered.
+
+Not seen: a write by a function or class of the same file that receives the element, by a
+component that gets it as a child or a prop, or by code that gets it returned, exported or inside
+a list or an object. An element that is not the initial value of a variable is not followed
+either: one assigned later, chosen by a condition, or held by a `var` that is declared more than
+once. A local `@jsx` factory that keeps or changes the element is not read.
 
 ## Options
 
