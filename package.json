@@ -30,7 +30,8 @@
     "lint": "eslint .",
     "bench": "bun bench/src/cli.ts",
     "bench:replay": "bun bench/src/replay/cli.ts",
-    "bench:precision": "bun bench/src/precision/cli.ts"
+    "bench:precision": "bun bench/src/precision/cli.ts",
+    "bench:compare": "bun bench/src/compare/cli.ts"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
