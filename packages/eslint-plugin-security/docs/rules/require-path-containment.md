@@ -280,7 +280,10 @@ The flow stops at:
   the check may pass through such a function inside the test (`if (!forward(ok)) return;`) or reach
   the fs call inside a callback run where it is passed (`[ok].forEach((relay) => { if (!relay)
   return; ... })`, one parameter, not `async`), for a checked binding that is never written or
-  changed after its declaration;
+  changed after its declaration. A checked name handed to an `async` callback
+  (`Promise.resolve(name).then(async (n) => ...)`) keeps its check when it is text, such as
+  `String(req.query.name)`: [no-user-controlled-redirect](./no-user-controlled-redirect.md#values-in-an-async-callback)
+  lists the callbacks and values that count;
 - `path.basename(x)` stored in a binding that is refused as both `.` and `..` before the call
   (`if (name === '.' || name === '..') return`, `if (name.startsWith('.')) return`,
   `if (['.', '..'].includes(name)) return`, or a regex test that matches both), and as `''` too
