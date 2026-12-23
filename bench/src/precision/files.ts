@@ -61,16 +61,31 @@ export function selectFile(project: Pick<PrecisionProject, 'paths' | 'exclude'>,
 const SUPPORT_FOLDER =
   /^(?:__(?:tests?|mocks|fixtures|testfixtures)__|tests?|specs?|e2e|cypress|playwright|mocks?|fixtures?|testing|test-?(?:utils?|helpers?|setup|data)|\.?storybook|stories|scripts?|tools?|tooling|benchmarks?|examples?|\.github)$/iu;
 const SUPPORT_FILE = /(?:[.-](?:tests?|spec)|\.(?:e2e|cy|stories|story|mock|bench))\.[cm]?[jt]sx?$/iu;
+const DOTFILE_OR_TASKS = /^(?:gulpfile|gruntfile|\.[^/]+rc)\.[^.]+$/iu;
+const CONFIGURED_TOOLS: readonly string[] = [
+  'babel', 'commitlint', 'contentlayer', 'cypress', 'drizzle', 'electron', 'esbuild', 'eslint', 'forge', 'graphql-codegen', 'i18next-parser',
+  'jest', 'knip', 'lint-staged', 'metro', 'next', 'playwright', 'postcss', 'prettier', 'prisma', 'rolldown', 'rollup', 'size-limit', 'stylelint',
+  'tailwind', 'tsdown', 'tsup', 'turbo', 'vite', 'vitest', 'webpack',
+];
+
+/** Whether a dot-separated part of a file name is one of the words, alone or continued with a hyphen (`jest`, `jest-e2e`). */
+function names(part: string | undefined, words: readonly string[]): boolean {
+  return part !== undefined && words.some((word) => part === word || part.startsWith(`${word}-`));
+}
+
 /** A tool's own configuration (`vite.config.ts`, `.eslintrc.js`). `auth.config.ts` is an application module and stays production. */
-const TOOL_CONFIG =
-  /(?:^|\/)(?:(?:gulpfile|gruntfile|\.[^/]+rc)|(?:babel|commitlint|contentlayer|cypress|drizzle|electron-builder|electron\.vite|esbuild|eslint|forge|graphql-codegen|i18next-parser|jest|knip|lint-staged|metro|next|next-sitemap|playwright|postcss|prettier|prisma|rolldown|rollup|size-limit|stylelint|tailwind|tsdown|tsup|turbo|vite|vitest|webpack)(?:[.-][\w-]+)*\.(?:config|setup)(?:[.-][\w-]+)*)\.[cm]?[jt]sx?$/iu;
+function isToolConfig(file: string): boolean {
+  const [tool, ...parts] = file.toLowerCase().split('.');
+  return DOTFILE_OR_TASKS.test(file) || (names(tool, CONFIGURED_TOOLS) && parts.slice(0, -1).some((part) => names(part, ['config', 'setup'])));
+}
 
 /** Production code, or the tests, scripts, stories and tool configuration around it. Computed from the path, never stored. */
 export type PathClass = 'production' | 'support';
 
 export function pathClass(path: string): PathClass {
-  const folders = path.split('/').slice(0, -1);
-  return SUPPORT_FILE.test(path) || TOOL_CONFIG.test(path) || folders.some((folder) => SUPPORT_FOLDER.test(folder)) ? 'support' : 'production';
+  const folders = path.split('/');
+  const file = folders.pop() ?? '';
+  return SUPPORT_FILE.test(file) || isToolConfig(file) || folders.some((folder) => SUPPORT_FOLDER.test(folder)) ? 'support' : 'production';
 }
 
 /** Splits like ESLint does, so `lines[line - 1]` is the reported line. */

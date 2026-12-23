@@ -188,8 +188,19 @@ describe('choosing files', () => {
     ['next.config.mjs', 'support'],
     ['packages/a/vite.config.ts', 'support'],
     ['.eslintrc.js', 'support'],
+    ['jest-e2e.config.js', 'support'],
+    ['electron.vite.config.ts', 'support'],
+    ['vite.config.prod.ts', 'support'],
+    ['src/next.ts', 'production'],
+    ['src/jest.ts/config.ts', 'production'],
   ])('%s is %s code', (path, kind) => {
     expect(pathClass(path)).toBe(kind);
+  });
+
+  it('classifies a hostile name in no time', () => {
+    const start = performance.now();
+    for (const prefix of ['src/jest-', 'src/jest.setup-', 'src/.', 'src/']) pathClass(`${prefix}${'--'.repeat(20_000)}!`);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
 
