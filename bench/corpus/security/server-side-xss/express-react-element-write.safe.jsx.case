@@ -1,0 +1,19 @@
+// @bench category=server-side-xss cwe=CWE-79 framework=express pair=express-react-element-write title="sanitized React element kept in a variable, the signature rendered as text"
+// ok
+import express from 'express';
+import DOMPurify from 'isomorphic-dompurify';
+import { renderToString } from 'react-dom/server';
+
+const app = express();
+
+app.get('/preview', (req, res) => {
+  const signature = req.query.signature;
+  const bio = DOMPurify.sanitize(req.query.bio);
+  const card = <div className="bio" dangerouslySetInnerHTML={{ __html: bio }} />;
+  if (signature) {
+    console.log('signed card', card.props.className);
+  }
+  res.send('<!doctype html>' + renderToString(<main>{card}<footer>{signature}</footer></main>));
+});
+
+app.listen(3031);
