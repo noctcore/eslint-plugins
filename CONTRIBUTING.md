@@ -431,6 +431,11 @@ the same PR: always for an improvement, `--allow-regressions` plus a reason in t
 deliberate trade, and `--allow-removals` to delete a case a rule handles. A false-negative or false-positive fix is best proven by adding the case to the
 corpus first. The case format is in [`bench/README.md`](bench/README.md).
 
+A change to any rule in a plugin's `recommended` preset can also change what the rule reports on real projects. Run
+`bun run bench:precision --update` (it needs Docker) and commit `bench/precision/baseline.json` and `findings.json`:
+their diff lists every place that newly reports or went quiet. Only a nightly job checks them, so a forgotten update
+fails there and not on the PR.
+
 ## Changesets
 
 Every change to a published package needs a changeset in `.changeset/`. `bun run changeset` walks
