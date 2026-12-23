@@ -51,7 +51,7 @@
       "j": 0.715,
       "extra": 1,
       "crossFp": 0,
-      "crossSafe": 211,
+      "crossSafe": 212,
       "enabledBy": "recommended",
       "categories": [
         "security/command-injection"
@@ -87,7 +87,7 @@
       "j": 0.5676,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 220,
+      "crossSafe": 221,
       "enabledBy": "recommended",
       "categories": [
         "security/ssrf"
@@ -96,13 +96,13 @@
       "url": "https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-fetch-url/"
     },
     "security/no-user-controlled-redirect": {
-      "tp": 39,
+      "tp": 40,
       "fn": 9,
       "fp": 7,
-      "tn": 45,
-      "detection": 0.8125,
-      "falseAlarm": 0.1346,
-      "j": 0.6779,
+      "tn": 46,
+      "detection": 0.8163,
+      "falseAlarm": 0.1321,
+      "j": 0.6842,
       "extra": 0,
       "crossFp": 0,
       "crossSafe": 205,
@@ -188,20 +188,20 @@
       }
     },
     "security/open-redirect": {
-      "tp": 39,
+      "tp": 40,
       "fn": 9,
       "fp": 7,
-      "tn": 45,
-      "detection": 0.8125,
-      "falseAlarm": 0.1346,
-      "j": 0.6779,
+      "tn": 46,
+      "detection": 0.8163,
+      "falseAlarm": 0.1321,
+      "j": 0.6842,
       "extra": 0,
       "title": "Open redirect",
       "cwe": "CWE-601",
       "rules": [
         "security/no-user-controlled-redirect"
       ],
-      "pairs": 48,
+      "pairs": 49,
       "overrides": {}
     },
     "security/path-traversal": {
@@ -4739,6 +4739,50 @@
       "framework": "express",
       "cwe": "CWE-601",
       "title": "preview link redirects to any host matching a regex that ends in pages.dev"
+    },
+    "security/open-redirect/express-return-to-hint.safe.js.case#security/no-shell-interpolation": {
+      "outcome": "TN",
+      "category": "security/open-redirect",
+      "rule": "security/no-shell-interpolation",
+      "file": "security/open-redirect/express-return-to-hint.safe.js.case",
+      "line": null,
+      "pair": "express-return-to-hint",
+      "framework": "express",
+      "cwe": "CWE-601",
+      "title": "returnTo is tested to be a string, which the helper cannot change"
+    },
+    "security/open-redirect/express-return-to-hint.safe.js.case#security/no-user-controlled-fetch-url": {
+      "outcome": "TN",
+      "category": "security/open-redirect",
+      "rule": "security/no-user-controlled-fetch-url",
+      "file": "security/open-redirect/express-return-to-hint.safe.js.case",
+      "line": null,
+      "pair": "express-return-to-hint",
+      "framework": "express",
+      "cwe": "CWE-601",
+      "title": "returnTo is tested to be a string, which the helper cannot change"
+    },
+    "security/open-redirect/express-return-to-hint.safe.js.case#security/no-user-controlled-redirect": {
+      "outcome": "TN",
+      "category": "security/open-redirect",
+      "rule": "security/no-user-controlled-redirect",
+      "file": "security/open-redirect/express-return-to-hint.safe.js.case",
+      "line": null,
+      "pair": "express-return-to-hint",
+      "framework": "express",
+      "cwe": "CWE-601",
+      "title": "returnTo is tested to be a string, which the helper cannot change"
+    },
+    "security/open-redirect/express-return-to-hint.vuln.js.case#security/no-user-controlled-redirect": {
+      "outcome": "TP",
+      "category": "security/open-redirect",
+      "rule": "security/no-user-controlled-redirect",
+      "file": "security/open-redirect/express-return-to-hint.vuln.js.case",
+      "line": 15,
+      "pair": "express-return-to-hint",
+      "framework": "express",
+      "cwe": "CWE-601",
+      "title": "a checked returnTo array is changed by a helper before the redirect"
     },
     "security/open-redirect/express-slash-concat-page.safe.js.case#security/no-shell-interpolation": {
       "outcome": "TN",
@@ -14261,45 +14305,45 @@
       }
     },
     "security/no-user-controlled-redirect": {
-      "tp": 533,
+      "tp": 546,
       "fn": 138,
       "fp": 113,
-      "tn": 598,
-      "detection": 0.7943,
-      "falseAlarm": 0.1589,
-      "j": 0.6354,
+      "tn": 611,
+      "detection": 0.7982,
+      "falseAlarm": 0.1561,
+      "j": 0.6421,
       "transforms": {
         "arrow-to-function": {
-          "variants": 63,
-          "holds": 63,
+          "variants": 65,
+          "holds": 65,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "callback": {
-          "variants": 96,
-          "holds": 95,
+          "variants": 98,
+          "holds": 97,
           "missed": 0,
           "falseAlarms": 1,
           "gained": 0
         },
         "cjs-to-esm": {
-          "variants": 58,
-          "holds": 58,
+          "variants": 60,
+          "holds": 60,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "import-alias": {
-          "variants": 98,
-          "holds": 98,
+          "variants": 100,
+          "holds": 100,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "import-namespace": {
-          "variants": 44,
-          "holds": 44,
+          "variants": 46,
+          "holds": 46,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14326,15 +14370,15 @@
           "gained": 0
         },
         "rename-locals": {
-          "variants": 95,
-          "holds": 89,
+          "variants": 97,
+          "holds": 91,
           "missed": 6,
           "falseAlarms": 0,
           "gained": 0
         },
         "rename-params": {
-          "variants": 100,
-          "holds": 100,
+          "variants": 102,
+          "holds": 102,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -14389,43 +14433,43 @@
           "gained": 0
         },
         "via-array": {
-          "variants": 100,
-          "holds": 99,
+          "variants": 102,
+          "holds": 101,
           "missed": 1,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-destructuring": {
-          "variants": 100,
-          "holds": 100,
+          "variants": 102,
+          "holds": 102,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-helper": {
-          "variants": 100,
-          "holds": 100,
+          "variants": 102,
+          "holds": 102,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-object": {
-          "variants": 100,
-          "holds": 99,
+          "variants": 102,
+          "holds": 101,
           "missed": 1,
           "falseAlarms": 0,
           "gained": 0
         },
         "via-spread": {
-          "variants": 66,
-          "holds": 65,
+          "variants": 68,
+          "holds": 67,
           "missed": 0,
           "falseAlarms": 1,
           "gained": 0
         },
         "via-variable": {
-          "variants": 100,
-          "holds": 100,
+          "variants": 102,
+          "holds": 102,
           "missed": 0,
           "falseAlarms": 0,
           "gained": 0
@@ -17619,6 +17663,32 @@
     "security/open-redirect/express-preview-redirect.vuln.js.case~via-object#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/express-preview-redirect.vuln.js.case~via-spread#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/express-preview-redirect.vuln.js.case~via-variable#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-return-to-hint.safe.js.case~arrow-to-function#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-return-to-hint.safe.js.case~callback#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-return-to-hint.safe.js.case~cjs-to-esm#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-return-to-hint.safe.js.case~import-alias#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-return-to-hint.safe.js.case~import-namespace#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-return-to-hint.safe.js.case~rename-locals#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-return-to-hint.safe.js.case~rename-params#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-return-to-hint.safe.js.case~via-array#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-return-to-hint.safe.js.case~via-destructuring#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-return-to-hint.safe.js.case~via-helper#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-return-to-hint.safe.js.case~via-object#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-return-to-hint.safe.js.case~via-spread#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-return-to-hint.safe.js.case~via-variable#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-return-to-hint.vuln.js.case~arrow-to-function#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-return-to-hint.vuln.js.case~callback#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-return-to-hint.vuln.js.case~cjs-to-esm#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-return-to-hint.vuln.js.case~import-alias#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-return-to-hint.vuln.js.case~import-namespace#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-return-to-hint.vuln.js.case~rename-locals#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-return-to-hint.vuln.js.case~rename-params#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-return-to-hint.vuln.js.case~via-array#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-return-to-hint.vuln.js.case~via-destructuring#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-return-to-hint.vuln.js.case~via-helper#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-return-to-hint.vuln.js.case~via-object#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-return-to-hint.vuln.js.case~via-spread#security/no-user-controlled-redirect": "TP",
+    "security/open-redirect/express-return-to-hint.vuln.js.case~via-variable#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/express-slash-concat-page.safe.js.case~arrow-to-function#security/no-user-controlled-redirect": "FP",
     "security/open-redirect/express-slash-concat-page.safe.js.case~callback#security/no-user-controlled-redirect": "FP",
     "security/open-redirect/express-slash-concat-page.safe.js.case~cjs-to-esm#security/no-user-controlled-redirect": "FP",
