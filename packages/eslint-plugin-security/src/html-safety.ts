@@ -2805,23 +2805,23 @@ export class HtmlSafety {
     if (owner?.type !== AST_NODE_TYPES.MethodDefinition || owner.static || method === undefined) {
       return false;
     }
-    const { body, parent: holder } = owner.parent;
-    const maker = body.find((member) => member.type === AST_NODE_TYPES.MethodDefinition && member.kind === 'constructor');
-    const parameters = maker?.type === AST_NODE_TYPES.MethodDefinition ? this.sourceCode.getDeclaredVariables(maker.value) : [];
-    const held = parameters.find(({ name, references }) => name === service && references.length === 0);
-    const bound = held?.defs[0]?.name;
-    const type = bound?.type === AST_NODE_TYPES.Identifier ? bound.typeAnnotation?.typeAnnotation : null;
-    const { usedMembers } = this.fileFacts();
-    return (
-      holder.type === AST_NODE_TYPES.ClassDeclaration &&
-      this.sourceCode.getDeclaredVariables(holder).every(({ references }) => references.length === 0) &&
-      bound?.parent?.type === AST_NODE_TYPES.TSParameterProperty &&
-      bound.parent.readonly &&
-      !usedMembers.has(null) &&
-      !usedMembers.has(service ?? null) &&
-      type?.type === AST_NODE_TYPES.TSTypeReference &&
-      this.isPlainImport(type.typeName)
-    );
+    const { body, parent: holder, range } = owner.parent;
+    return remembered(this.outsideRoots, `${String(service)}@${String(range[0])}`, () => {
+      const maker = body.find((member) => member.type === AST_NODE_TYPES.MethodDefinition && member.kind === 'constructor');
+      const parameters = maker?.type === AST_NODE_TYPES.MethodDefinition ? this.sourceCode.getDeclaredVariables(maker.value) : [];
+      const held = parameters.find(({ name, references }) => name === service && references.length === 0);
+      const bound = held?.defs[0]?.name;
+      const type = bound?.type === AST_NODE_TYPES.Identifier ? bound.typeAnnotation?.typeAnnotation : null;
+      return (
+        holder.type === AST_NODE_TYPES.ClassDeclaration &&
+        this.sourceCode.getDeclaredVariables(holder).every(({ references }) => references.length === 0) &&
+        bound?.parent?.type === AST_NODE_TYPES.TSParameterProperty &&
+        bound.parent.readonly &&
+        ![null, service ?? null].some((name) => this.fileFacts().usedMembers.has(name)) &&
+        type?.type === AST_NODE_TYPES.TSTypeReference &&
+        this.isPlainImport(type.typeName)
+      );
+    });
   }
 
   /**
