@@ -52,7 +52,7 @@ const SOURCES = 'the digest of what every tool was given';
 const stored = (results: readonly ToolResult[], sources = SOURCES): StoredResult[] => results.map((result) => ({ ...result, sources }));
 
 const ssrf = (file: string, line: number): ToolResult['findings'][number] => ({ rule: 'r', file, line, column: 1, classes: ['ssrf'] });
-const labelled = (line: number, id = `a:${line}`): CompareCase => ({ id, set: 'codeql', classId: 'ssrf', flaw: true, target: { file: 'a.js', line, within: NEAR_LINES } });
+const labelled = (line: number, id = `a:${line}`): CompareCase => ({ id, set: 'codeql', classId: 'ssrf', flaw: true, target: { file: 'a.js', line } });
 const whole = (id: string, flaw: boolean): CompareCase => ({ id, set: 'benchproctor', classId: 'ssrf', flaw, target: { regions: [{ file: `${id}.js`, holds: () => true }] } });
 
 describe('classes', () => {
@@ -160,23 +160,17 @@ describe('matching', () => {
     expect(hits([labelled(10), labelled(12)], [ssrf('a.js', 11)])).toEqual([true, true]);
   });
 
-  // The label sits on the cookie option and on the variable our rule reports; other tools report the call around it.
+  // Our label is on line 18 (a cookie option) and line 11 (a variable); other tools report the call around it, or where the text is sent.
+  // The last one has a label at each end of one flow, and other tools report one end.
   it.each([
     ['cookie-flags/express-session-config.vuln.js', 10, 'cookie-flags'],
     ['server-side-xss/node-report-concat.vuln.ts', 17, 'xss'],
-  ] as const)('in our corpus a finding of the class answers the only label from anywhere in the file: %s', (name, line, classId) => {
-    const cases = corpusCases(CORPUS).filter((c) => c.id.startsWith(`corpus/${name}:`));
-    const [target] = cases.map((c) => c.target);
-    if (cases.length !== 1 || target === undefined || !('line' in target)) throw new Error(`${name} has one label`);
-    expect(Math.abs(target.line - line)).toBeGreaterThan(NEAR_LINES);
-    const finding = { ...ssrf(target.file, line), classes: [classId] };
+    ['server-side-xss/express-react-search.vuln.tsx', 8, 'xss'],
+  ] as const)('a vulnerable file of our corpus is one case, answered from anywhere in it: %s', (name, line, classId) => {
+    const cases = corpusCases(CORPUS).filter((c) => c.id.startsWith(`corpus/${name}`));
+    const finding = { ...ssrf(`open/corpus/security/${name}`, line), classes: [classId] };
     expect(hits(cases, [finding])).toEqual([true]);
     expect(hits(cases, [{ ...finding, classes: ['ssrf'] }])).toEqual([false]);
-  });
-
-  it('in a corpus file with several labels a finding still answers only the nearest', () => {
-    const far = (line: number): CompareCase => ({ ...labelled(line), set: 'corpus', target: { file: 'a.js', line, within: Number.POSITIVE_INFINITY } });
-    expect(hits([far(10), far(40)], [ssrf('a.js', 20)])).toEqual([true, false]);
   });
 
   it('another class or another file does not answer', () => {
@@ -205,7 +199,7 @@ describe('matching', () => {
 
   it('counts findings near no mark in the CodeQL tests, of the class the folder tests', () => {
     const file = 'open/codeql/CWE-918/a.js';
-    const label: CompareCase = { id: 'q', set: 'codeql', classId: 'ssrf', flaw: true, target: { file, line: 5, within: NEAR_LINES } };
+    const label: CompareCase = { id: 'q', set: 'codeql', classId: 'ssrf', flaw: true, target: { file, line: 5 } };
     const xss = { ...ssrf(file, 40), classes: ['xss'] as const };
     const { unlabelled } = scoreTool(tool('ours', { findings: [ssrf(file, 5), ssrf(file, 20), ssrf('open/codeql/CWE-918/none.js', 1), xss] }), [label]);
     expect(Object.fromEntries(unlabelled)).toEqual({ ssrf: 2 });
@@ -573,7 +567,7 @@ describe('the report', () => {
   });
 
   it('says how a finding is matched, per input set, and which files a rule was cut short on', () => {
-    expect(markdown).toContain('A finding of the class counts wherever it starts in the file, for every tool');
+    expect(markdown).toContain('a finding of the class counts wherever it starts in it, for every tool');
     expect(markdown).toContain(`if it starts at most ${NEAR_LINES} lines from it, for every tool`);
     expect(markdown).toContain('Semgrep stopped at least one rule early, at a limit or on an error, so it may have missed something in: `open/routes.js`.');
   });
@@ -588,9 +582,11 @@ describe('the report', () => {
     for (const kind of Object.keys(KINDS)) expect(markdown).toContain(`| ${kind} |`);
   });
 
-  it('asks about every labelled line and every safe case of the corpus', () => {
+  it('asks about every case of the corpus once', () => {
     const corpus = corpusCases(CORPUS);
     expect(new Set(corpus.map((c) => c.id)).size).toBe(corpus.length);
-    expect(corpus.filter((c) => !c.flaw)).toHaveLength(loadCorpus(CORPUS, ['security']).categories.flatMap((c) => c.cases).filter((c) => c.kind === 'safe').length);
+    const cases = loadCorpus(CORPUS, ['security']).categories.flatMap((c) => c.cases);
+    expect(corpus).toHaveLength(cases.length);
+    expect(corpus.filter((c) => c.flaw)).toHaveLength(cases.filter((c) => c.kind === 'vuln').length);
   });
 });

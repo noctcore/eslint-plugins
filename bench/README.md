@@ -466,7 +466,7 @@ archived copy of an earlier public set; it is **not shown at its best**, and the
 
 | Input | What counts |
 | --- | --- |
-| our corpus | each labelled line is a flaw, each safe twin a safe case. We wrote it, so it favours us |
+| our corpus | each vulnerable file is a flaw, each safe twin a safe case. We wrote it, so it favours us |
 | the replayed advisories | the side before the fix is a flaw, the side after it a safe case; for every tool only a finding near the fix counts |
 | [BenchProctor](https://github.com/TheAuditorTool/BenchProctor) (Apache-2.0) | one file per case, for the six classes our rules cover |
 | [CodeQL's query tests](https://github.com/github/codeql/tree/main/javascript/ql/test/query-tests/Security) (MIT) | the lines marked `$ Alert`. No safe twins, so only what each tool finds is counted, without J |
@@ -479,8 +479,8 @@ new repository, add its licence there; a test fails until it is.
 (`src/compare/classes.ts`, with a short table for rules that declare none or another). A class a tool has no rule for
 shows `-`, not a zero. Where a finding must start is the same for every tool, and the report says it for each input:
 
-- Our corpus: anywhere in the file. In a vulnerable file it answers the nearest label, in a safe twin it is a false alarm.
-  Our labels sit where our rules anchor, so a distance limit would count other tools' reports of the same flaw as misses.
+- Our corpus: anywhere in the file, vulnerable or safe, and each file is one case. Our labels sit where our rules anchor, so
+  asking about the labelled line would count other tools' reports of the same flaw as misses.
 - CodeQL's tests: it answers the nearest mark, if that is within two lines, because tools anchor one flaw on different
   nodes. Those files hold unmarked flaws too, so a finding further away is counted as "other".
 - BenchProctor: anywhere in the file, as in its own scorer. The advisories: near the fix.

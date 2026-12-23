@@ -1,6 +1,6 @@
 /**
- * The questions the comparison asks every tool: one per labelled line, safe
- * file, benchmark case or side of an advisory. Each says whether there is a
+ * The questions the comparison asks every tool: one per file of our
+ * corpus, benchmark case, marked line of CodeQL's tests or side of an advisory. Each says whether there is a
  * flaw of its class, and which finding would report it.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -35,11 +35,10 @@ export interface CompareCase {
   readonly classId: ClassId;
   readonly flaw: boolean;
   /**
-   * A labelled line: a finding answers the nearest label of its class in the
-   * file, if that is at most `within` lines away. Otherwise any finding of the
-   * class in a region does.
+   * A labelled line: a finding answers the nearest label of its class within
+   * {@link NEAR_LINES}. Otherwise any finding of the class in a region does.
    */
-  readonly target: { readonly file: string; readonly line: number; readonly within: number } | { readonly regions: readonly Region[] };
+  readonly target: { readonly file: string; readonly line: number } | { readonly regions: readonly Region[] };
 }
 
 /**
@@ -59,20 +58,20 @@ export interface MissingInput {
 const wholeFile = (file: string): Region => ({ file, holds: () => true });
 
 /**
- * Our labels sit where our rules anchor, so a distance limit would count
- * another tool's report of the same flaw as a miss. A finding of the class
- * counts wherever it starts in the vulnerable file, as it does in the safe twin.
+ * One question per file, vulnerable or safe: is there a finding of the class
+ * anywhere in it? Our labels sit where our rules anchor, so asking about the
+ * labelled line would count another tool's report of the same flaw as a miss.
+ * A file with two labels holds one flow that two of our rules report, one at
+ * each end, so asking about each label would count it twice for us alone.
  */
 export function corpusCases(corpusRoot: string): CompareCase[] {
   return loadCorpus(corpusRoot, ['security']).categories.flatMap((category) =>
-    category.cases.flatMap((testCase): CompareCase[] => {
+    category.cases.map((testCase): CompareCase => {
       const classId = category.config.cwe === null ? 'cookie-flags' : classesOf([Number(category.config.cwe.slice('CWE-'.length))])[0];
       if (classId === undefined) throw new Error(`${category.id}: ${category.config.cwe ?? 'no CWE'} belongs to no compared class`);
       const file = corpusSource(testCase.file);
       const id = `corpus/${testCase.file.slice('security/'.length, -'.case'.length)}`;
-      if (testCase.kind === 'safe') return [{ id, set: 'corpus', classId, flaw: false, target: { regions: [wholeFile(file)] } }];
-      // Two rules may be expected on one line; for another tool that is one flaw.
-      return [...new Set(testCase.expects.map((label) => label.line))].map((line) => ({ id: `${id}:${line}`, set: 'corpus', classId, flaw: true, target: { file, line, within: Number.POSITIVE_INFINITY } }));
+      return { id, set: 'corpus', classId, flaw: testCase.kind !== 'safe', target: { regions: [wholeFile(file)] } };
     }),
   );
 }
@@ -122,7 +121,7 @@ export function codeqlCases(inputs: CompareInputs, sources: string, missing: Mis
     if (classId === undefined) missing.push({ input: file, reason: 'in no compared class' });
     if (classId === undefined || !existsSync(pathInside(sources, file))) return [];
     return alertLines(readFileSync(pathInside(sources, file), 'utf8')).map(
-      (line): CompareCase => ({ id: `codeql/${path}:${line}`, set: 'codeql', classId, flaw: true, target: { file, line, within: NEAR_LINES } }),
+      (line): CompareCase => ({ id: `codeql/${path}:${line}`, set: 'codeql', classId, flaw: true, target: { file, line } }),
     );
   });
 }

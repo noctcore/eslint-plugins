@@ -4,7 +4,7 @@
  */
 import { scoreOf, type Counts } from '../metrics';
 import type { Outcome } from '../score';
-import type { CompareCase, SetId } from './cases';
+import { NEAR_LINES, type CompareCase, type SetId } from './cases';
 import { CLASSES, classesOf, type ClassId } from './classes';
 import type { Finding } from './sarif';
 import { COLUMNS, type ColumnId, type ToolResult } from './tools';
@@ -15,14 +15,13 @@ export type Answers = ReadonlyMap<string, boolean | null>;
 interface Label {
   readonly id: string;
   readonly line: number;
-  readonly within: number;
 }
 
 /** The labels a finding answers: the nearest one, or two at the same distance. A block full of labels is not answered by one finding. */
 function nearestLabels(finding: Finding, labels: readonly Label[]): string[] {
   const away = (label: Label): number => Math.abs(label.line - finding.line);
   const distance = Math.min(...labels.map(away));
-  return labels.filter((label) => away(label) === distance && distance <= label.within).map((label) => label.id);
+  return distance > NEAR_LINES ? [] : labels.filter((label) => away(label) === distance).map((label) => label.id);
 }
 
 /** Groups by file and class, the unit in which findings and labels meet. */
@@ -45,7 +44,7 @@ export interface Scored {
 
 export function scoreTool(result: ToolResult, cases: readonly CompareCase[]): Scored {
   const findingsIn = group(result.findings.flatMap((f) => f.classes.map((classId) => [f.file, classId, f] as const)));
-  const labelsIn = group(cases.flatMap((c) => ('line' in c.target ? [[c.target.file, c.classId, { id: c.id, line: c.target.line, within: c.target.within }] as const] : [])));
+  const labelsIn = group(cases.flatMap((c) => ('line' in c.target ? [[c.target.file, c.classId, { id: c.id, line: c.target.line }] as const] : [])));
 
   const answered = new Set<string>();
   const unlabelled = new Map<ClassId, number>();
