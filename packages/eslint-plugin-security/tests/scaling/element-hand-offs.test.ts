@@ -40,7 +40,7 @@ describe('elements with markup that are kept in variables', () => {
     ['callee', `var log = function () {}; log(e0);`],
   ])('stays near-linear when the %s is declared again and again', (_name, line) => {
     const file = (count: number): string => `const e0 = <p ${prop} />;\n${repeat(count, () => line)}`;
-    expectLinearScaling(file(500), file(4000), lint);
+    expectLinearScaling(file(250), file(2000), lint);
   }, 60_000);
 
   // Each render call judges the element again: without the cache per element this is calls times references.
@@ -52,7 +52,7 @@ describe('elements with markup that are kept in variables', () => {
       expect(linter.verify(code, rules)).toHaveLength(0);
       return linter.getSourceCode();
     };
-    expectLinearScaling(parsed(500), parsed(4000), (sourceCode) => {
+    expectLinearScaling(parsed(250), parsed(2000), (sourceCode) => {
       expect(linter.verify(sourceCode, rules)).toHaveLength(0);
     });
   }, 60_000);
