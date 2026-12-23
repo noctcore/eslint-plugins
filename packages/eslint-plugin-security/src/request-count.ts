@@ -830,6 +830,11 @@ class CountWalk {
       if (text) {
         args.forEach((argument) => this.passArgument(read, argument, []));
       }
+    } else if (name === 'once' || name === 'events.once') {
+      // `const [chunk] = await once(req, 'data')`.
+      if (text) {
+        this.passText(read, first?.value);
+      }
     } else if (method === 'exec') {
       this.executed(read, node, first);
     } else {

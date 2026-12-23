@@ -631,8 +631,15 @@ export class CountFacts {
         );
       case AST_NODE_TYPES.NewExpression:
         return this.memberValues(inner.callee, key, seen);
+      case AST_NODE_TYPES.AssignmentExpression:
+        return this.memberValues(inner.right, key, seen);
+      case AST_NODE_TYPES.MemberExpression:
+        return isModuleExports(inner) ? this.exportedValues(key) : null;
       case AST_NODE_TYPES.Identifier: {
         const variable = this.variable(inner);
+        if (isModuleExports(inner)) {
+          return this.exportedValues(key);
+        }
         if (variable === null) {
           return null;
         }
@@ -646,6 +653,17 @@ export class CountFacts {
       default:
         return null;
     }
+  }
+
+  /** What the file writes to `exports.key` and `module.exports.key`. */
+  private exportedValues(key: string): TSESTree.Node[] {
+    return (this.membersByName().get(key) ?? []).flatMap((member) =>
+      isModuleExports(unwrap(member.object)) &&
+      member.parent.type === AST_NODE_TYPES.AssignmentExpression &&
+      member.parent.left === member
+        ? [member.parent.right]
+        : [],
+    );
   }
 
   /* ---- where a function gets its arguments ----------------------------- */
@@ -833,6 +851,19 @@ export class CountFacts {
     }
     return this.members;
   }
+}
+
+/** True for `exports` and `module.exports`. */
+function isModuleExports(node: TSESTree.Node): boolean {
+  if (node.type === AST_NODE_TYPES.Identifier) {
+    return node.name === 'exports';
+  }
+  return (
+    node.type === AST_NODE_TYPES.MemberExpression &&
+    node.object.type === AST_NODE_TYPES.Identifier &&
+    node.object.name === 'module' &&
+    memberKey(node) === 'exports'
+  );
 }
 
 /** The class or the object literal whose method holds `this`. */

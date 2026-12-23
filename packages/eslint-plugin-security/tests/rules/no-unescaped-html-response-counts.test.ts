@@ -370,6 +370,10 @@ ruleTester.run('no-unescaped-html-response (a count followed back to the request
       ['api.get(req)', 'const api = { get(r) { return r.body.items; } };'],
       ['api.get(req)', 'const api = {}; api.get = (r) => r.body.items;'],
       ["_.get(req, 'body.items', [])"],
+      ['exports.get(req)', 'exports.get = (r) => r.body.items;'],
+      ['module.exports.get(req)', 'module.exports.get = (r) => r.body.items;'],
+      ['api.get(req)', 'const api = module.exports = { get(r) { return r.body.items; } };'],
+      ['JSON.parse(chunk)', "const [chunk] = await once(req, 'data');"],
       ['await db.all().catch(() => req.body.items)'],
       // A write through another name of the object, a helper or a pattern.
       ['view.items', 'const view = {}; const page = view; page.items = req.body.items;'],
