@@ -110,6 +110,12 @@ describe('no-user-controlled-fetch-url: many sinks behind async callbacks', () =
     expectLinearScaling(code(300), code(2400), (text) => lint(text, 1), { scale: 8 });
   }, 60_000);
 
+  it('stays near-linear in values that read one URL object many times', () => {
+    const value = `\`${'${o.href}'.repeat(60)}\``;
+    const code = (count: number): string => handler(`const o = new URL(u); ${many(count, () => handedOn(value))}`);
+    expectLinearScaling(code(20), code(160), (text) => lint(text, text.split('await fetch').length - 1), { scale: 8 });
+  }, 60_000);
+
   // Every sink asks about the same long value.
   it('stays near-linear in sinks of a callback that receives one long value', () => {
     const long = (count: number): string => `String((() => { ${'a();'.repeat(20 * count)} return req.body.url; })())`;

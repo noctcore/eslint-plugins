@@ -1282,8 +1282,8 @@ const NAMES_HOLD = new WeakMap<TSESTree.Node, boolean[]>();
  * made from it: with `const t = String(raw)`, a check of `raw` says nothing
  * about `t`. The same goes for a function of the file (`label()`), which may
  * read such a name itself. A member (`q.next`) may stay, because no check of `q`
- * speaks for it, unless `q` is an object or array literal, and so may an import
- * or a global, because no check of those counts.
+ * speaks for it, unless the file makes `q` itself (a literal, `new URL(x)`), and
+ * so may an import or a global, because no check of those counts.
  */
 function namesHold(value: TSESTree.Node, sourceCode: SourceCode, depth: number): boolean {
   if (depth > MAX_FLOW_DEPTH) {
@@ -1303,7 +1303,7 @@ function readsHold(node: TSESTree.Node, sourceCode: SourceCode, depth: number): 
     return true;
   }
   const isCallee = inner.parent?.type === AST_NODE_TYPES.CallExpression && inner.parent.callee === inner;
-  let parts: TSESTree.Node[];
+  let parts: (TSESTree.Node | null)[];
   if (inner.type === AST_NODE_TYPES.Identifier) {
     const variable = variableOf(inner, sourceCode);
     const def = variable?.defs[0];
@@ -1315,8 +1315,9 @@ function readsHold(node: TSESTree.Node, sourceCode: SourceCode, depth: number): 
     );
   }
   if (inner.type === AST_NODE_TYPES.MemberExpression) {
-    if (!isCallee && holdsLiteral(inner.object, sourceCode)) {
-      return false;
+    if (!isCallee && holdsMade(inner.object, sourceCode)) {
+      const url = ownUrl(inner.object, sourceCode);
+      return url !== null && namesHold(url, sourceCode, depth + 1);
     }
     const isRead = inner.object.type === AST_NODE_TYPES.Identifier && (!isCallee || memberKey(inner) === 'get');
     parts = [...(isRead ? [] : [inner.object]), ...(inner.computed ? [inner.property] : [])];
@@ -1327,12 +1328,15 @@ function readsHold(node: TSESTree.Node, sourceCode: SourceCode, depth: number): 
       (key) => (inner as unknown as Record<string, TSESTree.Node | null>)[key] ?? [],
     );
   }
-  return parts.every((part) => readsHold(part, sourceCode, depth));
+  return parts.every((part) => part === null || readsHold(part, sourceCode, depth));
 }
 
-/** True for an object or array literal, or a name that holds one. */
-function holdsLiteral(node: TSESTree.Node, sourceCode: SourceCode): boolean {
-  return flowSteps(node, node, sourceCode, 'taint').some((step) => isContainer(peelTypeWrappers(step.node)));
+/** True for an object the file makes itself (a literal, `new X()`), or a name that holds one. */
+function holdsMade(node: TSESTree.Node, sourceCode: SourceCode): boolean {
+  return flowSteps(node, node, sourceCode, 'taint').some((step) => {
+    const held = peelTypeWrappers(step.node);
+    return isContainer(held) || held.type === AST_NODE_TYPES.NewExpression;
+  });
 }
 
 /** The initializer of a plain declaration, or the value a callback receives, else null. */
@@ -1379,7 +1383,7 @@ function namesPrimitive(name: TSESTree.Identifier, sourceCode: SourceCode, depth
   }
   // `const { v } = { v: String(raw) }` hides what `v` was made from.
   const isPattern = def?.type === 'Variable' && def.node.id.type !== AST_NODE_TYPES.Identifier;
-  return !(isPattern && def.node.init !== null && holdsLiteral(def.node.init, sourceCode)) && isProvenString(variable, name, sourceCode);
+  return !(isPattern && def.node.init !== null && holdsMade(def.node.init, sourceCode)) && isProvenString(variable, name, sourceCode);
 }
 
 /** True for an expression that gives a primitive whatever it reads, or that hands on only primitives. */
@@ -1396,7 +1400,7 @@ function givesPrimitive(node: TSESTree.Node, sourceCode: SourceCode, depth: numb
     case AST_NODE_TYPES.ConditionalExpression:
       return isPrimitive(node.consequent, sourceCode, depth + 1) && isPrimitive(node.alternate, sourceCode, depth + 1);
     case AST_NODE_TYPES.MemberExpression:
-      return memberKey(node) === 'href' && holdsNewUrl(node.object, sourceCode);
+      return memberKey(node) === 'href' && ownUrl(node.object, sourceCode) !== null;
     case AST_NODE_TYPES.CallExpression: {
       if (isEscaperCall(node, sourceCode)) {
         return node.arguments[0] !== undefined && isPrimitive(node.arguments[0], sourceCode, depth + 1);
@@ -1410,7 +1414,7 @@ function givesPrimitive(node: TSESTree.Node, sourceCode: SourceCode, depth: numb
           memberKey(read) === 'get' &&
           query?.type === AST_NODE_TYPES.MemberExpression &&
           memberKey(query) === 'searchParams' &&
-          holdsNewUrl(query.object, sourceCode)) ||
+          ownUrl(query.object, sourceCode) !== null) ||
         isStringValued(node, sourceCode, 0)
       );
     }
@@ -1419,12 +1423,54 @@ function givesPrimitive(node: TSESTree.Node, sourceCode: SourceCode, depth: numb
   }
 }
 
-/** True when `node` holds `new URL(...)`, written there or in the `const` it names. */
-function holdsNewUrl(node: TSESTree.Node, sourceCode: SourceCode): boolean {
+/** The answers of {@link ownUrl} for a name. */
+const OWN_URL = new WeakMap<Variable, TSESTree.Node | null>();
+
+/**
+ * The `new URL(...)` that `node` holds, written there or in a `const` of a
+ * function that is only used to read a property (`url.href`) or
+ * `url.searchParams.get(k)`. Null when anything else happens to the name,
+ * because the object may then be changed after its check.
+ */
+function ownUrl(node: TSESTree.Node, sourceCode: SourceCode): TSESTree.Node | null {
   const inner = peelTypeWrappers(node);
-  const variable = inner.type === AST_NODE_TYPES.Identifier ? variableOf(inner, sourceCode) : null;
-  const declarator = variable === null ? null : constDeclarator(variable);
-  return isNewUrl(declarator?.id.type === AST_NODE_TYPES.Identifier ? declarator.init : inner, sourceCode);
+  if (inner.type !== AST_NODE_TYPES.Identifier) {
+    return isNewUrl(inner, sourceCode) ? inner : null;
+  }
+  const variable = variableOf(inner, sourceCode);
+  if (variable === null) {
+    return null;
+  }
+  const known = OWN_URL.get(variable);
+  if (known !== undefined) {
+    return known;
+  }
+  const init = constDeclarator(variable)?.init ?? null;
+  const isOwn =
+    variable.identifiers[0]?.parent.type === AST_NODE_TYPES.VariableDeclarator &&
+    variable.scope.block.type !== AST_NODE_TYPES.Program &&
+    isNewUrl(init, sourceCode) &&
+    variable.references.every((reference) => reference.init === true || onlyReadsUrl(reference.identifier));
+  const url = isOwn && init !== null ? peelTypeWrappers(init) : null;
+  OWN_URL.set(variable, url);
+  return url;
+}
+
+/** True for `url` in `url.href` or `url.searchParams.get(k)`, where nothing is written. */
+function onlyReadsUrl(name: TSESTree.Node): boolean {
+  const read = name.parent;
+  if (read?.type !== AST_NODE_TYPES.MemberExpression || read.object !== name || read.computed) {
+    return false;
+  }
+  const use = read.parent;
+  if (memberKey(read) === 'searchParams') {
+    return use.type === AST_NODE_TYPES.MemberExpression && use.object === read && memberKey(use) === 'get';
+  }
+  let outer: TSESTree.Node = read;
+  while (outer.parent !== undefined && peelTypeWrappers(outer.parent) === read) {
+    outer = outer.parent;
+  }
+  return !isWrittenHere(outer);
 }
 
 /** HTML escapers and sanitizers, named for the text they return. */

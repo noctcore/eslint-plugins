@@ -56,6 +56,31 @@ const NAMED_LIKE_TEXT = [
 
 const URL_OBJECT = 'const o = new URL(req.body.url);';
 const URL_CHECK = 'if (!HOSTS.includes(o.hostname)) return;';
+const HREF = 'await Promise.resolve(o.href).then(async (r) => { await 0; return fetch(r); });';
+
+/** Each way to hand on, write or rename the URL object `o`, so that it may change after its check. */
+const URL_CHANGES = [
+  'mutate(o);',
+  'mutate(o!);',
+  'mutate(o as any);',
+  'mutate(evil ? o : null);',
+  'mutate(evil && o);',
+  'mutate({ o });',
+  'mutate([o]);',
+  '(o as any).host = evil;',
+  'o!.host = evil;',
+  'o.href += evil;',
+  '({ host: o.host } = evil);',
+  '({ host: (o as any).host } = evil);',
+  '[o.host] = evil;',
+  'for (o.host of evil) {}',
+  'const same = o as any; same.host = evil;',
+  'const current = () => o; mutate(current());',
+  `o['host'] = evil;`,
+  'o[evil] = evil;',
+  `o.searchParams.set('a', evil);`,
+  'mutate(o.searchParams);',
+];
 
 ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControlledFetchUrlRule, {
   valid: [
@@ -90,7 +115,8 @@ ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControll
     // The parameter itself, checked inside the callback.
     fetched(`await Promise.resolve(u).then(async (r) => { await 0; if (!HOSTS.includes(new URL(r).hostname)) return; return fetch(r); });`, TEXT, ''),
     // The text of a checked URL object.
-    fetched('await Promise.resolve(o.href).then(async (r) => { await 0; return fetch(r); });', URL_OBJECT, URL_CHECK),
+    fetched(HREF, URL_OBJECT, URL_CHECK),
+    fetched(HREF, URL_OBJECT, `if (o.protocol !== 'https:' || !HOSTS.includes(o.hostname) || o.port.length > 0 || o.searchParams.get('x')) return;`),
   ].map((code) => ({ code, filename: TS })),
   invalid: [
     // The value may be an array, which other code can change while the callback waits.
@@ -123,6 +149,18 @@ ruleTester.run('no-user-controlled-fetch-url: an async callback', noUserControll
       'const same = o; await Promise.resolve(same).then(async (r) => { await 0; return fetch(r); });',
       'const p = Promise.resolve(o).then(async (r) => { await 0; return fetch(r); }); o.hostname = evil; await p;',
     ].map((body) => fetched(body, URL_OBJECT, URL_CHECK)),
+    // The text of a URL object that may have changed since its check, or between its text and the check.
+    ...URL_CHANGES.flatMap((change) => [
+      fetched(`${change} ${HREF}`, URL_OBJECT, URL_CHECK),
+      fetched(`const t = o.href; ${change} ${URL_CHECK} ${HREF.replace('o.href', 't')}`, URL_OBJECT, ''),
+      fetched(relayed, `${URL_OBJECT} const u = o.searchParams.get('u'); ${change}`),
+    ]),
+    fetched(HREF, `const raw = req.body.url; const o = new URL(raw);`, URL_CHECK),
+    `${HOSTS} const o = new URL(load()); export async function h(req) { ${URL_CHECK} ${HREF} }`,
+    // A hole in an array of the value.
+    ...[`String([, req.body.url])`, `[, req.body.url].join('')`, 'String(Object.values(req.body).map(([, v]) => v))'].map((value) =>
+      fetched(relayed, `const u = ${value};`, ''),
+    ),
     // The result of the check is handed in.
     ...[
       [TEXT, 'const ok = HOSTS.includes(new URL(u).hostname);', 'u'],
@@ -216,6 +254,10 @@ ruleTester.run('no-user-controlled-redirect: an async callback', noUserControlle
     redirected(redirect),
     redirected('if (!LOCAL.test(x)) return; [x].map(async (relay) => { await 0; res.redirect(relay); });'),
     redirected(redirect, `const x = req.query.next; if (typeof x !== 'string') return;`),
+    redirected(
+      `if (url.origin !== 'https://a.example.com' || url.pathname.startsWith('//')) return; await Promise.resolve(\`\${url.pathname}\${url.search}\`).then(async (relay) => { await 0; res.redirect(relay); });`,
+      `const x = ''; const url = new URL(String(req.query.next), 'https://a.example.com');`,
+    ),
   ].map((code) => ({ code, filename: TS })),
   invalid: [
     ...['const x = req.query.next;', `const src = req.query.next; const x = src ?? 'x';`, ...NAMED_LIKE_TEXT].map((declared) =>
@@ -226,6 +268,15 @@ ruleTester.run('no-user-controlled-redirect: an async callback', noUserControlle
     redirected(redirect.replace('resolve(x)', 'resolve(String(s))'), 'const x = req.query.next; const s = `${x}`; dedupe(x);'),
     // The result of the check is handed in, or there is no check.
     redirected(`await Promise.resolve(ok).then(async (relay) => { await 0; res.redirect(relay ? x : '/'); });`),
+    // A pattern in the value that skips an element.
+    redirected(redirect, "const x = '/a?' + Object.entries(req.query).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('&');"),
+    // The path of a URL object that changes after its check.
+    ...['mutate(url!);', '(url as any).pathname = evil;', '({ pathname: url.pathname } = evil);'].map((change) =>
+      redirected(
+        `if (url.origin !== 'https://a.example.com' || url.pathname.startsWith('//')) return; ${change} await Promise.resolve(\`\${url.pathname}\${url.search}\`).then(async (relay) => { await 0; res.redirect(relay); });`,
+        `const x = ''; const url = new URL(req.query.next, 'https://a.example.com');`,
+      ),
+    ),
     redirected('await Promise.resolve(x).then(async (relay) => { await 0; res.redirect(relay); });'),
   ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'userControlledRedirect' }] as const })),
 });
