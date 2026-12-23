@@ -15,11 +15,6 @@ on:
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch: {}
-  pull_request:
-    paths:
-      - bench/src/compare/**
-      - bench/compare/**
-      - .github/workflows/bench-compare.yml
 
 permissions:
   contents: read
