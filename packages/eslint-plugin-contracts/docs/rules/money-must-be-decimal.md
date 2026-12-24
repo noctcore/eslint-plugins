@@ -24,8 +24,8 @@ with `| null` / `| undefined`), in the positions that carry real precision risk:
   (`checkParameters: true`)
 
 A bare `total` says nothing by itself, so it is reported only beside a sibling field or parameter that
-is clearly money (`currency`, `price`, `amount`, `tax`, `subtotal`, `cost`, `fee`, `discount`,
-`balance`, `vat`). A bare `total` on a pagination-shaped class or type (its name contains `Page`,
+is clearly money (`currency`, `price`, `amount`, `tax`, `subtotal`, `grandTotal`, `cost`, `fee`,
+`discount`, `balance`, `vat`, their plurals, and `sub_total` or `subTotal` spelled as two words). A bare `total` on a pagination-shaped class or type (its name contains `Page`,
 `Paginat`, `Pager` or `Cursor`, as in `PageMetaDto`) is the item count and is always skipped.
 
 ```ts bad reports=2
@@ -53,6 +53,7 @@ regress for projects that have not asked for them.
 - A lone `total`, such as `let total: number = 0` or a `{ completed, total }` progress object.
 - A field marked as a whole number: `z.number().int()`, or a property with `@IsInt()`.
 - The names `amount_paid`, `amount_total`, `amount_off` and `unit_amount`, which hold minor units.
+- Fields matching `minorUnitPatterns`, and every field in a file listed in `allowIn`.
 
 ```ts good
 const Progress = z.object({ completed: z.number(), total: z.number() });
@@ -61,7 +62,6 @@ const Charge = z.object({ amount: z.number().int(), amount_paid: z.number() });
 
 A plain `amount` or `price` that holds cents without such a mark looks exactly like a decimal amount,
 and is reported.
-- Fields matching `minorUnitPatterns`, and every field in a file listed in `allowIn`.
 
 ## Options
 
@@ -88,14 +88,20 @@ and is reported.
 ### Talking to a payment API
 
 Stripe and most payment APIs deal in integer minor units: `amount` is a number of cents, and that
-is correct at that boundary. Without `minorUnitPatterns` this rule flags those fields, which is how a project ends up turning the rule off entirely and losing it everywhere
-else.
+is correct at that boundary. Without `minorUnitPatterns` this rule flags those fields, which is how a
+project ends up turning the rule off entirely and losing it everywhere else.
 
 Name the boundary fields instead, so the rule keeps policing the rest of the codebase:
 
 ```json
-{ "minorUnitPatterns": ["cents$", "^unitAmount$", "^amount_paid$", "^unit_amount$"] }
+{
+  "minorUnitPatterns": [
+    "cents$", "^unitAmount$", "^amount_paid$", "^amount_total$", "^amount_off$", "^unit_amount$"
+  ]
+}
 ```
+
+The list replaces the default, so keep the four default names in it.
 
 Prefer patterns that are specific to the boundary. A blanket `amount` would exempt every field
 whose name contains it, including the internal totals this rule exists to protect.

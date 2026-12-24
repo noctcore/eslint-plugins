@@ -111,11 +111,14 @@ const MONEY_SIBLING_WORDS: ReadonlySet<string> = new Set([
   'amounts',
   'tax',
   'subtotal',
+  'grandtotal',
   'cost',
   'costs',
   'fee',
   'fees',
   'discount',
+  'discounts',
+  'taxes',
   'balance',
   'vat',
 ]);
@@ -339,7 +342,11 @@ export const moneyMustBeDecimalRule = createRule<RuleOptions, MessageIds>({
 
     function isMoneySibling(member: TSESTree.Node): boolean {
       const words = nameWords(memberName(member) ?? '');
-      return words.some((word) => MONEY_SIBLING_WORDS.has(word)) && !words.some((word) => counterWords.has(word));
+      // Two words may spell one money word: `subTotal`, `sub_total`, `grandTotal`.
+      const isMoney = words.some(
+        (word, index) => MONEY_SIBLING_WORDS.has(word) || MONEY_SIBLING_WORDS.has(`${word}${words[index + 1] ?? ''}`),
+      );
+      return isMoney && !words.some((word) => counterWords.has(word));
     }
 
     function hasMoneySibling(node: TSESTree.Node): boolean {
