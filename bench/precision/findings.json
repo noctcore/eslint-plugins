@@ -548,25 +548,6 @@
       "9d4718ea464c51f0": "apps/api/v2/src/swagger/generate-swagger-script.ts:10",
       "07e889e90de0148b": "apps/api/v2/src/swagger/generate-swagger-script.ts:14"
     },
-    "code-quality/no-vacuous-expect": {
-      "f01d3b1ffb6a1d26": "apps/api/v2/src/modules/auth/guards/or-guard/or.guard.spec.ts:49",
-      "38d2617a98daf4da": "apps/api/v2/src/modules/auth/guards/or-guard/or.guard.spec.ts:102",
-      "cca5f348418bb506": "apps/api/v2/src/modules/auth/guards/permissions/permissions.guard.spec.ts:53",
-      "ae6466c5fc6f8776": "apps/api/v2/src/modules/cal-unified-calendars/services/google-calendar.service.spec.ts:156",
-      "563074ff9086e46c": "apps/api/v2/src/modules/cal-unified-calendars/services/google-calendar.service.spec.ts:336",
-      "b7b47346cd6a9db1": "apps/api/v2/src/modules/cal-unified-calendars/services/google-calendar.service.spec.ts:409",
-      "020acc244022c2e9": "apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/get-attendees.e2e-spec.ts:257",
-      "c9306ec7f197bc5c": "apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/get-attendees.e2e-spec.ts:258",
-      "c1626fd7b8e2c7ae": "apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/get-attendees.e2e-spec.ts:259",
-      "bf749af6c40c400a": "apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/get-attendees.e2e-spec.ts:260",
-      "61ba3c150c885e58": "apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/get-attendees.e2e-spec.ts:358",
-      "3af6a788ba6ce9af": "apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/get-attendees.e2e-spec.ts:359",
-      "9945321b593022a0": "apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/get-attendees.e2e-spec.ts:360",
-      "7eef700428b49231": "apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/get-attendees.e2e-spec.ts:361",
-      "4025d8c36395bafe": "apps/web/components/booking/actions/bookingActions.test.ts:284",
-      "bae6ef504aac860c": "apps/web/components/booking/actions/bookingActions.test.ts:301",
-      "701fd3caf3ef4145": "apps/web/components/booking/actions/bookingActions.test.ts:468"
-    },
     "code-quality/skipped-tests-need-tracking": {
       "a7172c30440c0059": "apps/api/v2/src/modules/destination-calendars/controllers/destination-calendars.controller.e2e-spec.ts:153",
       "39f30ce14d56b9d5": "apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/user-bookings.e2e-spec.ts:2269",
@@ -1719,13 +1700,7 @@
       "76fa5cb87cb62a38": "packages/app/src/main/test-driver/server.ts:176"
     },
     "code-quality/no-conditional-expect": {
-      "1d7852b7fede9043": "packages/app/src/fiddle/fiddle.test.ts:105",
-      "cf758046f5bea963": "packages/app/src/fiddle/files.test.ts:263",
-      "bb4fed8115de5bf8": "packages/app/src/fiddle/files.test.ts:264",
-      "760b73c17de8503e": "packages/app/src/fiddle/files.test.ts:265",
-      "4ee2d36bf8b30e80": "packages/app/src/fiddle/package-json.test.ts:162",
-      "d8bfa60f670ef06d": "packages/app/src/fiddle/package-json.test.ts:163",
-      "f096e4ed93878aff": "packages/app/src/fiddle/package-json.test.ts:164"
+      "1d7852b7fede9043": "packages/app/src/fiddle/fiddle.test.ts:105"
     },
     "code-quality/no-real-network-in-unit-tests": {
       "d9714e7f1b1ee0fc": "packages/app/src/main/run/process.test.ts:143"
@@ -1894,11 +1869,6 @@
     },
     "code-quality/no-process-exit": {
       "2af0f9278ee40298": "packages/excalidraw/subset/woff2/woff2-bindings.ts:122"
-    },
-    "code-quality/no-vacuous-expect": {
-      "94ddbabacabed932": "packages/excalidraw/tests/crossDocument.test.tsx:292",
-      "2613413d35114007": "packages/excalidraw/tests/element/duplicate.test.tsx:155",
-      "7445a94f2fd91498": "packages/excalidraw/tests/element/duplicate.test.tsx:431"
     },
     "code-quality/skipped-tests-need-tracking": {
       "5e120dd633c08070": "packages/excalidraw/tests/element/binding.test.tsx:575",
@@ -2176,21 +2146,6 @@
       "78228121e03fe69f": "packages/hoppscotch-backend/prod_run.mjs:108",
       "be013624e1313b74": "packages/hoppscotch-backend/src/main.ts:124"
     },
-    "code-quality/no-vacuous-expect": {
-      "d31d241fbfb27881": "packages/hoppscotch-backend/src/team-request/team-request.service.spec.ts:82",
-      "d8770387a1a5bd65": "packages/hoppscotch-backend/src/team-request/team-request.service.spec.ts:95",
-      "732e4a26a4e6361a": "packages/hoppscotch-backend/src/team-request/team-request.service.spec.ts:108",
-      "d0142bcc4315362d": "packages/hoppscotch-backend/src/team-request/team-request.service.spec.ts:117",
-      "e41bf26121356ffd": "packages/hoppscotch-backend/src/team-request/team-request.service.spec.ts:142",
-      "8a778899c638cdb5": "packages/hoppscotch-backend/src/team-request/team-request.service.spec.ts:170",
-      "f2130073502ccbd2": "packages/hoppscotch-backend/src/team-request/team-request.service.spec.ts:184",
-      "e0f2806377f177cf": "packages/hoppscotch-backend/src/team-request/team-request.service.spec.ts:198",
-      "5ca2745a7dc3dd1f": "packages/hoppscotch-backend/src/team-request/team-request.service.spec.ts:474",
-      "2edbf5fe42f01f7c": "packages/hoppscotch-backend/src/team/team.service.spec.ts:193",
-      "9d320991bf7683cb": "packages/hoppscotch-backend/src/team/team.service.spec.ts:311",
-      "49b7e9506ec0d475": "packages/hoppscotch-backend/src/team/team.service.spec.ts:468",
-      "c655e9a3b4a1992e": "packages/hoppscotch-backend/src/team/team.service.spec.ts:492"
-    },
     "contracts/no-direct-process-env": {
       "03afd4b8c2b96117": "packages/hoppscotch-backend/prod_run.mjs:30",
       "d76f0abc76841c6e": "packages/hoppscotch-backend/prod_run.mjs:30",
@@ -2319,36 +2274,6 @@
     },
     "code-quality/no-process-exit": {
       "abaa7fe0bd4a2833": "packages/core/src/utils/console.ts:15"
-    },
-    "code-quality/no-vacuous-expect": {
-      "297e230e8d09d083": "packages/core/src/libraries/connector.test.ts:99",
-      "9891f9e0a9146ce0": "packages/core/src/libraries/connector.test.ts:100",
-      "3b66a2abeb9ee50f": "packages/core/src/libraries/saml-sso-connector-signing-key.test.ts:53",
-      "cc4e1f8995bf5967": "packages/core/src/libraries/verification-helpers/totp-validation.test.ts:8",
-      "872b99ec2b5d6254": "packages/core/src/license/LicenseReader.refresh.test.ts:92",
-      "a779a12f7beac628": "packages/core/src/license/LicenseReader.refresh.test.ts:197",
-      "dce88b13cf0ef7b6": "packages/core/src/license/public-key.test.ts:69",
-      "d9c16603ab4f8197": "packages/core/src/middleware/koa-oidc-error-handler.test.ts:195",
-      "4747e51654e91189": "packages/core/src/oidc/init.test.ts:578",
-      "e315729be3b8df77": "packages/core/src/oidc/init.test.ts:599",
-      "04d1a32a49125e96": "packages/core/src/oidc/init.token-isolation.test.ts:60",
-      "fc05dfb9b3cc4974": "packages/core/src/queries/job-queue.database.test.ts:1342",
-      "46727c7d7778bd15": "packages/core/src/routes/admin-user/basics.test.ts:485",
-      "3ecdd7ebe0bfc647": "packages/core/src/routes/admin-user/basics.test.ts:487",
-      "49765a7afad7c1b2": "packages/core/src/routes/connector/config-testing.test.ts:150",
-      "b23be07e5892b86f": "packages/core/src/routes/connector/config-testing.test.ts:169",
-      "7d750a18d4b976fa": "packages/core/src/routes/experience/classes/mfa.test.ts:823",
-      "5ffa433cb2e8c712": "packages/core/src/routes/experience/classes/mfa.test.ts:824",
-      "e32faa3fe46d6e81": "packages/core/src/routes/experience/classes/mfa.test.ts:827",
-      "db972e3338e90ca2": "packages/core/src/routes/experience/classes/mfa.test.ts:828",
-      "7eb38e1afed270a7": "packages/core/src/routes/experience/index.test.ts:1418",
-      "b65436d5b2aadfb3": "packages/core/src/routes/experience/index.test.ts:1420",
-      "71660c36ab86c4fe": "packages/core/src/routes/experience/index.test.ts:1473",
-      "491f2fb25e47bf7e": "packages/core/src/saml-application/SamlApplication/index.test.ts:88",
-      "8a8719d0b01cbca1": "packages/core/src/saml-application/SamlApplication/signature.test.ts:86",
-      "40e48b43f3e85be0": "packages/core/src/tenants/Tenant.test.ts:129",
-      "b7f012c47fd34c36": "packages/core/src/tenants/Tenant.test.ts:309",
-      "216ecbfa23658c4c": "packages/core/src/tenants/Tenant.test.ts:344"
     },
     "contracts/money-must-be-decimal": {
       "1fc030be97931cdc": "packages/core/src/queries/daily-token-usage.ts:19",
@@ -3010,9 +2935,6 @@
     }
   },
   "notiz-dev/nestjs-prisma-starter": {
-    "code-quality/no-vacuous-expect": {
-      "ddc58b843de38b7f": "src/auth/password.service.spec.ts:18"
-    },
     "contracts/no-direct-process-env": {
       "179091a214301627": "src/main.ts:48"
     },
@@ -3258,11 +3180,6 @@
     },
     "code-quality/no-process-exit": {
       "eceda1f26151df5f": "packages/mcp/src/cli.ts:8"
-    },
-    "code-quality/no-vacuous-expect": {
-      "b37d170e7da1e83c": "packages/api-client/src/client.test.ts:41",
-      "c174c599e002b1ba": "src/lib/date.test.ts:724",
-      "1eacfa3d6d37e0e4": "src/lib/flags.test.ts:25"
     },
     "contracts/fetch-must-check-ok": {
       "cf6445b37b5c5738": "src/lib/fetch.ts:34",
@@ -3525,13 +3442,7 @@
       "5d072f0cfb8fe659": "packages/plugins/htpasswd/tests/utils.test.ts:292",
       "c54b51dec7e40572": "packages/plugins/local-storage/tests/utils.test.ts:69",
       "150b80ec0038e4ee": "packages/plugins/memory/test/memory-handler.spec.ts:204",
-      "de551cacf6d33cf7": "packages/plugins/memory/test/memory-handler.spec.ts:205",
-      "279d79cfee98af40": "packages/ui-components/src/store/api.test.ts:122",
-      "ccfb69450ec44773": "packages/ui-components/src/store/api.test.ts:123",
-      "6e1257103d413850": "packages/ui-components/src/store/api.test.ts:124",
-      "f35da9180348e994": "packages/ui-components/src/store/api.test.ts:140",
-      "b4c2a952ec389cff": "packages/ui-components/src/store/api.test.ts:141",
-      "4c1e4c0f699081f7": "packages/ui-components/src/store/api.test.ts:142"
+      "de551cacf6d33cf7": "packages/plugins/memory/test/memory-handler.spec.ts:205"
     },
     "code-quality/no-historical-comments": {
       "6eddd031d2b2691e": "packages/logger/test/logger.spec.ts:192",
@@ -3558,53 +3469,6 @@
       "19bf1355fdbcbb03": "packages/admin-cli/src/cli.ts:46",
       "091fbb154592a972": "packages/node-api/src/server.ts:150",
       "3b3aa19e5e544f92": "packages/ui-components/tools/generate-github-markdown.mjs:61"
-    },
-    "code-quality/no-vacuous-expect": {
-      "2627a1ef5a37ed25": "packages/api/test/integration/_helper.ts:98",
-      "f21466a59077d391": "packages/auth/test/auth.spec.ts:54",
-      "ef1797ddc044f316": "packages/auth/test/auth.spec.ts:63",
-      "673e37c6e12f4485": "packages/auth/test/auth.spec.ts:77",
-      "9c480f5ad6b4176a": "packages/config/test/parse.spec.ts:12",
-      "bb2f9d66d1743b03": "packages/config/test/parse.spec.ts:18",
-      "f5b359a5e9e23bc8": "packages/core/core/test/crypto-utils.spec.ts:30",
-      "ca0cd32525da008b": "packages/core/file-locking/tests/lock.legacy.spec.ts:112",
-      "9c5fb759ae536419": "packages/loaders/test/utils.spec.ts:16",
-      "85157c95f666e051": "packages/loaders/test/utils.spec.ts:24",
-      "2de5822cfac149eb": "packages/loaders/test/utils.spec.ts:32",
-      "47d7df8e232850db": "packages/loaders/test/utils.spec.ts:40",
-      "1de01ef4625a8e26": "packages/loaders/test/utils.spec.ts:51",
-      "a8307313065153dc": "packages/loaders/test/utils.spec.ts:59",
-      "6249f056b7747007": "packages/loaders/test/utils.spec.ts:159",
-      "58d0c8d6fb87bbde": "packages/loaders/test/utils.spec.ts:170",
-      "109354a4625c104d": "packages/loaders/test/utils.spec.ts:181",
-      "48d3b22ae12bc2f7": "packages/loaders/test/utils.spec.ts:190",
-      "c92b3741217e84be": "packages/loaders/test/utils.spec.ts:199",
-      "1e33d1c39c2f0276": "packages/logger/test/index.spec.ts:13",
-      "0631d4b8fd6149c5": "packages/logger/test/index.spec.ts:14",
-      "e907a2322b309724": "packages/logger/test/index.spec.ts:15",
-      "d5b3b811872a9e67": "packages/logger/test/index.spec.ts:22",
-      "2bfb3593eec68101": "packages/logger/test/index.spec.ts:40",
-      "8c906fffb155d50b": "packages/logger/test/logger.spec.ts:123",
-      "f5aba3b4c5912d93": "packages/logger/test/prettify.spec.ts:22",
-      "1395afba5b410ba1": "packages/plugins/audit/tests/audit.spec.ts:28",
-      "432965aed41c00a8": "packages/plugins/audit/tests/audit.spec.ts:34",
-      "646edee9b2251894": "packages/plugins/local-storage/tests/local-fs.test.ts:191",
-      "6e44d5a5d657009f": "packages/plugins/memory/test/local-memory.spec.ts:25",
-      "f055af1826e09b54": "packages/plugins/memory/test/memory-handler.spec.ts:39",
-      "be766cf973722b7d": "packages/plugins/package-filter/test/jsonUtils.test.ts:40",
-      "de3d072214529cf1": "packages/plugins/package-filter/test/packageFilter.test.ts:982",
-      "7f3d3bf477d89b3c": "packages/plugins/package-filter/test/parser.test.ts:28",
-      "4683b0c97392d045": "packages/plugins/package-filter/test/parser.test.ts:39",
-      "e2db2f9ef1ea59c7": "packages/signature/test/jwt.spec.ts:11",
-      "764b10ae689303e3": "packages/signature/test/utilts.spec.ts:19",
-      "c31664ec850f62c8": "packages/store/test/storage.spec.ts:2318",
-      "303352a7046b6d80": "packages/store/test/storage.spec.ts:2380",
-      "5cfd965030a17509": "packages/store/test/storage.spec.ts:2451",
-      "e868e93dc3eff48d": "packages/store/test/storage.spec.ts:2502",
-      "d987ba44bf371b4f": "packages/tools/helpers/tests/metadata.spec.ts:13",
-      "7d89e0295f31c988": "packages/tools/helpers/tests/metadata.spec.ts:41",
-      "64a1c6889d009517": "packages/ui-components/src/components/Dependencies/Dependencies.test.tsx:35",
-      "f6541911e32ca505": "packages/verdaccio/test/disabled_test/__helper/api.ts:142"
     },
     "code-quality/skipped-tests-need-tracking": {
       "23bc4621b3ec83a1": "packages/core/core/test/validation-utilts.spec.ts:189",

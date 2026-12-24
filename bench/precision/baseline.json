@@ -4,7 +4,7 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 3242,
+    "findings": 3120,
     "production": 2879,
     "parseFailures": 6,
     "crashes": 0
@@ -211,10 +211,6 @@
         "code-quality/no-process-exit": {
           "findings": 4,
           "production": 4
-        },
-        "code-quality/no-vacuous-expect": {
-          "findings": 17,
-          "production": 0
         },
         "code-quality/skipped-tests-need-tracking": {
           "findings": 3,
@@ -446,7 +442,7 @@
           "production": 1
         },
         "code-quality/no-conditional-expect": {
-          "findings": 7,
+          "findings": 1,
           "production": 0
         },
         "code-quality/no-real-network-in-unit-tests": {
@@ -529,10 +525,6 @@
         "code-quality/no-process-exit": {
           "findings": 1,
           "production": 1
-        },
-        "code-quality/no-vacuous-expect": {
-          "findings": 3,
-          "production": 0
         },
         "code-quality/skipped-tests-need-tracking": {
           "findings": 29,
@@ -681,10 +673,6 @@
           "findings": 8,
           "production": 8
         },
-        "code-quality/no-vacuous-expect": {
-          "findings": 13,
-          "production": 0
-        },
         "contracts/no-direct-process-env": {
           "findings": 18,
           "production": 18
@@ -764,10 +752,6 @@
         "code-quality/no-process-exit": {
           "findings": 1,
           "production": 1
-        },
-        "code-quality/no-vacuous-expect": {
-          "findings": 28,
-          "production": 0
         },
         "contracts/money-must-be-decimal": {
           "findings": 6,
@@ -882,10 +866,6 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "code-quality/no-vacuous-expect": {
-          "findings": 1,
-          "production": 0
-        },
         "contracts/no-direct-process-env": {
           "findings": 1,
           "production": 1
@@ -1030,10 +1010,6 @@
           "findings": 1,
           "production": 1
         },
-        "code-quality/no-vacuous-expect": {
-          "findings": 3,
-          "production": 0
-        },
         "contracts/fetch-must-check-ok": {
           "findings": 2,
           "production": 2
@@ -1106,7 +1082,7 @@
           "production": 2
         },
         "code-quality/no-conditional-expect": {
-          "findings": 10,
+          "findings": 4,
           "production": 0
         },
         "code-quality/no-historical-comments": {
@@ -1120,10 +1096,6 @@
         "code-quality/no-process-exit": {
           "findings": 3,
           "production": 2
-        },
-        "code-quality/no-vacuous-expect": {
-          "findings": 45,
-          "production": 0
         },
         "code-quality/skipped-tests-need-tracking": {
           "findings": 10,
@@ -1282,17 +1254,17 @@
       "precision": null
     },
     "code-quality/no-conditional-expect": {
-      "findings": 29,
+      "findings": 17,
       "production": 0,
-      "perThousandLines": 0.019,
+      "perThousandLines": 0.011,
       "productionPerThousandLines": 0,
       "projects": 5,
       "crashes": 0,
-      "true": 2,
-      "falseAlarm": 0,
+      "true": 14,
+      "falseAlarm": 3,
       "debatable": 0,
-      "decided": 2,
-      "precision": 1
+      "decided": 17,
+      "precision": 0.8235
     },
     "code-quality/no-elided-code-comments": {
       "findings": 0,
@@ -1397,19 +1369,6 @@
       "debatable": 0,
       "decided": 0,
       "precision": null
-    },
-    "code-quality/no-vacuous-expect": {
-      "findings": 110,
-      "production": 0,
-      "perThousandLines": 0.074,
-      "productionPerThousandLines": 0,
-      "projects": 7,
-      "crashes": 0,
-      "true": 11,
-      "falseAlarm": 2,
-      "debatable": 0,
-      "decided": 13,
-      "precision": 0.8462
     },
     "code-quality/skipped-tests-need-tracking": {
       "findings": 42,
