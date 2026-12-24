@@ -993,10 +993,12 @@ function checkedRead(
 }
 
 /** True for a response that is never assigned again, so a check of it still
- *  describes the one that is parsed. */
+ *  describes the one that is parsed. A second `var` of the name is a second
+ *  definition, and its initializer is not told apart from the first. */
 function isAssignedOnce(response: TSESLint.Scope.Variable | null): boolean {
   return (
     response !== null &&
+    response.defs.length === 1 &&
     !response.references.some(
       (reference) => reference.isWrite() && reference.init !== true
     )

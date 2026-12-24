@@ -187,6 +187,26 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       filename: FILE,
       errors: [{ messageId: 'missingOkCheck' as const }],
     })),
+    // A second `var` of the name assigns it again.
+    ...[
+      "async function load() { var res = await fetch('/a'); if (res.ok) return; for (var res of list) { use(await res.json()); } return; }",
+      "async function load() { var res = await fetch('/a'); if (res.ok) return; var { res } = await next(); use(await res.json()); return; }",
+    ].map((code) => ({
+      code,
+      filename: FILE,
+      errors: [{ messageId: 'missingOkCheck' as const }],
+    })),
+    ...[
+      "async function load() { var res = await fetch('/a'); if (res.ok) { use(await res.json()); return; } var res = await fetch('/b'); const b = await res.json(); if (b.items) { use(b); return; } throw new Error('none'); }",
+      "fetch('/a').then(async function (res) { if (res.ok) return; var res = await fetch('/b'); use(await res.json()); return; });",
+    ].map((code) => ({
+      code,
+      filename: FILE,
+      errors: [
+        { messageId: 'missingOkCheck' as const },
+        { messageId: 'missingOkCheck' as const },
+      ],
+    })),
     // Nor is it read off an alias of the status, which may be assigned again too.
     ...[
       "let ok = res.ok; if (ok && !isJson(res)) ok = false; if (!ok) { const b = await res.json(); throw new Error(b.message); }",
