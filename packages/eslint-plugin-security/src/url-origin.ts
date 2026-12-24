@@ -249,7 +249,8 @@ export function hasFixedOrigin(
   trust: UrlTrust,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): boolean {
-  const parts = mergeText(flatten(node, trust, sourceCode, 0, new Set(), new PieceBudget()));
+  const budget = new PieceBudget();
+  const parts = mergeText(flatten(node, trust, sourceCode, 0, new Set(), budget));
   const [head, ...rest] = parts;
   if (head === undefined) {
     // Only empty text: `''` is the current resource, which is same-origin.
@@ -257,6 +258,10 @@ export function hasFixedOrigin(
   }
   switch (head.kind) {
     case 'text':
+      if (budget.spent && !/[/?#\\]/u.test(head.value)) {
+        // `myapp` and then text left unread, which can finish the scheme name: `myapp://${host}`.
+        return false;
+      }
       return rest.length === 0 || prefixPinsOrigin(head.value) || (trust.loopback && loopbackWithPort(head.value, rest));
     case 'origin':
       return authorityClosedBy(rest, true);
@@ -1128,7 +1133,7 @@ function flatten(
   if (depth > MAX_RESOLVE_DEPTH) {
     return [{ kind: 'unknown' }];
   }
-  // Text that comes after an unknown part never settles the origin, so the pieces left out cannot make the URL trusted.
+  // A piece left unread is unknown: only text before it can fix the origin (`hasFixedOrigin` asks for a `/`, `?` or `#` there).
   const next = (child: TSESTree.Expression): Part[] =>
     budget.read(() => flatten(child, trust, sourceCode, depth + 1, seen, budget), [{ kind: 'unknown' }]);
   if (isNumberExpression(node, sourceCode)) {

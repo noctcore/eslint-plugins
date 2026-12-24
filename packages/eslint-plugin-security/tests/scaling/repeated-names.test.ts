@@ -117,6 +117,16 @@ describe('text past the limit is unknown, not absent', () => {
     expect(reports('fetch', wrap(`${constant} fetch(\`https://api.example.com/\${b}\${req.query.id}\`);`))).toBe(0);
   });
 
+  it.each<RuleName>(['fetch', 'redirect'])('%s: keeps the report when the unread text may finish a scheme name', (rule) => {
+    const levels = `const r0 = 'x'; const r1 = ${glue('r0', 18)}; const r2 = ${glue('r1', 18)}; const r3 = ${glue('r2', 18)};`;
+    expect(reports(rule, wrap(`${levels} ${SINKS[rule]('`${r3}://${req.query.host}/`')}`))).toBe(1);
+    const empty = `const e = ''; const b = \`${'${e}'.repeat(6000)}\`;`;
+    expect(reports(rule, wrap(`${empty} ${SINKS[rule]('`myapp${b}://${req.query.host}/x`')}`))).toBe(1);
+    // A `/`, `?` or `#` before the unread text ends the scheme and the host.
+    expect(reports(rule, wrap(`${empty} ${SINKS[rule]('`myapp/${b}${req.query.id}`')}`))).toBe(0);
+    expect(reports(rule, wrap(`${empty} ${SINKS[rule]('`myapp?${b}${req.query.id}`')}`))).toBe(0);
+  });
+
   it('keeps the report on an HTML body whose unread text may hold the tag or the value', () => {
     const constant = `const a = 'x'; const b = ${many('a')};`;
     expect(reports('html', wrap(`${constant} res.send(b + '<p>' + req.query.q + '</p>');`))).toBe(1);
