@@ -56,13 +56,18 @@ it('stamps the login time', () => {
 It also reports every fake timer call without a restore where it cannot tell what runs next:
 
 - a file that declares no test, such as a helper or a setup module;
-- a call in a helper function, in an `afterEach` / `afterAll`, or in a callback at module level;
+- a call in a helper function, also inside a hook the helper installs, in an `afterEach` /
+  `afterAll`, or in a callback at module level;
+- a file with concurrent tests (`.concurrent` or `{ concurrent: true }`), which do not run in source
+  order;
 - a file that declares a test inside a function it calls later, so source order is not run order;
 - a file that calls `test.extend` or `it.extend`, since tests declared through the new runner are
   not seen.
 
-In a loop, a callback such as `forEach`, or a `.each` / `.for` suite, the block may run again, so a
-test placed before the fake clock in that block counts as a later one.
+In a loop, a callback such as `forEach`, a `.each` / `.for` suite (also behind `runIf` or
+`skipIf`) or a suite with `repeats`, the block may run again, so a test placed before the fake clock
+in that block counts as a later one. A clock faked in the body of a `describe`, outside any hook or
+test, is in place before every test of the file, so any test that does not fake it counts.
 
 ```ts bad filename=src/store.test.ts
 describe.each(['redis', 'memory'])('%s store', (name) => {
