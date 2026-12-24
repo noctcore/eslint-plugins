@@ -26,11 +26,13 @@ type MessageIds = 'unforwardedSignal';
  * Conservative by construction:
  *   - fires ONLY when the body contains an awaited call or a `fetch(...)`;
  *   - "forwarded" is any read of the signal that is not a member access
- *     (`signal.aborted`), passing a whole object parameter included;
+ *     (`signal.aborted`), passing a whole object parameter included; on an object
+ *     parameter a read that is only tested (`if (o.signal && ...)`) is not one;
  *   - wiring the abort by hand is forwarding too: `signal.addEventListener(...)`,
  *     `signal.onabort = ...` and `AbortSignal.any([signal, ...])`;
  *   - checking the signal between awaited steps stops the function by itself, so
- *     it passes unless it also calls `fetch`, which takes a signal;
+ *     it passes unless it also calls `fetch`, which takes a signal. A `catch`
+ *     handler that only sorts the error of its own `try` block is not such a step;
  *   - a `signal` typed as something else (`NodeJS.Signals`) is skipped.
  * No fix: the correct call to thread it through is the author's choice.
  */
@@ -61,16 +63,25 @@ function isAbortSignalType(type: TSESTree.TypeNode): boolean {
   });
 }
 
+/** The name a property key spells out, or null when only the run knows it (`[key]`). */
+function keyName(key: TSESTree.Node, computed: boolean): string | null {
+  if (key.type === AST_NODE_TYPES.Literal) {
+    return typeof key.value === 'string' ? key.value : null;
+  }
+  return !computed && key.type === AST_NODE_TYPES.Identifier ? key.name : null;
+}
+
 /** The properties of an inline object type that are typed `AbortSignal`. */
 function signalProperties(type: TSESTree.TypeNode): string[] {
   return typeParts(type)
     .flatMap((part) => (part.type === AST_NODE_TYPES.TSTypeLiteral ? part.members : []))
     .flatMap((member) => {
-      if (member.type !== AST_NODE_TYPES.TSPropertySignature || member.key.type !== AST_NODE_TYPES.Identifier) {
+      if (member.type !== AST_NODE_TYPES.TSPropertySignature) {
         return [];
       }
+      const name = keyName(member.key, member.computed);
       const annotation = member.typeAnnotation?.typeAnnotation;
-      return annotation !== undefined && isAbortSignalType(annotation) ? [member.key.name] : [];
+      return name !== null && annotation !== undefined && isAbortSignalType(annotation) ? [name] : [];
     });
 }
 
@@ -138,7 +149,7 @@ function hasCancellableWork(fn: TSESTree.Node, keys: VisitorKeys): boolean {
   );
 }
 
-const FETCH_CALLEES: ReadonlySet<string> = new Set(['fetch', 'globalThis.fetch', 'window.fetch']);
+const FETCH_CALLEES: ReadonlySet<string> = new Set(['fetch', 'globalThis.fetch', 'window.fetch', 'self.fetch']);
 
 function callsFetch(fn: TSESTree.Node, keys: VisitorKeys): boolean {
   return walkSome(
@@ -148,26 +159,49 @@ function callsFetch(fn: TSESTree.Node, keys: VisitorKeys): boolean {
   );
 }
 
-/** The name of a member access, or null when only the run knows it (`init[key]`). */
-function memberName({ computed, property }: TSESTree.MemberExpression): string | null {
-  return !computed && property.type === AST_NODE_TYPES.Identifier ? property.name : null;
+/** `node` with the `!` and optional chain wrappers around it, which leave its value as it is. */
+function wrapped(node: TSESTree.Node): TSESTree.Node {
+  let current = node;
+  while (
+    current.parent?.type === AST_NODE_TYPES.TSNonNullExpression ||
+    current.parent?.type === AST_NODE_TYPES.ChainExpression
+  ) {
+    current = current.parent;
+  }
+  return current;
 }
 
 /**
- * The expression through which a read of a binding reaches the signal: the read
- * itself, or `binding.signal` for a signal held in a property. Null when the read
- * takes another property of the object.
+ * The expressions through which the reads of a parameter reach a signal. For an
+ * object parameter, `binding.signal` is kept under `signal`; a read of the whole
+ * object, or of a member only the run names (`init[key]`), is kept under
+ * `undefined`, as is every read of a signal itself.
  */
-function signalRead(read: TSESTree.Node, property: string | undefined): TSESTree.Node | null {
-  const parent = read.parent;
-  if (property === undefined || parent?.type !== AST_NODE_TYPES.MemberExpression || parent.object !== read) {
-    return read; // the signal itself, or the whole object handed on.
+function groupReads(
+  variable: TSESLint.Scope.Variable,
+  object: boolean,
+): ReadonlyMap<string | undefined, readonly TSESTree.Node[]> {
+  const groups = new Map<string | undefined, TSESTree.Node[]>();
+  for (const ref of variable.references) {
+    if (!ref.isRead()) {
+      continue;
+    }
+    let read: TSESTree.Node = ref.identifier;
+    let property: string | undefined;
+    const whole = wrapped(read);
+    const parent = whole.parent;
+    if (object && parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === whole) {
+      read = parent;
+      property = keyName(parent.property, parent.computed) ?? undefined;
+    }
+    const group = groups.get(property);
+    if (group === undefined) {
+      groups.set(property, [read]);
+    } else {
+      group.push(read);
+    }
   }
-  const name = memberName(parent);
-  if (name === null) {
-    return parent; // `init[key]` may be the signal, and is not a check of it.
-  }
-  return name === property ? parent : null;
+  return groups;
 }
 
 const HAND_WIRED_MEMBERS: ReadonlySet<string> = new Set(['addEventListener', 'onabort']);
@@ -175,8 +209,11 @@ const CHECK_MEMBERS: ReadonlySet<string> = new Set(['aborted', 'throwIfAborted']
 
 /** The member read off `read` (`aborted` in `signal.aborted`), or null. */
 function memberOf(read: TSESTree.Node): string | null {
-  const parent = read.parent;
-  return parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === read ? (memberName(parent) ?? '') : null;
+  const object = wrapped(read);
+  const parent = object.parent;
+  return parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === object
+    ? (keyName(parent.property, parent.computed) ?? '')
+    : null;
 }
 
 /**
@@ -189,6 +226,37 @@ function isCheckOnlyRead(read: TSESTree.Node): boolean {
   return member !== null && !HAND_WIRED_MEMBERS.has(member);
 }
 
+const COMPARISONS: ReadonlySet<string> = new Set(['==', '!=', '===', '!==']);
+
+/** True when only the presence or truth of the value is used, so nothing receives it. */
+function isOnlyTested(read: TSESTree.Node): boolean {
+  const value = wrapped(read);
+  const parent = value.parent;
+  switch (parent?.type) {
+    case AST_NODE_TYPES.UnaryExpression:
+      return parent.operator === '!' || parent.operator === 'typeof';
+    case AST_NODE_TYPES.BinaryExpression: {
+      const other = parent.left === value ? parent.right : parent.left;
+      return (
+        COMPARISONS.has(parent.operator) &&
+        ((other.type === AST_NODE_TYPES.Literal && other.value === null) ||
+          (other.type === AST_NODE_TYPES.Identifier && other.name === 'undefined'))
+      );
+    }
+    case AST_NODE_TYPES.LogicalExpression:
+      // The left of `&&` is passed along only when it is empty.
+      return (parent.operator === '&&' && parent.left === value) || isOnlyTested(parent);
+    case AST_NODE_TYPES.IfStatement:
+    case AST_NODE_TYPES.ConditionalExpression:
+    case AST_NODE_TYPES.WhileStatement:
+    case AST_NODE_TYPES.DoWhileStatement:
+    case AST_NODE_TYPES.ForStatement:
+      return parent.test === value;
+    default:
+      return false;
+  }
+}
+
 const LOOPS: ReadonlySet<AST_NODE_TYPES> = new Set([
   AST_NODE_TYPES.ForStatement,
   AST_NODE_TYPES.ForInStatement,
@@ -197,7 +265,10 @@ const LOOPS: ReadonlySet<AST_NODE_TYPES> = new Set([
   AST_NODE_TYPES.DoWhileStatement,
 ]);
 
-/** Where a subtree awaits: the loops that do, and where each function's first await ends. */
+/**
+ * Where a subtree awaits: the loops that do, and where the first await of each
+ * function and `catch` handler ends.
+ */
 function awaitPoints(fn: TSESTree.Node, keys: VisitorKeys) {
   const loops = new Set<TSESTree.Node>();
   const firstEnd = new Map<TSESTree.Node, number>();
@@ -206,17 +277,30 @@ function awaitPoints(fn: TSESTree.Node, keys: VisitorKeys) {
     if (!forAwait && node.type !== AST_NODE_TYPES.AwaitExpression) {
       return;
     }
-    // `return await x` leaves the function, so no later check runs after it.
-    const leaves =
-      node.parent?.type === AST_NODE_TYPES.ReturnStatement || node.parent?.type === AST_NODE_TYPES.ThrowStatement;
+    const scopes: TSESTree.Node[] = [];
+    let caught = false;
+    let child: TSESTree.Node = node;
     let current: TSESTree.Node | undefined = forAwait ? node : node.parent;
-    for (; current != null && !isFunctionNode(current); current = current.parent) {
+    for (; current != null && !isFunctionNode(current); child = current, current = current.parent) {
       if (LOOPS.has(current.type)) {
         loops.add(current);
       }
+      if (current.type === AST_NODE_TYPES.CatchClause) {
+        scopes.push(current);
+      }
+      // Code of this function still runs after the awaited value leaves a `try`.
+      if (current.type === AST_NODE_TYPES.TryStatement) {
+        caught ||= child === current.block || (child === current.handler && current.finalizer != null);
+      }
     }
-    if (current != null && !leaves) {
-      firstEnd.set(current, Math.min(node.range[1], firstEnd.get(current) ?? Infinity));
+    // Otherwise `return await x` leaves the function, so no later check runs after it.
+    const leaves =
+      node.parent?.type === AST_NODE_TYPES.ReturnStatement || node.parent?.type === AST_NODE_TYPES.ThrowStatement;
+    if (current == null || (leaves && !caught)) {
+      return;
+    }
+    for (const scope of [current, ...scopes]) {
+      firstEnd.set(scope, Math.min(node.range[1], firstEnd.get(scope) ?? Infinity));
     }
   });
   return { loops, firstEnd };
@@ -239,14 +323,15 @@ function localName(
 /**
  * True when one of the `checks` of a signal runs between awaited steps of `fn`:
  * inside a loop that awaits, or after an await. A check in a local function also
- * runs where that function is called.
+ * runs where that function is called. In a `catch` handler the awaits of its own
+ * `try` block do not count: the check there only sorts the error of failed work.
  */
 function checkedBetweenSteps(
   checks: readonly TSESTree.Node[],
   fn: FunctionNode,
   sourceCode: Readonly<TSESLint.SourceCode>,
+  { loops, firstEnd }: ReturnType<typeof awaitPoints>,
 ): boolean {
-  const { loops, firstEnd } = awaitPoints(fn, sourceCode.visitorKeys);
   // Shared by all checks: a local function is followed to its calls only once.
   const followed = new Set<TSESTree.Node>();
   const runsBetweenSteps = (site: TSESTree.Node): boolean => {
@@ -255,10 +340,18 @@ function checkedBetweenSteps(
       if (loops.has(node)) {
         return true;
       }
+      const awaited = (firstEnd.get(node) ?? Infinity) <= position;
+      if (node.type === AST_NODE_TYPES.CatchClause) {
+        if (awaited) {
+          return true;
+        }
+        position = node.parent.range[0]; // only what ran before the `try` is left.
+        continue;
+      }
       if (!isFunctionNode(node)) {
         continue;
       }
-      if ((firstEnd.get(node) ?? Infinity) <= position) {
+      if (awaited) {
         return true;
       }
       if (node === fn) {
@@ -310,22 +403,32 @@ export const forwardAbortSignalRule = createRule<RuleOptions, MessageIds>({
 
       const declared = context.sourceCode.getDeclaredVariables(fn);
       let fetches: boolean | undefined;
+      let points: ReturnType<typeof awaitPoints> | undefined;
+      // The references of a binding are walked once, however many properties of it are signals.
+      const grouped = new Map<string, ReadonlyMap<string | undefined, readonly TSESTree.Node[]>>();
       for (const { binding, property } of signals) {
         const variable = declared.find((candidate) => candidate.name === binding);
         if (variable === undefined) {
           continue;
         }
-        const reads = variable.references.flatMap((ref) =>
-          ref.isRead() ? (signalRead(ref.identifier, property) ?? []) : [],
+        let groups = grouped.get(binding);
+        if (groups === undefined) {
+          groups = groupReads(variable, property !== undefined);
+          grouped.set(binding, groups);
+        }
+        // What is read off no named property reaches every signal of the binding.
+        const reads = [...(groups.get(undefined) ?? []), ...(property === undefined ? [] : (groups.get(property) ?? []))];
+        const forwards = reads.some(
+          (read) => !isCheckOnlyRead(read) && !(property !== undefined && isOnlyTested(read)),
         );
-        if (reads.some((read) => !isCheckOnlyRead(read))) {
+        if (forwards) {
           continue;
         }
         const checks = reads.filter((read) => CHECK_MEMBERS.has(memberOf(read) ?? ''));
         if (
           checks.length > 0 &&
           !(fetches ??= callsFetch(fn, keys)) &&
-          checkedBetweenSteps(checks, fn, context.sourceCode)
+          checkedBetweenSteps(checks, fn, context.sourceCode, (points ??= awaitPoints(fn, keys)))
         ) {
           continue;
         }

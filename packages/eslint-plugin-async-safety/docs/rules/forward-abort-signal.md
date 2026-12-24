@@ -60,7 +60,9 @@ async function run(id: string, signal: AbortSignal) {
 ### Object parameters
 
 For a parameter with an inline object type, the signal is the `AbortSignal` property (`query.signal`). Passing
-that property on, or the whole object, is forwarding. Reading other properties is not.
+that property on, or the whole object, is forwarding. Reading other properties is not, and neither is
+only testing it: `if (query.signal)`, `query.signal && ...`, `!query.signal` or a comparison with
+`undefined` hands nothing on.
 
 ```ts bad
 async function load(query: { url: string; signal?: AbortSignal }) {
@@ -77,8 +79,9 @@ async function load(query: { url: string; signal?: AbortSignal }) {
 ## What it does not flag
 
 - A function that stops on abort itself, by checking `signal.aborted` or calling `signal.throwIfAborted()`
-  between awaited steps: after an await, inside a loop that awaits, or in a local function that is called at
-  such a place. This does not apply to a function that also calls `fetch` without the signal.
+  between awaited steps: after an await, inside a loop that awaits, in a `finally` after one, or in a local
+  function that is called at such a place. This does not apply to a function that also calls `fetch` without
+  the signal.
 
 ```ts good
 async function runAll(ids: string[], signal: AbortSignal) {
@@ -97,6 +100,32 @@ async function search(signal?: AbortSignal) {
 }
 ```
 
+A `catch` handler that only looks at the signal to sort the error of its own `try` block stops no work, so it
+still reports. The handler counts when the function awaited something before the `try`, when the handler
+awaits something first, or when the whole `try` sits in a loop that awaits.
+
+```ts bad
+async function load(signal: AbortSignal) {
+  try {
+    show(await store.read());
+  } catch (error) {
+    if (signal.aborted) return;
+    showError(error);
+  }
+}
+```
+
+```ts good
+async function load(signal: AbortSignal) {
+  try {
+    show(await store.read({ signal }));
+  } catch (error) {
+    if (signal.aborted) return;
+    showError(error);
+  }
+}
+```
+
 - A function with no awaited call or `fetch` (e.g. a pure `while (!signal.aborted)` polling loop): there is
   nothing to forward to.
 - A signal forwarded in any form: as a call argument, into an options object (`{ signal }` or
@@ -110,8 +139,13 @@ Blind spots, since the rule reads one function and no types:
 - It cannot tell whether an awaited call accepts a signal. A function that checks between steps and calls its
   own cancellable helper without the signal is not reported.
 - A wrapper around `fetch` is not recognised as `fetch`.
-- "After an await" is read in source order, so an await in one branch counts for a check in another.
-- A signal on a named type (`options: LoadOptions`) or nested deeper in an object is not followed.
+- "After an await" is read in source order, so an await in one branch counts for a check in another. A
+  `return await` or `throw await` outside a `try` is the exception: it leaves the function, so a check
+  written after that branch does not count it.
+- A signal on a named type (`options: LoadOptions`), nested deeper in an object, inside a wrapper type
+  (`Readonly<{ signal: AbortSignal }>`, `Readonly<AbortSignal>`) or in an array (`AbortSignal[]`) is not
+  followed.
+- Only TypeScript type annotations are read, not those of another type syntax such as Flow.
 
 ## When not to use it
 

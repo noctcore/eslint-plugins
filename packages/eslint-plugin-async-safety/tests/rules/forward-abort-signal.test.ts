@@ -63,8 +63,75 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
     { code: `async function setup(options: { load?: (name: string, signal?: AbortSignal) => Promise<unknown> } = {}) { await open(options.load); }` },
     { code: `async function setup(options: { load?: (signal: AbortSignal) => void }) { await open(); }` },
     { code: `async function run(handler: (signal: AbortSignal) => void) { await work(); }` },
+    // A presence test beside a read that forwards.
+    { code: `async function send(o: { signal?: AbortSignal }) { if (o.signal) await work({ signal: o.signal }); }` },
+    { code: `async function send(o: { signal?: AbortSignal }) { o.signal && (await work(o.signal)); }` },
+    { code: `async function send(o: { signal?: AbortSignal }) { await work(o!.signal!); }` },
+    { code: `async function send(o: { signal?: AbortSignal }) { await work(o.signal ?? timeout); }` },
+    // A catch handler in a loop that awaits, after an earlier await, or with its own await.
+    { code: `async function run(signal: AbortSignal) { for (;;) { try { return await doWork(); } catch (e) { if (signal.aborted) throw e; } } }` },
+    { code: `async function run(signal: AbortSignal) { await first(); try { await doWork(); } catch (e) { if (signal.aborted) return; throw e; } }` },
+    { code: `async function run(signal: AbortSignal) { try { await doWork(); } catch (e) { await cleanUp(); if (signal.aborted) return; throw e; } }` },
+    // Checked after the try, or in its \`finally\`, however the awaited value leaves.
+    { code: `async function run(signal: AbortSignal) { try { await doWork(); } catch (e) { log(e); } if (signal.aborted) return; save(); }` },
+    { code: `async function run(signal: AbortSignal) { try { return await doWork(); } catch (e) { log(e); } if (signal.aborted) return; save(); }` },
+    { code: `async function run(signal: AbortSignal) { try { const x = await doWork(); use(x); } finally { if (!signal.aborted) done(); } }` },
+    { code: `async function run(signal: AbortSignal) { try { return await doWork(); } finally { if (!signal.aborted) done(); } }` },
+    { code: `async function run(signal: AbortSignal) { try { check(); } catch (e) { return await recover(e); } finally { if (!signal.aborted) done(); } }` },
   ],
   invalid: [
+    // Testing that the signal property is there, or has aborted, hands nothing on.
+    ...[
+      'if (o.signal && o.signal.aborted) return;',
+      'if (o.signal !== undefined && o.signal.aborted) return;',
+      'if (o.signal!.aborted) return;',
+      "if (o['signal']?.aborted) return;",
+      'const stop = o.signal ? o.signal.aborted : false; if (stop) return;',
+      "if (!o.signal) log('not cancellable');",
+      'if (ready && o.signal) log(ready);',
+      'const known = o.signal != null;',
+      "const known = typeof o.signal !== 'undefined';",
+      'while (o.signal) break;',
+      'if (o && o.signal?.aborted) return;',
+    ].map((statement) => ({
+      code: `async function load(o: { url: string; signal?: AbortSignal }) { ${statement} return await fetch(o!.url); }`,
+      errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'o.signal' } }],
+    })),
+    {
+      code: `async function load(o: { urls: string[]; signal?: AbortSignal }) { for (const u of o.urls) { if (o.signal && o.signal.aborted) return; await fetch(u); } }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'o.signal' } }],
+    },
+    // A non-null assertion does not turn a check into a forward.
+    {
+      code: `async function run(signal?: AbortSignal) { if (signal!.aborted) return; await doWork(); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
+    },
+    // A handler that only sorts the error of the awaited call stops no work.
+    ...[
+      'try { const d = await api.load(); setData(d); } catch (e) { if (signal.aborted) return; setError(e); }',
+      'try { await api.load(); } catch (e) { if (!signal.aborted) setError(e); }',
+      'try { return await api.load(); } catch (e) { if (signal.aborted) return null; throw e; }',
+      'try { await api.load(); } catch (e) { signal.throwIfAborted(); throw e; }',
+      'const stopped = () => signal.aborted; try { await api.load(); } catch (e) { if (stopped()) return; throw e; }',
+      'try { await api.load(); } catch (e) { [e].forEach(() => signal.throwIfAborted()); }',
+    ].map((body) => ({
+      code: `async function load(signal: AbortSignal) { ${body} }`,
+      errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'signal' } }],
+    })),
+    // A literal key is a property like any other.
+    {
+      code: `async function run(o: { url: string; signal: AbortSignal }) { await fetch(o['url']); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'o.signal' } }],
+    },
+    {
+      code: `async function run(o: { url: string; 'signal': AbortSignal }) { await fetch(o.url); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'o.signal' } }],
+    },
+    // \`self.fetch\` is \`fetch\`.
+    {
+      code: `async function load(urls: string[], signal: AbortSignal) { for (const u of urls) { if (signal.aborted) return; await self.fetch(u); } }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
+    },
     // Fetch without the signal reports, whatever is checked around it.
     {
       code: `async function load(url: string, signal: AbortSignal) { const res = await fetch(url); if (signal.aborted) return; return res; }`,
