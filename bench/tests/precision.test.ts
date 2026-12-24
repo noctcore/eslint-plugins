@@ -1,14 +1,10 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { gzipSync } from 'node:zlib';
 
-import type { Rule } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
 import { offlineContainerArgs } from '../src/container';
 import { buildRecord, locations, serialize, type Location, type PrecisionBaseline, type PrecisionRecord, type RecordedFindings } from '../src/precision/baseline';
-import { fetchProject } from '../src/precision/fetch';
 import { findingKeys, lintProject, type Finding, type ProjectResult } from '../src/precision/lint';
 import { readPrecisionManifest, type PrecisionProject } from '../src/precision/manifest';
 import { comparePrecision, judgePrecision, type PrecisionComparison } from '../src/precision/ratchet';
@@ -16,45 +12,10 @@ import { renderPrecisionMarkdown } from '../src/precision/report';
 import { loadPrecisionRules, pluginNames, precisionRules } from '../src/precision/rules';
 import { excerpt, PER_PROJECT, projectAsRecorded, SAMPLE_SIZE, sampleRule } from '../src/precision/sample';
 import { countVerdicts, needsIssue, parseTriage, readTriage, settle, TriageError, type TriageEntry, type Verdict } from '../src/precision/triage';
-import type { LoadedPlugin } from '../src/score';
-import { archive, SHA, TOP } from './tar-fixture';
+import { cached, DEMO, entry, location, pluginOf, projectNamed, reportIdentifiers, scratch } from './precision-helpers';
+import { SHA } from './tar-fixture';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..');
-
-function projectNamed(repo: string, commit = SHA): PrecisionProject {
-  return { repo, commit, license: 'MIT', ecosystems: ['express'], paths: ['src'], exclude: [], note: 'A demo.' };
-}
-
-const DEMO = projectNamed('owner/demo');
-
-/** Puts files in a fresh cache through the real fetch. */
-async function cached(files: Record<string, string>): Promise<string> {
-  const root = mkdtempSync(join(tmpdir(), 'noctcore-precision-'));
-  const bytes = gzipSync(archive(Object.entries(files).map(([path, content]) => ({ name: `${TOP}/${path}`, content }))));
-  expect(await fetchProject(DEMO, root, { fetcher: () => Promise.resolve(new Response(Uint8Array.from(bytes))) })).toBeNull();
-  return root;
-}
-
-function scratch(): string {
-  return mkdtempSync(join(tmpdir(), 'noctcore-precision-work-'));
-}
-
-/** A plugin of throwaway rules, all in its `recommended` preset. */
-function pluginOf(rules: Record<string, Rule.RuleModule['create']>): LoadedPlugin {
-  return {
-    short: 'demo',
-    packageName: 'demo',
-    namespace: 'noctcore-demo',
-    plugin: { rules: Object.fromEntries(Object.entries(rules).map(([name, create]) => [name, { meta: { schema: [] }, create }])) as LoadedPlugin['plugin']['rules'], configs: {} },
-    recommended: new Set(Object.keys(rules)),
-  };
-}
-
-const reportIdentifiers: Rule.RuleModule['create'] = (context) => ({
-  Identifier(node) {
-    context.report({ node, message: 'an identifier' });
-  },
-});
 
 describe('linting a project', () => {
   it('records a throw in create and in a visitor, and keeps the other rules on the file', async () => {
@@ -186,11 +147,6 @@ describe('finding keys', () => {
   });
 });
 
-function location(n: number, project = 'owner/demo', path = 'src/a.ts'): Location {
-  // Spread the keys, so their order is not the order they were made in.
-  return { key: ((n * 2654435761) >>> 0).toString(16).padStart(16, '0'), project, rule: 'demo/x', path, line: n + 1 };
-}
-
 describe('sampling', () => {
   it('judges a rule with few findings in full, production code first', () => {
     const findings = Array.from({ length: SAMPLE_SIZE }, (_, i) => location(i, 'owner/demo', i % 2 === 0 ? 'test/a.ts' : 'src/a.ts'));
@@ -225,10 +181,6 @@ describe('sampling', () => {
     expect(excerpt('one\ntwo\u001b[2J\nthree\u202e\tx\nfour', 2, 1)).toBe('  1 | one\n> 2 | two?[2J\n  3 | three?\tx');
   });
 });
-
-function entry(l: Location, judged: TriageEntry['judged'], overrides: Record<string, unknown> = {}): TriageEntry {
-  return { ...l, commit: SHA, verdict: settle(judged), reason: 'Read the code.', reviewer: 'agent', judged, ...overrides } as TriageEntry;
-}
 
 describe('triage', () => {
   const problems = (...entries: unknown[]): readonly string[] => {
