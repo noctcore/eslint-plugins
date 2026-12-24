@@ -4,8 +4,8 @@
     "files": 18059,
     "lines": 2633760,
     "productionLines": 1807851,
-    "findings": 2578,
-    "production": 2136,
+    "findings": 2561,
+    "production": 2122,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -77,10 +77,6 @@
         "react/require-effect-cancellation": {
           "findings": 2,
           "production": 2
-        },
-        "security/no-shell-interpolation": {
-          "findings": 3,
-          "production": 0
         },
         "security/no-user-controlled-fetch-url": {
           "findings": 27,
@@ -488,10 +484,6 @@
           "findings": 1,
           "production": 1
         },
-        "security/no-shell-interpolation": {
-          "findings": 10,
-          "production": 10
-        },
         "security/no-user-controlled-fetch-url": {
           "findings": 7,
           "production": 7
@@ -527,10 +519,6 @@
           "production": 23
         },
         "react/password-input-requires-autocomplete": {
-          "findings": 1,
-          "production": 1
-        },
-        "security/no-shell-interpolation": {
           "findings": 1,
           "production": 1
         },
@@ -865,10 +853,6 @@
           "production": 1
         },
         "observability/no-error-detail-loss": {
-          "findings": 3,
-          "production": 3
-        },
-        "security/no-shell-interpolation": {
           "findings": 3,
           "production": 3
         },
@@ -1886,19 +1870,6 @@
       "debatable": 0,
       "decided": 0,
       "precision": null
-    },
-    "security/no-shell-interpolation": {
-      "findings": 17,
-      "production": 14,
-      "perThousandLines": 0.006,
-      "productionPerThousandLines": 0.008,
-      "projects": 4,
-      "crashes": 0,
-      "true": 6,
-      "falseAlarm": 5,
-      "debatable": 6,
-      "decided": 11,
-      "precision": 0.5455
     },
     "security/no-timing-unsafe-compare": {
       "findings": 3,
