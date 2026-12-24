@@ -417,7 +417,7 @@ something next to the number decided. A rule gets an issue below 80% with at lea
 with at least three false alarms.
 
 **It flatters the projects a rule was tuned on.** When 23 rules were changed while reading their findings on 21 of these
-projects, the judged findings that were right went from 40% (215 of 536) to 72% (215 of 299) there. On eight projects
+projects, their precision there went from 40% (215 of 536 decided findings) to 72% (215 of 299). On eight projects
 nobody had read while changing the rules it went from 40% (154 of 381) to 44% (147 of 335). Those eight are in the
 manifest now, so they are not unseen any more. Before you say that a larger change made the rules more precise, lint a few
 projects that are not in the manifest, have a sample of what is reported judged the same way, and give that number.
