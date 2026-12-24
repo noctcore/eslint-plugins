@@ -91,7 +91,7 @@ reassigned to a sanitized value. Reads (`findMany({ where: req.query })`) are ou
 replaces `req.body` with the parsed value in place, the rule still reports it: pass the parsed value
 to the write instead of reading it back off the request.
 
-## Files that mock a server
+### Files that mock a server
 
 A file that imports from `msw`, `msw/*` or `@mswjs/data` is not checked: its request handlers write
 to an in-memory mock store, which has Prisma-like method names.

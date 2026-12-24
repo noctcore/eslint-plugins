@@ -108,6 +108,7 @@ export default [
         unauditedModels: ['tourProgress'],
         entryClassDecorators: [{ decorator: 'Processor', methods: ['process'] }],
       }],
+      'noctcore-prisma/no-raw-sql-outside-allowlist': ['error', { allowIn: ['**/reports/**/*.sql.ts'] }],
       'noctcore-prisma/no-query-in-iteration': 'error',
       'noctcore-prisma/findmany-requires-bound': ['error', {
         nonBoundingFields: ['tenantId'],

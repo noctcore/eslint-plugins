@@ -61,7 +61,7 @@ The carve-out is a floor, not a proof: a tableless statement can still call a SQ
 reads a table. That is a reviewed-code problem; the rule exists so the obvious
 `SELECT ... FROM "Invoice"` cannot land silently.
 
-## The search path and advisory locks
+### The search path and advisory locks
 
 `*Unsafe` calls are reported whatever their text says, so these two are reported on purpose. Both
 have a tagged-template form that the rule accepts. `SET` takes no bound parameters, but

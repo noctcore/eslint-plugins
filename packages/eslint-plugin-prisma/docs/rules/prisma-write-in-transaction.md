@@ -110,7 +110,7 @@ A write in a branch is still added to one before or after it on the same path, a
 of two loops. A `catch`, a `finally` and the code after a `try` count from the most writes reached
 anywhere inside it.
 
-## Limits
+### Limits
 
 - A helper imported from another file, a class method, or a helper that is exported or passed around
   as a value is not followed: type its client parameter as `Prisma.TransactionClient`.
