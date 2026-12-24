@@ -69,7 +69,8 @@ it('returns the value', () => {
     (`expect.unreachable()`, `expect.fail()`, `assert.fail()`, `fail()` or
     `expect(true).toBe(false)`); or an assertion on something other than a literal, such as
     `expect(result).toBe(1)`, so a run that throws nothing has asserted too. A `.resolves`,
-    `.rejects` or `.eventually` assertion counts only when it is awaited.
+    `.rejects` or `.eventually` assertion, or one that ends in `rejected`, `rejectedWith`,
+    `fulfilled` or `become`, counts only when it is awaited.
   - An assertion written directly in the `catch`, after nothing but expressions and declarations,
     would turn down another error than the expected one. Either it holds something of the caught
     error (`error.message`, `error.response.status`, `String(error)`) against a value with `toBe`,
@@ -114,6 +115,10 @@ it('rejects bad input', async () => {
   that requires `ParseError` is quiet.
 - A check that something is absent, written as a value (`expect(error.message.includes(secret)).toBe(false)`),
   is quiet although the test's own failure passes it.
+- So is the caught error compared with itself inside a wrapper, such as
+  `toMatchObject({ message: e.message })` or a template literal.
+- `expect(load())['rejects']`, written with brackets, is not read as `.rejects`, so it counts as
+  having asserted without `await`.
 - Some rarer spellings of a value the failure holds are not recognised, such as ``toBe(`Error`)``,
   `toContain('')` or `expect(error.constructor).toBe(globalThis.Error)`.
 - A `try` that ends in an assertion can have that assertion's failure caught. The `catch` then has to
