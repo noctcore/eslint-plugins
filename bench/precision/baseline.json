@@ -4,8 +4,8 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 2371,
-    "production": 2184,
+    "findings": 2358,
+    "production": 2171,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -857,10 +857,6 @@
           "findings": 4,
           "production": 4
         },
-        "observability/no-sensitive-fields-in-logs": {
-          "findings": 7,
-          "production": 7
-        },
         "security/no-user-controlled-fetch-url": {
           "findings": 5,
           "production": 5
@@ -1044,10 +1040,6 @@
         "observability/no-error-detail-loss": {
           "findings": 4,
           "production": 4
-        },
-        "observability/no-sensitive-fields-in-logs": {
-          "findings": 6,
-          "production": 6
         },
         "react/context-value-must-be-memoized": {
           "findings": 5,
@@ -1532,19 +1524,6 @@
       "debatable": 4,
       "decided": 26,
       "precision": 1
-    },
-    "observability/no-sensitive-fields-in-logs": {
-      "findings": 13,
-      "production": 13,
-      "perThousandLines": 0.009,
-      "productionPerThousandLines": 0.012,
-      "projects": 2,
-      "crashes": 0,
-      "true": 8,
-      "falseAlarm": 5,
-      "debatable": 0,
-      "decided": 13,
-      "precision": 0.6154
     },
     "prisma/no-audit-write-in-transaction": {
       "findings": 0,

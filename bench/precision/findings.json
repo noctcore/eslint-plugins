@@ -2338,15 +2338,6 @@
       "404fd13586a50d3e": "src/LiveQuery/ParseLiveQueryServer.ts:729",
       "4ce9078bac2591f9": "src/middlewares.js:715"
     },
-    "observability/no-sensitive-fields-in-logs": {
-      "586b3841d31a397f": "src/LiveQuery/ParseLiveQueryServer.ts:293",
-      "b8d6a2e501234589": "src/LiveQuery/ParseLiveQueryServer.ts:541",
-      "6b3dcaa9f3605544": "src/LiveQuery/ParseLiveQueryServer.ts:1164",
-      "ba552341e0c5ee27": "src/LiveQuery/ParseLiveQueryServer.ts:1488",
-      "d9516627239ad66b": "src/LiveQuery/SessionTokenCache.js:32",
-      "c39c6f7c09aa835f": "src/LiveQuery/SessionTokenCache.js:37",
-      "f22f0e61ba7db694": "src/LiveQuery/SessionTokenCache.js:43"
-    },
     "security/no-user-controlled-fetch-url": {
       "93529eed0a17ad90": "src/Adapters/Auth/OAuth1Client.js:22",
       "f858030bfa17e360": "src/Adapters/Auth/gcenter.js:138",
@@ -2756,14 +2747,6 @@
       "028770f81ae8ee27": "packages/hooks/src/notify.ts:53",
       "fe2db65641959c30": "packages/loaders/src/plugin-async-loader.ts:114",
       "23dd803c1a50b123": "packages/plugins/htpasswd/src/htpasswd.ts:234"
-    },
-    "observability/no-sensitive-fields-in-logs": {
-      "89cbd1fb8d1e18df": "packages/api/src/v1/token.ts:195",
-      "37b4892bf9602a66": "packages/api/src/v1/token.ts:202",
-      "818a97a180f05b69": "packages/auth/src/auth.ts:189",
-      "02a9eebc715560cb": "packages/middleware/src/middlewares/token-auth.ts:99",
-      "b6c72332a7d6635a": "packages/middleware/src/middlewares/token-auth.ts:105",
-      "6b22fc97340da277": "packages/middleware/src/middlewares/token-auth.ts:113"
     },
     "react/context-value-must-be-memoized": {
       "66207848242f0a16": "packages/ui-components/src/Theme/ThemeProvider.tsx:36",
