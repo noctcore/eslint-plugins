@@ -163,6 +163,11 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
     ].map((code) => ({ code, filename: FILE })),
     // A jump that stays inside the failure branch hands nothing out of it.
     "async function load() { const res = await fetch('/a'); if (!res.ok) { const b = await res.json(); for (const e of b.errors) { if (!e) continue; if (e.last) break; log(e); } switch (b.code) { case 1: break; } done: { break done; } throw new Error(b.message); } return null; }",
+    // Written before the check, after the parse, or by the parse itself: the body read is the checked one.
+    "async function load() { let res = await fetch('/a'); if (retry) res = await fetch('/b'); if (!res.ok) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
+    "async function load() { let res = await fetch('/a'); if (!res.ok) { const b = await res.json(); res = null; throw new Error(b.message); } return null; }",
+    "async function load() { let res = await fetch('/a'); if (!res.ok) { res = await res.json(); throw new Error(res.message); } return null; }",
+    "async function load() { const res = await fetch('/a'); if (!res.ok) { rows.map((res) => { res = 1; }); const b = await res.json(); throw new Error(b.message); } return null; }",
   ],
   invalid: [
     {
@@ -474,6 +479,13 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       "async function load() { const res = await fetch('/a'); if (res.status < 200) return; setUser(await res.json()); return; }",
       "async function load() { const res = await fetch('/a'); if ((res.status === 204) === false) { setUser(await res.json()); return; } setUser(null); }",
       "fetch('/a').then(async (res) => { const code = res.status; if (code !== 204) { render(await res.json()); return; } });",
+      // The response is written after the check, so the path is not known to have failed.
+      "async function load() { let res = await fetch('/a'); if (!res.ok) { await refresh(); res = await fetch('/a'); const d = await res.json(); setItems(d); return; } }",
+      "async function load() { let res = await fetch('/a'); if (res.ok) { setData(await res.json()); return; } res = await fetch('/b'); const d = await res.json(); if (d.items) { setItems(d.items); return; } throw new Error('no items'); }",
+      "async function load() { let res = await fetch('/a'); if (res.status !== 200) { res = await fetch('/b'); setData(await res.json()); return; } }",
+      "async function load() { let res = await fetch('/a'); if (res.ok) { return 1; } else { res = await fetch('/b'); setData(await res.json()); return; } }",
+      "async function load() { let res = await fetch('/a'); const ok = res.ok; res = await fetch('/b'); if (!ok) { setData(await res.json()); return; } }",
+      "fetch('/a').then(async (res) => { if (!res.ok) { res = await fetch('/b'); setData(await res.json()); return; } });",
     ].map((code) => ({
       code,
       filename: FILE,

@@ -35,9 +35,14 @@ import {
   normalizeFetchCallees,
   type FetchCalleeEntry,
   type VisitorKeys,
+  variableOf,
   walkSome,
 } from '@noctcore/eslint-utils';
-import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
+import {
+  AST_NODE_TYPES,
+  type TSESLint,
+  type TSESTree,
+} from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -945,25 +950,24 @@ function protects(check: ICheck, parse: TSESTree.Node): boolean {
   return branchProtects(check, parse) || guardProtects(check, parse);
 }
 
-/** Names bound directly from the response, mapped to the property they carry:
+/** Names bound directly from the response, mapped to the read they hold:
  *  `const ok = res.ok` is checkable as `ok`, while `const code = res.status`
  *  still has to be compared. */
 function statusAliases(
   root: TSESTree.Node,
   keys: VisitorKeys,
   name: string
-): Map<string, string> {
-  const aliases = new Map<string, string>();
+): Map<string, TSESTree.MemberExpression> {
+  const aliases = new Map<string, TSESTree.MemberExpression>();
 
   walkSome(root, keys, (node) => {
     if (
       node.type === AST_NODE_TYPES.VariableDeclarator &&
       node.id.type === AST_NODE_TYPES.Identifier &&
       node.init !== null &&
-      propReadOn(node.init, name, OK_PROPS) &&
-      node.init.property.type === AST_NODE_TYPES.Identifier
+      propReadOn(node.init, name, OK_PROPS)
     ) {
-      aliases.set(node.id.name, node.init.property.name);
+      aliases.set(node.id.name, node.init);
     }
 
     return false;
@@ -972,16 +976,15 @@ function statusAliases(
   return aliases;
 }
 
-/** The property a node checks, or undefined when it checks nothing. */
-function checkedProp(
+/** The read of the response behind a checked node: the node itself, or what its
+ *  alias was bound to. Undefined when the node checks nothing. */
+function checkedRead(
   node: TSESTree.Node,
   name: string,
-  aliases: Map<string, string>
-): string | undefined {
+  aliases: Map<string, TSESTree.MemberExpression>
+): TSESTree.MemberExpression | undefined {
   if (propReadOn(node, name, OK_PROPS)) {
-    return node.property.type === AST_NODE_TYPES.Identifier
-      ? node.property.name
-      : undefined;
+    return node;
   }
 
   return node.type === AST_NODE_TYPES.Identifier
@@ -989,19 +992,40 @@ function checkedProp(
     : undefined;
 }
 
+/** Where the last write of the response that runs before `parse` takes effect,
+ *  or -1. The value lands after its right side, so `res = await res.json()`
+ *  does not count against the parse it holds. */
+function lastWriteBefore(
+  response: TSESLint.Scope.Variable | null,
+  parse: TSESTree.Node
+): number {
+  let last = -1;
+
+  for (const reference of response?.references ?? []) {
+    const end = (reference.writeExpr ?? reference.identifier).range[1];
+
+    if (reference.isWrite() && end <= parse.range[0]) {
+      last = Math.max(last, end);
+    }
+  }
+
+  return last;
+}
+
 /** True when some check in `root` protects this parse. */
 function isProtected(
   root: TSESTree.Node,
   keys: VisitorKeys,
   name: string,
-  aliases: Map<string, string>,
+  aliases: Map<string, TSESTree.MemberExpression>,
   parse: TSESTree.MemberExpression,
-  dead: ReturnType<typeof deadEnds>
+  dead: ReturnType<typeof deadEnds>,
+  lastWrite: number
 ): boolean {
   return walkSome(root, keys, (node) => {
-    const prop = checkedProp(node, name, aliases);
+    const read = checkedRead(node, name, aliases);
 
-    if (prop === undefined) {
+    if (read === undefined) {
       return false;
     }
 
@@ -1012,9 +1036,15 @@ function isProtected(
     }
 
     // `ok` is itself the verdict; `status` has to be compared to become one.
-    const verdict = prop === OK_PROP ? { ...check, compared: true } : check;
+    const verdict = propReadOn(read, name, OK_PROP)
+      ? { ...check, compared: true }
+      : check;
 
-    return protects(verdict, parse) || readsFailureOnly(verdict, parse, dead);
+    // A response written after it was checked is not the one that failed.
+    return (
+      protects(verdict, parse) ||
+      (lastWrite < read.range[1] && readsFailureOnly(verdict, parse, dead))
+    );
   });
 }
 
@@ -1044,7 +1074,7 @@ function skipAwait(node: TSESTree.Node | undefined): TSESTree.Node | undefined {
 
 /** The response identifier a `.then(res => ...)` callback binds, or null. */
 function thenCallbackParam(node: TSESTree.Node): {
-  name: string;
+  id: TSESTree.Identifier;
   body: TSESTree.Node;
 } | null {
   if (
@@ -1070,7 +1100,7 @@ function thenCallbackParam(node: TSESTree.Node): {
   const param = callback.params[0];
 
   return param?.type === AST_NODE_TYPES.Identifier
-    ? { name: param.name, body: callback.body }
+    ? { id: param, body: callback.body }
     : null;
 }
 
@@ -1099,11 +1129,18 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
 
     const dead = deadEnds(keys);
 
-    function reportUnprotected(root: TSESTree.Node, name: string): void {
+    function reportUnprotected(
+      root: TSESTree.Node,
+      id: TSESTree.Identifier
+    ): void {
+      const { name } = id;
+      const response = variableOf(id, context.sourceCode);
       const aliases = statusAliases(root, keys, name);
 
       for (const read of findJsonReads(root, keys, name)) {
-        if (!isProtected(root, keys, name, aliases, read, dead)) {
+        const lastWrite = lastWriteBefore(response, read);
+
+        if (!isProtected(root, keys, name, aliases, read, dead, lastWrite)) {
           context.report({ node: read, messageId: 'missingOkCheck' });
         }
       }
@@ -1139,7 +1176,7 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
         const callback = thenCallbackParam(parent);
 
         if (callback !== null) {
-          reportUnprotected(callback.body, callback.name);
+          reportUnprotected(callback.body, callback.id);
 
           return;
         }
@@ -1152,7 +1189,7 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
           return;
         }
 
-        reportUnprotected(scopeOf(parent), parent.id.name);
+        reportUnprotected(scopeOf(parent), parent.id);
       },
     };
   },

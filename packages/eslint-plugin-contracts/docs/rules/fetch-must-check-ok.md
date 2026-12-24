@@ -128,8 +128,10 @@ export async function loadUser(id: string) {
 
 An error body that is not JSON still throws a parse error there and hides the status, unless you add
 `.catch` or a `try`. A body that is stored, or passed to a function, before the `throw` or `return` is
-not followed, even when that `throw` is caught in the same function. A response that is assigned again
-inside the branch is not told apart from the one that was checked.
+not followed, even when that `throw` is caught in the same function.
+
+A response assigned again between the check and the parse, to fetch again for example, is a new
+response that the check says nothing about, so that parse is reported.
 
 ### A status matcher
 
