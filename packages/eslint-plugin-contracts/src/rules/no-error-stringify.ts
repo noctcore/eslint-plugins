@@ -194,16 +194,31 @@ export const noErrorStringifyRule = createRule<RuleOptions, MessageIds>({
       return variable !== null && isCaughtBinding(variable);
     }
 
-    // What a name stands for where it is written: its variable, or the bare name of an undeclared global.
-    type Binding = TSESLint.Scope.Variable | string;
-    const bindingOf = (node: TSESTree.Identifier): Binding =>
-      findVariable(context.sourceCode.getScope(node), node) ?? node.name;
+    // Whether a variable is written again after its definition. Kept, so its references are read once.
+    const reassigned = new WeakMap<TSESLint.Scope.Variable, boolean>();
+
+    /** The variable a name stands for, when its definition is the only write of it: a check of it then
+     *  holds wherever it is read. Null for one assigned again, and for a name with no definition. */
+    function bindingOf(node: TSESTree.Identifier): TSESLint.Scope.Variable | null {
+      const variable = findVariable(context.sourceCode.getScope(node), node);
+      if (variable === null) {
+        return null;
+      }
+      let written = reassigned.get(variable);
+      if (written === undefined) {
+        written =
+          variable.defs.length !== 1 ||
+          variable.references.some((reference) => reference.isWrite() && reference.init !== true);
+        reassigned.set(variable, written);
+      }
+      return written ? null : variable;
+    }
 
     // For each block, the variables an `if (x instanceof Error)` of it lets past only as non-errors,
     // with where that `if` ends. Kept, so a block with many reports is read once.
-    const exits = new WeakMap<TSESTree.Node, Map<Binding, number>>();
+    const exits = new WeakMap<TSESTree.Node, Map<TSESLint.Scope.Variable, number>>();
 
-    function exitsOf(block: TSESTree.BlockStatement | TSESTree.Program): Map<Binding, number> {
+    function exitsOf(block: TSESTree.BlockStatement | TSESTree.Program): Map<TSESLint.Scope.Variable, number> {
       let found = exits.get(block);
       if (found === undefined) {
         found = new Map();
@@ -212,7 +227,7 @@ export const noErrorStringifyRule = createRule<RuleOptions, MessageIds>({
           const test = errorTest(statement.test);
           if (test === null || test.negated || !leaves(statement.consequent)) continue;
           const binding = bindingOf(test.id);
-          if (!found.has(binding)) found.set(binding, statement.range[1]);
+          if (binding !== null && !found.has(binding)) found.set(binding, statement.range[1]);
         }
         exits.set(block, found);
       }
@@ -222,6 +237,9 @@ export const noErrorStringifyRule = createRule<RuleOptions, MessageIds>({
     /** True where an `instanceof Error` check has shown the value is not an Error. */
     function isNotAnError(node: TSESTree.Identifier): boolean {
       const binding = bindingOf(node);
+      if (binding === null) {
+        return false;
+      }
       let child: TSESTree.Node = node;
       for (let current: TSESTree.Node | undefined = node.parent; current != null; current = current.parent) {
         if (

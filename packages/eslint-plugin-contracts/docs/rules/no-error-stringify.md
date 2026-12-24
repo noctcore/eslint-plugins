@@ -45,7 +45,8 @@ const m = `${error.message}`;
 - A value that `instanceof Error` has shown is not an Error: the other side of a ternary or `if` whose
   whole test is `error instanceof Error` (or its negation), and the code after an `if` with that test
   that always leaves (`return`, `throw`, `continue`, `break`). A test for a subclass, or one joined
-  with `&&`, does not rule an Error out.
+  with `&&`, does not rule an Error out. The check is trusted only for a parameter or a variable that
+  is never assigned again after its declaration: `let error; ... error = e;` reports even behind it.
 - Member reads such as `` `${error.message}` `` or `error.stack`.
 - `x + ""` where `x` is not one of `errorIdentifierNames` (`count + ""`).
 - Anything inside a logger call's arguments (`logger.error(\`failed: ${err}\`)`), unless

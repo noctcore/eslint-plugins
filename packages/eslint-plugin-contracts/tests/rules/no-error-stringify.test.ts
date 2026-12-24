@@ -11,10 +11,10 @@ ruleTester.run('no-error-stringify', noErrorStringifyRule, {
     { code: 'logger.error("failed", error instanceof Error ? error.stack : String(error));' },
     // `instanceof Error` has shown the value is not an Error.
     ...[
-      "const m = err instanceof Error ? err.message : err.toString();",
-      "const m = err instanceof Error ? err.message : `failed: ${err}`;",
-      "const m = !(err instanceof Error) ? '' + err : err.message;",
-      "if (err instanceof Error) { use(err.message); } else { use(`${err}`); }",
+      "const m = (err) => err instanceof Error ? err.message : err.toString();",
+      "const m = (err) => err instanceof Error ? err.message : `failed: ${err}`;",
+      "const m = (err) => !(err instanceof Error) ? '' + err : err.message;",
+      "function g(err) { if (err instanceof Error) { use(err.message); } else { use(`${err}`); } }",
       "function f(err) { if (err instanceof Error) return err.message; return `${err}`; }",
       "try { go(); } catch (e) { if (e instanceof Error) { throw e; } log2(e.toString()); }",
     ].map((code) => ({ code })),
@@ -51,6 +51,13 @@ ruleTester.run('no-error-stringify', noErrorStringifyRule, {
       'function f(err) { use(`${err}`); if (err instanceof Error) return; }',
       'function f(err) { if (ready) { if (err instanceof Error) return; } return `${err}`; }',
       'if (error instanceof Error) throw error; load().catch((error) => `${error}`);',
+      // Assigned again, so the check no longer speaks for the value.
+      "function run() { let err; try { first(); } catch (e) { err = e; } if (err instanceof Error) return err.message; try { second(); } catch (e) { err = e; } return `failed: ${err}`; }",
+      "async function run() { let error = validate(form); if (error instanceof Error) return error.message; error = await store(form); return `save failed: ${error}`; }",
+      "function run() { let error = validate(); if (error instanceof Error) { a(); } else { error = wrap(error); throw new X(`${error}`); } }",
+      "function run() { let err; for (;;) { if (err instanceof Error) break; try { go(); } catch (e) { err = e; } use(`${err}`); } }",
+      "function run() { let err = v(); if (err instanceof Error) return; later(() => use(`${err}`)); err = new Error('x'); }",
+      "function run(err) { if (err instanceof Error) return; var err = load(); use(`${err}`); }",
     ].map((code) => ({
       code,
       errors: [{ messageId: 'noErrorStringify' as const, suggestions: 1 }],
