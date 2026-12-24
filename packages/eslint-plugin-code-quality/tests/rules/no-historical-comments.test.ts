@@ -18,6 +18,8 @@ ruleTester.run('no-historical-comments', noHistoricalCommentsRule, {
     { code: '// If the input changed, we no longer need this result.' },
     { code: '// The selection moved, in which case we no longer care about the diff.' },
     { code: '// Once every row is read the buffer is no longer needed.' },
+    { code: '// Once a minute has passed, we no longer need the lock.' },
+    { code: '// The timer fires. Once an entry expires, it is no longer needed.' },
     { code: '// Leave a marker where the removed row used to be.' },
     { code: '// Draw the copies where the selected items used to be, then move them.' },
     { code: '/* The list was resized.\n * The tooltip sits where the button used to be */' },
@@ -89,8 +91,16 @@ ruleTester.run('no-historical-comments', noHistoricalCommentsRule, {
       // "once a day" is how often, not a condition.
       '// This job ran once a day and is no longer needed.',
       '// The sync ran once every hour, we no longer do that.',
+      '// The sync ran once every 5 minutes, we no longer do that.',
+      '// The job ran once every few hours and is no longer needed.',
+      '// The config was read once a request, we no longer do that.',
+      // A past time, not a condition.
+      '// Leftover from when we supported v1, no longer needed.',
+      '// This dates back to when the client polled, we no longer do that.',
       // "like" and "unlike" compare with the past, as "than" does.
       '// This is where the rows are merged, unlike how it used to be.',
+      '// This is where the rows are merged, similar to how it used to be.',
+      '// This is where the totals are computed, the way it used to be.',
       '// This is where the cache is warmed, not lazily like it used to be.',
       // A skipped match leaves the others in force.
       '// The filter no longer applies, and before the fix it crashed.',

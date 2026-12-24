@@ -50,7 +50,8 @@ construction: `here we`, `now we`, `first[,] we`, `then[,] we`, `next[,] we`, `f
 
 The first sentence of a line comment may run over several lines. A line continues it when the line
 above has no end mark and the line itself starts with a lower-case letter and is not a tool
-directive. A reason in a later sentence does not count:
+directive. In a block comment it ends with its paragraph or list item. A reason in a later sentence
+does not count:
 
 ```ts bad
 // Now we load the rows. The cache is skipped because it is stale.

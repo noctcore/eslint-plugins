@@ -58,8 +58,8 @@ export const migrate = () => run().then(() => process.exit(0));
 
 ### Entry files
 
-A file is an entry point when it exports nothing (no `export`, `module.exports` or `exports.x`; a
-type-only export does not count) and it shows that it starts itself in one of three ways: it has a
+A file is an entry point when it exports nothing (no `export` other than a type-only one, and no use
+of the name `exports`, so a file that reads `pkg.exports` is not one either) and it shows that it starts itself in one of three ways: it has a
 shebang, it registers `process.on` or `process.once` while it loads, or it calls a function it
 declares while it loads. Every exit in such a file is allowed, also inside its functions.
 

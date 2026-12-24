@@ -22,11 +22,12 @@ const CODE_CHANGE =
 
 // The word that starts the subject of a clause. It keeps out the adverb ("was once
 // required") and a keyword used as a name ("the if check", "the where clause").
-// "once a day" says how often, so it is no condition either.
 const SUBJECT =
   '(?=\\s+(?:the|a|an|this|that|these|those|it|its|they|their|we|our|you|your|there|all|every|each|no|nothing|any|some)\\b)';
+// "once a day" and "once every 5 minutes" say how often, so `once` counts there only
+// when it opens the sentence. "From when" and "back when" name a past time.
 const CONDITION = new RegExp(
-  `\\b(?:when|if|(?<!\\b(?:was|were|is|are|be|been|had)\\s+)once(?!\\s+(?:a|an|every|each)\\s+(?:second|minute|hour|day|night|week|month|year)\\b)|in\\s+which\\s+case)${SUBJECT}`,
+  `\\b(?:(?<!\\b(?:from|back|to|since)\\s+)when|if|(?<=^\\s*)once|(?<!\\b(?:was|were|is|are|be|been|had)\\s+)once(?!\\s+(?:a|an|every|each)\\b)|in\\s+which\\s+case)${SUBJECT}`,
   'iu',
 );
 const PLACE = new RegExp(`\\bwhere${SUBJECT}`, 'iu');
@@ -40,7 +41,7 @@ function followsCondition(sentence: string, namesCodeChange: boolean): RuntimeTe
 /** "Where the row used to be": a position, when the phrase ends the clause and compares nothing. */
 function namesPosition(sentence: string): RuntimeTest {
   const from = sentence.search(PLACE);
-  const comparison = /\b(?:as|than|like|unlike)\b/giu;
+  const comparison = /\b(?:as|than|like|unlike|how|way)\b/giu;
   comparison.lastIndex = from;
   const comparedAt = comparison.exec(sentence)?.index ?? sentence.length;
   return (match) =>

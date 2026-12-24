@@ -49,6 +49,8 @@ ruleTester.run('no-narration-comments', noNarrationCommentsRule, {
       "// Let's start with empty strings to keep this short",
       // A reason in a later sentence is about something else.
       '// Now we load the rows. The cache is skipped because it is stale.',
+      '/*\n * Now we load the rows\n *\n * The cache is skipped because it is stale\n */',
+      '/* Now we:\n * - load the rows\n * - skip the cache because it is stale */',
       '// Now we load the rows.\n// The cache is skipped since it is stale.',
       '// First we read the rows\n// Since 2020 they carry an id.',
       // The line above ends a sentence, or is not prose above this line.

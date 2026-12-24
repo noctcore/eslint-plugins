@@ -89,21 +89,15 @@ export const noProcessExitRule = createRule<RuleOptions, MessageIds>({
     let startsItself = context.sourceCode.text.startsWith('#!');
     let exportsSomething = hasEsmExport(program);
 
+    // Any use of the name, so that a cast or an alias of the CommonJS exports counts.
+    const markExports = (): void => {
+      exportsSomething = true;
+    };
+
     return {
-      MemberExpression(node): void {
-        // `module.exports`, `exports.name`: the CommonJS export forms.
-        if (
-          isStaticMemberAccess(node, 'module', 'exports') ||
-          (node.object.type === AST_NODE_TYPES.Identifier && node.object.name === 'exports')
-        ) {
-          exportsSomething = true;
-        }
-      },
-      CallExpression(node): void {
-        // `Object.defineProperty(exports, ...)`, as compiled CommonJS writes it.
-        if (node.arguments.some((arg) => arg.type === AST_NODE_TYPES.Identifier && arg.name === 'exports')) {
-          exportsSomething = true;
-        }
+      'Identifier[name="exports"]': markExports,
+      'Literal[value="exports"]': markExports,
+      CallExpression(node: TSESTree.CallExpression): void {
         if (isProcessExit(node)) {
           exits.push(node);
         }

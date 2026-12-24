@@ -69,13 +69,17 @@ export function continuesLineAbove(
 }
 
 /** The text of `comments[index]` with the lines that carry its sentence on: the
- * line comments directly below that start in lower case. */
+ * line comments directly below that start in lower case. A block comment gives
+ * its first paragraph. */
 export function continuedSentence(
   comments: readonly TSESTree.Comment[],
   index: number,
   lines: readonly string[],
 ): string {
   let previous = comments[index]!;
+  if (previous.type === 'Block') {
+    return commentParagraphs(previous).find((paragraph) => paragraph !== '') ?? '';
+  }
   let text = commentText(previous);
   const parts = [text];
   for (let next = index + 1; isOwnLine(previous, lines) && isOpenSentence(text); next++) {

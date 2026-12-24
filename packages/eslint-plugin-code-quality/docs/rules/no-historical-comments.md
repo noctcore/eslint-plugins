@@ -41,9 +41,11 @@ Line and block comments matching narrow past-framing phrases:
 - `we no longer` and `no longer needed` after a condition in the same sentence, unless the comment
   names a code change. A condition is `when`, `if`, `once` or `in which case` followed by the start
   of a subject (`the`, `a`, `this`, `it`, `we`, `you`, `all`, `every`, `no` and the like).
-  `once a day` or `once every hour` says how often, so it is not a condition.
+  `once a day` or `once every 5 minutes` says how often, so `once` before `a`, `an`, `every` or `each`
+  counts only when it opens the sentence. `from when` and `back when` name a past time and do not count.
 - `used to be` when it is a position: `where` and the start of a subject come before it in the
-  sentence, the phrase ends the clause, and no `as`, `than`, `like` or `unlike` stands between them.
+  sentence, the phrase ends the clause, and no `as`, `than`, `like`, `unlike`, `how` or `way` stands between
+  them.
 - `historical` as a domain word (`// Historical exchange rates are cached for a day.`).
 
 ```ts good
