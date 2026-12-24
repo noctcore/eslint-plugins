@@ -146,7 +146,12 @@ export function envUses(
       case AST_NODE_TYPES.VariableDeclarator:
         return parent.init === node && patternTakesOnlySystem(parent.id);
       case AST_NODE_TYPES.AssignmentExpression:
-        return parent.right === node && patternTakesOnlySystem(parent.left);
+        // The assignment evaluates to the whole object, so its value must go nowhere.
+        return (
+          parent.right === node &&
+          parent.parent.type === AST_NODE_TYPES.ExpressionStatement &&
+          patternTakesOnlySystem(parent.left)
+        );
       case AST_NODE_TYPES.TSAsExpression:
       case AST_NODE_TYPES.TSNonNullExpression:
       case AST_NODE_TYPES.TSSatisfiesExpression:
@@ -167,8 +172,8 @@ export function envUses(
       const variable = sourceCode.getDeclaredVariables(fn).find((candidate) => candidate.name === binding.name);
       only =
         variable?.defs.length === 1 &&
-        // A parameter that nothing names may still be read through `arguments`.
-        variable.references.some((reference) => reference.init !== true) &&
+        // `arguments` reads any parameter without naming it.
+        !sourceCode.getScope(fn).set.get('arguments')?.references.length &&
         variable.references.every(
           // `init` is the default value the parameter is given.
           (reference) =>

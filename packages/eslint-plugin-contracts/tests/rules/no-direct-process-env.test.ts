@@ -295,6 +295,11 @@ ruleTester.run("no-direct-process-env", noDirectProcessEnvRule, {
     ...[
       'function read(vars) { return arguments[0].SECRET; } read(process.env);',
       'function read(vars = process.env) { return use(...arguments); }',
+      'function read(vars) { vars.HOME; return arguments[0].SECRET; } read(process.env);',
+      'const read = function read(vars) { vars.HOME; return () => arguments[0]; }; read(process.env);',
+      // A destructuring assignment evaluates to the whole object.
+      'let HOME; const all = ({ HOME } = process.env); use(all.SECRET);',
+      'let HOME; use(({ HOME } = process.env));',
     ].map((code) => ({ code, filename: component, errors: [{ messageId: 'directProcessEnv' as const }] })),
     // `allowIn` still replaces the default list.
     {
