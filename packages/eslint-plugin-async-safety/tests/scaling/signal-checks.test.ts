@@ -37,6 +37,15 @@ describe('forward-abort-signal: signal checks stay linear', () => {
     expectLinearScaling(file(500), file(4000), run);
   }, 60_000);
 
+  // Followed as a list of calls: one stack frame per helper would overflow here.
+  it('scales near-linearly when the check sits behind a long chain of local functions', () => {
+    const file = (count: number): SourceCode =>
+      parsed(
+        `async function run(signal: AbortSignal) {\nconst h0 = () => signal.aborted;\n${repeat(count, (i) => `const h${i + 1} = () => h${i}();`)}\nif (h${count}()) return;\nawait work();\n}`,
+      );
+    expectLinearScaling(file(2000), file(16_000), run);
+  }, 60_000);
+
   // `last` is never read, so the function reports after every other property was settled.
   it('scales near-linearly when an object parameter has many signal properties', () => {
     const file = (count: number): SourceCode =>

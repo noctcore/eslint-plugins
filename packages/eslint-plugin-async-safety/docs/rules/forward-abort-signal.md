@@ -171,7 +171,8 @@ Blind spots, since the rule reads one function and no types:
 
 - It cannot tell whether an awaited call accepts a signal. A function that checks between steps and calls its
   own cancellable helper without the signal is not reported.
-- A wrapper around `fetch` is not recognised as `fetch`.
+- A wrapper around `fetch` is not recognised as `fetch`, and neither is `fetch` kept in a variable or
+  bound with `fetch.bind(...)`.
 - "After an await" is read in source order, so an await in one branch counts for a check in another. A
   `return await` or `throw await` outside a `try` is the exception: it leaves the function, so a check
   written after that branch does not count it. Only that exact form is: the await in

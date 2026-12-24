@@ -217,6 +217,11 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
         errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'signal' } }],
       }),
     ),
+    // So is a fallback with \`fetch\` on one side.
+    ...['(custom ?? fetch)(u)', '(custom ? custom : window.fetch)(u)'].map((call) => ({
+      code: `async function load(urls: string[], custom: typeof fetch | undefined, signal: AbortSignal) { for (const u of urls) { if (signal.aborted) return; await ${call}; } }`,
+      errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'signal' } }],
+    })),
     // Every spelling of the global \`fetch\` is \`fetch\`.
     ...['global.fetch', "window['fetch']", 'globalThis[`fetch`]', 'fetch!', '(fetch as typeof fetch)'].map((callee) => ({
       code: `async function load(urls: string[], signal: AbortSignal) { for (const u of urls) { if (signal.aborted) return; await ${callee}(u); } }`,

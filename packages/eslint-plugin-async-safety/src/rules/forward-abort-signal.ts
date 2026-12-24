@@ -159,10 +159,17 @@ const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(['globalThis', 'window', 'se
 
 /**
  * `fetch`, also read off a global object (`window['fetch']`), under a type wrapper
- * (`fetch!`) or run through `call` or `apply`.
+ * (`fetch!`), run through `call` or `apply`, or one side of a fallback
+ * (`custom ?? fetch`).
  */
 function isFetch(callee: TSESTree.Node): boolean {
   const node = unwrapTypeWrappers(callee);
+  if (node.type === AST_NODE_TYPES.LogicalExpression) {
+    return isFetch(node.left) || isFetch(node.right);
+  }
+  if (node.type === AST_NODE_TYPES.ConditionalExpression) {
+    return isFetch(node.consequent) || isFetch(node.alternate);
+  }
   if (node.type !== AST_NODE_TYPES.MemberExpression) {
     return calleeText(node) === 'fetch';
   }
@@ -395,6 +402,7 @@ function checkedBetweenSteps(
 ): boolean {
   // Shared by all checks: a local function is followed to its calls only once.
   const followed = new Set<TSESTree.Node>();
+  const sites = [...checks]; // grows with the calls of the functions that hold a check.
   const runsBetweenSteps = (site: TSESTree.Node): boolean => {
     let position = site.range[0];
     let handled: number | undefined; // where the check in a `catch` handler sits.
@@ -435,16 +443,21 @@ function checkedBetweenSteps(
         return false;
       }
       followed.add(node);
-      return name.references.some(
-        ({ identifier }) =>
-          identifier.parent?.type === AST_NODE_TYPES.CallExpression &&
-          identifier.parent.callee === identifier &&
-          runsBetweenSteps(identifier),
-      );
+      for (const { identifier } of name.references) {
+        if (identifier.parent?.type === AST_NODE_TYPES.CallExpression && identifier.parent.callee === identifier) {
+          sites.push(identifier);
+        }
+      }
+      return false;
     }
     return false;
   };
-  return checks.some(runsBetweenSteps);
+  for (const site of sites) {
+    if (runsBetweenSteps(site)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export const forwardAbortSignalRule = createRule<RuleOptions, MessageIds>({
