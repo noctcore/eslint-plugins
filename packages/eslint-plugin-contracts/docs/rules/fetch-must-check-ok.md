@@ -140,11 +140,14 @@ Give the second response a name of its own.
 
 A parse is also quiet when both of these hold:
 
-- A body that is not JSON cannot surface from it: the call has its own `.catch(...)`, or its statement
-  is all that a `try` with a `catch` holds.
-- An `if` or ternary in the same block, or in the same `.then` callback, tells every failed response
-  from every good one: `ok`, or a status split such as `!== 200` or `>= 400`. It may stand after the
-  parse.
+- A body that is not JSON does not stop the code. Either the call has its own `.catch(...)` with an
+  inline handler that gives back a value, or its statement is all that a `try` holds and the `catch`
+  does not `throw`, `return`, `break` or `continue`. An inline handler gives back a value when it
+  contains no `throw` and returns only a literal, a name, an object or an array.
+- An `if` or ternary in the same function as the parse tells every failed response of that same
+  variable from every good one: `ok`, or a status split such as `!== 200` or `>= 400`. It may stand
+  after the parse. A check inside a callback or another nested function does not count for a parse
+  outside it.
 
 ```ts good
 export async function loadUser(id: string) {
@@ -172,7 +175,23 @@ export async function loadOrder(id: string) {
 }
 ```
 
-The rule does not follow what happens to the body: one that is used as data before the check is missed.
+A handler that hides a failure in this way is trusted as far as the check, no further: the rule does
+not follow what happens to the body, and the check does not have to leave or guard it. So a body used
+as data before the check is missed, and so is one whose check only logs or counts the failure, or an
+error body kept in a variable and returned later.
+
+A fallback that throws again, or leaves the function, keeps the status from being read, so it reports:
+
+```ts bad
+export async function loadInvoice() {
+  const res = await fetch('/api/invoice');
+  const body = await res.json().catch(() => {
+    throw new Error('Invalid JSON');
+  });
+  if (!res.ok) throw new Error(body.message);
+  return body;
+}
+```
 
 ### A status matcher
 

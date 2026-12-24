@@ -34,6 +34,7 @@ import {
   matchFetchCallee,
   normalizeFetchCallees,
   type FetchCalleeEntry,
+  unwrapTypeWrappers,
   type VisitorKeys,
   variableOf,
   walkSome,
@@ -1048,10 +1049,57 @@ function isProtected(
   });
 }
 
-/** True when a body that is not JSON cannot surface from this parse: the call has
- *  its own `.catch`, or its statement is all a `try` with a `catch` holds. A
- *  parse returned from the function hands the body on, fallback or not. */
-function fallsBack(parse: TSESTree.MemberExpression): boolean {
+/** A value a handler can give back without failing: no call, so no rejection. */
+const PLAIN_VALUES: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.Literal,
+  AST_NODE_TYPES.Identifier,
+  AST_NODE_TYPES.ObjectExpression,
+  AST_NODE_TYPES.ArrayExpression,
+]);
+
+/** Statements that take a handler's path away from the code after it. */
+const LEAVES: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.ThrowStatement,
+  AST_NODE_TYPES.ReturnStatement,
+  AST_NODE_TYPES.BreakStatement,
+  AST_NODE_TYPES.ContinueStatement,
+]);
+
+/** True for an inline `.catch` handler that settles with a value. A handler named
+ *  elsewhere may well throw, so it is not one. */
+function givesValue(
+  handler: TSESTree.Node | undefined,
+  keys: VisitorKeys
+): boolean {
+  if (handler === undefined || !isFunctionNode(handler)) {
+    return false;
+  }
+
+  const { body } = handler;
+
+  if (body.type !== AST_NODE_TYPES.BlockStatement) {
+    return PLAIN_VALUES.has(unwrapTypeWrappers(body).type);
+  }
+
+  return !walkSome(
+    body,
+    keys,
+    (node) =>
+      node.type === AST_NODE_TYPES.ThrowStatement ||
+      (node.type === AST_NODE_TYPES.ReturnStatement &&
+        !!node.argument &&
+        !PLAIN_VALUES.has(unwrapTypeWrappers(node.argument).type))
+  );
+}
+
+/** True when a body that is not JSON cannot keep the code from going on: the call
+ *  has its own `.catch` that settles with a value, or its statement is all a
+ *  `try` holds whose `catch` does not leave. A parse returned from the function
+ *  hands the body on, fallback or not. */
+function fallsBack(
+  parse: TSESTree.MemberExpression,
+  keys: VisitorKeys
+): boolean {
   const call = parse.parent;
 
   if (call.type !== AST_NODE_TYPES.CallExpression || call.callee !== parse) {
@@ -1064,6 +1112,17 @@ function fallsBack(parse: TSESTree.MemberExpression): boolean {
     call.parent.property.type === AST_NODE_TYPES.Identifier &&
     call.parent.property.name === 'catch' &&
     call.parent.parent.type === AST_NODE_TYPES.CallExpression;
+
+  if (
+    caught &&
+    !givesValue(
+      (call.parent.parent as TSESTree.CallExpression).arguments[0],
+      keys
+    )
+  ) {
+    return false;
+  }
+
   let current: TSESTree.Node = caught ? call.parent.parent! : call;
 
   while (current.parent !== undefined) {
@@ -1087,7 +1146,10 @@ function fallsBack(parse: TSESTree.MemberExpression): boolean {
         (parent.body.length === 1 &&
           parent.parent?.type === AST_NODE_TYPES.TryStatement &&
           parent.parent.block === parent &&
-          parent.parent.handler !== null)
+          !!parent.parent.handler &&
+          !walkSome(parent.parent.handler.body, keys, (node) =>
+            LEAVES.has(node.type)
+          ))
       );
     }
 
@@ -1097,32 +1159,40 @@ function fallsBack(parse: TSESTree.MemberExpression): boolean {
   return caught;
 }
 
-/** True when an `if` or ternary in `root` tells every failed response from every
- *  good one, wherever it stands. */
-function tellsFailureApart(
-  root: TSESTree.Node,
-  keys: VisitorKeys,
-  name: string,
+/** The functions in which an `if` or ternary tells every failed response from
+ *  every good one. Only a read of the response's own binding counts, and it
+ *  speaks for the function it stands in: a callback's check runs when the
+ *  callback does, if at all. */
+function functionsTellingFailureApart(
+  response: TSESLint.Scope.Variable,
   parse: TSESTree.Node
-): boolean {
-  return walkSome(root, keys, (node) => {
-    if (!propReadOn(node, name, OK_PROPS)) {
-      return false;
+): Set<TSESTree.Node | null> {
+  const found = new Set<TSESTree.Node | null>();
+
+  for (const { identifier } of response.references) {
+    const node = (identifier as TSESTree.Identifier).parent;
+
+    if (!propReadOn(node, response.name, OK_PROPS)) {
+      continue;
     }
 
     const check = climb(node, parse);
 
-    return (
+    if (
       check !== null &&
       (check.owner.type === AST_NODE_TYPES.IfStatement ||
         check.owner.type === AST_NODE_TYPES.ConditionalExpression) &&
-      (check.compared || propReadOn(node, name, OK_PROP)) &&
+      (check.compared || propReadOn(node, response.name, OK_PROP)) &&
       check.polarity !== 'opaque' &&
       check.isolatesFailure &&
       !check.underAnd &&
       !check.underOr
-    );
-  });
+    ) {
+      found.add(enclosingFunction(node));
+    }
+  }
+
+  return found;
 }
 
 /** Where to look: the nearest enclosing block or function body. */
@@ -1212,18 +1282,21 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
     ): void {
       const { name } = id;
       const aliases = statusAliases(root, keys, name);
-      const settled = isAssignedOnce(id, variableOf(id, context.sourceCode));
+      const response = variableOf(id, context.sourceCode);
+      const settled = isAssignedOnce(id, response);
 
       // Asked once for the binding: the answer does not depend on which parse asks.
-      let told: boolean | undefined;
+      let told: Set<TSESTree.Node | null> | undefined;
 
       for (const read of findJsonReads(root, keys, name)) {
         if (
           !isProtected(root, keys, name, aliases, read, dead, settled) &&
           !(
             settled &&
-            fallsBack(read) &&
-            (told ??= tellsFailureApart(root, keys, name, read))
+            fallsBack(read, keys) &&
+            (told ??= functionsTellingFailureApart(response!, read)).has(
+              enclosingFunction(read)
+            )
           )
         ) {
           context.report({ node: read, messageId: 'missingOkCheck' });
