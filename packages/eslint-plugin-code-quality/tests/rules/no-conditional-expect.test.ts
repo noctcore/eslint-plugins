@@ -93,6 +93,12 @@ ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
       code: `${IMPORTS}it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e as Error).toBeInstanceOf(errors.Missing); } });`,
     },
     {
+      code: "import LoadError = require('./load-error'); it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });",
+    },
+    {
+      code: "import errors = require('./errors'); it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(errors.LoadError); } });",
+    },
+    {
       code: "class LoadError extends Error {} it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });",
     },
     // The `try` always throws, and the `catch` compares something of the error.
@@ -183,8 +189,8 @@ ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
       'expect(load()).resolves.toBe(1);',
       "expect(load()).rejects.toThrow('x');",
       "expect(load()).to.be.rejectedWith('x');",
-      'expect(load()).to.be.rejected();',
-      'expect(load()).to.be.fulfilled();',
+      'expect(load()).to.be.rejected.notify(done);',
+      'expect(load()).to.be.fulfilled.notify(done);',
       'expect(load()).to.become(1);',
     ].map((body) => ({
       code: `it('x', () => { try { ${body} } catch (e) { expect(e.message).toBe('x'); } });`,

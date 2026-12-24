@@ -97,7 +97,7 @@ export const noProcessExitRule = createRule<RuleOptions, MessageIds>({
     return {
       'Identifier[name="exports"]': markExports,
       'Literal[value="exports"]': markExports,
-      'TemplateElement[value.raw="exports"]': markExports,
+      'TemplateLiteral[expressions.length=0] > TemplateElement[value.raw="exports"]': markExports,
       CallExpression(node: TSESTree.CallExpression): void {
         if (isProcessExit(node)) {
           exits.push(node);

@@ -69,8 +69,8 @@ it('returns the value', () => {
     (`expect.unreachable()`, `expect.fail()`, `assert.fail()`, `fail()` or
     `expect(true).toBe(false)`); or an assertion on something other than a literal, such as
     `expect(result).toBe(1)`, so a run that throws nothing has asserted too. A `.resolves`,
-    `.rejects` or `.eventually` assertion, or one that ends in `rejected`, `rejectedWith`,
-    `fulfilled` or `become`, counts only when it is awaited.
+    `.rejects` or `.eventually` assertion, or one with `rejected`, `rejectedWith`, `fulfilled` or
+    `become`, counts only when it is awaited and its last word is a call: `.to.be.rejected` is not.
   - An assertion written directly in the `catch`, after nothing but expressions and declarations,
     would turn down another error than the expected one. Either it holds something of the caught
     error (`error.message`, `error.response.status`, `String(error)`) against a value with `toBe`,
@@ -97,8 +97,8 @@ it('rejects bad input', async () => {
   `assert.AssertionError` or `globalThis.Error`. So is a class held in a variable, a static member or
   a test table row, since it can be `Error` itself. A renamed import counts by the name it has in its
   own module; a default import of the runner's own error class has none, and is taken for a class of
-  yours. A class behind `import Failure = errors.AssertionError` is reported. A `fail` that the file
-  declares or imports is no failing call, because it may return.
+  yours. A class behind an alias such as `import Failure = errors.AssertionError` is reported. A `fail`
+  that the file declares or imports is no failing call, because it may return.
 - Loop bodies, unless `checkLoops` is on.
 - A `.catch((error) => expect(error)...)` handler on a promise: it is a call, not a `catch` clause.
 - Expects inside tests that a suite-level loop or `if` generates: the search stops at the enclosing

@@ -196,11 +196,18 @@ function isOwnClass(node: TSESTree.Node, sourceCode: TSESLint.SourceCode): boole
   if (definition?.type === 'ClassName') {
     return root === node;
   }
-  // `import Failure = errors.AssertionError` can alias anything.
   return (
     definition?.type === 'ImportBinding' &&
-    definition.node.type !== AST_NODE_TYPES.TSImportEqualsDeclaration &&
+    !isAlias(definition.node) &&
     !FAILURE_CLASSES.has(importedName(definition.node))
+  );
+}
+
+/** `import Failure = errors.AssertionError` can stand for anything; `import errors = require('./errors')` is an import. */
+function isAlias(node: TSESTree.Node): boolean {
+  return (
+    node.type === AST_NODE_TYPES.TSImportEqualsDeclaration &&
+    node.moduleReference.type !== AST_NODE_TYPES.TSExternalModuleReference
   );
 }
 

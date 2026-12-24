@@ -14,6 +14,7 @@ const quiet = [
   // Entry files: nothing is exported and the file starts itself.
   '#!/usr/bin/env node\nfunction check() {\n  process.exit(1);\n}',
   'async function main() {\n  if (bad) process.exit(1);\n}\nmain();',
+  'function main() {\n  console.log(`${a}exports${b}`);\n  process.exit(1);\n}\nmain();',
   'const main = async () => {\n  await run();\n};\nmain().then(() => process.exit(0));',
   'async function main() {\n  process.exit(1);\n}\nif (!skip) {\n  await main();\n}',
   "const stop = () => {\n  process.exit(0);\n};\nprocess.on('SIGINT', stop);",
