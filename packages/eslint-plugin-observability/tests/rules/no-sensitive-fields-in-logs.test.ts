@@ -94,7 +94,6 @@ ruleTester.run('no-sensitive-fields-in-logs', noSensitiveFieldsInLogsRule, {
       filename: TS,
       options: [{ matchPlurals: true }],
     },
-    // Pre-existing reports are kept: a plural acronym is one segment, never `ss`, `ns`.
     // A key over a fixed value writes only what the source already says.
     { code: `logger.info({ user: 'ada', password: 'not-a-real-password' }, 'login');`, filename: TS },
     { code: `logger.info({ headers: { 'authorization': 'Bearer x' } });`, filename: TS },
@@ -108,6 +107,14 @@ ruleTester.run('no-sensitive-fields-in-logs', noSensitiveFieldsInLogsRule, {
     // The id of a token or API key record.
     { code: `logger.info('removed token %s', tokenId);`, filename: TS },
     { code: `logger.info(model?.tokenId, apiKeyId, APIKeyID, api_key_id);`, filename: TS },
+    // The exemptions come before the denylist, so `denyNames` does not undo them.
+    {
+      code: `logger.info(tokenId, apiKeyId);`,
+      filename: TS,
+      options: [{ denyNames: ['tokenId', 'apiKeyId'] }],
+    },
+    // Metadata read from what a call returns, or called on, is still a read.
+    { code: `logger.info(token.expiresAt.toISOString(), decode(token).length);`, filename: TS },
   ],
   invalid: [
     ...[
@@ -128,6 +135,19 @@ ruleTester.run('no-sensitive-fields-in-logs', noSensitiveFieldsInLogsRule, {
       `logger.info(token['length']);`,
       `logger.info(rows.size, token);`,
     ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'sensitiveField' as const }] })),
+    // A method call writes what the method returns, whatever the method is named.
+    ...[
+      'logger.info(token.charAt(0));',
+      'logger.info(secret.charCodeAt(i));',
+      'logger.info(token.codePointAt(0));',
+      `logger.info(secret.getIn(['db', 'value']));`,
+      'logger.info(token?.charAt(0));',
+      'logger.info(token.charAt!(0));',
+      'logger.info((token.charAt as Reader)(0));',
+      'logger.info(token.isExpired());',
+      'logger.info(secret.size());',
+    ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'sensitiveField' as const }] })),
+    // Pre-existing reports are kept: a plural acronym is one segment, never `ss`, `ns`.
     ...[
       ['clientNIPs', { denyNames: ['nips'] }],
       ['userSSNs', { denyNames: ['ssns'] }],

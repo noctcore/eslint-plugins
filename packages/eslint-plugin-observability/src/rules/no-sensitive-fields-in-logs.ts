@@ -1,4 +1,10 @@
-import { AST_NODE_TYPES, calleeName, isNode, type TSESTree } from '@noctcore/eslint-utils';
+import {
+  AST_NODE_TYPES,
+  calleeName,
+  isNode,
+  type TSESTree,
+  unwrapTypeWrappers,
+} from '@noctcore/eslint-utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -49,7 +55,8 @@ type MessageIds = 'sensitiveField';
  * Two shapes are skipped whole, because what they write is not the secret: an
  * object key over a fixed value (`{ password: 'x' }`, which only repeats the
  * source) and the object a length, a size or other metadata is read from
- * (`secret.length`, `accessToken.expires_at`).
+ * (`secret.length`, `accessToken.expires_at`). A method that is called is not
+ * such a read, whatever its name: `token.charAt(0)` writes part of the token.
  *
  * Names split on acronym runs too (`CSRFToken` is `csrf`, `token`), and with
  * `matchPlurals` a plural segment matches its singular denyName (`passwords`).
@@ -123,6 +130,14 @@ function readsMetadata(node: TSESTree.Node): boolean {
   }
   const { name } = node.property;
   return name === 'length' || name === 'size' || isMetadataName(name);
+}
+
+/** The member a call runs, seen through `?.`, `!` and `as`. */
+function calledExpression(callee: TSESTree.Node): TSESTree.Node {
+  const inner = unwrapTypeWrappers(callee);
+  return inner.type === AST_NODE_TYPES.ChainExpression
+    ? unwrapTypeWrappers(inner.expression)
+    : inner;
 }
 
 /** A key over a literal or a template without expressions: nothing from runtime is written. */
@@ -209,6 +224,8 @@ export const noSensitiveFieldsInLogsRule = createRule<RuleOptions, MessageIds>({
     };
 
     const keys = context.sourceCode.visitorKeys;
+    /** The callees met on the way down: a member that is called is not a metadata read. */
+    const called = new WeakSet<TSESTree.Node>();
 
     /**
      * Descent over an argument subtree along the parser's visitor keys, pruning
@@ -222,8 +239,11 @@ export const noSensitiveFieldsInLogsRule = createRule<RuleOptions, MessageIds>({
       if (node.type === AST_NODE_TYPES.Property && isRedactorCall(node.value)) {
         return;
       }
-      if (isFixedProperty(node) || readsMetadata(node)) {
+      if (isFixedProperty(node) || (readsMetadata(node) && !called.has(node))) {
         return;
+      }
+      if (node.type === AST_NODE_TYPES.CallExpression) {
+        called.add(calledExpression(node.callee));
       }
       visit(node);
       for (const key of keys[node.type] ?? []) {

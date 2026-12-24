@@ -106,9 +106,19 @@ logger.debug(`expires at ${session.accessToken.expires_at}`);
 
 The length of a secret is therefore not reported, although it can say something about the secret.
 
+A method that is called is not such a read, because what it returns can be the value or a part of it.
+It is reported whatever the method is named, `token.isExpired()` included:
+
+```ts bad reports=3
+logger.debug(`starts with ${token.charAt(0)}`);
+logger.debug('first code', secret.charCodeAt(0));
+logger.info('expired', token.isExpired());
+```
+
 The id of a token or API key record (`tokenId`, `apiKeyId`, `api_key_id`) is not reported. If your
 system accepts such an id as the credential, this rule misses it. Other ids are still reported,
-because a `secretId` or `cookieId` is often the credential:
+because a `secretId` or `cookieId` is often the credential. Listing `tokenId` or `apiKeyId` in
+`denyNames` does not bring it back:
 
 ```ts good
 logger.info('removed token %s', tokenId);
@@ -158,7 +168,7 @@ Also not reported:
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `denyNames` | `string[]` | `['password', 'token', 'secret', 'authorization', 'cookie', 'apiKey', 'ssn']` | Field names to treat as sensitive (case-insensitive, segment-aware). |
+| `denyNames` | `string[]` | `['password', 'token', 'secret', 'authorization', 'cookie', 'apiKey', 'ssn']` | Field names to treat as sensitive (case-insensitive, segment-aware). The exemptions under "What it does not flag" still apply to them. |
 | `redactors` | `string[]` | `['redact', 'mask']` | Called names (`redact(x)`, `utils.redact(x)`) whose arguments are not inspected. |
 | `allowNames` | `string[]` | `[]` | Exact names never reported (`csrfToken`). |
 | `matchPlurals` | `boolean` | `false` | Also match a plural segment against a single-word denyName (`passwords`, `authTokens`, `addresses`, `policies`). |

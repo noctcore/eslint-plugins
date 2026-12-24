@@ -5,8 +5,9 @@ in logs, no error-detail loss, and declared event identifiers.
 
 **Docs:** [noctcore.github.io/eslint-plugins/packages/observability](https://noctcore.github.io/eslint-plugins/packages/observability/)
 
-Not a good fit for a codebase that logs through `console` by design, or whose logger cannot carry a
-context object.
+`recommended` turns on `no-error-detail-loss`, which works with any logger. The check for values
+interpolated into a message, `structured-log-arguments`, is opt-in and not a good fit for a codebase
+whose logger cannot carry a context object.
 
 ## Requirements
 
@@ -47,12 +48,12 @@ export default [
 ## Opt-in rules
 
 Five rules are left out of `recommended`. `no-sensitive-fields-in-logs` judges by names, so a record
-id under a name such as `tokenKey` is reported like a credential. `structured-log-arguments` asks for a context object next to
-the message, and whether your logger takes one is a fact about your project that the rule cannot see;
-set `loggers` to the names that do. `audit-pii-declared` is inert until `auditCallees` names
-your audit writes. `require-event-field` and `typed-event-names` enforce a convention (a declared
-event identifier on every log line) rather than a defect every codebase has, and
-`typed-event-names` needs the module that declares the names:
+id under a name such as `tokenKey` is reported like a credential. `structured-log-arguments` asks
+for a context object next to the message, and whether your logger takes one is a fact about your
+project that the rule cannot see; set `loggers` to the names that do. `audit-pii-declared` is inert
+until `auditCallees` names your audit writes. `require-event-field` and `typed-event-names` enforce
+a convention (a declared event identifier on every log line) rather than a defect every codebase
+has, and `typed-event-names` needs the module that declares the names:
 
 ```js
 // eslint.config.js
@@ -119,11 +120,11 @@ acronym run. `makeNameMatcher(patterns, { matchPlurals })` returns `(name) => bo
 single-word pattern matches a segment, a multi-word pattern matches the compacted name, and
 `matchPlurals` (default `false`, the rule's option of the same name) also accepts the simple plural
 of a single-word pattern (`s`, `es` after s, x, z, ch or sh, and `ies`). Pass the same `denyNames`
-and `matchPlurals` the lint rule gets and the matcher agrees with its name test. The rule also exempts
-names that read as a flag, count, timestamp or record id (`hasPassword`, `tokenCount`, `tokenId`),
-object keys over a fixed value (`{ password: 'x' }`), the object a length or other metadata is read
-from (`secret.length`) and anything in `allowNames`; the matcher does not, so a runtime redactor built on it redacts a superset of what the
-rule reports.
+and `matchPlurals` the lint rule gets and the matcher agrees with its name test. The rule also
+exempts names that read as a flag, count, timestamp or record id (`hasPassword`, `tokenCount`,
+`tokenId`), object keys over a fixed value (`{ password: 'x' }`), the object a length or other
+metadata is read from (`secret.length`) and anything in `allowNames`; the matcher does not, so a
+runtime redactor built on it redacts a superset of what the rule reports.
 
 Reuse `makeNameMatcher`, not `nameSegments` alone. The matcher also compares a pattern with the
 plain segments of a name (split on camelCase and separators, never inside an acronym run) and
