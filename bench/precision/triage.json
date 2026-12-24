@@ -9477,6 +9477,21 @@
       ]
     },
     {
+      "key": "6d794d17b5f629f4",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "contracts/no-error-stringify",
+      "path": "packages/insomnia/src/routes/ai.generate-commit-messages.tsx",
+      "line": 56,
+      "verdict": "false-alarm",
+      "reason": "The error field from generateCommitsFromDiff is a string message built in the main process, or undefined, never an Error object, so interpolating it adds no class prefix and drops nothing.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "6d85e7acfdcfb042",
       "project": "louislam/uptime-kuma",
       "commit": "b689c38f897586a93880792cc7e9b39c587a5e11",
@@ -9549,6 +9564,22 @@
       "judged": [
         "false-alarm",
         "false-alarm"
+      ]
+    },
+    {
+      "key": "7773c7c455ac193f",
+      "project": "wepublish/wepublish",
+      "commit": "09b43fd75cf0b447f3c91d1882dbee89334b2ab9",
+      "rule": "contracts/no-error-stringify",
+      "path": "libs/settings/api/src/lib/integrations/provider-settings-changed.ts",
+      "line": 30,
+      "verdict": "true",
+      "reason": "The caught error is interpolated into the only text passed to logger.error, so the log gets a glued class name and no stack or cause. The separate Sentry capture does not repair that message.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "true",
+        "true"
       ]
     },
     {
