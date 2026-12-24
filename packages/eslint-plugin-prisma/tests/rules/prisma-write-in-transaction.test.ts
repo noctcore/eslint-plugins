@@ -33,6 +33,9 @@ ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
     {
       code: `function f(xs) { for (const x of xs) { run(async () => { if (x) { await prisma.a.update({ data }); } else { await prisma.a.create({ data }); } }); } }`,
     },
+    {
+      code: `async function f(xs) { await Promise.all(xs.map(async (x) => { if (x.id) { await prisma.a.update({ data }); } else { await prisma.a.create({ data }); } })); }`,
+    },
     // A `break` that stays inside the arm does not make the arm reach further.
     {
       code: `async function f(c, xs) { if (c) { for (const x of xs) { if (x) break; } await prisma.a.create({ data }); return; } await prisma.b.create({ data }); }`,
@@ -514,6 +517,11 @@ ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
       code: `async function clear(tx) { await tx.a.deleteMany(); await tx.b.deleteMany(); await clear(tx); }`,
       errors: [{ messageId: 'multiWriteNotTransactional' }],
     },
+    // A function expression can call itself by its own name, with another client.
+    {
+      code: `const clear = async function inner(tx) { await tx.a.deleteMany(); await tx.b.deleteMany(); if (tx.more) await inner(prisma); }; export const run = () => prisma.$transaction((tx) => clear(tx));`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
     // `transaction` on something that is not a Prisma client opens nothing here.
     {
       code: `async function f() { await queue.transaction(async () => { await prisma.a.create({ data }); await prisma.b.create({ data }); }); }`,
@@ -572,6 +580,11 @@ ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
     },
     {
       code: `async function f(c) { out: { if (c) { await prisma.a.create({ data }); if (c.x) break out; return; } } await prisma.b.create({ data }); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    // In a loop, an arm that returns is added up too.
+    {
+      code: `async function f(xs) { for (const x of xs) { if (x.a) { return prisma.a.update({ data }); } } return prisma.a.create({ data }); }`,
       errors: [{ messageId: 'multiWriteNotTransactional' }],
     },
     // In a loop, both arms run in one call, on different iterations.

@@ -146,6 +146,11 @@ export function createTransactionClients(
         ? sourceCode.getDeclaredVariables(fn)[0]
         : undefined;
     }
+    // A function expression with its own name can call itself by it, and those
+    // calls are not among the variable's references.
+    if (fn.type === AST_NODE_TYPES.FunctionExpression && fn.id !== null) {
+      return undefined;
+    }
     return parent?.type === AST_NODE_TYPES.VariableDeclarator &&
       parent.id.type === AST_NODE_TYPES.Identifier &&
       !EXPORTS.has(parent.parent.parent?.type ?? '')
