@@ -63,7 +63,9 @@ For a parameter with an inline object type, the signal is the `AbortSignal` prop
 that property, or the whole object, on is forwarding: passing it as an argument, putting it into an object or
 array, storing it or returning it. Reading other properties is not, and neither is testing or reading the
 signal itself: `if (query.signal)`, `query.signal && ...`, `!query.signal`, `Boolean(query.signal)`,
-`query.signal instanceof AbortSignal`, a comparison, a `switch` or `const { aborted } = query.signal`.
+`query.signal instanceof AbortSignal`, a comparison, a `switch` or `const { aborted } = query.signal`
+(also with `!`, `as`, `?? {}` or `|| {}` on the right). Testing the object itself (`if (!query) return`,
+`query ? query.url : home`, `typeof query === 'string'`) hands nothing on either.
 
 A copy in a local variable (`const signal = query.signal`) counts as forwarded, whatever happens to the
 variable afterwards: the rule does not follow it.

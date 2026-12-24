@@ -114,6 +114,13 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
     { code: `async function run(signal: AbortSignal) { try { const x = await doWork(); use(x); } finally { if (!signal.aborted) done(); } }` },
     { code: `async function run(signal: AbortSignal) { try { return await doWork(); } finally { if (!signal.aborted) done(); } }` },
     { code: `async function run(signal: AbortSignal) { try { check(); } catch (e) { return await recover(e); } finally { if (!signal.aborted) done(); } }` },
+    // The whole object is passed on by a tag, a sequence, a \`throw\` and an accessor field.
+    ...[
+      'await ready(); render(html`<x-panel .options=${o}></x-panel>`);',
+      'await work((log(), o));',
+      'await work(); throw o;',
+      'await work(); return class { accessor options = o; };',
+    ].map((body) => `async function load(o: { url: string; signal?: AbortSignal }) { ${body} }`),
   ],
   invalid: [
     // Testing that the signal property is there, or has aborted, hands nothing on.
@@ -179,6 +186,30 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
       code: `async function load(o: { signal?: AbortSignal }) { try { await api.load(); } catch (e) { if (o.signal?.aborted) return; setError(e); } finally { await release(); } }`,
       errors: [{ messageId: 'unforwardedSignal', data: { name: 'o.signal' } }],
     },
+    // Taking a signal property apart reads off it, whatever wraps it or stands in for it.
+    ...[
+      'const { aborted } = o.signal!;',
+      'const { aborted } = o.signal as AbortSignal;',
+      'const { aborted } = o.signal satisfies any;',
+      'const { aborted } = o.signal ?? {};',
+      'const { aborted } = o.signal || {};',
+      'const { aborted } = o?.signal;',
+      'const { aborted } = flag ? o.signal! : {};',
+      'let aborted; ({ aborted } = o.signal);',
+      'const { x: { aborted } = o.signal } = q;',
+    ].map((statement) => ({
+      code: `async function load(o: { url: string; signal?: AbortSignal }) { ${statement} if (aborted) return; return await fetch(o.url); }`,
+      errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'o.signal' } }],
+    })),
+    // Only testing the object parameter does not hand its signal on.
+    ...[
+      'if (!o) return; await store.get(o.id);',
+      'await store.get(o ? o.id : 1);',
+      "if (typeof o === 'string') return; await store.get(o.id);",
+    ].map((body) => ({
+      code: `async function load(o: { id: string; signal?: AbortSignal }) { ${body} }`,
+      errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'o.signal' } }],
+    })),
     // Every spelling of the global \`fetch\` is \`fetch\`.
     ...['global.fetch', "window['fetch']", 'globalThis[`fetch`]', 'fetch!', '(fetch as typeof fetch)'].map((callee) => ({
       code: `async function load(urls: string[], signal: AbortSignal) { for (const u of urls) { if (signal.aborted) return; await ${callee}(u); } }`,

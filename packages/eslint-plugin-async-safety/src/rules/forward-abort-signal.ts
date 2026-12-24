@@ -253,11 +253,16 @@ function isCheckOnlyRead(read: TSESTree.Node): boolean {
 /**
  * True when the value of `read` goes somewhere that can use the signal: an
  * argument, a stored value or a result. A test, a comparison or a member read of
- * it hands nothing on.
+ * it hands nothing on, and neither does taking a signal property apart.
+ * `value` is `read` with the expressions around it that keep its value.
  */
-function isHandedOn(read: TSESTree.Node): boolean {
-  const value = wrapped(read);
+function isHandedOn(read: TSESTree.Node, value: TSESTree.Node = wrapped(read)): boolean {
   const parent = value.parent;
+  // `const { aborted } = o.signal` reads off the signal; `const { signal } = o` takes it along.
+  const takesApart = (target: TSESTree.Node): boolean =>
+    target.type === AST_NODE_TYPES.ObjectPattern && read.type === AST_NODE_TYPES.MemberExpression;
+  // The expression around `value` can evaluate to it, so what takes that takes `value`.
+  const passedThrough = (expression: TSESTree.Node): boolean => isHandedOn(read, wrapped(expression));
   switch (parent?.type) {
     case AST_NODE_TYPES.CallExpression:
     case AST_NODE_TYPES.NewExpression:
@@ -265,27 +270,33 @@ function isHandedOn(read: TSESTree.Node): boolean {
       return parent.callee !== value && calleeText(parent.callee) !== 'Boolean';
     case AST_NODE_TYPES.Property:
     case AST_NODE_TYPES.PropertyDefinition:
+    case AST_NODE_TYPES.AccessorProperty:
       return parent.value === value;
+    case AST_NODE_TYPES.TemplateLiteral:
+      // A tag receives each substitution as an argument.
+      return parent.parent.type === AST_NODE_TYPES.TaggedTemplateExpression;
     case AST_NODE_TYPES.SpreadElement:
     case AST_NODE_TYPES.ArrayExpression:
     case AST_NODE_TYPES.ReturnStatement:
+    case AST_NODE_TYPES.ThrowStatement:
     case AST_NODE_TYPES.YieldExpression:
     case AST_NODE_TYPES.JSXExpressionContainer:
     case AST_NODE_TYPES.JSXSpreadAttribute:
       return true;
     case AST_NODE_TYPES.AssignmentExpression:
     case AST_NODE_TYPES.AssignmentPattern:
-      return parent.right === value;
+      return parent.right === value && !takesApart(parent.left);
     case AST_NODE_TYPES.VariableDeclarator:
-      // `const { aborted } = o.signal` reads off the signal; `const { signal } = o` takes it along.
-      return parent.id.type === AST_NODE_TYPES.Identifier || value.type !== AST_NODE_TYPES.MemberExpression;
+      return !takesApart(parent.id);
     case AST_NODE_TYPES.ArrowFunctionExpression:
       return parent.body === value;
     case AST_NODE_TYPES.LogicalExpression:
       // The left of `&&` is passed along only when it is empty.
-      return !(parent.operator === '&&' && parent.left === value) && isHandedOn(parent);
+      return !(parent.operator === '&&' && parent.left === value) && passedThrough(parent);
     case AST_NODE_TYPES.ConditionalExpression:
-      return parent.test !== value && isHandedOn(parent);
+      return parent.test !== value && passedThrough(parent);
+    case AST_NODE_TYPES.SequenceExpression:
+      return parent.expressions.at(-1) === value && passedThrough(parent);
     default:
       return false;
   }
