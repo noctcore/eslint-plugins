@@ -104,6 +104,7 @@ ruleTester.run('no-vacuous-expect', noVacuousExpectRule, {
   ],
   invalid: [
     // A presence or type check spelled another way pins nothing.
+    { code: "it('x', () => { expect(fn).not.toBe(void 0); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
     { code: "it('x', () => { expect(fn).not.toBe(undefined); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
     { code: "it('x', () => { expect(fn).not.toBe(null); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
     { code: "it('x', () => { expect(fn).not.toEqual(undefined); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },

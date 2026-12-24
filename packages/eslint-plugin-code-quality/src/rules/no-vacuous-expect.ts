@@ -237,7 +237,8 @@ function saysOnlyTypeOrPresence(matcher: string, expected: TSESTree.Node | undef
     negated &&
     EQUALITY_MATCHERS.has(base) &&
     ((expected?.type === AST_NODE_TYPES.Literal && expected.value === null) ||
-      (expected?.type === AST_NODE_TYPES.Identifier && expected.name === 'undefined'))
+      (expected?.type === AST_NODE_TYPES.Identifier && expected.name === 'undefined') ||
+      (expected?.type === AST_NODE_TYPES.UnaryExpression && expected.operator === 'void'))
   );
 }
 
