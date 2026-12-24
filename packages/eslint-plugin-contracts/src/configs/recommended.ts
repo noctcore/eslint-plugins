@@ -31,11 +31,13 @@
  * in whole cents, which a `number` carries exactly, from a decimal amount. So is
  * `require-error-cause`: one file cannot tell a recognised failure that is restated on
  * purpose, a rebuilt error that keeps enough, or an unawaited `return`, from a lost error.
+ *
+ * `schema-enum-field-consistency` is in `strict` too: it matches fields by name, so the `status`
+ * or `type` of two unrelated objects in one module read as one field.
  */
 export const recommended = {
   'noctcore-contracts/no-error-stringify': 'error',
   'noctcore-contracts/no-direct-process-env': 'error',
-  'noctcore-contracts/schema-enum-field-consistency': 'error',
   'noctcore-contracts/fetch-must-check-ok': 'error',
   // Ships OFF: a conservative syntactic slice of a type-aware concern. It needs
   // no options, so it is listed here; enable it where you want the check.

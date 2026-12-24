@@ -47,15 +47,17 @@ export default [
 
 ## Strict preset
 
-`configs.strict` is `recommended` plus the house rules: `money-must-be-decimal`, `require-error-cause`,
-`wire-message-naming`, `zod-schema-naming`. A house rule holds in a codebase that follows the same
-convention and reports widely in one that does not, so it is one spread away instead of on by default.
+`configs.strict` is `recommended` plus the house rules: `money-must-be-decimal`,
+`require-error-cause`, `schema-enum-field-consistency`, `wire-message-naming`, `zod-schema-naming`.
+A house rule holds in a codebase that follows the same convention and reports widely in one that
+does not, so it is one spread away instead of on by default.
 
 `zod-schema-naming` wants PascalCase `FooSchema` where many codebases write `fooSchema`, and
 `wire-message-naming` derives a message's `type` literal from its const name. `money-must-be-decimal`
 fits a project that keeps money in a Decimal type: one file cannot tell an amount in whole cents from
 a decimal amount. `require-error-cause` fits a project where every error thrown in a `catch` carries
-the caught one, also when it restates a failure it has recognised.
+the caught one, also when it restates a failure it has recognised. `schema-enum-field-consistency`
+matches fields by name, so it fits a project where one name means one thing across a module's schemas.
 
 ```js
 // eslint.config.js
@@ -151,7 +153,7 @@ export default [
 | [`restrict-throw-to-taxonomy`](https://noctcore.github.io/eslint-plugins/rules/contracts/restrict-throw-to-taxonomy/) | Restrict `throw` to an approved error taxonomy. Flags throwing a non-allowlisted error class and throwing a non-Error value (string, object, number, ...). | 🔘 | ⚙️ |  |  |  |
 | [`route-handler-order`](https://noctcore.github.io/eslint-plugins/rules/contracts/route-handler-order/) | Require the middleware arguments of a route method call to follow a configured group order (for example docs, auth, validation), with the handler last. | 🔘 | ⚙️ |  |  |  |
 | [`route-params-validated`](https://noctcore.github.io/eslint-plugins/rules/contracts/route-params-validated/) | Require a route whose path declares `:name` parameters to carry a param validator in its handler chain. | 🔘 |  |  |  |  |
-| [`schema-enum-field-consistency`](https://noctcore.github.io/eslint-plugins/rules/contracts/schema-enum-field-consistency/) | Disallow a zod field that is an enum in one object schema of a module from being `z.string()` in another, which widens the wire type every consumer then narrows by hand. | ✅ |  |  |  |  |
+| [`schema-enum-field-consistency`](https://noctcore.github.io/eslint-plugins/rules/contracts/schema-enum-field-consistency/) | Disallow a zod field that is an enum in one object schema of a module from being `z.string()` in another, which widens the wire type every consumer then narrows by hand. | ☑️ |  |  |  |  |
 | [`translation-key-exists`](https://noctcore.github.io/eslint-plugins/rules/contracts/translation-key-exists/) | Require every static i18next / react-i18next translation key (`t(...)`, `i18n.t(...)`, `<Trans i18nKey>`) to exist in the catalog of the namespace in scope. | 🔘 | ⚙️ |  |  |  |
 | [`wire-message-naming`](https://noctcore.github.io/eslint-plugins/rules/contracts/wire-message-naming/) | A message-schema const ending in a role suffix (default Event/Command/Query) whose zod object declares `type: z.literal(...)` must set that literal to kebab-case(const name minus its role suffix). | ☑️ |  | 🔧 |  |  |
 | [`zod-field-describe`](https://noctcore.github.io/eslint-plugins/rules/contracts/zod-field-describe/) | Require every property of a zod object schema to carry a non-empty `.describe()` or `.meta({ description })`, so generated JSON Schema, tool definitions and API docs have text for each field. | 🔘 |  |  |  |  |

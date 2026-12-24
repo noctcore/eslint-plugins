@@ -34,6 +34,7 @@ import {
   matchFetchCallee,
   normalizeFetchCallees,
   type FetchCalleeEntry,
+  unwrapTypeWrappers,
   type VisitorKeys,
   variableOf,
   walkSome,
@@ -594,8 +595,13 @@ function alwaysExits(node: TSESTree.Node): boolean {
 function scopeOfCheck(node: TSESTree.Node): TSESTree.Node {
   let current: TSESTree.Node = node;
 
-  // Program has no parent, so the walk already stops there.
-  while (current.parent !== undefined && !current.type.endsWith('Statement')) {
+  // Program has no parent, so the walk already stops there. A declaration is a
+  // statement of its block too: `const note = res.ok ? '' : 'failed';`.
+  while (
+    current.parent !== undefined &&
+    current.type !== AST_NODE_TYPES.VariableDeclaration &&
+    !current.type.endsWith('Statement')
+  ) {
     current = current.parent;
   }
 
@@ -1048,6 +1054,239 @@ function isProtected(
   });
 }
 
+/** A value a handler can give back without failing: no call, so no rejection. */
+const PLAIN_VALUES: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.Literal,
+  AST_NODE_TYPES.Identifier,
+  AST_NODE_TYPES.ObjectExpression,
+  AST_NODE_TYPES.ArrayExpression,
+]);
+
+/** Statements that take a handler's path away from the code after it. */
+const LEAVES: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.ThrowStatement,
+  AST_NODE_TYPES.ReturnStatement,
+  AST_NODE_TYPES.BreakStatement,
+  AST_NODE_TYPES.ContinueStatement,
+]);
+
+/** True for an inline `.catch` handler that settles with a value. A handler named
+ *  elsewhere may well throw, so it is not one. */
+function givesValue(
+  handler: TSESTree.Node | undefined,
+  keys: VisitorKeys
+): boolean {
+  if (handler === undefined || !isFunctionNode(handler)) {
+    return false;
+  }
+
+  const { body } = handler;
+
+  if (body.type !== AST_NODE_TYPES.BlockStatement) {
+    return PLAIN_VALUES.has(unwrapTypeWrappers(body).type);
+  }
+
+  return !walkSome(
+    body,
+    keys,
+    (node) =>
+      node.type === AST_NODE_TYPES.ThrowStatement ||
+      (node.type === AST_NODE_TYPES.ReturnStatement &&
+        !!node.argument &&
+        !PLAIN_VALUES.has(unwrapTypeWrappers(node.argument).type))
+  );
+}
+
+/** True when a body that is not JSON cannot keep the code from going on: the call
+ *  has its own `.catch` that settles with a value, or its statement is all a
+ *  `try` holds whose `catch` and `finally` do not leave. A parse returned from
+ *  the function hands the body on, fallback or not. */
+function fallsBack(
+  parse: TSESTree.MemberExpression,
+  keys: VisitorKeys
+): boolean {
+  const call = parse.parent;
+
+  if (call.type !== AST_NODE_TYPES.CallExpression || call.callee !== parse) {
+    return false;
+  }
+
+  const caught =
+    call.parent.type === AST_NODE_TYPES.MemberExpression &&
+    call.parent.object === call &&
+    call.parent.property.type === AST_NODE_TYPES.Identifier &&
+    call.parent.property.name === 'catch' &&
+    call.parent.parent.type === AST_NODE_TYPES.CallExpression;
+
+  if (
+    caught &&
+    !givesValue(
+      (call.parent.parent as TSESTree.CallExpression).arguments[0],
+      keys
+    )
+  ) {
+    return false;
+  }
+
+  let current: TSESTree.Node = caught ? call.parent.parent! : call;
+
+  while (current.parent !== undefined) {
+    const parent: TSESTree.Node = current.parent;
+
+    if (
+      parent.type === AST_NODE_TYPES.ReturnStatement ||
+      parent.type === AST_NODE_TYPES.YieldExpression ||
+      (parent.type === AST_NODE_TYPES.ArrowFunctionExpression &&
+        parent.body === current)
+    ) {
+      return false;
+    }
+
+    if (
+      parent.type === AST_NODE_TYPES.BlockStatement ||
+      parent.type === AST_NODE_TYPES.Program
+    ) {
+      const { parent: owner } = parent;
+
+      return (
+        caught ||
+        (parent.body.length === 1 &&
+          owner?.type === AST_NODE_TYPES.TryStatement &&
+          owner.block === parent &&
+          !!owner.handler &&
+          ![owner.handler.body, owner.finalizer].some(
+            (block) =>
+              block && walkSome(block, keys, (node) => LEAVES.has(node.type))
+          ))
+      );
+    }
+
+    current = parent;
+  }
+
+  return caught;
+}
+
+/** The `if`s that tell every failed response from every good one. Only a read of
+ *  the response's own binding counts. */
+function ifsTellingFailureApart(
+  response: TSESLint.Scope.Variable,
+  parse: TSESTree.Node
+): Set<TSESTree.Node> {
+  const found = new Set<TSESTree.Node>();
+
+  for (const { identifier } of response.references) {
+    const node = (identifier as TSESTree.Identifier).parent;
+
+    if (!propReadOn(node, response.name, OK_PROPS)) {
+      continue;
+    }
+
+    const check = climb(node, parse);
+
+    if (
+      check !== null &&
+      check.owner.type === AST_NODE_TYPES.IfStatement &&
+      (check.compared || propReadOn(node, response.name, OK_PROP)) &&
+      check.polarity !== 'opaque' &&
+      check.isolatesFailure &&
+      !check.underAnd &&
+      !check.underOr
+    ) {
+      found.add(check.owner);
+    }
+  }
+
+  return found;
+}
+
+/** True for a test that lets only named status codes in:
+ *  `res.status === 416 || res.status === 404`. */
+function namesStatusCodes(test: TSESTree.Node, name: string): boolean {
+  if (test.type === AST_NODE_TYPES.LogicalExpression) {
+    return (
+      test.operator === '||' &&
+      namesStatusCodes(test.left, name) &&
+      namesStatusCodes(test.right, name)
+    );
+  }
+
+  return (
+    test.type === AST_NODE_TYPES.BinaryExpression &&
+    test.operator === '===' &&
+    propReadOn(test.left, name, 'status') &&
+    typeof literalValue(test.right) === 'number'
+  );
+}
+
+/** Statements that run on into the one after them, unless they throw. */
+const RUNS_ON: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.ExpressionStatement,
+  AST_NODE_TYPES.VariableDeclaration,
+  AST_NODE_TYPES.TryStatement,
+]);
+
+/** True when the response's status is asked for on the way `parse` takes, within
+ *  its function: the parse is in a branch of one of `ifs`, or in the branch of an
+ *  `if` for named status codes, or one of `ifs` stands before it, or is the very
+ *  next statement. A check further down may never be reached. */
+function asksOnTheWay(
+  parse: TSESTree.Node,
+  ifs: Set<TSESTree.Node>,
+  name: string
+): boolean {
+  // Only the parse's own statement, or the `try` that holds nothing else, runs
+  // on into the statement after it, unless it throws on the fallback value.
+  let ownStatement = true;
+
+  for (
+    let current: TSESTree.Node = parse;
+    current.parent !== undefined && !isFunctionNode(current);
+    current = current.parent
+  ) {
+    const parent: TSESTree.Node = current.parent;
+
+    if (parent.type === AST_NODE_TYPES.IfStatement && current !== parent.test) {
+      if (
+        ifs.has(parent) ||
+        (current === parent.consequent && namesStatusCodes(parent.test, name))
+      ) {
+        return true;
+      }
+    }
+
+    if (
+      parent.type === AST_NODE_TYPES.BlockStatement ||
+      parent.type === AST_NODE_TYPES.Program ||
+      parent.type === AST_NODE_TYPES.SwitchCase
+    ) {
+      const statements: TSESTree.Node[] =
+        parent.type === AST_NODE_TYPES.SwitchCase
+          ? parent.consequent
+          : parent.body;
+      const index = statements.indexOf(current);
+      const next = statements[index + 1];
+
+      if (
+        statements.slice(0, index).some((statement) => ifs.has(statement)) ||
+        (ownStatement &&
+          RUNS_ON.has(current.type) &&
+          next !== undefined &&
+          ifs.has(next))
+      ) {
+        return true;
+      }
+
+      ownStatement &&=
+        statements.length === 1 &&
+        parent.parent?.type === AST_NODE_TYPES.TryStatement &&
+        parent.parent.block === parent;
+    }
+  }
+
+  return false;
+}
+
 /** Where to look: the nearest enclosing block or function body. */
 function scopeOf(node: TSESTree.Node): TSESTree.Node {
   let current: TSESTree.Node | undefined = node.parent;
@@ -1135,10 +1374,25 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
     ): void {
       const { name } = id;
       const aliases = statusAliases(root, keys, name);
-      const settled = isAssignedOnce(id, variableOf(id, context.sourceCode));
+      const response = variableOf(id, context.sourceCode);
+      const settled = isAssignedOnce(id, response);
+
+      // Found once for the binding, then each parse is held against them.
+      let ifs: Set<TSESTree.Node> | undefined;
 
       for (const read of findJsonReads(root, keys, name)) {
-        if (!isProtected(root, keys, name, aliases, read, dead, settled)) {
+        if (
+          !isProtected(root, keys, name, aliases, read, dead, settled) &&
+          !(
+            settled &&
+            fallsBack(read, keys) &&
+            asksOnTheWay(
+              read,
+              (ifs ??= ifsTellingFailureApart(response!, read)),
+              name
+            )
+          )
+        ) {
           context.report({ node: read, messageId: 'missingOkCheck' });
         }
       }

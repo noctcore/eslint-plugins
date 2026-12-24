@@ -4,8 +4,8 @@
     "files": 18059,
     "lines": 2633760,
     "productionLines": 1807851,
-    "findings": 2434,
-    "production": 2103,
+    "findings": 2380,
+    "production": 2051,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -50,17 +50,13 @@
           "findings": 3,
           "production": 0
         },
-        "contracts/fetch-must-check-ok": {
-          "findings": 1,
-          "production": 1
-        },
         "contracts/no-direct-process-env": {
-          "findings": 52,
-          "production": 52
+          "findings": 51,
+          "production": 51
         },
         "contracts/no-error-stringify": {
-          "findings": 22,
-          "production": 20
+          "findings": 16,
+          "production": 14
         },
         "electron/webpreferences-locked": {
           "findings": 5,
@@ -120,10 +116,6 @@
           "findings": 3,
           "production": 3
         },
-        "contracts/schema-enum-field-consistency": {
-          "findings": 1,
-          "production": 1
-        },
         "observability/no-error-detail-loss": {
           "findings": 5,
           "production": 1
@@ -162,8 +154,8 @@
           "production": 1
         },
         "contracts/no-direct-process-env": {
-          "findings": 7,
-          "production": 7
+          "findings": 5,
+          "production": 5
         },
         "contracts/no-error-stringify": {
           "findings": 1,
@@ -221,12 +213,12 @@
           "production": 0
         },
         "contracts/fetch-must-check-ok": {
-          "findings": 5,
-          "production": 4
+          "findings": 4,
+          "production": 3
         },
         "contracts/no-direct-process-env": {
-          "findings": 67,
-          "production": 66
+          "findings": 64,
+          "production": 64
         },
         "observability/no-error-detail-loss": {
           "findings": 1,
@@ -266,8 +258,8 @@
           "production": 4
         },
         "contracts/no-direct-process-env": {
-          "findings": 21,
-          "production": 16
+          "findings": 13,
+          "production": 8
         },
         "react/password-input-requires-autocomplete": {
           "findings": 6,
@@ -338,16 +330,12 @@
           "production": 19
         },
         "contracts/no-direct-process-env": {
-          "findings": 125,
-          "production": 119
+          "findings": 124,
+          "production": 118
         },
         "contracts/no-error-stringify": {
           "findings": 5,
           "production": 5
-        },
-        "contracts/schema-enum-field-consistency": {
-          "findings": 1,
-          "production": 1
         },
         "observability/no-error-detail-loss": {
           "findings": 3,
@@ -437,8 +425,8 @@
           "production": 80
         },
         "contracts/no-direct-process-env": {
-          "findings": 37,
-          "production": 37
+          "findings": 35,
+          "production": 35
         },
         "contracts/no-error-stringify": {
           "findings": 7,
@@ -479,8 +467,8 @@
           "production": 1
         },
         "contracts/no-direct-process-env": {
-          "findings": 25,
-          "production": 25
+          "findings": 23,
+          "production": 23
         },
         "react/password-input-requires-autocomplete": {
           "findings": 1,
@@ -563,8 +551,8 @@
           "production": 3
         },
         "contracts/no-direct-process-env": {
-          "findings": 14,
-          "production": 14
+          "findings": 12,
+          "production": 12
         },
         "contracts/no-error-stringify": {
           "findings": 5,
@@ -673,21 +661,13 @@
           "findings": 1,
           "production": 0
         },
-        "contracts/fetch-must-check-ok": {
-          "findings": 1,
-          "production": 1
-        },
         "contracts/no-direct-process-env": {
-          "findings": 13,
-          "production": 10
+          "findings": 10,
+          "production": 7
         },
         "contracts/no-error-stringify": {
           "findings": 7,
           "production": 6
-        },
-        "contracts/schema-enum-field-consistency": {
-          "findings": 11,
-          "production": 11
         },
         "nestjs/worker-must-listen-failed": {
           "findings": 1,
@@ -788,13 +768,9 @@
           "findings": 2,
           "production": 1
         },
-        "contracts/fetch-must-check-ok": {
-          "findings": 1,
-          "production": 1
-        },
         "contracts/no-direct-process-env": {
-          "findings": 17,
-          "production": 17
+          "findings": 14,
+          "production": 14
         },
         "contracts/no-error-stringify": {
           "findings": 1,
@@ -983,16 +959,12 @@
           "production": 2
         },
         "contracts/fetch-must-check-ok": {
-          "findings": 3,
-          "production": 3
-        },
-        "contracts/no-direct-process-env": {
-          "findings": 24,
-          "production": 21
-        },
-        "contracts/schema-enum-field-consistency": {
           "findings": 1,
           "production": 1
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 23,
+          "production": 21
         },
         "observability/no-error-detail-loss": {
           "findings": 2,
@@ -1359,56 +1331,43 @@
       "precision": 0.95
     },
     "contracts/fetch-must-check-ok": {
-      "findings": 50,
-      "production": 45,
-      "perThousandLines": 0.019,
-      "productionPerThousandLines": 0.025,
-      "projects": 13,
+      "findings": 44,
+      "production": 39,
+      "perThousandLines": 0.017,
+      "productionPerThousandLines": 0.022,
+      "projects": 10,
       "crashes": 0,
       "true": 26,
-      "falseAlarm": 10,
+      "falseAlarm": 4,
       "debatable": 0,
-      "decided": 36,
-      "precision": 0.7222
+      "decided": 30,
+      "precision": 0.8667
     },
     "contracts/no-direct-process-env": {
-      "findings": 823,
-      "production": 805,
-      "perThousandLines": 0.312,
-      "productionPerThousandLines": 0.445,
+      "findings": 795,
+      "production": 779,
+      "perThousandLines": 0.302,
+      "productionPerThousandLines": 0.431,
       "projects": 24,
       "crashes": 0,
       "true": 47,
-      "falseAlarm": 12,
+      "falseAlarm": 7,
       "debatable": 1,
-      "decided": 59,
-      "precision": 0.7966
+      "decided": 54,
+      "precision": 0.8704
     },
     "contracts/no-error-stringify": {
-      "findings": 76,
-      "production": 72,
-      "perThousandLines": 0.029,
-      "productionPerThousandLines": 0.04,
+      "findings": 70,
+      "production": 66,
+      "perThousandLines": 0.027,
+      "productionPerThousandLines": 0.037,
       "projects": 15,
       "crashes": 0,
-      "true": 32,
-      "falseAlarm": 9,
+      "true": 33,
+      "falseAlarm": 7,
       "debatable": 0,
-      "decided": 41,
-      "precision": 0.7805
-    },
-    "contracts/schema-enum-field-consistency": {
-      "findings": 14,
-      "production": 14,
-      "perThousandLines": 0.005,
-      "productionPerThousandLines": 0.008,
-      "projects": 4,
-      "crashes": 0,
-      "true": 4,
-      "falseAlarm": 10,
-      "debatable": 0,
-      "decided": 14,
-      "precision": 0.2857
+      "decided": 40,
+      "precision": 0.825
     },
     "electron/webpreferences-locked": {
       "findings": 14,
