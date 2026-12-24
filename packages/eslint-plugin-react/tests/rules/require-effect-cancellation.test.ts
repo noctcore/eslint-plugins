@@ -30,6 +30,9 @@ const TOKEN_GUARDED: readonly string[] = [
   // The bump comes first, so a run that returns early drops the older reply too.
   `${TICKET} if (!query) { setRows([]); return; } search(query).then((found) => { if (ticket === latest.current) setRows(found); });`,
   `void (async () => { ${TICKET} const found = await search(query); if (ticket === latest.current) setRows(found); })();`,
+  // A chained handler leaves the call on the spot, and an update before the first `await` is not late.
+  `(async () => { ${TICKET} const found = await search(query); if (ticket === latest.current) setRows(found); })().catch(console.error);`,
+  `${TICKET} (async () => { setRows([]); const found = await search(query); if (ticket === latest.current) setRows(found); })();`,
 ];
 
 /** The token does not protect every late update. */
@@ -65,6 +68,16 @@ const NOT_TOKEN_GUARDED: readonly string[] = [
   `if (query) { ${TICKET} search(query).then((found) => { if (ticket === latest.current) setRows(found); }); } else { setRows([]); }`,
   `if (!query) return; (async () => { ${TICKET} const found = await search(query); if (ticket === latest.current) setRows(found); })();`,
   `(async () => { if (!query) throw new Error(); ${TICKET} const found = await search(query); if (ticket === latest.current) setRows(found); })();`,
+  // A later round of a loop runs the update after an `await`.
+  `(async () => { ${TICKET} let page = first(query); while (page) { setRows(page.rows); page = await search(query, page.next); } if (ticket !== latest.current) return; setRows([]); })();`,
+  // The `await` in the arguments runs before the update.
+  `${TICKET} (async () => { setRows(await search(query)); if (ticket === latest.current) setRows([]); })();`,
+  // A named function can be called again later.
+  `${TICKET} (async function poll() { setRows([]); await delay(); if (ticket === latest.current) { setRows([1]); poll(); } })();`,
+  // Only a ref of `useRef` outlives the run.
+  ...['const box = { current: 0 };', 'const box = createRef();'].map(
+    (box) => `${box} const t = ++box.current; search(query).then((found) => { if (t === box.current) setRows(found); });`,
+  ),
   `const timer = setTimeout(() => { ${TICKET} search(query).then((found) => { if (ticket === latest.current) setRows(found); }); }, 300); return () => clearTimeout(timer);`,
 ];
 
@@ -158,6 +171,17 @@ ruleTester.run('require-effect-cancellation', requireEffectCancellationRule, {
     },
   ],
   invalid: [
+    {
+      code: `function C({ query }) { const [rows, setRows] = useState([]); const box = { current: 0 };
+        useEffect(() => { const t = ++box.current; search(query).then((found) => { if (t === box.current) setRows(found); }); }, [query]); }`,
+      filename: FILE,
+      errors: [{ messageId: 'missingCancellation' }],
+    },
+    {
+      code: component(`${TICKET} let page = first(query); while (page) { setRows(page.rows); page = await search(query, page.next); } if (ticket !== latest.current) return; setRows([]);`).replace('useEffect(() =>', 'useEffect(async () =>'),
+      filename: FILE,
+      errors: [{ messageId: 'missingCancellation' }],
+    },
     ...NOT_TOKEN_GUARDED.map((effect) => ({
       code: component(effect),
       filename: FILE,

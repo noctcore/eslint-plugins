@@ -1,4 +1,4 @@
-import { isFunctionNode, variableOf } from '@noctcore/eslint-utils';
+import { calleePath, isFunctionNode, variableOf } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { stateSetterSource } from './utils';
@@ -6,15 +6,15 @@ import { stateSetterSource } from './utils';
 /*
  * The two ways an effect drops a stale result without a cancel flag:
  *
- *  - a counter: `const ticket = ++ref.current`, compared with `ref.current`
- *    before the update. Every run of the effect must bump it: a run that returns
+ *  - a counter: `const ticket = ++ref.current` on a `useRef` ref, compared with
+ *    `ref.current` before the update. Every run of the effect must bump it: a run that returns
  *    first leaves the older reply current;
  *  - an updater that keeps the previous state unless a member of it still equals
  *    a `const` the effect bound before the async step:
  *    `setState((prev) => (prev.request === request ? next : prev))`.
  *
- * The guard must cover EVERY update that runs late (after an `await`, or inside
- * a function of the effect), and no `await` may run between the two: not one in
+ * The guard must cover EVERY update that runs late (after an `await`, in a loop
+ * that awaits, or inside a function the effect does not call on the spot), and no `await` may run between the two: not one in
  * the arguments of the update, and not one in a loop the guard is outside of. A
  * setter handed on as a value (`.catch(setError)`) cannot be guarded.
  */
@@ -76,13 +76,52 @@ function runsOnEveryRun(
     if (fn === effectFn) return true;
     const call = fn.parent;
     if (call?.type !== AST_NODE_TYPES.CallExpression || call.callee !== fn) return false;
-    let outer: TSESTree.Node = call.parent;
-    while (outer.type === AST_NODE_TYPES.UnaryExpression || outer.type === AST_NODE_TYPES.AwaitExpression) {
-      outer = outer.parent;
-    }
+    const outer = outermostUse(call);
     if (outer.type !== AST_NODE_TYPES.ExpressionStatement) return false;
     statement = outer;
   }
+}
+
+/** What holds the value of `call`, past `await`, `void` and a chain of promise handlers. */
+function outermostUse(call: TSESTree.CallExpression): TSESTree.Node {
+  let value: TSESTree.Node = call;
+  for (;;) {
+    const outer: TSESTree.Node = value.parent!;
+    if (outer.type === AST_NODE_TYPES.UnaryExpression || outer.type === AST_NODE_TYPES.AwaitExpression) {
+      value = outer;
+    } else if (
+      outer.type === AST_NODE_TYPES.MemberExpression &&
+      outer.object === value &&
+      outer.property.type === AST_NODE_TYPES.Identifier &&
+      CALLBACK_METHODS.has(outer.property.name) &&
+      outer.parent.type === AST_NODE_TYPES.CallExpression
+    ) {
+      value = outer.parent;
+    } else {
+      return outer;
+    }
+  }
+}
+
+/** True when `fn` runs where it is written and nothing can call it again: an unnamed function called on the spot. */
+function runsAtOnce(fn: TSESTree.Node): boolean {
+  return (
+    fn.parent?.type === AST_NODE_TYPES.CallExpression &&
+    fn.parent.callee === fn &&
+    !(fn as TSESTree.FunctionExpression).id &&
+    !(fn as TSESTree.FunctionExpression).generator
+  );
+}
+
+/** True when `node` is bound by `useRef`, so it is the same object in every run of the effect. */
+function isRef(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+  if (node.type !== AST_NODE_TYPES.Identifier) return false;
+  const def = variableOf(node, sourceCode)?.defs[0];
+  return (
+    def?.type === 'Variable' &&
+    def.node.init?.type === AST_NODE_TYPES.CallExpression &&
+    /(?:^|\.)useRef$/u.test(calleePath(def.node.init.callee) ?? '')
+  );
 }
 
 /** The largest entry of the ascending list that is below `limit`, by `at`. */
@@ -189,6 +228,7 @@ export function isTokenGuarded(
       init.prefix &&
       init.argument.type === AST_NODE_TYPES.MemberExpression &&
       sourceCode.getText(init.argument).endsWith('.current') &&
+      isRef(init.argument.object, sourceCode) &&
       runsOnEveryRun(node.parent, effectFn, firstExit)
     ) {
       tokens.set(variable, sourceCode.getText(init.argument));
@@ -209,6 +249,12 @@ export function isTokenGuarded(
       return ref !== undefined && sourceCode.getText(current as TSESTree.Node) === ref;
     });
 
+  // Up to `end`, which for a call takes in its arguments: they run before the update.
+  const lastAwaitBefore = (end: number): number => lastBefore(awaits, end, (start) => start) ?? -1;
+  /** A later round of such a loop runs what is in it after an `await`. */
+  const awaitsInLoop = (node: TSESTree.Node): boolean =>
+    LOOPS.has(node.type) && lastAwaitBefore(node.range[1]) >= node.range[0];
+
   const exitGuards = new Map<TSESTree.BlockStatement, readonly TSESTree.IfStatement[]>();
   // Many updates can sit under one condition, so each condition is read once per branch.
   const branches = [new Map<TSESTree.Node, boolean>(), new Map<TSESTree.Node, boolean>()] as const;
@@ -223,8 +269,6 @@ export function isTokenGuarded(
   };
   /** The counter check that must have held for `call` to run, with no `await` between it and the update. */
   const behindCounter = (call: TSESTree.CallExpression): boolean => {
-    // Up to the end of the call: an `await` in its arguments runs before the update.
-    const lastAwaitBefore = (end: number): number => lastBefore(awaits, end, (start) => start) ?? -1;
     const lastAwait = lastAwaitBefore(call.range[1]);
     const holds = (test: TSESTree.Expression, when: boolean): boolean =>
       test.range[0] > lastAwait && counterImplied(test, when);
@@ -249,8 +293,8 @@ export function isTokenGuarded(
         const guard = lastBefore(guards, child.range[0], (statement) => statement.range[0]);
         if (guard !== undefined && guard.range[0] > lastAwait) return true;
       }
-      // A later round of a loop that awaits runs the update after an `await` no outer check sees.
-      if (LOOPS.has(parent.type) && lastAwaitBefore(parent.range[1]) >= parent.range[0]) return false;
+      // No check outside a loop that awaits covers its later rounds.
+      if (awaitsInLoop(parent)) return false;
       child = parent;
     }
     return false;
@@ -279,9 +323,12 @@ export function isTokenGuarded(
   };
 
   const runsLate = (call: TSESTree.CallExpression): boolean => {
-    if (awaits.length > 0 && call.range[0] > awaits[0]!) return true;
+    if (lastAwaitBefore(call.range[1]) !== -1) return true;
     let node: TSESTree.Node | undefined = call.parent;
-    while (node !== undefined && node !== effectFn && !isFunctionNode(node)) node = node.parent;
+    while (node !== undefined && node !== effectFn) {
+      if (awaitsInLoop(node) || (isFunctionNode(node) && !runsAtOnce(node))) return true;
+      node = node.parent;
+    }
     return node !== effectFn;
   };
 

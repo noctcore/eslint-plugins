@@ -94,10 +94,12 @@ function Feed() {
 
 Two ways of ignoring an older reply count as a guard, without a cancel flag.
 
-A counter: a `const` taken from a ref the effect bumps, compared with the ref before the update.
+A counter: a `const` taken from a `useRef` ref the effect bumps, compared with the ref before the
+update. A plain object or a `createRef()` can be a new one in each run, so it does not count, and
+neither does a ref that arrives from a prop or a custom hook.
 **Every run of the effect has to bump it**, so the bump comes before any early return: a run that
 leaves first keeps the older reply current. It is read in the effect body, or in a function called on
-the spot there (`(async () => { ... })()`). A bump inside an `if`, a timer or a function that is
+the spot there (`(async () => { ... })()`, with or without a `.catch` behind it). A bump inside an `if`, a timer or a function that is
 called by name does not count.
 
 ```tsx good
@@ -150,6 +152,11 @@ function Search({ query }) {
 }
 ```
 
+An update runs late after an `await`, in a loop that awaits, or inside a function. The one
+exception is an unnamed function called on the spot: what it does before the first `await` runs at
+once. The same update in a function that is called by name (`const load = async () => { ... };
+load()`) is still reported, so set such state in the effect body.
+
 The check has to cover **every** update that runs late, and no `await` may run between the check and
 the update. That rules out an `await` in the update's own arguments
 (`setRows(await response.json())`), and a check outside a loop that awaits or is a `for await`. One
@@ -183,7 +190,8 @@ whether the member an updater compares identifies the request.
 
 ### Effects with `[]`
 
-An effect with an empty dependency list is checked like any other, on purpose. It does not run again,
+An effect with an empty dependency list is checked like any other, on purpose, and a token check
+counts there too. It does not run again,
 but its component can unmount before the promise settles, and a late reply can overwrite what an
 event handler has set since. One file cannot show that a component stays mounted: in one that does,
 disable the rule on that line.
