@@ -14677,6 +14677,21 @@
       ]
     },
     {
+      "key": "a4a787d23fa1ef4a",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "prisma/prisma-write-in-transaction",
+      "path": "apps/webapp/app/services/personalAccessToken.server.ts",
+      "line": 1048,
+      "verdict": "false-alarm",
+      "reason": "The delete only undoes the earlier create when setTokenRole, which may use another datastore, fails. If it fails too, the leftover token was never returned to the caller, so no paired data is split.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "a4d9e590055aaee7",
       "project": "calcom/cal.diy",
       "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
@@ -14805,6 +14820,21 @@
       "line": 54,
       "verdict": "false-alarm",
       "reason": "Both createMany calls use tx inside prisma.transaction, which wraps client.$transaction; the later non-transactional write is in the else branch.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "e5f5299b8564e563",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "prisma/prisma-write-in-transaction",
+      "path": "worker/src/features/posthog/handlePostHogIntegrationProjectJob.ts",
+      "line": 523,
+      "verdict": "false-alarm",
+      "reason": "The update in the try records a finished sync; this updateMany in the catch disables the integration after a customer fault. They are separate outcomes, and each leaves the row valid on its own.",
       "reviewer": "agent",
       "judged": [
         "false-alarm",
