@@ -9,13 +9,15 @@ import { recommended } from './recommended';
  * `zod-schema-naming` wants PascalCase `FooSchema` where many codebases write `fooSchema`, and
  * `wire-message-naming` derives the discriminant from the const name. `money-must-be-decimal`
  * fits a project that keeps money in a Decimal type: one file cannot tell an amount in whole
- * cents from a decimal amount.
+ * cents from a decimal amount. `require-error-cause` fits a project where every error thrown in
+ * a `catch` carries the caught one, a restated failure included.
  *
  * Every rule is `error` or `off`, never `warn`, as in `recommended`.
  */
 export const strict = {
   ...recommended,
   'noctcore-contracts/money-must-be-decimal': 'error',
+  'noctcore-contracts/require-error-cause': 'error',
   'noctcore-contracts/wire-message-naming': 'error',
   'noctcore-contracts/zod-schema-naming': 'error',
 } as const;

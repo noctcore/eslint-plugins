@@ -29,6 +29,7 @@ type RuleMeta = { meta?: { docs?: { requiresOptions?: boolean } } };
 // The house rules only `strict` turns on; `src/configs/strict.ts` says why.
 const STRICT_ONLY: readonly string[] = [
   'noctcore-contracts/money-must-be-decimal',
+  'noctcore-contracts/require-error-cause',
   'noctcore-contracts/wire-message-naming',
   'noctcore-contracts/zod-schema-naming',
 ];

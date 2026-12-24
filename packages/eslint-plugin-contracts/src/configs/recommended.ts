@@ -28,12 +28,13 @@
  * `strict` (`./strict.ts`), not here.
  *
  * `money-must-be-decimal` is in `strict` too: nothing in one file tells an amount
- * in whole cents, which a `number` carries exactly, from a decimal amount.
+ * in whole cents, which a `number` carries exactly, from a decimal amount. So is
+ * `require-error-cause`: one file cannot tell a recognised failure that is restated on
+ * purpose, a rebuilt error that keeps enough, or an unawaited `return`, from a lost error.
  */
 export const recommended = {
   'noctcore-contracts/no-error-stringify': 'error',
   'noctcore-contracts/no-direct-process-env': 'error',
-  'noctcore-contracts/require-error-cause': 'error',
   'noctcore-contracts/schema-enum-field-consistency': 'error',
   'noctcore-contracts/fetch-must-check-ok': 'error',
   // Ships OFF: a conservative syntactic slice of a type-aware concern. It needs

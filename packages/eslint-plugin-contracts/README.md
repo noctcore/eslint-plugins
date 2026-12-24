@@ -47,14 +47,15 @@ export default [
 
 ## Strict preset
 
-`configs.strict` is `recommended` plus the house rules: `money-must-be-decimal`, `wire-message-naming`,
-`zod-schema-naming`. A house rule holds in a codebase that follows the same convention and reports
-widely in one that does not, so it is one spread away instead of on by default.
+`configs.strict` is `recommended` plus the house rules: `money-must-be-decimal`, `require-error-cause`,
+`wire-message-naming`, `zod-schema-naming`. A house rule holds in a codebase that follows the same
+convention and reports widely in one that does not, so it is one spread away instead of on by default.
 
 `zod-schema-naming` wants PascalCase `FooSchema` where many codebases write `fooSchema`, and
 `wire-message-naming` derives a message's `type` literal from its const name. `money-must-be-decimal`
 fits a project that keeps money in a Decimal type: one file cannot tell an amount in whole cents from
-a decimal amount.
+a decimal amount. `require-error-cause` fits a project where every error thrown in a `catch` carries
+the caught one, also when it restates a failure it has recognised.
 
 ```js
 // eslint.config.js
@@ -143,7 +144,7 @@ export default [
 | [`no-checksum-weights-outside-module`](https://noctcore.github.io/eslint-plugins/rules/contracts/no-checksum-weights-outside-module/) | Report an array literal equal to an identifier checksum weight vector (PESEL, NIP, REGON by default) outside the module that owns the validators. | 🔘 |  |  |  |  |
 | [`no-direct-process-env`](https://noctcore.github.io/eslint-plugins/rules/contracts/no-direct-process-env/) | Disallow direct `process.env` access. Force every consumer through a typed, validated config accessor so a missing variable fails at boot, not at use. | ✅ |  |  |  |  |
 | [`no-error-stringify`](https://noctcore.github.io/eslint-plugins/rules/contracts/no-error-stringify/) | Disallow stringifying an error with bare `${error}` interpolation, `error.toString()`, or `error + ""`. These give "Error: &lt;message&gt;" or "[object Object]". Use `error instanceof Error ? error.message : String(error)` instead. | ✅ |  |  | 💡 |  |
-| [`require-error-cause`](https://noctcore.github.io/eslint-plugins/rules/contracts/require-error-cause/) | Require re-thrown errors inside a `catch` to forward the caught error as `{ cause }`. A `throw new SomeError(...)` that omits the cause severs the chain to the original failure. | ✅ |  | 🔧 | 💡 |  |
+| [`require-error-cause`](https://noctcore.github.io/eslint-plugins/rules/contracts/require-error-cause/) | Require re-thrown errors inside a `catch` to forward the caught error as `{ cause }`. A `throw new SomeError(...)` that omits the cause severs the chain to the original failure. | ☑️ |  | 🔧 | 💡 |  |
 | [`require-explicit-locale`](https://noctcore.github.io/eslint-plugins/rules/contracts/require-explicit-locale/) | Require a locale argument on `toLocale*String`, `Intl` constructors and `localeCompare`, so formatting and sorting do not follow the runtime default. | 🔘 |  |  |  |  |
 | [`require-registered-keys`](https://noctcore.github.io/eslint-plugins/rules/contracts/require-registered-keys/) | Require the key/name argument of configured sink APIs (storage, event channels, cache keys) to be an imported constant from a registry module, not a raw string literal. | 🔘 | ⚙️ |  |  |  |
 | [`require-schema-parse-at-boundary`](https://noctcore.github.io/eslint-plugins/rules/contracts/require-schema-parse-at-boundary/) | Disallow asserting external boundary data with `as T` instead of parsing it at runtime. Flags casts of `JSON.parse`, `res.json()`, web storage, URL search params, message-event data and LLM tool input, directly or through a `const`; use a zod/valibot parse. | 🔘 |  |  |  |  |

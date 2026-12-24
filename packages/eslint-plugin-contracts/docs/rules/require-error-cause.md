@@ -3,7 +3,7 @@
 > Re-throwing inside a `catch` without `{ cause }` severs the chain to the original error. 🔧
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 🔧 Fixable with `--fix` · 💡 Offers editor suggestions · 💭 Type information: not needed
+☑️ In `strict` at `error`, not in `recommended` · 🔧 Fixable with `--fix` · 💡 Offers editor suggestions · 💭 Type information: not needed
 <!-- end generated rule header -->
 
 ## Why
@@ -103,6 +103,9 @@ Two kinds of correct code still report. A rebuilt error that copies the caught e
 (`if (err instanceof ApiError) throw new ApiError({ code: err.code })`), because one file cannot tell
 whether enough was carried over. And a `catch` around a `return` without `await`, which the rejection
 never reaches, because one file cannot tell whether the call is async.
+
+**In `recommended`:** no. It is in `strict`, because one file cannot tell an error that is lost from
+one that is restated on purpose, such as a not-found error translated into your own.
 
 ## Options
 
