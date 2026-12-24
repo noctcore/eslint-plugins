@@ -1,6 +1,30 @@
 import { ruleTester } from '@noctcore/eslint-test-utils';
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
+import { Linter } from 'eslint';
+import { describe, expect, it } from 'vitest';
 
 import { noConditionalExpectRule } from '../../src/rules/no-conditional-expect';
+
+describe('no-conditional-expect performance', () => {
+  const linter = new Linter({ configType: 'flat' });
+  const config = [
+    {
+      plugins: {
+        'noctcore-code-quality': { rules: { 'no-conditional-expect': noConditionalExpectRule } },
+      },
+      rules: { 'noctcore-code-quality/no-conditional-expect': 'error' as const },
+    },
+  ];
+  const source = (count: number): string =>
+    `it('x', () => { try { ${'load(); '.repeat(count)}expect.unreachable(); } catch (e) { ` +
+    `expect(e).toBeInstanceOf(LoadError); ${'expect(e.code).toBe(1); '.repeat(count)}} });`;
+
+  it('reads a `try` once for all the assertions of its `catch`', () => {
+    expectLinearScaling(source(500), source(4_000), (code) => {
+      linter.verify(code, config);
+    });
+  }, 60_000);
+});
 
 ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
   valid: [
@@ -66,6 +90,11 @@ ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
     },
   ],
   invalid: [
+    { code: "it('x', async () => { try { const r = await load(); if (!r) return; expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });", errors: [{ messageId: 'conditionalExpect' }] },
+    { code: "it('x', () => { for (const c of cases) { try { if (c.skip) continue; expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(LoadError); } } });", errors: [{ messageId: 'conditionalExpect' }] },
+    { code: "it('x', () => { try { check(); assert.fail('no'); } catch (e) { expect(e).toBeInstanceOf(assert.AssertionError); } });", errors: [{ messageId: 'conditionalExpect' }] },
+    { code: "it('x', () => { try { check(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(chai.AssertionError); } });", errors: [{ messageId: 'conditionalExpect' }] },
+    { code: "it('x', () => { try { check(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(globalThis.Error); } });", errors: [{ messageId: 'conditionalExpect' }] },
     // The runner's own failure is an `Error`, so this `catch` accepts it.
     {
       code: "it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(Error); } });",

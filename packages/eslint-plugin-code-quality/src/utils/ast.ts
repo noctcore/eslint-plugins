@@ -16,6 +16,15 @@ export {
   type VisitorKeys,
 } from '@noctcore/eslint-utils';
 
+/** Statements whose body may run any number of times. */
+export const LOOP_TYPES: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.ForStatement,
+  AST_NODE_TYPES.ForInStatement,
+  AST_NODE_TYPES.ForOfStatement,
+  AST_NODE_TYPES.WhileStatement,
+  AST_NODE_TYPES.DoWhileStatement,
+]);
+
 /** True for the empty-string literal `''` / `""`. */
 export function isEmptyStringLiteral(node: TSESTree.Node): boolean {
   return node.type === AST_NODE_TYPES.Literal && node.value === '';
