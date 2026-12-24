@@ -15,11 +15,12 @@ gives every consumer real types.
 
 ## What it flags
 
-Any read of a configured source (default `process.env`), in every position: property read
+A read of a configured source (default `process.env`), in every position: property read
 (`process.env.X`), computed (`process.env[X]`), destructure (`const { X } = process.env`), or the bare
 value passed, returned or assigned (`log(process.env)`, `return process.env`). Computed
 `process['env']` cannot bypass it. With `sources: ['import.meta.env']` the same applies to
-`import.meta.env` and `import.meta['env']`.
+`import.meta.env` and `import.meta['env']`. Operating system variables and lines that only keep the
+environment are the exceptions below.
 
 ```ts bad reports=3
 const isProd = process.env.NODE_ENV === 'production';
@@ -47,8 +48,57 @@ const isDev = import.meta.env.DEV;
 
 ## What it does not flag
 
+### Operating system variables
+
+A variable the system sets is not app configuration, so reading it by name is quiet: `HOME`, `USER`,
+`LOGNAME`, `SHELL`, `PWD`, `TMPDIR`, any `XDG_` name, and the Windows names `PATH`, `TEMP`, `TMP`,
+`USERNAME`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `APPDATA`, `LOCALAPPDATA`, `PROGRAMDATA`,
+`PROGRAMFILES`, `ProgramFiles(x86)`, `SYSTEMROOT`, `WINDIR` and `COMSPEC`. Windows names match in any
+casing (`Path`, `LocalAppData`), the others only as written. `NODE_ENV` is never one of them.
+
+The whole `process.env` is also quiet as a parameter default, or as an argument to a function declared
+in the same file, when every use of that parameter reads a listed name. Passed to an imported function,
+logged, returned or stored, it reports, since one file cannot tell what is read.
+
+```ts good
+const shell = process.env.SHELL || '/bin/sh';
+
+function cacheDir(env = process.env) {
+  return env.XDG_CACHE_HOME || env['LOCALAPPDATA'] || env.HOME;
+}
+```
+
+```ts bad reports=2
+function connect(env = process.env) {
+  return open(env.HOME, env.DATABASE_URL);
+}
+
+log(process.env);
+```
+
+A project that validates one of these names at boot can report it again by passing its own
+`systemVariables` list.
+
+### Lines that keep the environment
+
+`delete process.env.X` and an assignment to `process.env.X` change the environment and read no
+configuration. An `if` test on a key is quiet when its body deletes that same key, also inside a nested
+`if`. A default assignment still reports its test, which is a configuration read.
+
+```ts good
+if (process.env.APP_PORT === '') delete process.env.APP_PORT;
+process.env.TZ = 'UTC';
+```
+
+```ts bad
+if (!process.env.API_URL) process.env.API_URL = 'http://localhost';
+```
+
+### Files and sources
+
 - Files matched by the `allowIn` glob allowlist are skipped entirely. The default covers config
-  files (`*.config.{ts,js,mjs,cjs,mts,cts}`), tests in every module flavour, and repo tooling under
+  files (`*.config.{ts,js,mjs,cjs,mts,cts}` and `config.{ts,js,mjs,cjs,mts,cts}`, whether or not they
+  validate anything), tests in every module flavour, and repo tooling under
   `scripts/` and `tools/`: a CLI's environment is its input, and it boots no app whose config module
   it could read through.
 - `import.meta.env`, unless `sources` includes it. Under it, Vite's build constants `MODE`, `DEV`,
@@ -70,7 +120,8 @@ const sandboxDir = process.env.VERIFY_DIR;
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `configModule` | `string` | `'@/config'` | Import path of the validated config module, named in the report message. |
-| `allowIn` | `string[]` (globs) | `['**/*.config.{ts,js,mjs,cjs,mts,cts}', '**/*.{spec,test}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}', '**/scripts/**', '**/tools/**']` | Files permitted to read the policed sources directly. Passing it replaces the default list. |
+| `allowIn` | `string[]` (globs) | `['**/*.config.{ts,js,mjs,cjs,mts,cts}', '**/config.{ts,js,mjs,cjs,mts,cts}', '**/*.{spec,test}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}', '**/scripts/**', '**/tools/**']` | Files permitted to read the policed sources directly. Passing it replaces the default list. |
+| `systemVariables` | `string[]` | `['HOME', 'USER', 'LOGNAME', 'SHELL', 'PWD', 'TMPDIR', 'XDG_*', 'PATH', 'TEMP', 'TMP', 'USERNAME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'ProgramFiles(x86)', 'SYSTEMROOT', 'WINDIR', 'COMSPEC']` | Variables `process.env` may be read for. A trailing `*` matches a prefix. Passing it replaces the default list, `[]` turns the exception off. |
 | `sources` | `('process.env' \| 'import.meta.env')[]` | `['process.env']` | Environment sources whose reads are reported. Under `import.meta.env`, Vite's build constants are exempt. |
 | `allowedFiles` | `string[]` | (none) | Deprecated alias of `allowIn`, kept through 1.x. When both are set, their globs are combined. |
 
