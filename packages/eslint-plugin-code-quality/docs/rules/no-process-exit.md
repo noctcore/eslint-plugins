@@ -78,7 +78,7 @@ main();
 
 In any file, an exit is allowed when it runs as the file is loaded: in a top-level statement (also
 inside a top-level `if`, `try` or loop), in the direct body of a top-level `async` IIFE, and in a
-`.then` or `.catch` callback on a call made there.
+`.then` or `.catch` callback on a call or a dynamic `import()` made there.
 
 ```ts good
 export const app = createApp();

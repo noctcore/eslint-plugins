@@ -42,7 +42,7 @@ export function declaredFunctionNames(program: TSESTree.Program): ReadonlySet<st
 }
 
 // Functions that run as part of the statement that holds them: an `async` IIFE,
-// and a `.then` or `.catch` callback on the result of a call.
+// and a `.then` or `.catch` callback on the result of a call or a dynamic import.
 function continuesItsStatement(fn: FunctionNode): boolean {
   const call = fn.parent;
   if (call?.type !== AST_NODE_TYPES.CallExpression) {
@@ -54,7 +54,8 @@ function continuesItsStatement(fn: FunctionNode): boolean {
   const { callee } = call;
   return (
     callee.type === AST_NODE_TYPES.MemberExpression &&
-    callee.object.type === AST_NODE_TYPES.CallExpression &&
+    (callee.object.type === AST_NODE_TYPES.CallExpression ||
+      callee.object.type === AST_NODE_TYPES.ImportExpression) &&
     callee.property.type === AST_NODE_TYPES.Identifier &&
     (callee.property.name === 'then' || callee.property.name === 'catch')
   );

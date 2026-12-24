@@ -34,6 +34,8 @@ const quiet = [
   'export const app = 1;\n(async () => {\n  if (bad) process.exit(1);\n})();',
   'export const app = 1;\nvoid (async function () {\n  await load().catch(() => process.exit(1));\n})();',
   'export const app = 1;\nrun().catch((e) => {\n  process.exit(1);\n});',
+  "export const app = 1;\nimport('./server.js').catch(() => process.exit(1));",
+  "export const app = 1;\nimport('./server.js').then(() => process.exit(0));",
   'module.exports = { app };\nrun()\n  .then(() => process.exit(0))\n  .catch(() => process.exit(1));',
   'exports.app = app;\nif (!process.env.VERCEL) {\n  run().catch(() => process.exit(1));\n}',
 ];
