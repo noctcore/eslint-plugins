@@ -161,6 +161,14 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       "async function load() { const res = await fetch('/a'); if (!(res.status < 400)) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
       "async function load() { const res = await fetch('/a'); if (res.status === 200) { return res.json(); } else { const b = await res.json(); throw new Error(b.message); } }",
     ].map((code) => ({ code, filename: FILE })),
+    // A body with its own fallback, in a function that tells failures from successes.
+    ...[
+      "async function load() { const res = await fetch('/a'); if (res.status === 412) { const b = await res.json().catch(() => undefined); return b?.seq; } if (!res.ok) { throw new Error(); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); const b = await res.json().catch(() => ({})); if (!res.ok) { throw new Error(b.message); } return b; }",
+      "async function load() { const res = await fetch('/a'); let b; try { b = await res.json(); } catch {} if (!res.ok) { throw new Error(b?.error); } return b; }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { const error = new ApiError(res.status); try { error.data = await res.json(); } catch {} if (res.status === 401) { return retry(); } throw error; } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { await signIn(await res.json()); return; } const data = await res.json().catch(() => null); setError(data?.message); }",
+    ].map((code) => ({ code, filename: FILE })),
     // A jump that stays inside the failure branch hands nothing out of it.
     "async function load() { const res = await fetch('/a'); if (!res.ok) { const b = await res.json(); for (const e of b.errors) { if (!e) continue; if (e.last) break; log(e); } switch (b.code) { case 1: break; } done: { break done; } throw new Error(b.message); } return null; }",
     // Another variable of the same name, and a nested function that reads a response nothing assigns again.
@@ -491,6 +499,21 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       options: [{ fetchFunctions: ['fetch', 'globalThis.fetch'] }],
       errors: [{ messageId: 'missingOkCheck', line: 3 }],
     },
+    // A fallback alone, or a status check alone, is not enough.
+    ...[
+      "async function load() { const res = await fetch('/a'); try { const b = await res.json(); return b.tag ?? 'unknown'; } catch { return 'unknown'; } }",
+      "async function load() { const res = await fetch('/a'); const b = await res.json().catch(() => null); setUser(b); }",
+      "async function load() { const res = await fetch('/a'); const b = await res.json().catch(() => null); if (res.status === 404) { return; } setUser(b); }",
+      "async function load() { const res = await fetch('/a'); const b = await res.json().catch(() => null); metrics.observe(res.status); setUser(b); }",
+      "async function load() { const res = await fetch('/a'); const b = await res.json(); if (!res.ok) { throw new Error(b.message); } return b; }",
+      "async function load() { const res = await fetch('/a'); try { const b = await res.json(); setUser(b); } catch {} if (!res.ok) { fail(); } }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { return res.json().catch(() => ({})); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { try { return await res.json(); } catch {} } return null; }",
+    ].map((code) => ({
+      code,
+      filename: FILE,
+      errors: [{ messageId: 'missingOkCheck' as const }],
+    })),
     // Not proven bad, or the parsed body is handed on.
     ...[
       "async function load() { const res = await fetch('/a'); if (!res.ok) { return res.json(); } return null; }",

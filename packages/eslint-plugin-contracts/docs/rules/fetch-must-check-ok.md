@@ -16,7 +16,8 @@ status the server actually sent. Check the response first, and the failure is na
 ## What it flags
 
 A `.json()` read on a response bound from a configured fetch callee when no check governs it, except an
-error body read on a failure path (see [What it does not flag](#what-it-does-not-flag)).
+error body read on a failure path and a body with its own fallback (see
+[What it does not flag](#what-it-does-not-flag)).
 
 ```ts bad reports=4
 // no check at all
@@ -134,6 +135,44 @@ This allowance holds only for a response that is assigned once, checked through 
 itself. After a second assignment, to fetch again for example, the check may be about another
 response than the one that is parsed, so the parse is reported, also when the new response was checked.
 Give the second response a name of its own.
+
+### A body with its own fallback
+
+A parse is also quiet when both of these hold:
+
+- A body that is not JSON cannot surface from it: the call has its own `.catch(...)`, or its statement
+  is all that a `try` with a `catch` holds.
+- An `if` or ternary in the same block, or in the same `.then` callback, tells every failed response
+  from every good one: `ok`, or a status split such as `!== 200` or `>= 400`. It may stand after the
+  parse.
+
+```ts good
+export async function loadUser(id: string) {
+  const res = await fetch(`/api/users/${id}`);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.message ?? res.statusText);
+  return body;
+}
+```
+
+This holds only for a response that is assigned once. A status that is never asked for still reports, and so does a test of one code (`res.status === 404`),
+a parse without a fallback, and a parse that is returned as it stands.
+
+```ts bad reports=2
+export async function loadTag() {
+  const res = await fetch('/api/latest');
+  const body = await res.json().catch(() => null);
+  return body?.tag;
+}
+
+export async function loadOrder(id: string) {
+  const res = await fetch(`/api/orders/${id}`);
+  if (!res.ok) return res.json().catch(() => ({}));
+  return null;
+}
+```
+
+The rule does not follow what happens to the body: one that is used as data before the check is missed.
 
 ### A status matcher
 

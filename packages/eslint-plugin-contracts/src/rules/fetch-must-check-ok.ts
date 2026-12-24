@@ -1048,6 +1048,83 @@ function isProtected(
   });
 }
 
+/** True when a body that is not JSON cannot surface from this parse: the call has
+ *  its own `.catch`, or its statement is all a `try` with a `catch` holds. A
+ *  parse returned from the function hands the body on, fallback or not. */
+function fallsBack(parse: TSESTree.MemberExpression): boolean {
+  const call = parse.parent;
+
+  if (call.type !== AST_NODE_TYPES.CallExpression || call.callee !== parse) {
+    return false;
+  }
+
+  const caught =
+    call.parent.type === AST_NODE_TYPES.MemberExpression &&
+    call.parent.object === call &&
+    call.parent.property.type === AST_NODE_TYPES.Identifier &&
+    call.parent.property.name === 'catch' &&
+    call.parent.parent.type === AST_NODE_TYPES.CallExpression;
+  let current: TSESTree.Node = caught ? call.parent.parent! : call;
+
+  while (current.parent !== undefined) {
+    const parent: TSESTree.Node = current.parent;
+
+    if (
+      parent.type === AST_NODE_TYPES.ReturnStatement ||
+      parent.type === AST_NODE_TYPES.YieldExpression ||
+      (parent.type === AST_NODE_TYPES.ArrowFunctionExpression &&
+        parent.body === current)
+    ) {
+      return false;
+    }
+
+    if (
+      parent.type === AST_NODE_TYPES.BlockStatement ||
+      parent.type === AST_NODE_TYPES.Program
+    ) {
+      return (
+        caught ||
+        (parent.body.length === 1 &&
+          parent.parent?.type === AST_NODE_TYPES.TryStatement &&
+          parent.parent.block === parent &&
+          parent.parent.handler !== null)
+      );
+    }
+
+    current = parent;
+  }
+
+  return caught;
+}
+
+/** True when an `if` or ternary in `root` tells every failed response from every
+ *  good one, wherever it stands. */
+function tellsFailureApart(
+  root: TSESTree.Node,
+  keys: VisitorKeys,
+  name: string,
+  parse: TSESTree.Node
+): boolean {
+  return walkSome(root, keys, (node) => {
+    if (!propReadOn(node, name, OK_PROPS)) {
+      return false;
+    }
+
+    const check = climb(node, parse);
+
+    return (
+      check !== null &&
+      (check.owner.type === AST_NODE_TYPES.IfStatement ||
+        check.owner.type === AST_NODE_TYPES.ConditionalExpression) &&
+      (check.compared || propReadOn(node, name, OK_PROP)) &&
+      check.polarity !== 'opaque' &&
+      check.isolatesFailure &&
+      !check.underAnd &&
+      !check.underOr
+    );
+  });
+}
+
 /** Where to look: the nearest enclosing block or function body. */
 function scopeOf(node: TSESTree.Node): TSESTree.Node {
   let current: TSESTree.Node | undefined = node.parent;
@@ -1137,8 +1214,18 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
       const aliases = statusAliases(root, keys, name);
       const settled = isAssignedOnce(id, variableOf(id, context.sourceCode));
 
+      // Asked once for the binding: the answer does not depend on which parse asks.
+      let told: boolean | undefined;
+
       for (const read of findJsonReads(root, keys, name)) {
-        if (!isProtected(root, keys, name, aliases, read, dead, settled)) {
+        if (
+          !isProtected(root, keys, name, aliases, read, dead, settled) &&
+          !(
+            settled &&
+            fallsBack(read) &&
+            (told ??= tellsFailureApart(root, keys, name, read))
+          )
+        ) {
           context.report({ node: read, messageId: 'missingOkCheck' });
         }
       }
