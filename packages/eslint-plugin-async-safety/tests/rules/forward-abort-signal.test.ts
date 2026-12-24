@@ -131,7 +131,16 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
       code: `async function load(signal: AbortSignal) { ${body} }`,
       errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'signal' } }],
     })),
+    // Every spelling of the global \`fetch\` is \`fetch\`.
+    ...['global.fetch', "window['fetch']", 'globalThis[`fetch`]', 'fetch!', '(fetch as typeof fetch)'].map((callee) => ({
+      code: `async function load(urls: string[], signal: AbortSignal) { for (const u of urls) { if (signal.aborted) return; await ${callee}(u); } }`,
+      errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'signal' } }],
+    })),
     // A literal key is a property like any other.
+    {
+      code: `async function run(o: { url: string; signal: AbortSignal }) { await fetch(o[\`url\`]); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'o.signal' } }],
+    },
     {
       code: `async function run(o: { url: string; signal: AbortSignal }) { await fetch(o['url']); }`,
       errors: [{ messageId: 'unforwardedSignal', data: { name: 'o.signal' } }],

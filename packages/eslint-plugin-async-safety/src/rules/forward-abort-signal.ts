@@ -2,6 +2,7 @@ import {
   AST_NODE_TYPES,
   forEachDescendant,
   isFunctionNode,
+  unwrapTypeWrappers,
   walkSome,
   type FunctionNode,
   type TSESLint,
@@ -68,6 +69,9 @@ function isAbortSignalType(type: TSESTree.TypeNode): boolean {
 function keyName(key: TSESTree.Node, computed: boolean): string | null {
   if (key.type === AST_NODE_TYPES.Literal) {
     return typeof key.value === 'string' ? key.value : null;
+  }
+  if (key.type === AST_NODE_TYPES.TemplateLiteral) {
+    return key.expressions.length === 0 ? (key.quasis[0]?.value.cooked ?? null) : null;
   }
   return !computed && key.type === AST_NODE_TYPES.Identifier ? key.name : null;
 }
@@ -150,13 +154,26 @@ function hasCancellableWork(fn: TSESTree.Node, keys: VisitorKeys): boolean {
   );
 }
 
-const FETCH_CALLEES: ReadonlySet<string> = new Set(['fetch', 'globalThis.fetch', 'window.fetch', 'self.fetch']);
+const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(['globalThis', 'window', 'self', 'global']);
+
+/** `fetch`, also read off a global object (`window['fetch']`) or under a type wrapper (`fetch!`). */
+function isFetch(callee: TSESTree.Node): boolean {
+  const node = unwrapTypeWrappers(callee);
+  if (node.type !== AST_NODE_TYPES.MemberExpression) {
+    return calleeText(node) === 'fetch';
+  }
+  return (
+    node.object.type === AST_NODE_TYPES.Identifier &&
+    GLOBAL_OBJECTS.has(node.object.name) &&
+    keyName(node.property, node.computed) === 'fetch'
+  );
+}
 
 function callsFetch(fn: TSESTree.Node, keys: VisitorKeys): boolean {
   return walkSome(
     fn,
     keys,
-    (node) => node.type === AST_NODE_TYPES.CallExpression && FETCH_CALLEES.has(calleeText(node.callee) ?? ''),
+    (node) => node.type === AST_NODE_TYPES.CallExpression && isFetch(node.callee),
   );
 }
 
