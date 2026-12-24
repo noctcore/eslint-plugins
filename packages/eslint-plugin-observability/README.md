@@ -5,8 +5,10 @@ in logs, no error-detail loss, and declared event identifiers.
 
 **Docs:** [noctcore.github.io/eslint-plugins/packages/observability](https://noctcore.github.io/eslint-plugins/packages/observability/)
 
-Not a good fit for a codebase that logs through `console` by design, or whose logger cannot carry a
-context object.
+`recommended` turns on `no-error-detail-loss`, which does not need your logger to carry a context
+object. It checks calls on `console`, `logger` and `log` unless you set `loggers`. The check for
+values interpolated into a message, `structured-log-arguments`, is opt-in and not a good fit for a
+codebase whose logger cannot carry a context object.
 
 ## Requirements
 
@@ -38,7 +40,7 @@ export default [
   {
     files: ['**/*.{ts,tsx}'],
     rules: {
-      'noctcore-observability/structured-log-arguments': ['error', { loggers: ['log', 'audit'] }],
+      'noctcore-observability/no-error-detail-loss': ['error', { loggers: ['log', 'audit'] }],
     },
   },
 ];
@@ -46,10 +48,13 @@ export default [
 
 ## Opt-in rules
 
-Three rules are left out of `recommended`. `audit-pii-declared` is inert until `auditCallees` names
-your audit writes. `require-event-field` and `typed-event-names` enforce a convention (a declared
-event identifier on every log line) rather than a defect every codebase has, and
-`typed-event-names` needs the module that declares the names:
+Five rules are left out of `recommended`. `no-sensitive-fields-in-logs` judges by names, so a record
+id under a name such as `tokenKey` is reported like a credential. `structured-log-arguments` asks
+for a context object next to the message, and whether your logger takes one is a fact about your
+project that the rule cannot see; set `loggers` to the names that do. `audit-pii-declared` is inert
+until `auditCallees` names your audit writes. `require-event-field` and `typed-event-names` enforce
+a convention (a declared event identifier on every log line) rather than a defect every codebase
+has, and `typed-event-names` needs the module that declares the names:
 
 ```js
 // eslint.config.js
@@ -59,6 +64,12 @@ export default [
     files: ['**/*.{ts,tsx}'],
     languageOptions: { parser: tsParser },
     rules: {
+      'noctcore-observability/no-sensitive-fields-in-logs': 'error',
+      'noctcore-observability/structured-log-arguments': ['error', {
+        loggers: ['logger', 'log'],
+        // replaces the default list, which also has log, trace, fatal and verbose
+        methods: ['info', 'warn', 'error', 'debug'],
+      }],
       'noctcore-observability/audit-pii-declared': ['error', {
         auditCallees: ['auditService.log'],
         registeredFields: ['email', 'newEmail'],
@@ -83,9 +94,9 @@ export default [
 | --- | --- | :-: | :-: | :-: | :-: | :-: |
 | [`audit-pii-declared`](https://noctcore.github.io/eslint-plugins/rules/observability/audit-pii-declared/) | A PII-shaped key written into an audit payload must be declared, either registered for scrubbing on purge or declared non-PII. | 🔘 | ⚙️ |  |  |  |
 | [`no-error-detail-loss`](https://noctcore.github.io/eslint-plugins/rules/observability/no-error-detail-loss/) | A catch block that reports a failure must not reduce the error to only `e.message` / `String(e)` / `${e}`. Log the error itself so its stack and cause survive. | ✅ |  |  |  |  |
-| [`no-sensitive-fields-in-logs`](https://noctcore.github.io/eslint-plugins/rules/observability/no-sensitive-fields-in-logs/) | A logger call must not reference an identifier, property, or object key whose name matches a sensitive-field denylist (password, token, secret, ...). Redact it before logging. | ✅ |  |  |  |  |
+| [`no-sensitive-fields-in-logs`](https://noctcore.github.io/eslint-plugins/rules/observability/no-sensitive-fields-in-logs/) | A logger call must not reference an identifier, property, or object key whose name matches a sensitive-field denylist (password, token, secret, ...). Redact it before logging. | 🔘 |  |  |  |  |
 | [`require-event-field`](https://noctcore.github.io/eslint-plugins/rules/observability/require-event-field/) | A logger call must carry a stable event identifier in its structured payload, so log searches, dashboards and alerts do not match on message text. | 🔘 |  |  |  |  |
-| [`structured-log-arguments`](https://noctcore.github.io/eslint-plugins/rules/observability/structured-log-arguments/) | A logger call must not interpolate dynamic values into the message string (a template literal with expressions). Pass a static message and a structured context object instead. | ✅ |  |  |  |  |
+| [`structured-log-arguments`](https://noctcore.github.io/eslint-plugins/rules/observability/structured-log-arguments/) | A logger call must not interpolate dynamic values into the message string (a template literal with expressions). Pass a static message and a structured context object instead. | 🔘 |  |  |  |  |
 | [`typed-event-names`](https://noctcore.github.io/eslint-plugins/rules/observability/typed-event-names/) | The event field of a logger call must be a name declared in the project event names module, so a typo or a stale name fails at lint time. | 🔘 | ⚙️ |  |  |  |
 <!-- end generated rules -->
 
@@ -112,10 +123,11 @@ acronym run. `makeNameMatcher(patterns, { matchPlurals })` returns `(name) => bo
 single-word pattern matches a segment, a multi-word pattern matches the compacted name, and
 `matchPlurals` (default `false`, the rule's option of the same name) also accepts the simple plural
 of a single-word pattern (`s`, `es` after s, x, z, ch or sh, and `ies`). Pass the same `denyNames`
-and `matchPlurals` the lint rule gets and the matcher agrees with its name test. The rule also exempts
-names that read as a flag, count or timestamp (`hasPassword`, `tokenCount`) and anything in
-`allowNames`; the matcher does not, so a runtime redactor built on it redacts a superset of what the
-rule reports.
+and `matchPlurals` the lint rule gets and the matcher agrees with its name test. The rule also
+exempts names that read as a flag, count, timestamp or record id (`hasPassword`, `tokenCount`,
+`tokenId`), object keys over a fixed value that no later spread writes over (`{ password: 'x' }`),
+the object a length or other metadata is read from (`secret.length`) and anything in `allowNames`;
+the matcher does not, so a runtime redactor built on it redacts a superset of what the rule reports.
 
 Reuse `makeNameMatcher`, not `nameSegments` alone. The matcher also compares a pattern with the
 plain segments of a name (split on camelCase and separators, never inside an acronym run) and

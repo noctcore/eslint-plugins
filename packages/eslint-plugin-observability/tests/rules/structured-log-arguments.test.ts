@@ -75,6 +75,17 @@ ruleTester.run('structured-log-arguments', structuredLogArgumentsRule, {
       filename: TS,
       errors: [{ messageId: 'interpolatedMessage' }],
     },
+    // Further arguments do not excuse the template, and it may come after a tag.
+    {
+      code: 'logger.error(`could not read ${file}`, error);',
+      filename: TS,
+      errors: [{ messageId: 'interpolatedMessage' }],
+    },
+    {
+      code: "log.info('auth', `user ${userId} signed in`);",
+      filename: TS,
+      errors: [{ messageId: 'interpolatedMessage' }],
+    },
     // A configured method is scanned.
     {
       code: 'logger.notice(`x=${x}`);',
