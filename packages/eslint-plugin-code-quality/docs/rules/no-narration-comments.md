@@ -32,9 +32,35 @@ construction: `here we`, `now we`, `first[,] we`, `then[,] we`, `next[,] we`, `f
 ## What it does not flag
 
 - JSDoc `/** … */` blocks.
-- A bare leading word ("Next attempt…", "First run…") — only the "we"/"let's" narration form matches.
+- A bare leading word ("Next attempt…", "First run…"): only the "we" and "let's" forms match.
 - A narration word mid-sentence (`// call next() to continue the middleware chain`): the phrase must
   open the comment.
+- "Let's" followed by `imagine`, `say`, `assume`, `suppose` or `pretend`, which sets up a premise.
+- A first sentence that gives its reason with `because`, `since`, `to avoid` or `what makes`.
+- A line that carries on the sentence of the line comment above it. The sentence carries on when
+  that line has text and does not end with `.`, `!`, `?` or `:`.
+
+```ts good
+// Let's assume every visitor is in the same time zone.
+// First we sort by id, because the merge step needs a stable order.
+// If the upload fails the user keeps the work,
+// let's hold the draft on disk for a retry.
+```
+
+The first sentence of a line comment may run over several lines. A line continues it when the line
+above has no end mark and the line itself starts with a lower-case letter. A reason in a later
+sentence does not count:
+
+```ts bad
+// Now we load the rows. The cache is skipped because it is stale.
+```
+
+### Limits
+
+- The words are English, and a reason given any other way ("as", "so that", "to keep") is not seen.
+- `since` may mean time, and a plain restatement that happens to hold one of the words is quiet.
+- A step comment written under a comment line with no end mark is taken for its continuation.
+- A note that adds a fact without naming a reason is still reported.
 
 ## When not to use it
 

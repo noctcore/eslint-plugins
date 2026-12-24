@@ -18,3 +18,64 @@ export function commentText(comment: TSESTree.Comment): string {
 export function looksLikeJsDoc(comment: TSESTree.Comment): boolean {
   return comment.type === 'Block' && comment.value.startsWith('*');
 }
+
+// A line comment with nothing but indentation before it.
+function isOwnLine(comment: TSESTree.Comment, lines: readonly string[]): boolean {
+  const { line, column } = comment.loc.start;
+  return comment.type === 'Line' && lines[line - 1]?.slice(0, column).trim() === '';
+}
+
+// Ends with `.`, `!`, `?` or `:`, before any closing quote or bracket.
+const SENTENCE_END = /[.!?:]["'`)\]]*$/u;
+// Tool directives are not prose, so the line below one starts afresh.
+const DIRECTIVE = /^(?:eslint|@ts-|prettier-|biome-|istanbul|c8\s)/u;
+
+/** True when the comment's sentence goes on: prose with no end mark. */
+function isOpenSentence(text: string): boolean {
+  return /\p{L}/u.test(text) && !SENTENCE_END.test(text) && !DIRECTIVE.test(text);
+}
+
+/** True when `comments[index]` is a later line of a sentence that an own-line
+ * comment directly above it has not ended. */
+export function continuesLineAbove(
+  comments: readonly TSESTree.Comment[],
+  index: number,
+  lines: readonly string[],
+): boolean {
+  const comment = comments[index]!;
+  const above = comments[index - 1];
+  return (
+    above !== undefined &&
+    above.loc.start.line === comment.loc.start.line - 1 &&
+    isOwnLine(above, lines) &&
+    isOwnLine(comment, lines) &&
+    isOpenSentence(commentText(above))
+  );
+}
+
+/** The text of `comments[index]` with the lines that carry its sentence on: the
+ * line comments directly below that start in lower case. */
+export function continuedSentence(
+  comments: readonly TSESTree.Comment[],
+  index: number,
+  lines: readonly string[],
+): string {
+  let previous = comments[index]!;
+  let text = commentText(previous);
+  const parts = [text];
+  for (let next = index + 1; isOwnLine(previous, lines) && isOpenSentence(text); next++) {
+    const comment = comments[next];
+    if (
+      comment === undefined ||
+      comment.loc.start.line !== previous.loc.start.line + 1 ||
+      !isOwnLine(comment, lines) ||
+      !/^\p{Ll}/u.test(commentText(comment))
+    ) {
+      break;
+    }
+    previous = comment;
+    text = commentText(comment);
+    parts.push(text);
+  }
+  return parts.join(' ');
+}
