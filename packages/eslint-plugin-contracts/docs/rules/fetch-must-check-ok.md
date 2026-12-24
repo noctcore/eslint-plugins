@@ -130,13 +130,10 @@ An error body that is not JSON still throws a parse error there and hides the st
 `.catch` or a `try`. A body that is stored, or passed to a function, before the `throw` or `return` is
 not followed, even when that `throw` is caught in the same function.
 
-This allowance does not hold for a response that may be assigned again between the check and the
-parse, to fetch again for example: the check says nothing about the new one, so the parse is
-reported. That covers an assignment written between the two, one in a loop that holds the parse but
-not the check, and one in a nested function that does not hold the parse, wherever it is written and
-whether or not it runs there. It also covers a parse in a function nested inside the one that declares
-the response, such as a timer callback or a helper: when the response is assigned anywhere after that
-function starts, only a check inside the function counts, because the function can run later or again.
+This allowance holds only for a response that is assigned once, checked through `res.ok` or `res.status`
+itself. After a second assignment, to fetch again for example, the check may be about another
+response than the one that is parsed, so the parse is reported, also when the new response was checked.
+Give the second response a name of its own.
 
 ### A status matcher
 
