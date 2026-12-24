@@ -4,8 +4,8 @@
     "files": 18059,
     "lines": 2633760,
     "productionLines": 1807851,
-    "findings": 2609,
-    "production": 2165,
+    "findings": 2565,
+    "production": 2121,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -389,10 +389,6 @@
           "findings": 3,
           "production": 3
         },
-        "prisma/prisma-write-in-transaction": {
-          "findings": 3,
-          "production": 3
-        },
         "react/no-prop-drilling": {
           "findings": 5,
           "production": 5
@@ -685,10 +681,6 @@
           "findings": 1,
           "production": 1
         },
-        "prisma/prisma-write-in-transaction": {
-          "findings": 2,
-          "production": 2
-        },
         "security/no-user-controlled-redirect": {
           "findings": 1,
           "production": 1
@@ -768,10 +760,6 @@
         "observability/no-error-detail-loss": {
           "findings": 3,
           "production": 3
-        },
-        "prisma/prisma-write-in-transaction": {
-          "findings": 6,
-          "production": 6
         },
         "react/require-effect-cancellation": {
           "findings": 1,
@@ -1090,10 +1078,6 @@
           "findings": 2,
           "production": 2
         },
-        "prisma/prisma-write-in-transaction": {
-          "findings": 1,
-          "production": 1
-        },
         "react/require-effect-cancellation": {
           "findings": 1,
           "production": 1
@@ -1141,10 +1125,6 @@
           "production": 160
         },
         "contracts/no-error-stringify": {
-          "findings": 1,
-          "production": 1
-        },
-        "prisma/prisma-write-in-transaction": {
           "findings": 1,
           "production": 1
         },
@@ -1275,10 +1255,6 @@
         "observability/no-error-detail-loss": {
           "findings": 1,
           "production": 1
-        },
-        "prisma/prisma-write-in-transaction": {
-          "findings": 31,
-          "production": 31
         },
         "react/no-prop-drilling": {
           "findings": 1,
@@ -1772,19 +1748,6 @@
       "debatable": 0,
       "decided": 0,
       "precision": null
-    },
-    "prisma/prisma-write-in-transaction": {
-      "findings": 44,
-      "production": 44,
-      "perThousandLines": 0.017,
-      "productionPerThousandLines": 0.024,
-      "projects": 6,
-      "crashes": 0,
-      "true": 7,
-      "falseAlarm": 8,
-      "debatable": 0,
-      "decided": 15,
-      "precision": 0.4667
     },
     "query/effect-fired-mutation-must-bind-callbacks": {
       "findings": 0,
