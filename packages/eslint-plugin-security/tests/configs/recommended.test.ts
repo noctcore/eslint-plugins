@@ -16,6 +16,7 @@ const OMITTED_FROM_PRESETS: readonly string[] = [
   'crypto-key-from-config-must-be-decoded',
   'no-insecure-random-in-security-context',
   'no-unescaped-html-response',
+  'no-user-controlled-redirect',
   'require-nosniff-with-dynamic-content-type',
   'require-path-containment',
   'require-sanitized-html',
