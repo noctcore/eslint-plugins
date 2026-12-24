@@ -1,4 +1,4 @@
-import { commentText, looksLikeJsDoc } from '../utils/comments';
+import { commentText, continuedSentence, continuesLineAbove, looksLikeJsDoc } from '../utils/comments';
 import { createRule } from '../createRule';
 
 const RULE_NAME = 'no-narration-comments';
@@ -18,9 +18,13 @@ const NARRATION_PATTERNS: readonly RegExp[] = [
   /^then[,]?\s+we\b/iu,
   /^next[,]?\s+we\b/iu,
   /^finally[,]?\s+we\b/iu,
-  /^let's\b/iu,
+  // "Let's imagine", "let's assume" and the like set up a premise, not a step.
+  /^let's\b(?!\s+(?:imagine|say|assume|suppose|pretend)\b)/iu,
   /^let\s+me\b/iu,
 ];
+
+// Words that give the reason for the step in the same sentence.
+const REASON_PATTERN = /\b(?:because|since|to\s+avoid|what\s+makes)\b/iu;
 
 export const noNarrationCommentsRule = createRule<[], MessageIds>({
   name: RULE_NAME,
@@ -40,7 +44,8 @@ export const noNarrationCommentsRule = createRule<[], MessageIds>({
   create(context) {
     return {
       Program(): void {
-        for (const comment of context.sourceCode.getAllComments()) {
+        const comments = context.sourceCode.getAllComments();
+        for (const [index, comment] of comments.entries()) {
           if (looksLikeJsDoc(comment)) {
             continue;
           }
@@ -48,17 +53,19 @@ export const noNarrationCommentsRule = createRule<[], MessageIds>({
           if (text === '') {
             continue;
           }
-          for (const pattern of NARRATION_PATTERNS) {
-            if (pattern.test(text)) {
-              const snippet = text.length > 40 ? `${text.slice(0, 40)}...` : text;
-              context.report({
-                loc: comment.loc,
-                messageId: 'narrationComment',
-                data: { snippet },
-              });
-              break;
-            }
+          if (!NARRATION_PATTERNS.some((pattern) => pattern.test(text))) {
+            continue;
           }
+          const lines = context.sourceCode.lines;
+          if (continuesLineAbove(comments, index, lines)) {
+            continue;
+          }
+          const [sentence = ''] = continuedSentence(comments, index, lines).split(/[.!?](?:\s|$)/u);
+          if (REASON_PATTERN.test(sentence)) {
+            continue;
+          }
+          const snippet = text.length > 40 ? `${text.slice(0, 40)}...` : text;
+          context.report({ loc: comment.loc, messageId: 'narrationComment', data: { snippet } });
         }
       },
     };

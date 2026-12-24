@@ -1,9 +1,55 @@
-import { commentText, looksLikeJsDoc } from '../utils/comments';
+import type { TSESTree } from '@typescript-eslint/utils';
+
+import { commentParagraphs, commentText, looksLikeJsDoc } from '../utils/comments';
 import { createRule } from '../createRule';
 
 const RULE_NAME = 'no-historical-comments';
 
 type MessageIds = 'historicalComment';
+
+/** True when a match in one sentence talks about the running program. */
+type RuntimeTest = (match: RegExpExecArray) => boolean;
+
+interface HistoricalPattern {
+  readonly pattern: RegExp;
+  /** Reads one sentence once, so that many matches in it stay linear. */
+  readonly runtimeIn?: (sentence: string, namesCodeChange: boolean) => RuntimeTest;
+}
+
+// The same comment says the code changed, so "no longer" is about the code.
+const CODE_CHANGE =
+  /\b(?:rewr(?:ites?|iting|itten|ote)|refactor\w*|redesign\w*|migrat\w*|upgrad\w*)\b/iu;
+
+// The word that starts the subject of a clause. It keeps out the adverb ("was once
+// required") and a keyword used as a name ("the if check", "the where clause").
+const SUBJECT =
+  '(?=\\s+(?:the|a|an|this|that|these|those|it|its|they|their|we|our|you|your|there|all|every|each|no|nothing|any|some)\\b)';
+// "once a day" and "once every 5 minutes" say how often, so `once` counts there only
+// when it opens the sentence. "From when" and "back when" name a past time.
+const CONDITION = new RegExp(
+  `\\b(?:(?<!\\b(?:from|back|to|since)\\s+)when|if|(?<=^\\s*)once|(?<!\\b(?:was|were|is|are|be|been|had)\\s+)once(?!\\s+(?:a|an|every|each)\\b)|in\\s+which\\s+case)${SUBJECT}`,
+  'iu',
+);
+const PLACE = new RegExp(`\\bwhere${SUBJECT}`, 'iu');
+
+/** "If the input changed, we no longer need it": a condition of the program comes first. */
+function followsCondition(sentence: string, namesCodeChange: boolean): RuntimeTest {
+  const at = namesCodeChange ? -1 : sentence.search(CONDITION);
+  return (match) => at !== -1 && at < match.index;
+}
+
+/** "Where the row used to be": a position, when the phrase ends the clause and compares nothing. */
+function namesPosition(sentence: string): RuntimeTest {
+  const from = sentence.search(PLACE);
+  const comparison = /\b(?:as|than|like|unlike|how|way)\b/giu;
+  comparison.lastIndex = from;
+  const comparedAt = comparison.exec(sentence)?.index ?? sentence.length;
+  return (match) =>
+    from !== -1 &&
+    from < match.index &&
+    match.index < comparedAt &&
+    /^\s*(?:[.,;:!?)]|$)/u.test(sentence.slice(match.index + match[0].length));
+}
 
 /*
  * Patterns that frame code by a prior state or a past incident, instead of the
@@ -11,23 +57,48 @@ type MessageIds = 'historicalComment';
  * "previously" appear in legitimate prose, so the rule only matches the
  * specific past-tense narration constructions that must come out.
  */
-const HISTORICAL_PATTERNS: readonly RegExp[] = [
-  /\bbefore\s+the\s+fix\b/iu,
-  /\bafter\s+the\s+fix\b/iu,
-  /\bbefore\s+the\s+refactor\b/iu,
-  /\bafter\s+the\s+refactor\b/iu,
-  /\bwe\s+used\s+to\b/iu,
-  /\bthis\s+used\s+to\b/iu,
-  /\bused\s+to\s+be\b/iu,
+const HISTORICAL_PATTERNS: readonly HistoricalPattern[] = [
+  { pattern: /\bbefore\s+the\s+fix\b/giu },
+  { pattern: /\bafter\s+the\s+fix\b/giu },
+  { pattern: /\bbefore\s+the\s+refactor\b/giu },
+  { pattern: /\bafter\s+the\s+refactor\b/giu },
+  { pattern: /\bwe\s+used\s+to\b/giu },
+  { pattern: /\bthis\s+used\s+to\b/giu },
+  { pattern: /\bused\s+to\s+be\b/giu, runtimeIn: namesPosition },
   // "no longer" also describes runtime state ("the socket is no longer writable"),
   // so it needs a narration cue: a first-person subject, or a verb about the code.
-  /\bwe\s+no\s+longer\b/iu,
-  /\bno\s+longer\s+(?:needed|used|required|necessary|supported|relevant|applies|apply|happens|works)\b/iu,
-  /\bkept\s+for\s+(?:backwards|backward|legacy|compat)\b/iu,
-  /\b(?:was|were)\s+a\s+(?:footgun|bug)\b/iu,
+  { pattern: /\bwe\s+no\s+longer\b/giu, runtimeIn: followsCondition },
+  { pattern: /\bno\s+longer\s+needed\b/giu, runtimeIn: followsCondition },
+  { pattern: /\bno\s+longer\s+(?:used|required|necessary|supported|relevant)\b/giu },
+  {
+    pattern: /\bno\s+longer\s+(?:applies|apply|happens|works)\b/giu,
+    // A filter, a timer or a measurement stops applying while the program runs.
+    runtimeIn: (_sentence, namesCodeChange) => () => !namesCodeChange,
+  },
+  { pattern: /\bkept\s+for\s+(?:backwards|backward|legacy|compat)\b/giu },
+  { pattern: /\b(?:was|were)\s+a\s+(?:footgun|bug)\b/giu },
   // "historical" alone is a domain word ("historical exchange rates"); only the adverb narrates.
-  /\bhistorically\b/iu,
+  { pattern: /\bhistorically\b/giu },
 ];
+
+/** The first phrase of the comment that narrates history, by pattern order. */
+function historicalPhrase(comment: TSESTree.Comment): string | null {
+  const sentences = commentParagraphs(comment).flatMap((paragraph) =>
+    paragraph.split(/(?<=[.!?])\s+/u),
+  );
+  const namesCodeChange = CODE_CHANGE.test(commentText(comment));
+  for (const { pattern, runtimeIn } of HISTORICAL_PATTERNS) {
+    for (const sentence of sentences) {
+      const isRuntime = runtimeIn?.(sentence, namesCodeChange);
+      for (const match of sentence.matchAll(pattern)) {
+        if (isRuntime?.(match) !== true) {
+          return match[0];
+        }
+      }
+    }
+  }
+  return null;
+}
 
 export const noHistoricalCommentsRule = createRule<[], MessageIds>({
   name: RULE_NAME,
@@ -51,22 +122,10 @@ export const noHistoricalCommentsRule = createRule<[], MessageIds>({
           if (looksLikeJsDoc(comment)) {
             continue;
           }
-          const text = commentText(comment);
-          if (text === '') {
-            continue;
-          }
-          for (const pattern of HISTORICAL_PATTERNS) {
-            const match = pattern.exec(text);
-            if (match !== null) {
-              const matched = match[0];
-              const snippet = matched.length > 40 ? `${matched.slice(0, 40)}...` : matched;
-              context.report({
-                loc: comment.loc,
-                messageId: 'historicalComment',
-                data: { snippet },
-              });
-              break;
-            }
+          const matched = historicalPhrase(comment);
+          if (matched !== null) {
+            const snippet = matched.length > 40 ? `${matched.slice(0, 40)}...` : matched;
+            context.report({ loc: comment.loc, messageId: 'historicalComment', data: { snippet } });
           }
         }
       },

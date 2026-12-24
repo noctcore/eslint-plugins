@@ -17,17 +17,12 @@
       "2e85eb3cbeb3a408": "ghost/core/server/services/activitypub/activity-pub-service.ts:213"
     },
     "code-quality/no-historical-comments": {
-      "be16abfab71a7d3c": "ghost/core/frontend/services/sitemap/base-site-map-generator.js:225",
       "68d8db51e63b9c4f": "ghost/core/server/data/importer/importers/data/posts-importer.js:39",
       "f16b2eb315f69660": "ghost/core/server/data/migrations/versions/5.0/2022-05-13-11-38-drop-none-email-recipient-filter.ts:6",
       "f25a31ddf40005a5": "ghost/core/server/lib/mail/format-address-for-delivery.ts:12",
       "3a22539a3e2f6301": "ghost/core/server/models/post.js:791",
       "3fc6d591a76a1b2e": "ghost/core/server/models/settings.js:470",
       "c3a1b4bbcb7199ee": "ghost/core/shared/max-limit-cap.ts:47"
-    },
-    "code-quality/no-narration-comments": {
-      "73e41c057fc8d931": "ghost/core/server/services/route-settings/yaml-parser.js:28",
-      "ea316b8c5eb171ea": "ghost/core/shared/config/loader.ts:58"
     },
     "code-quality/no-pr-reference-comments": {
       "aadb48d236b16c47": "ghost/core/frontend/helpers/ghost_head.js:423",
@@ -82,15 +77,6 @@
       "13496b0a9da6c4c2": "ghost/core/server/services/url/routable-resources.js:49",
       "79d5582121a05c8c": "ghost/core/server/web/admin/app.js:33",
       "091e3d3bb303bb7e": "ghost/core/server/web/shared/dynamic-redirect-manager.js:82"
-    },
-    "code-quality/no-process-exit": {
-      "370ca432f70fef95": "ghost/core/boot.js:770",
-      "2ccefe8dd8115304": "ghost/core/boot.js:869",
-      "abc32b13df118c19": "ghost/core/boot.js:903",
-      "50d41dba31407b59": "ghost/core/frontend/apps/private-blogging/index.js:33",
-      "6acc3bc9c684edf4": "ghost/core/server/data/seeders/data-generator.js:228",
-      "d1d984f743ede4cf": "ghost/core/server/ghost-server.ts:167",
-      "332fffcbb1aa804f": "ghost/core/server/ghost-server.ts:171"
     },
     "contracts/fetch-must-check-ok": {
       "bac585c1ad938ad7": "ghost/core/server/data/tinybird/scripts/docker-analytics-manager.js:757"
@@ -241,11 +227,6 @@
       "bc249242b7f642c8": "apps/nextjs-app/src/lib/api-client.ts:72",
       "3df9565498f2a62a": "apps/nextjs-pages/public/mockServiceWorker.js:193",
       "adc479733c47e05c": "apps/react-vite/public/mockServiceWorker.js:193"
-    },
-    "code-quality/no-narration-comments": {
-      "beb06b1684ce6274": "apps/nextjs-app/src/types/api.ts:1",
-      "4547cc5557d6ae50": "apps/nextjs-pages/src/types/api.ts:1",
-      "1dde0c1e1621c2e8": "apps/react-vite/src/types/api.ts:1"
     },
     "contracts/no-direct-process-env": {
       "ba34b182aa774868": "apps/nextjs-app/mock-server.ts:13",
@@ -408,12 +389,6 @@
       "0ddcaddf496f1444": "apps/web/lib/app-providers-app-dir.tsx:18",
       "32b49d78f401d3ab": "apps/web/lib/app-providers.tsx:36",
       "3fdd45b2dfd22883": "apps/web/modules/onboarding/store/onboarding-store.ts:219"
-    },
-    "code-quality/no-process-exit": {
-      "27e7ef5e93537dfa": "apps/api/v2/src/main.ts:58",
-      "f94e4443e227044f": "apps/api/v2/src/modules/slots/slots-2024-04-15/workers/slots.worker.ts:31",
-      "9d4718ea464c51f0": "apps/api/v2/src/swagger/generate-swagger-script.ts:10",
-      "07e889e90de0148b": "apps/api/v2/src/swagger/generate-swagger-script.ts:14"
     },
     "code-quality/skipped-tests-need-tracking": {
       "a7172c30440c0059": "apps/api/v2/src/modules/destination-calendars/controllers/destination-calendars.controller.e2e-spec.ts:153",
@@ -860,24 +835,8 @@
       "c580bf1533d750f2": "app/src/ui/lib/update-store.ts:275"
     },
     "code-quality/no-historical-comments": {
-      "6f8ec5326045252f": "app/src/lib/assisted-commit/selection-display.ts:201",
       "e3088e5e9ac8c0fd": "app/src/lib/git/environment.ts:33",
-      "3ddcae9557ca6cfe": "app/src/lib/git/log.ts:187",
-      "11f1fe86ffbce027": "app/src/lib/stores/app-store.ts:10251"
-    },
-    "code-quality/no-narration-comments": {
-      "106aea9ee636eda4": "app/src/lib/git/for-each-ref.ts:101",
-      "b26ffc9b4d4f20a3": "app/src/lib/git/update-index.ts:146",
-      "50768f71b860215f": "app/src/lib/git/update-index.ts:166",
-      "f4fee957d786b079": "app/src/lib/stores/app-store.ts:6562",
-      "648c38f0d4a0b0e4": "app/src/lib/stores/app-store.ts:6567",
-      "f711939d822f9bc1": "app/src/lib/stores/git-store.ts:853",
-      "0f6170a4c6d5441a": "app/src/lib/stores/git-store.ts:856",
-      "be8a1439109c8178": "app/src/lib/stores/git-store.ts:890",
-      "2ac17abb1d9965e9": "app/src/main-process/alive-origin-filter.ts:11",
-      "11c741e3d58a3d3a": "app/src/ui/lib/avatar.tsx:536",
-      "331668cf05dbccca": "app/src/ui/lib/list/list.tsx:1044",
-      "f9d1177ff5d148d5": "app/src/ui/lib/list/section-list.tsx:1109"
+      "3ddcae9557ca6cfe": "app/src/lib/git/log.ts:187"
     },
     "code-quality/no-pr-reference-comments": {
       "a748bfb1275a5786": "app/src/lib/api.ts:1901",
@@ -1406,23 +1365,11 @@
       "7d3973126e5cc477": "packages/excalidraw/tests/history.test.tsx:298"
     },
     "code-quality/no-historical-comments": {
-      "3e2abd7f29d99203": "packages/excalidraw/components/App.duplicate.ts:373",
-      "e6424a0018edeeed": "packages/excalidraw/components/App.tsx:3800",
-      "d5c98f17dad6e018": "packages/excalidraw/components/TopPicksDnD/topPicksDnD.tsx:522",
       "6f8b313936587133": "packages/excalidraw/data/library.ts:536",
       "a8d5419143246562": "packages/excalidraw/renderer/interactiveScene.ts:123",
       "5159ce2c899ba5f2": "packages/excalidraw/tests/element/bucketFill.test.ts:207",
       "f85f479c952aafc0": "packages/excalidraw/tests/element/bucketFill.test.ts:2167",
       "5a7e9d713098ec85": "packages/excalidraw/tests/scrollConstraints.test.tsx:1065"
-    },
-    "code-quality/no-narration-comments": {
-      "f7e9273e10353675": "packages/excalidraw/tests/history.test.tsx:578",
-      "744735866a8bd41c": "packages/excalidraw/tests/history.test.tsx:597",
-      "b5cc12869ad5bed9": "packages/excalidraw/tests/history.test.tsx:2958",
-      "a9a2cc3b09575bbc": "packages/excalidraw/tests/history.test.tsx:3411",
-      "7486afc4eb5dbd6c": "packages/excalidraw/tests/history.test.tsx:5045",
-      "642fca120ef0ef1f": "packages/excalidraw/tests/history.test.tsx:5120",
-      "f0930f9580bb8917": "packages/excalidraw/tests/history.test.tsx:5129"
     },
     "code-quality/no-pr-reference-comments": {
       "610906a588de7a5d": "packages/excalidraw/actions/actionFinalize.tsx:164",
@@ -1467,9 +1414,6 @@
       "244da81b45ef7e41": "packages/excalidraw/tests/history.test.tsx:3940",
       "0b289b6882f02e86": "packages/excalidraw/tests/history.test.tsx:4613",
       "a2110122609659e7": "packages/excalidraw/tests/scene/export.test.ts:225"
-    },
-    "code-quality/no-process-exit": {
-      "2af0f9278ee40298": "packages/excalidraw/subset/woff2/woff2-bindings.ts:122"
     },
     "code-quality/skipped-tests-need-tracking": {
       "5e120dd633c08070": "packages/excalidraw/tests/element/binding.test.tsx:575",
@@ -1664,25 +1608,11 @@
     }
   },
   "hagopj13/node-express-boilerplate": {
-    "code-quality/no-process-exit": {
-      "e566df9d875f9a48": "src/index.js:18",
-      "37894405f27eed37": "src/index.js:21"
-    },
     "observability/structured-log-arguments": {
       "16e9b92e03e01d3a": "src/index.js:10"
     }
   },
   "hoppscotch/hoppscotch": {
-    "code-quality/no-process-exit": {
-      "df853ed8e82552a7": "packages/hoppscotch-backend/prod_run.mjs:16",
-      "31441320e4504a6e": "packages/hoppscotch-backend/prod_run.mjs:20",
-      "40c5d605fe8261e3": "packages/hoppscotch-backend/prod_run.mjs:38",
-      "f7646880d487320f": "packages/hoppscotch-backend/prod_run.mjs:42",
-      "77883bb837b9d559": "packages/hoppscotch-backend/prod_run.mjs:92",
-      "5078b2ebb65bd8db": "packages/hoppscotch-backend/prod_run.mjs:99",
-      "78228121e03fe69f": "packages/hoppscotch-backend/prod_run.mjs:108",
-      "be013624e1313b74": "packages/hoppscotch-backend/src/main.ts:124"
-    },
     "contracts/no-direct-process-env": {
       "cc90d964b79ab775": "packages/hoppscotch-backend/prod_run.mjs:34",
       "cd8500e59128c6b2": "packages/hoppscotch-backend/prod_run.mjs:47",
@@ -1750,9 +1680,6 @@
       "f4a261388d3b79df": "packages/core/src/utils/connectors/authorization-error.test.ts:22",
       "840a94c00a0f1c8c": "packages/core/src/utils/connectors/authorization-error.test.ts:30"
     },
-    "code-quality/no-narration-comments": {
-      "55980ca7c2332b5a": "packages/core/src/routes/admin-user/personal-access-token.ts:89"
-    },
     "code-quality/no-pr-reference-comments": {
       "f9912e58efba0859": "packages/core/src/caches/well-known.ts:68",
       "fd5612bf94c3306e": "packages/core/src/libraries/hook/utils.ts:45",
@@ -1764,9 +1691,6 @@
       "8aa8545f081207ba": "packages/core/src/utils/i18n.ts:25",
       "d9c12771856aaf4c": "packages/core/src/utils/outbound-request.ts:219",
       "f59e7a62e28afcb8": "packages/core/src/utils/zod.ts:65"
-    },
-    "code-quality/no-process-exit": {
-      "abaa7fe0bd4a2833": "packages/core/src/utils/console.ts:15"
     },
     "contracts/no-direct-process-env": {
       "aff81a92c5f89e10": "packages/core/src/middleware/koa-security-headers.ts:33",
@@ -1782,9 +1706,6 @@
     "async-safety/require-fetch-timeout": {
       "2329ce1ec6f64214": "server/model/domain_expiry.js:54",
       "b8b9d330ec826d1e": "server/model/domain_expiry.js:121"
-    },
-    "code-quality/no-narration-comments": {
-      "22b1b73c1aa0cc9a": "server/notification-providers/notification-provider.js:83"
     },
     "code-quality/no-pr-reference-comments": {
       "eca2d731ce140029": "server/better-auth.ts:23",
@@ -1816,15 +1737,6 @@
       "ae3c1640318de1c6": "server/server.js:894",
       "d2305fd2e726a985": "server/util.ts:949",
       "7a8df404279f8da9": "server/utils/simple-migration-server.js:42"
-    },
-    "code-quality/no-process-exit": {
-      "95825e6b3a1bd848": "server/database.js:648",
-      "17e14f5526092f37": "server/database.js:692",
-      "1ea99a18a8f25e2c": "server/server.js:53",
-      "7ee45e69eb5c88d5": "server/server.js:230",
-      "bb16f5a1b2437f80": "server/server.js:241",
-      "12bde49d6bf2ea9a": "server/server.js:1456",
-      "d20d59bbc8e61a42": "server/uptime-kuma-server.ts:116"
     },
     "contracts/no-direct-process-env": {
       "19390282261b6e1c": "server/better-auth.ts:38",
@@ -2323,10 +2235,6 @@
       "6454f5d6c8ea8d7d": "src/Adapters/Auth/weibo.js:96",
       "63d65e686a8dc5de": "src/Adapters/Auth/weibo.js:131"
     },
-    "code-quality/no-narration-comments": {
-      "5b75a537909b4eb0": "src/RestWrite.js:676",
-      "74cfea09cde230b9": "src/RestWrite.js:780"
-    },
     "code-quality/no-pr-reference-comments": {
       "0187f323eb125b02": "src/Adapters/Storage/Mongo/MongoCollection.js:183",
       "6323b6f1dd9cc5f8": "src/ParseServer.ts:228",
@@ -2334,10 +2242,6 @@
       "04ec823d14ba9cb5": "src/Routers/SessionsRouter.js:66",
       "7daef2c6a0bcc975": "src/Routers/UsersRouter.js:52",
       "5aef9c04075221e5": "src/middlewares.js:124"
-    },
-    "code-quality/no-process-exit": {
-      "1d1a35a81d444c04": "src/ParseServer.ts:356",
-      "7ffae7abebc46977": "src/ParseServer.ts:366"
     },
     "contracts/fetch-must-check-ok": {
       "db9b6e9dca035836": "src/Adapters/Auth/wechat.js:85",
@@ -2447,9 +2351,6 @@
       "f702cb9751f61fa0": "src/core/useFont.tsx:27",
       "202c34d4baf83a01": "src/core/useSpriteLoader.tsx:429"
     },
-    "code-quality/no-narration-comments": {
-      "cfe63b908069c404": "src/core/RenderTexture.tsx:68"
-    },
     "code-quality/no-pr-reference-comments": {
       "8f44718670c1a4ce": "src/core/ArcballControls.tsx:70",
       "c67c718a1a1ab300": "src/core/DeviceOrientationControls.tsx:46",
@@ -2511,9 +2412,6 @@
       "d67375784701b579": "src/lib/prisma.test.ts:120",
       "5090f8262b4e0ffc": "src/queries/sql/getWebsiteStats.test.ts:122",
       "515ca3504d7278d9": "src/queries/sql/revenue/revenueFilters.test.ts:189"
-    },
-    "code-quality/no-process-exit": {
-      "eceda1f26151df5f": "packages/mcp/src/cli.ts:8"
     },
     "contracts/fetch-must-check-ok": {
       "cf6445b37b5c5738": "src/lib/fetch.ts:34",
@@ -2721,8 +2619,7 @@
       "de551cacf6d33cf7": "packages/plugins/memory/test/memory-handler.spec.ts:205"
     },
     "code-quality/no-historical-comments": {
-      "6eddd031d2b2691e": "packages/logger/test/logger.spec.ts:192",
-      "8395f5d627131af7": "packages/ui-components/src/components/Versions/Versions.test.tsx:148"
+      "6eddd031d2b2691e": "packages/logger/test/logger.spec.ts:192"
     },
     "code-quality/no-pr-reference-comments": {
       "40b31cfe285232ee": "packages/auth/src/utils.ts:123",
@@ -2740,11 +2637,6 @@
       "44410872a057224e": "packages/ui-components/vitest.config.mjs:57",
       "1d30f705ce82be6c": "packages/verdaccio/test/disabled_test/sanity/incomplete.ts:33",
       "33f7a10c74d83a5f": "packages/verdaccio/test/disabled_test/uplinks/cache.ts:25"
-    },
-    "code-quality/no-process-exit": {
-      "19bf1355fdbcbb03": "packages/admin-cli/src/cli.ts:46",
-      "091fbb154592a972": "packages/node-api/src/server.ts:150",
-      "3b3aa19e5e544f92": "packages/ui-components/tools/generate-github-markdown.mjs:61"
     },
     "code-quality/skipped-tests-need-tracking": {
       "23bc4621b3ec83a1": "packages/core/core/test/validation-utilts.spec.ts:189",
