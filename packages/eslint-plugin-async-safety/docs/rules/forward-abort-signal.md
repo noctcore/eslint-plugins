@@ -107,7 +107,8 @@ async function search(signal?: AbortSignal) {
 A `catch` handler that only looks at the signal to sort the error of its own `try` block stops no work, so it
 still reports. The check counts when the function awaits again after it (a retry or a fallback in the handler,
 or a step after the `try`), when the function awaited something before the `try`, when the handler awaits
-something first, or when the whole `try` sits in a loop that awaits.
+something first, or when the whole `try` sits in a loop that awaits. An await in a `finally` block does not
+count as that later step: the cleanup runs whatever the check decides.
 
 ```ts good
 async function read(key: string, signal: AbortSignal) {
@@ -127,6 +128,20 @@ async function load(signal: AbortSignal) {
   } catch (error) {
     if (signal.aborted) return;
     showError(error);
+  }
+}
+```
+
+```ts bad
+async function query(sql: string, signal: AbortSignal) {
+  const db = open();
+  try {
+    return await db.query(sql);
+  } catch (error) {
+    if (signal.aborted) return null;
+    throw error;
+  } finally {
+    await db.close();
   }
 }
 ```

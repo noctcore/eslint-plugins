@@ -164,6 +164,21 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
       code: `async function load(signal: AbortSignal) { ${body} }`,
       errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'signal' } }],
     })),
+    // An awaited cleanup in \`finally\` runs either way: it is not a step the check stops.
+    ...[
+      'try { const d = await api.load(); setData(d); } catch (e) { if (signal.aborted) return; setError(e); } finally { await release(); }',
+      'const db = open(); try { return await db.query(); } catch (e) { if (signal.aborted) return null; throw e; } finally { await db.close(); }',
+      'try { return await db.query(); } catch (e) { signal.throwIfAborted(); throw e; } finally { await db.close(); }',
+      'try { await job.run(); } catch (e) { if (!signal.aborted) log.error(e); } finally { await job.close(); }',
+      'try { try { await job.run(); } catch (e) { if (signal.aborted) return; throw e; } } finally { await job.close(); }',
+    ].map((body) => ({
+      code: `async function load(signal: AbortSignal) { ${body} }`,
+      errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'signal' } }],
+    })),
+    {
+      code: `async function load(o: { signal?: AbortSignal }) { try { await api.load(); } catch (e) { if (o.signal?.aborted) return; setError(e); } finally { await release(); } }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'o.signal' } }],
+    },
     // Every spelling of the global \`fetch\` is \`fetch\`.
     ...['global.fetch', "window['fetch']", 'globalThis[`fetch`]', 'fetch!', '(fetch as typeof fetch)'].map((callee) => ({
       code: `async function load(urls: string[], signal: AbortSignal) { for (const u of urls) { if (signal.aborted) return; await ${callee}(u); } }`,

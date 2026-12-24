@@ -34,8 +34,8 @@ type MessageIds = 'unforwardedSignal';
  *     `signal.onabort = ...` and `AbortSignal.any([signal, ...])`;
  *   - checking the signal between awaited steps stops the function by itself, so
  *     it passes unless it also calls `fetch`, which takes a signal. A check in a
- *     `catch` handler that nothing awaited follows only sorts the error of its
- *     `try` block, and is not such a step;
+ *     `catch` handler that nothing awaited follows, other than a `finally`,
+ *     only sorts the error of its `try` block, and is not such a step;
  *   - a `signal` typed as something else (`NodeJS.Signals`) is skipped.
  * No fix: the correct call to thread it through is the author's choice.
  */
@@ -301,7 +301,9 @@ const LOOPS: ReadonlySet<AST_NODE_TYPES> = new Set([
 
 /**
  * Where a subtree awaits: the loops that do, where the first await of each
- * function and `catch` handler ends, and where the last one of each function starts.
+ * function and `catch` handler ends, and where the last one of each function
+ * outside a `finally` starts. A `finally` runs whether or not a check before it
+ * returns or throws, so no check stops it.
  */
 function awaitPoints(fn: TSESTree.Node, keys: VisitorKeys) {
   const loops = new Set<TSESTree.Node>();
@@ -314,6 +316,7 @@ function awaitPoints(fn: TSESTree.Node, keys: VisitorKeys) {
     }
     const scopes: TSESTree.Node[] = [];
     let caught = false;
+    let cleanup = false;
     let child: TSESTree.Node = node;
     let current: TSESTree.Node | undefined = forAwait ? node : node.parent;
     for (; current != null && !isFunctionNode(current); child = current, current = current.parent) {
@@ -326,12 +329,15 @@ function awaitPoints(fn: TSESTree.Node, keys: VisitorKeys) {
       // Code of this function still runs after the awaited value leaves a `try`.
       if (current.type === AST_NODE_TYPES.TryStatement) {
         caught ||= child === current.block || (child === current.handler && current.finalizer != null);
+        cleanup ||= child === current.finalizer;
       }
     }
     if (current == null) {
       return;
     }
-    lastStart.set(current, Math.max(node.range[0], lastStart.get(current) ?? 0));
+    if (!cleanup) {
+      lastStart.set(current, Math.max(node.range[0], lastStart.get(current) ?? 0));
+    }
     // Otherwise `return await x` leaves the function, so no later check runs after it.
     const leaves =
       node.parent?.type === AST_NODE_TYPES.ReturnStatement || node.parent?.type === AST_NODE_TYPES.ThrowStatement;
@@ -363,8 +369,8 @@ function localName(
  * True when one of the `checks` of a signal runs between awaited steps of `fn`:
  * inside a loop that awaits, or after an await. A check in a local function also
  * runs where that function is called. In a `catch` handler the awaits of its own
- * `try` block count only when the function awaits again after the check: with no
- * later step to stop, the check only sorts the error of failed work.
+ * `try` block count only when the function awaits again after the check, outside a
+ * `finally`: with no later step to stop, the check only sorts the error of failed work.
  */
 function checkedBetweenSteps(
   checks: readonly TSESTree.Node[],
