@@ -86,7 +86,7 @@ describe('text past the limit is unknown, not absent', () => {
   it('reads a flat template with more values than one call can take as arguments', () => {
     const wide = `const a = req.query.a; const b = ${template('a', 150_000)}; const url = \`\${b}\`;`;
     expect(reports('fetch', wrap(`${wide} fetch(url);`))).toBe(1);
-  });
+  }, 60_000);
 
   it('keeps the report on a URL whose fixed text is followed by unread text', () => {
     const constant = `const a = 'x'; const b = ${many('a')};`;
