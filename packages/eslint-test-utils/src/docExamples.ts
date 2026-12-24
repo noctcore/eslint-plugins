@@ -47,23 +47,13 @@
  * message the list names, each as the kind (report or suggestion) it is listed as.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import nodePath, { basename, dirname, join } from 'node:path';
 
 import * as parser from '@typescript-eslint/parser';
 import type { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
-/**
- * The ESLint `RuleTester` runs on. A static `import` of `eslint` here goes
- * through Vite's resolver, which the `eslint9` resolve hook never sees, so the
- * ESLint 9 run would lint docs on ESLint 10. `require` from the rule tester's
- * own location resolves through Node, hook included, to the same copy.
- */
-const eslint = ((): typeof import('eslint') => {
-  const fromHere = createRequire(import.meta.url);
-  return createRequire(fromHere.resolve('@typescript-eslint/rule-tester'))('eslint') as typeof import('eslint');
-})();
+import { eslint } from './eslint';
 
 /** The version of ESLint the doc examples are linted with. */
 export const docLinterVersion: string = eslint.Linter.version;

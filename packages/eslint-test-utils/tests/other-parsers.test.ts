@@ -1,16 +1,19 @@
 /**
- * Every rule runs on plain JavaScript.
+ * Every rule runs on what other parsers give.
  *
  * The rule tests parse with `@typescript-eslint/parser`, which sets fields that
  * other parsers leave out: `decorators` is an array on every class, member and
  * parameter there, is never set by ESLint's default parser, and is set by
- * `@babel/eslint-parser` only where a decorator is written. A rule that reads
- * such a field unguarded throws, and that stops the whole ESLint run.
+ * `@babel/eslint-parser` only where a decorator is written. Babel also gives a
+ * method without a body as a function with no `body`. A rule that reads such a
+ * field unguarded throws, and that stops the whole ESLint run.
  */
 import * as tsParser from '@typescript-eslint/parser';
-import { Linter } from 'eslint';
+import type { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
+import { expectedEslintMajor } from '../src';
+import { eslint } from '../src/eslint';
 import { PLUGINS } from './plugins';
 
 const CLASSES = `
@@ -77,7 +80,13 @@ export class Plain {
 }
 `;
 
-/** `@typescript-eslint/parser` without the empty `decorators` arrays it adds. */
+const BODILESS = `
+abstract class Shape { abstract area(): number; name(): string; name() { return 'shape'; } }
+declare class Store { load(key: string): string; constructor(); }
+declare function load(key: string): string;
+`;
+
+/** `@typescript-eslint/parser` with the nodes Babel gives: no empty `decorators`, no `body` where none is written. */
 const sparseParser = {
   parseForESLint(code: string, options: Parameters<typeof tsParser.parseForESLint>[1]) {
     const result = tsParser.parseForESLint(code, options);
@@ -87,6 +96,12 @@ const sparseParser = {
       }
       if (Array.isArray(Reflect.get(node, 'decorators')) && (Reflect.get(node, 'decorators') as unknown[]).length === 0) {
         Reflect.deleteProperty(node, 'decorators');
+      }
+      if (Reflect.get(node, 'type') === 'TSEmptyBodyFunctionExpression') {
+        Reflect.set(node, 'type', 'FunctionExpression');
+        Reflect.deleteProperty(node, 'body');
+      } else if (Reflect.get(node, 'type') === 'TSAbstractMethodDefinition') {
+        Reflect.set(node, 'type', 'MethodDefinition');
       }
       for (const [key, child] of Object.entries(node)) {
         if (key !== 'parent') {
@@ -101,8 +116,8 @@ const sparseParser = {
 
 const PARSERS = {
   'the default parser': { samples: { CLASSES, BUILDERS }, languageOptions: {} },
-  'a parser that sets `decorators` only where one is written': {
-    samples: { CLASSES, BUILDERS, NEST },
+  'the nodes Babel gives': {
+    samples: { CLASSES, BUILDERS, NEST, BODILESS },
     languageOptions: { parser: sparseParser },
   },
 } as const;
@@ -110,11 +125,15 @@ const PARSERS = {
 /** Rules that need type information, which only the TypeScript parser gives. */
 const TYPED = new Set(['prisma/mutation-entry-must-reach-audit']);
 
-describe.each(Object.entries(PLUGINS))('@noctcore/eslint-plugin-%s on plain JavaScript', (name, plugin) => {
+it(`lints on ESLint ${expectedEslintMajor}`, () => {
+  expect(eslint.Linter.version.split('.')[0]).toBe(expectedEslintMajor);
+});
+
+describe.each(Object.entries(PLUGINS))('@noctcore/eslint-plugin-%s on other parsers', (name, plugin) => {
   const untyped = Object.keys(plugin.rules).filter((rule) => !TYPED.has(`${name}/${rule}`));
 
   it.each(Object.entries(PARSERS))('runs every rule with %s', (_, { samples, languageOptions }) => {
-    const linter = new Linter({ configType: 'flat' });
+    const linter = new eslint.Linter({ configType: 'flat' });
     const failures: string[] = [];
     for (const ruleName of untyped) {
       const config = {
