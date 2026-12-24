@@ -71,16 +71,24 @@ variable or an array, or in `router.route('/users').get(...)` is not registered 
 first parameter counts only by its name (`req`, `ctx.query`) or its type (`incoming: Request`).
 
 Request data is followed through the variables of a function (not one that is written more than 100
-times), and one step into a function or a class method of the same file: a parameter counts when a
-call passes request data in its place. The calls that are followed are a function called by its own
-name (`send(req.query.u)`), and a method called on `this` or on a variable, parameter or field that is
-declared with the class as its type (`mailer: Mailer`). A call that is given request data or the whole
-request (`targetOf(req)`) counts as request data itself, whatever it returns.
+times), and one step into a function or a class method of the same file. A parameter, also one that is
+taken apart (`send({ url })`), counts when a call passes request data in its place:
 
-Everything else is left to **`strict`**: a parameter whose caller is in another file, a static method, a
-method of an object literal or of a `new Mailer()` without a type, a value a helper gets on its own
-(from a database, a file), a class field, an options object that is filled key by key or passed on, a
-stream or a queue.
+- The request data must come before a `/`, `?` or `#` that closes the host: `` send(`eu-${req.query.r}`) ``
+  counts, `` send(`/items/${req.params.id}`) `` does not. An object written in the call
+  (`send({ url: req.query.u })`) does not count, and the fields of any other object are not told apart.
+- The calls that are followed are a function called by its own name (`send(req.query.u)`), and a method
+  called on `this` or on a variable, parameter or field that is declared with the class as its type
+  (`mailer: Mailer`). That name is matched over the whole file, so two classes that are held under the
+  same name and have a method of the same name are not told apart.
+
+A call that is given request data or the whole request (`targetOf(req)`) counts as request data itself,
+whatever it returns.
+
+Everything else is left to **`strict`**: a parameter whose caller is in another file, the parameter of a
+callback (`urls.map((url) => ...)`, `.then((body) => ...)`), a static method, a method of an object
+literal or of a `new Mailer()` without a type, a value a helper gets on its own (from a database, a
+file), a class field, an options object that is filled key by key or passed on, a stream or a queue.
 
 Turn `strict` on for a library, a proxy, or any server code that takes URLs from its callers.
 Published SSRF bugs in libraries often have the first of those shapes, and only `strict` finds them.
@@ -127,8 +135,14 @@ and nowhere else. It is not trusted outside a class, nor when the file, in any p
 - writes the `host`, `hostname`, `port`, `protocol` or `href` of any object but the page's `location`
   (`link.href = url`), since the field may hold a `URL`.
 
-A name taken out of `process.env` (`const { API_URL } = process.env`) is not trusted either: read
-`process.env.API_URL`.
+These are not trusted either, so `strict` reports them. Name them in `trustedOrigins` where they are safe:
+
+- a value with a fallback or a choice, even when each side is trusted:
+  `process.env.API_URL || 'https://a.example'`, `a ?? b`, `c ? a : b`;
+- an import, or a member read off a trusted value, that is called `req`, `request`, `ctx`, `context` or
+  `event` (`config.context.baseUrl`);
+- `this.state`, which React fills through `setState`;
+- a name taken out of `process.env` (`const { API_URL } = process.env`): read `process.env.API_URL`.
 
 ```ts good options={"strict":true}
 import { API_URL } from './config';
