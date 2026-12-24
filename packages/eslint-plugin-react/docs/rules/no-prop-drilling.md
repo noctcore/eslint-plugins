@@ -21,8 +21,13 @@ type, the rule groups props by the child they're forwarded to and reports when a
 receives `maxForwarded` (default **4**) or more **unchanged** pass-throughs.
 
 A prop is only counted when **every** read of it is a `name={name}` pass-through to an
-uppercase (component-typed) JSX element. Any local use, rename (`x={y}`), spread, `key` forward, or
-forward to a lowercase DOM element disqualifies it.
+uppercase (component-typed) JSX element of **one name**. Any local use, rename (`x={y}`), spread,
+`key` forward, or forward to a lowercase DOM element disqualifies it. So does a second child: a prop
+that two different children need is state they share. The same child rendered in two branches is one
+child.
+
+A child whose name ends in `Provider` is left alone: its props configure the context that the subtree
+reads, which is the fix this rule suggests.
 
 ```tsx bad
 // four unchanged forwards to one child
@@ -47,9 +52,31 @@ function Board({ a, b, c, d }: BoardProps) {
 
 - Fewer than `maxForwarded` unchanged forwards to one child, including a bundle split across
   children (two to `Column`, two to `Sidebar`).
+- A prop that goes to two different children, so `value` below counts for neither, and `List` is left
+  with three.
+- A child named `...Provider`. This is a name check: an ordinary component with such a name is not
+  reported either.
+
+```tsx good
+function Picker({ value, a, b, c }: PickerProps) {
+  return (
+    <>
+      <Trigger value={value} />
+      <List value={value} a={a} b={b} c={c} />
+    </>
+  );
+}
+```
+
 - Renamed forwards (`x={y}`), spread forwarding, a prop with any local use, and forwards to a
   lowercase DOM element.
 - A component whose first parameter is not annotated with a `*Props` type.
+
+## Limits
+
+A wrapper around a library component that hands several of its own props to the library's extension
+points is reported. One file does not reliably tell a library import from a path alias, so disable
+the rule on that line.
 
 ## Options
 
