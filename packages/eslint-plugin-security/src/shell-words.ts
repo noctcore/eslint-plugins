@@ -159,6 +159,7 @@ export interface ShellPart {
 
 /** A dynamic piece inside the word being read is marked with this character. */
 const VALUE_MARK = '\u0000';
+const VALUE_MARKS = /\0+/u;
 
 /**
  * Whether a word may assign a variable. A value in it stands for a word
@@ -174,11 +175,12 @@ function isAssignment(text: string): boolean {
 /**
  * True when a word holding values can read as one of `names`: each value
  * stands for any text, so `-${x}` can be `-exec` and `${x}` can be `exec`.
+ * Values next to each other are one wildcard, or the match would try every split.
  */
 function canSpell(word: string, names: ReadonlySet<string>): boolean {
   const pattern = new RegExp(
     `^${word
-      .split(VALUE_MARK)
+      .split(VALUE_MARKS)
       .map((text) => text.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&'))
       .join('[^]*')}$`,
     'u',
@@ -207,7 +209,9 @@ export function classifyShellParts(
   const items: (string | TSESTree.Node)[] = [];
   for (const segment of segments) {
     if (typeof segment === 'string') {
-      items.push(...segment);
+      for (const char of segment) {
+        items.push(char);
+      }
     } else {
       items.push(segment);
     }
@@ -237,8 +241,7 @@ export function classifyShellParts(
     if (mode !== 'command' || !ASSIGNMENT_START.test(word)) {
       return false;
     }
-    const depth = word.split('[').length - word.split(']').length;
-    return quote !== '' || escaped || depth > 0;
+    return quote !== '' || escaped || word.split('[').length > word.split(']').length;
   };
 
   const endWord = (): void => {
