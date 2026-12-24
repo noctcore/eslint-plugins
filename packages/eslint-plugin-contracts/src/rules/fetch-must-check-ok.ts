@@ -28,14 +28,21 @@
  */
 
 import {
+  enclosingFunction,
   fetchCalleesSchema,
+  isFunctionNode,
   matchFetchCallee,
   normalizeFetchCallees,
   type FetchCalleeEntry,
   type VisitorKeys,
+  variableOf,
   walkSome,
 } from '@noctcore/eslint-utils';
-import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
+import {
+  AST_NODE_TYPES,
+  type TSESLint,
+  type TSESTree,
+} from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -193,6 +200,22 @@ function comparisonPolarity(
   return typeof value === 'number' ? statusPolarity(operator, value) : 'opaque';
 }
 
+/** True when the failing side of a status comparison holds no success: a test for
+ *  200, or a split at 300 or above. `=== 204` and `>= 200` say enough about the
+ *  success branch (see `statusPolarity`), but their other side is ordinary data. */
+function separatesFailures(operator: string, value: number): boolean {
+  switch (operator) {
+    case '<':
+    case '>=':
+      return value >= 300;
+    case '<=':
+    case '>':
+      return value >= 299;
+    default:
+      return value === 200;
+  }
+}
+
 /** A syntactic check of the response, resolved back to what governs it. */
 interface ICheck {
   /** The `if`/ternary/loop, `&&`, or assertion call the read feeds. */
@@ -207,6 +230,9 @@ interface ICheck {
   /** The read is one operand of a larger `||`. The test can then be true while
    *  the response is bad, so the THEN branch proves nothing. */
   underOr: boolean;
+  /** Whatever fails the test, or passes it when negated, is a failed response.
+   *  True for `ok`; a status comparison has to earn it. */
+  isolatesFailure: boolean;
 }
 
 /** A non-computed `<object>.<prop>` read, e.g. `res.json` or `res.ok`. */
@@ -282,6 +308,7 @@ interface IClimbState {
   compared: boolean;
   underAnd: boolean;
   underOr: boolean;
+  isolatesFailure: boolean;
 }
 
 /** Nodes that CONSUME a condition. Reaching one ends the walk either way: it
@@ -305,6 +332,7 @@ const ASSERTION_OPERATORS = new Map<string, string>([
   ['deepStrictEqual', '==='],
   ['toBe', '==='],
   ['toEqual', '==='],
+  ['toStrictEqual', '==='],
   ['notEqual', '!=='],
   ['notStrictEqual', '!=='],
   ['notDeepEqual', '!=='],
@@ -316,6 +344,31 @@ function assertionOperator(callee: TSESTree.Node): string | undefined {
     callee.property.type === AST_NODE_TYPES.Identifier
     ? ASSERTION_OPERATORS.get(callee.property.name)
     : undefined;
+}
+
+/** The status a matcher compares the asserted value with:
+ *  `expect(res.status).toBe(200)`. Only a number, so `expect(res.ok).toBe(false)`
+ *  is left to the plain assertion, and `.not.toBe(200)` is not a matcher. A soft
+ *  assertion lets the test go on to the parse, so it checks nothing. */
+function matcherStatus(assertion: TSESTree.CallExpression): number | undefined {
+  const { callee, parent: matcher } = assertion;
+
+  if (
+    (callee.type === AST_NODE_TYPES.MemberExpression &&
+      callee.property.type === AST_NODE_TYPES.Identifier &&
+      callee.property.name === 'soft') ||
+    matcher.type !== AST_NODE_TYPES.MemberExpression ||
+    matcher.object !== assertion ||
+    assertionOperator(matcher) !== '===' ||
+    matcher.parent.type !== AST_NODE_TYPES.CallExpression
+  ) {
+    return undefined;
+  }
+
+  const expected = matcher.parent.arguments[0];
+  const value = expected === undefined ? undefined : literalValue(expected);
+
+  return typeof value === 'number' ? value : undefined;
 }
 
 /** What an assertion call establishes about the response. */
@@ -332,6 +385,12 @@ function assertionCheck(
   const operator = assertionOperator(parent.callee);
 
   if (operator === undefined) {
+    const status = matcherStatus(parent);
+
+    if (status !== undefined) {
+      return { ...check, compared: true, polarity: statusPolarity('===', status) };
+    }
+
     // A truthiness assertion. Fine for `res.ok`, which IS the verdict; the
     // caller forces `compared` for that property.
     return check;
@@ -417,7 +476,15 @@ function combinatorStep(
         return 'stop';
       }
 
-      const polarity = comparisonPolarity(parent, parent.left === child);
+      const readIsLeft = parent.left === child;
+      const polarity = comparisonPolarity(parent, readIsLeft);
+      const status = literalValue(readIsLeft ? parent.right : parent.left);
+
+      // A comparison with a boolean keeps what the inner one established.
+      if (typeof status === 'number') {
+        const operator = readIsLeft ? parent.operator : mirror(parent.operator);
+        state.isolatesFailure = separatesFailures(operator, status);
+      }
 
       state.compared = true;
       // A comparison replaces whatever the walk carried: `res.status >= 400`
@@ -464,6 +531,7 @@ function climb(read: TSESTree.Node, parse: TSESTree.Node): ICheck | null {
     compared: false,
     underAnd: false,
     underOr: false,
+    isolatesFailure: true,
   };
   let child: TSESTree.Node = read;
   let parent: TSESTree.Node | undefined = read.parent;
@@ -493,6 +561,14 @@ function climb(read: TSESTree.Node, parse: TSESTree.Node): ICheck | null {
 function contains(outer: TSESTree.Node, inner: TSESTree.Node): boolean {
   return outer.range[0] <= inner.range[0] && outer.range[1] >= inner.range[1];
 }
+
+const LOOP_TYPES = new Set<string>([
+  AST_NODE_TYPES.ForStatement,
+  AST_NODE_TYPES.ForInStatement,
+  AST_NODE_TYPES.ForOfStatement,
+  AST_NODE_TYPES.WhileStatement,
+  AST_NODE_TYPES.DoWhileStatement,
+]);
 
 /** True when control cannot fall out of this statement. A guard clause has to
  *  LEAVE: `if (res.ok) { metrics.hit(); }` inspects the response and then
@@ -677,6 +753,183 @@ function guardProtects(check: ICheck, parse: TSESTree.Node): boolean {
   );
 }
 
+/** A `.then` chain whose last callback always throws: it can reject, but it
+ *  never yields a value. */
+function alwaysRejects(node: TSESTree.Expression, keys: VisitorKeys): boolean {
+  const chain = node.type === AST_NODE_TYPES.AwaitExpression ? node.argument : node;
+
+  if (
+    chain.type !== AST_NODE_TYPES.CallExpression ||
+    chain.arguments.length !== 1 ||
+    chain.callee.type !== AST_NODE_TYPES.MemberExpression ||
+    chain.callee.property.type !== AST_NODE_TYPES.Identifier ||
+    chain.callee.property.name !== 'then'
+  ) {
+    return false;
+  }
+
+  const callback = chain.arguments[0];
+
+  return (
+    (callback?.type === AST_NODE_TYPES.ArrowFunctionExpression ||
+      callback?.type === AST_NODE_TYPES.FunctionExpression) &&
+    callback.body?.type === AST_NODE_TYPES.BlockStatement &&
+    callback.body.body.at(-1)?.type === AST_NODE_TYPES.ThrowStatement &&
+    !leaksOut(callback.body, keys)
+  );
+}
+
+/** True when a `break` or `continue` lands outside `root`, so the code there runs on. */
+function jumpsOut(
+  node: TSESTree.BreakStatement | TSESTree.ContinueStatement,
+  root: TSESTree.Node
+): boolean {
+  const { label } = node;
+
+  for (
+    let current: TSESTree.Node | undefined = node.parent;
+    current !== undefined && current !== root.parent;
+    current = current.parent
+  ) {
+    const isTarget = label
+      ? current.type === AST_NODE_TYPES.LabeledStatement &&
+        current.label.name === label.name
+      : LOOP_TYPES.has(current.type) ||
+        (node.type === AST_NODE_TYPES.BreakStatement &&
+          current.type === AST_NODE_TYPES.SwitchStatement);
+
+    if (isTarget) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/** True when this statement lets what it has read get past it: a `return` or
+ *  `yield` with a value in its function, or a jump to code outside it. */
+function leaksOut(root: TSESTree.Node, keys: VisitorKeys): boolean {
+  const owner =
+    root.parent !== undefined && isFunctionNode(root.parent)
+      ? root.parent
+      : enclosingFunction(root);
+
+  return walkSome(root, keys, (node) => {
+    switch (node.type) {
+      case AST_NODE_TYPES.ReturnStatement:
+        return (
+          Boolean(node.argument) &&
+          enclosingFunction(node) === owner &&
+          !alwaysRejects(node.argument as TSESTree.Expression, keys)
+        );
+      case AST_NODE_TYPES.YieldExpression:
+        return Boolean(node.argument) && enclosingFunction(node) === owner;
+      case AST_NODE_TYPES.BreakStatement:
+      case AST_NODE_TYPES.ContinueStatement:
+        return jumpsOut(node, root);
+      default:
+        return false;
+    }
+  });
+}
+
+/** True when this statement leaves by `throw`, a bare `return`, or a rejection. */
+function givesUp(node: TSESTree.Node | undefined, keys: VisitorKeys): boolean {
+  switch (node?.type) {
+    case AST_NODE_TYPES.ThrowStatement:
+      return true;
+    case AST_NODE_TYPES.ReturnStatement:
+      return !node.argument || alwaysRejects(node.argument, keys);
+    case AST_NODE_TYPES.BlockStatement:
+      return givesUp(node.body.at(-1), keys);
+    default:
+      return false;
+  }
+}
+
+/** Tells whether the code from a statement on is a dead end: it gives up, and
+ *  nothing in it leaks out. Answers are kept for the file. */
+function deadEnds(keys: VisitorKeys) {
+  const branches = new WeakMap<TSESTree.Node, boolean>();
+  // Where the last statement of a block that leaks out starts.
+  const lastLeaks = new WeakMap<TSESTree.Node, number>();
+
+  return {
+    branch(node: TSESTree.Statement): boolean {
+      let dead = branches.get(node);
+
+      if (dead === undefined) {
+        dead = givesUp(node, keys) && !leaksOut(node, keys);
+        branches.set(node, dead);
+      }
+
+      return dead;
+    },
+
+    /** The statements that follow `after` in its block. */
+    rest(
+      block: TSESTree.BlockStatement | TSESTree.Program,
+      after: TSESTree.Node
+    ): boolean {
+      let lastLeak = lastLeaks.get(block);
+
+      if (lastLeak === undefined) {
+        lastLeak =
+          [...block.body].reverse().find((stmt) => leaksOut(stmt, keys))
+            ?.range[0] ?? -1;
+        lastLeaks.set(block, lastLeak);
+      }
+
+      return lastLeak <= after.range[0] && givesUp(block.body.at(-1), keys);
+    },
+  };
+}
+
+/** True when `parse` reads the body where the response is known to have failed,
+ *  on a path that can only report the failure. The check has to be the whole
+ *  test: one operand of `&&` or `||` does not settle which response gets here. */
+function readsFailureOnly(
+  check: ICheck,
+  parse: TSESTree.Node,
+  dead: ReturnType<typeof deadEnds>
+): boolean {
+  const { owner } = check;
+
+  if (
+    owner.type !== AST_NODE_TYPES.IfStatement ||
+    !check.compared ||
+    !check.isolatesFailure ||
+    check.underAnd ||
+    check.underOr
+  ) {
+    return false;
+  }
+
+  if (contains(owner.consequent, parse)) {
+    return check.polarity === 'negative' && dead.branch(owner.consequent);
+  }
+
+  if (check.polarity !== 'positive') {
+    return false;
+  }
+
+  if (owner.alternate !== null && contains(owner.alternate, parse)) {
+    return dead.branch(owner.alternate);
+  }
+
+  // Past a success branch that always leaves, only failed responses remain.
+  const block = owner.parent;
+
+  return (
+    (block.type === AST_NODE_TYPES.BlockStatement ||
+      block.type === AST_NODE_TYPES.Program) &&
+    owner.range[1] <= parse.range[0] &&
+    contains(block, parse) &&
+    alwaysExits(owner.consequent) &&
+    dead.rest(block, owner)
+  );
+}
+
 /** True when this check actually protects `parse`.
  *
  * Two shapes qualify, and merely reading the response is neither of them:
@@ -697,25 +950,24 @@ function protects(check: ICheck, parse: TSESTree.Node): boolean {
   return branchProtects(check, parse) || guardProtects(check, parse);
 }
 
-/** Names bound directly from the response, mapped to the property they carry:
+/** Names bound directly from the response, mapped to the read they hold:
  *  `const ok = res.ok` is checkable as `ok`, while `const code = res.status`
  *  still has to be compared. */
 function statusAliases(
   root: TSESTree.Node,
   keys: VisitorKeys,
   name: string
-): Map<string, string> {
-  const aliases = new Map<string, string>();
+): Map<string, TSESTree.MemberExpression> {
+  const aliases = new Map<string, TSESTree.MemberExpression>();
 
   walkSome(root, keys, (node) => {
     if (
       node.type === AST_NODE_TYPES.VariableDeclarator &&
       node.id.type === AST_NODE_TYPES.Identifier &&
       node.init !== null &&
-      propReadOn(node.init, name, OK_PROPS) &&
-      node.init.property.type === AST_NODE_TYPES.Identifier
+      propReadOn(node.init, name, OK_PROPS)
     ) {
-      aliases.set(node.id.name, node.init.property.name);
+      aliases.set(node.id.name, node.init);
     }
 
     return false;
@@ -724,16 +976,15 @@ function statusAliases(
   return aliases;
 }
 
-/** The property a node checks, or undefined when it checks nothing. */
-function checkedProp(
+/** The read of the response behind a checked node: the node itself, or what its
+ *  alias was bound to. Undefined when the node checks nothing. */
+function checkedRead(
   node: TSESTree.Node,
   name: string,
-  aliases: Map<string, string>
-): string | undefined {
+  aliases: Map<string, TSESTree.MemberExpression>
+): TSESTree.MemberExpression | undefined {
   if (propReadOn(node, name, OK_PROPS)) {
-    return node.property.type === AST_NODE_TYPES.Identifier
-      ? node.property.name
-      : undefined;
+    return node;
   }
 
   return node.type === AST_NODE_TYPES.Identifier
@@ -741,18 +992,39 @@ function checkedProp(
     : undefined;
 }
 
-/** True when some check in `root` protects this parse. */
+/** True for a response that is never assigned again, so a check of it still
+ *  describes the one that is parsed. `id` has to be its only definition: a second
+ *  `var` of the name, or a `var` that writes to a catch parameter, assigns it with
+ *  an initializer too. */
+function isAssignedOnce(
+  id: TSESTree.Identifier,
+  response: TSESLint.Scope.Variable | null
+): boolean {
+  return (
+    response !== null &&
+    response.defs.length === 1 &&
+    response.defs[0]?.name === id &&
+    !response.references.some(
+      (reference) => reference.isWrite() && reference.init !== true
+    )
+  );
+}
+
+/** True when some check in `root` protects this parse. `settled`: the response is
+ *  assigned once, which a parse on the failure path needs. */
 function isProtected(
   root: TSESTree.Node,
   keys: VisitorKeys,
   name: string,
-  aliases: Map<string, string>,
-  parse: TSESTree.MemberExpression
+  aliases: Map<string, TSESTree.MemberExpression>,
+  parse: TSESTree.MemberExpression,
+  dead: ReturnType<typeof deadEnds>,
+  settled: boolean
 ): boolean {
   return walkSome(root, keys, (node) => {
-    const prop = checkedProp(node, name, aliases);
+    const read = checkedRead(node, name, aliases);
 
-    if (prop === undefined) {
+    if (read === undefined) {
       return false;
     }
 
@@ -763,9 +1035,15 @@ function isProtected(
     }
 
     // `ok` is itself the verdict; `status` has to be compared to become one.
-    return protects(
-      prop === OK_PROP ? { ...check, compared: true } : check,
-      parse
+    const verdict = propReadOn(read, name, OK_PROP)
+      ? { ...check, compared: true }
+      : check;
+
+    // An alias may be assigned again as well, so a failure is read off the
+    // response itself.
+    return (
+      protects(verdict, parse) ||
+      (settled && read === node && readsFailureOnly(verdict, parse, dead))
     );
   });
 }
@@ -796,7 +1074,7 @@ function skipAwait(node: TSESTree.Node | undefined): TSESTree.Node | undefined {
 
 /** The response identifier a `.then(res => ...)` callback binds, or null. */
 function thenCallbackParam(node: TSESTree.Node): {
-  name: string;
+  id: TSESTree.Identifier;
   body: TSESTree.Node;
 } | null {
   if (
@@ -822,7 +1100,7 @@ function thenCallbackParam(node: TSESTree.Node): {
   const param = callback.params[0];
 
   return param?.type === AST_NODE_TYPES.Identifier
-    ? { name: param.name, body: callback.body }
+    ? { id: param, body: callback.body }
     : null;
 }
 
@@ -849,11 +1127,18 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
     const fetchCallees = normalizeFetchCallees(configured);
     const keys: VisitorKeys = context.sourceCode.visitorKeys;
 
-    function reportUnprotected(root: TSESTree.Node, name: string): void {
+    const dead = deadEnds(keys);
+
+    function reportUnprotected(
+      root: TSESTree.Node,
+      id: TSESTree.Identifier
+    ): void {
+      const { name } = id;
       const aliases = statusAliases(root, keys, name);
+      const settled = isAssignedOnce(id, variableOf(id, context.sourceCode));
 
       for (const read of findJsonReads(root, keys, name)) {
-        if (!isProtected(root, keys, name, aliases, read)) {
+        if (!isProtected(root, keys, name, aliases, read, dead, settled)) {
           context.report({ node: read, messageId: 'missingOkCheck' });
         }
       }
@@ -889,7 +1174,7 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
         const callback = thenCallbackParam(parent);
 
         if (callback !== null) {
-          reportUnprotected(callback.body, callback.name);
+          reportUnprotected(callback.body, callback.id);
 
           return;
         }
@@ -902,7 +1187,7 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
           return;
         }
 
-        reportUnprotected(scopeOf(parent), parent.id.name);
+        reportUnprotected(scopeOf(parent), parent.id);
       },
     };
   },
