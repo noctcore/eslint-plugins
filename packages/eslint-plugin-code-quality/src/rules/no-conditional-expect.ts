@@ -207,8 +207,56 @@ function importedName(node: TSESTree.Node): string {
   return node.imported.type === AST_NODE_TYPES.Identifier ? node.imported.name : node.imported.value;
 }
 
-/** `expect(error).toBeInstanceOf(LoadError)` on the caught value, for a class of the code's own. */
-function requiresOwnClass(
+/** Matchers that hold a value against the one the test wrote down. */
+const COMPARING_MATCHERS = new Set([
+  'toBe',
+  'toContain',
+  'toContainEqual',
+  'toEqual',
+  'toMatch',
+  'toMatchInlineSnapshot',
+  'toMatchObject',
+  'toStrictEqual',
+  'toThrow',
+  'toThrowError',
+]);
+
+/** True for `error`, `(error as E).response.status`, `error.toString()` and `String(error)`. */
+function readsFrom(node: TSESTree.Node, caught: string): boolean {
+  let current = node;
+  for (;;) {
+    current = unwrapTypeWrappers(current);
+    if (current.type === AST_NODE_TYPES.ChainExpression) {
+      current = current.expression;
+    } else if (current.type === AST_NODE_TYPES.MemberExpression) {
+      current = current.object;
+    } else if (current.type !== AST_NODE_TYPES.CallExpression) {
+      return current.type === AST_NODE_TYPES.Identifier && current.name === caught;
+    } else if (current.callee.type === AST_NODE_TYPES.MemberExpression) {
+      current = current.callee.object;
+    } else {
+      const [argument] = current.arguments;
+      return (
+        calleeMatchText(current.callee) === 'String' &&
+        argument?.type === AST_NODE_TYPES.Identifier &&
+        argument.name === caught
+      );
+    }
+  }
+}
+
+/** `undefined`, `expect.anything()` and `expect.any(String)` take the test's own error as well. */
+function takesAnything(node: TSESTree.Node): boolean {
+  return node.type === AST_NODE_TYPES.CallExpression
+    ? (calleeMatchText(node.callee)?.startsWith('expect.') ?? false)
+    : node.type === AST_NODE_TYPES.Identifier && node.name === 'undefined';
+}
+
+/**
+ * `expect(error.message).toBe('boom')`, or `expect(error).toBeInstanceOf(LoadError)` for a class of
+ * the code's own: an assertion that the failure ending the `try` does not pass.
+ */
+function rejectsOtherErrors(
   node: TSESTree.Node,
   caught: string,
   sourceCode: TSESLint.SourceCode,
@@ -216,21 +264,26 @@ function requiresOwnClass(
   if (
     node.type !== AST_NODE_TYPES.CallExpression ||
     node.callee.type !== AST_NODE_TYPES.MemberExpression ||
-    node.callee.object.type !== AST_NODE_TYPES.CallExpression ||
-    calleeMatchText(node.callee) !== '.toBeInstanceOf'
+    node.callee.object.type !== AST_NODE_TYPES.CallExpression
   ) {
     return false;
   }
   const subject = node.callee.object.arguments[0];
-  const value = subject === undefined ? undefined : unwrapTypeWrappers(subject);
   const expected = node.arguments[0];
-  return (
-    isExpectCall(node.callee.object) &&
-    value?.type === AST_NODE_TYPES.Identifier &&
-    value.name === caught &&
-    expected !== undefined &&
-    isOwnClass(expected, sourceCode)
-  );
+  if (!isExpectCall(node.callee.object) || subject === undefined || expected === undefined) {
+    return false;
+  }
+  const matcher = node.callee.property;
+  const name = matcher.type === AST_NODE_TYPES.Identifier ? matcher.name : '';
+  if (name === 'toBeInstanceOf') {
+    const value = unwrapTypeWrappers(subject);
+    return (
+      value.type === AST_NODE_TYPES.Identifier &&
+      value.name === caught &&
+      isOwnClass(expected, sourceCode)
+    );
+  }
+  return COMPARING_MATCHERS.has(name) && readsFrom(subject, caught) && !takesAnything(expected);
 }
 
 /** Statements that cannot leave a `try` before its end without throwing. */
@@ -239,22 +292,62 @@ const STRAIGHT_STATEMENTS = new Set<AST_NODE_TYPES>([
   AST_NODE_TYPES.VariableDeclaration,
 ]);
 
+/** `expect(value).toBe(1)`, awaited or not, on something other than a literal. */
+function isAssertion(node: TSESTree.Expression): boolean {
+  const call = node.type === AST_NODE_TYPES.AwaitExpression ? node.argument : node;
+  if (call.type !== AST_NODE_TYPES.CallExpression) {
+    return false;
+  }
+  let current: TSESTree.Node = call.callee;
+  while (current.type === AST_NODE_TYPES.MemberExpression) {
+    current = current.object;
+    if (current.type === AST_NODE_TYPES.CallExpression && isExpectCall(current)) {
+      const [subject] = current.arguments;
+      return subject !== undefined && subject.type !== AST_NODE_TYPES.Literal;
+    }
+  }
+  return false;
+}
+
 /**
- * True for a `catch` that a test cannot pass without: its `try` runs straight to a deliberate
- * failure, so the `catch` runs either way, and it first requires an error class that the failure
- * is not.
+ * True for a `try` that does not reach its end quietly: straight statements, then a `throw`, a
+ * failing call or an assertion.
+ */
+function throwsOrAsserts(block: TSESTree.BlockStatement, sourceCode: TSESLint.SourceCode): boolean {
+  const last = block.body?.at(-1);
+  return (
+    last !== undefined &&
+    block.body.slice(0, -1).every(({ type }) => STRAIGHT_STATEMENTS.has(type)) &&
+    (last.type === AST_NODE_TYPES.ThrowStatement ||
+      (last.type === AST_NODE_TYPES.ExpressionStatement &&
+        (alwaysFails(last.expression, sourceCode) || isAssertion(last.expression))))
+  );
+}
+
+/**
+ * True for a `catch` that a test cannot pass without: either way the `try` ends, something is
+ * checked. It throws and the `catch` turns down any other error than the expected one, or it has
+ * asserted on its last line.
  */
 function cannotBeSkipped(clause: TSESTree.CatchClause, sourceCode: TSESLint.SourceCode): boolean {
-  const last = clause.parent.block.body?.at(-1);
-  const first = clause.body.body?.[0];
-  return (
-    clause.param?.type === AST_NODE_TYPES.Identifier &&
-    last?.type === AST_NODE_TYPES.ExpressionStatement &&
-    alwaysFails(last.expression, sourceCode) &&
-    clause.parent.block.body.every(({ type }) => STRAIGHT_STATEMENTS.has(type)) &&
-    first?.type === AST_NODE_TYPES.ExpressionStatement &&
-    requiresOwnClass(first.expression, clause.param.name, sourceCode)
-  );
+  if (
+    clause.param?.type !== AST_NODE_TYPES.Identifier ||
+    !throwsOrAsserts(clause.parent.block, sourceCode)
+  ) {
+    return false;
+  }
+  for (const statement of clause.body.body ?? []) {
+    if (
+      statement.type === AST_NODE_TYPES.ExpressionStatement &&
+      rejectsOtherErrors(statement.expression, clause.param.name, sourceCode)
+    ) {
+      return true;
+    }
+    if (!STRAIGHT_STATEMENTS.has(statement.type)) {
+      return false;
+    }
+  }
+  return false;
 }
 
 export const noConditionalExpectRule = createRule<RuleOptions, MessageIds>({

@@ -95,6 +95,28 @@ ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
     {
       code: "class LoadError extends Error {} it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });",
     },
+    // The `try` always throws, and the `catch` compares something of the error.
+    ...[
+      "throw new Error('expected')",
+      "fail('no')",
+      'expect.unreachable()',
+    ].flatMap((failure) =>
+      [
+        "expect(e.message).toBe('x');",
+        "expect(e.message).toMatch(/x/);",
+        "expect((e as Error).toString()).toEqual('x');",
+        "expect(e?.response.status).toStrictEqual(404);",
+        "expect(String(e)).toContain('x');",
+        "expect(e).toMatchObject({ code: 'x' });",
+        "expect(e.message).toMatchInlineSnapshot(`\"x\"`);",
+        "expect(e).not.toBeNull(); expect(e.message).toContain('x');",
+      ].map((body) => ({
+        code: `it('x', async () => { try { await load(); ${failure}; } catch (e) { ${body} } });`,
+      })),
+    ),
+    // A `try` that ends in an assertion has asserted when nothing is thrown.
+    { code: "it('x', async () => { try { const r = await load(); expect(r).toBe(1); } catch (e) { expect(e.status).toBe(404); } });" },
+    { code: "it('x', async () => { try { await expect(load()).resolves.not.toBe(0); } catch (e) { expect(e.status).toBe(404); } });" },
   ],
   invalid: [
     // The class arrives in a variable or a table row, which can hold `Error` itself.
@@ -125,9 +147,36 @@ ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
       code: `${IMPORTS}it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(Error); } });`,
       errors: [{ messageId: 'conditionalExpect' }],
     },
-    // No class check: the message assertion is not read.
+    // Nothing in the `catch` would turn the runner's own failure down.
+    ...[
+      'expect(e).toBeDefined();',
+      'expect(e).not.toBeNull();',
+      "expect(e.message).not.toBe('x');",
+      'expect(e.message).toEqual(expect.any(String));',
+      'expect(e.code).toBe(undefined);',
+      'expect(e.message).toThrow();',
+      "expect(calls).toEqual(['a']);",
+      'expect(isLoadError(e)).toBe(true);',
+      "if (e.code) { expect(e.code).toBe('x'); }",
+      "if (!e.code) return; expect(e.code).toBe('x');",
+    ].map((body) => ({
+      code: `it('x', () => { try { load(); throw new Error('expected'); } catch (e) { ${body} } });`,
+      errors: [{ messageId: 'conditionalExpect' as const }],
+    })),
+    // The `try` neither throws nor asserts when nothing goes wrong.
+    ...[
+      'load();',
+      'load(); expect(spy);',
+      'if (a) { throw new Error(); } load();',
+      'const r = load(); if (!r) return; expect(r).toBe(1);',
+      'expect(load()).toBe(1); log();',
+    ].map((body) => ({
+      code: `it('x', () => { try { ${body} } catch (e) { expect(e.message).toBe('x'); } });`,
+      errors: [{ messageId: 'conditionalExpect' as const }],
+    })),
+    // The `try` ends in an assertion, but this `catch` would take its failure.
     {
-      code: "it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e.message).toBe('x'); } });",
+      code: "it('x', () => { try { expect(load()).toBe(1); } catch (e) { expect(e).toBeDefined(); } });",
       errors: [{ messageId: 'conditionalExpect' }],
     },
     // The failing assertion is not the last statement that can be reached.
