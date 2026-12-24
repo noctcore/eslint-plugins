@@ -416,6 +416,12 @@ sit in few projects gets fewer than 30: one project's habits should not decide f
 something next to the number decided. A rule gets an issue below 80% with at least 10 decided, or, with fewer, below 80%
 with at least three false alarms.
 
+**It flatters the projects a rule was tuned on.** When 23 rules were changed while reading their findings on 21 of these
+projects, their precision there went from 40% (215 of 536 decided findings) to 72% (215 of 299). On eight projects
+nobody had read while changing the rules it went from 40% (154 of 381) to 44% (147 of 335). Those eight are in the
+manifest now, so they are not unseen any more. Before you say that a larger change made the rules more precise, lint a few
+projects that are not in the manifest, have a sample of what is reported judged the same way, and give that number.
+
 The site's [Benchmark](https://noctcore.github.io/eslint-plugins/bench/) page shows all of it under "False alarms on
 real projects", built from `precision/baseline.json` and `precision/triage.json` (`site/scripts/bench.ts`): every rule's
 counts and precision, who judged and how often two agreed, and the projects. Fewer than 10 decided findings is marked

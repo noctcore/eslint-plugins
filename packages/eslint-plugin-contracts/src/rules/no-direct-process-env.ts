@@ -64,7 +64,7 @@ const VITE_BUILD_CONSTANTS: ReadonlySet<string> = new Set([
 // module it could read through.
 const DEFAULT_ALLOWED_FILES: readonly string[] = [
   "**/*.config.{ts,js,mjs,cjs,mts,cts}",
-  "**/config.{ts,js,mjs,cjs,mts,cts}",
+  "**/{config,configs,env,environment}.{ts,js,mjs,cjs,mts,cts}",
   "**/*.{spec,test}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
   "**/scripts/**",
   "**/tools/**",
@@ -239,7 +239,9 @@ export const noDirectProcessEnvRule = createRule<RuleOptions, MessageIds>({
         }
         if (
           uses.isUpkeep(node) ||
-          (source === "process.env" && uses.takesOnlySystemVariables(node))
+          (source === "process.env" &&
+            (uses.isChildEnvironment(node) ||
+              uses.takesOnlySystemVariables(node)))
         ) {
           return;
         }

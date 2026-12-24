@@ -135,7 +135,9 @@ async function save(id?: string) {
 A write that is the last statement of a `try` block, awaited, returned or stored in a variable
 (`const row = ...`), is not added to the writes of its `catch`: the `catch` runs only when that write
 did not happen. With anything after it in the block, both can run. A destructuring pattern
-(`const { id } = ...`) runs after the write and can throw, so that write is added up.
+(`const { id } = ...`) runs after the write and can throw, so that write is added up. So is the write
+in a block that declares with `using` or `await using`, because disposal runs last and can throw.
+Inside a loop it is added up too, because the `catch` can run on a later iteration.
 
 ```ts good
 async function deliver(id: string) {
@@ -162,6 +164,8 @@ inside it, and so does a `catch`, apart from the last write of the block describ
 - A branch inside a loop that returns or throws is added up too, so an update that returns from the
   loop and a create after the loop are reported, although only one of them runs.
 - A typed helper is trusted, even when a caller hands it the root client.
+- The first parameter of a callback given to a `...transaction` call is trusted with every chain that
+  starts at it (`ctx.prisma.a.create(...)`), also when that chain leads to the root client.
 - A call to a function named like a transaction is trusted on its name, whatever it does with the
   callback.
 - A method named `transaction` on a Prisma-like object is trusted to open a transaction, and every

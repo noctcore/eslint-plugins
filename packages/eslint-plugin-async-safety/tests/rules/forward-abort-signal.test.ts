@@ -50,7 +50,7 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
     { code: `async function run(signal: AbortSignal) { const stopped = () => signal.aborted; await first(); if (stopped()) return; await second(); }` },
     // A local async function that checks after its own await.
     { code: `async function save(encode, { signal }: Opts) { const confirm = async () => { const blob = await encode(); if (signal.aborted) throw new AbortError(); return blob; }; await write(await confirm()); }` },
-    // An object parameter whose \`signal\` is passed on, or whose whole value is.
+    // An object parameter whose `signal` is passed on, or whose whole value is.
     { code: `async function search(query: { text: string; signal?: AbortSignal }) { await trigger({ text: query.text, signal: query.signal }); }` },
     { code: `async function send(url, init: { signal?: AbortSignal } = {}) { await fetch(url, { signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout }); }` },
     { code: `async function send(init: { signal: AbortSignal }) { await fetch('x', init); }` },
@@ -59,7 +59,7 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
     // An object parameter checked between steps.
     { code: `async function search(options?: { signal?: AbortSignal }) { await load(); options?.signal?.throwIfAborted(); }` },
     { code: `async function run(ids, options: { signal: AbortSignal }) { for (const id of ids) { if (options.signal.aborted) return; await store.update(id); } }` },
-    // \`AbortSignal\` only as a parameter of a callback type: the object is not a signal.
+    // `AbortSignal` only as a parameter of a callback type: the object is not a signal.
     { code: `async function setup(options: { load?: (name: string, signal?: AbortSignal) => Promise<unknown> } = {}) { await open(options.load); }` },
     { code: `async function setup(options: { load?: (signal: AbortSignal) => void }) { await open(); }` },
     { code: `async function run(handler: (signal: AbortSignal) => void) { await work(); }` },
@@ -72,7 +72,7 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
     { code: `async function run(signal: AbortSignal) { for (;;) { try { return await doWork(); } catch (e) { if (signal.aborted) throw e; } } }` },
     { code: `async function run(signal: AbortSignal) { await first(); try { await doWork(); } catch (e) { if (signal.aborted) return; throw e; } }` },
     { code: `async function run(signal: AbortSignal) { try { await doWork(); } catch (e) { await cleanUp(); if (signal.aborted) return; throw e; } }` },
-    // A catch handler whose check comes before another awaited step, in the handler or after the \`try\`.
+    // A catch handler whose check comes before another awaited step, in the handler or after the `try`.
     ...[
       'try { await warmUp(); } catch (e) { if (signal.aborted) return; log(e); } await build(); await publish();',
       'try { await a(); } catch { signal.throwIfAborted(); await retry(); }',
@@ -108,13 +108,13 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
       languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
     },
     { code: `async function run(o: { signal: AbortSignal }) { o.signal.addEventListener('abort', () => child.kill()); await child.done(); }` },
-    // Checked after the try, or in its \`finally\`, however the awaited value leaves.
+    // Checked after the try, or in its `finally`, however the awaited value leaves.
     { code: `async function run(signal: AbortSignal) { try { await doWork(); } catch (e) { log(e); } if (signal.aborted) return; save(); }` },
     { code: `async function run(signal: AbortSignal) { try { return await doWork(); } catch (e) { log(e); } if (signal.aborted) return; save(); }` },
     { code: `async function run(signal: AbortSignal) { try { const x = await doWork(); use(x); } finally { if (!signal.aborted) done(); } }` },
     { code: `async function run(signal: AbortSignal) { try { return await doWork(); } finally { if (!signal.aborted) done(); } }` },
     { code: `async function run(signal: AbortSignal) { try { check(); } catch (e) { return await recover(e); } finally { if (!signal.aborted) done(); } }` },
-    // The whole object is passed on by a tag, a sequence, a \`throw\` and an accessor field.
+    // The whole object is passed on by a tag, a sequence, a `throw` and an accessor field.
     ...[
       'await ready(); render(html`<x-panel .options=${o}></x-panel>`);',
       'await work((log(), o));',
@@ -171,7 +171,7 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
       code: `async function load(signal: AbortSignal) { ${body} }`,
       errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'signal' } }],
     })),
-    // An awaited cleanup in \`finally\` runs either way: it is not a step the check stops.
+    // An awaited cleanup in `finally` runs either way: it is not a step the check stops.
     ...[
       'try { const d = await api.load(); setData(d); } catch (e) { if (signal.aborted) return; setError(e); } finally { await release(); }',
       'const db = open(); try { return await db.query(); } catch (e) { if (signal.aborted) return null; throw e; } finally { await db.close(); }',
@@ -210,19 +210,19 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
       code: `async function load(o: { id: string; signal?: AbortSignal }) { ${body} }`,
       errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'o.signal' } }],
     })),
-    // A wrapped global object, and \`fetch\` through \`call\` or \`apply\`, is still \`fetch\`.
+    // A wrapped global object, and `fetch` through `call` or `apply`, is still `fetch`.
     ...['(globalThis as any).fetch(u)', 'window!.fetch(u)', 'fetch.call(null, u)', 'window.fetch.apply(window, [u])'].map(
       (call) => ({
         code: `async function load(urls: string[], signal: AbortSignal) { for (const u of urls) { if (signal.aborted) return; await ${call}; } }`,
         errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'signal' } }],
       }),
     ),
-    // So is a fallback with \`fetch\` on one side.
+    // So is a fallback with `fetch` on one side.
     ...['(custom ?? fetch)(u)', '(custom ? custom : window.fetch)(u)'].map((call) => ({
       code: `async function load(urls: string[], custom: typeof fetch | undefined, signal: AbortSignal) { for (const u of urls) { if (signal.aborted) return; await ${call}; } }`,
       errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'signal' } }],
     })),
-    // Every spelling of the global \`fetch\` is \`fetch\`.
+    // Every spelling of the global `fetch` is `fetch`.
     ...['global.fetch', "window['fetch']", 'globalThis[`fetch`]', 'fetch!', '(fetch as typeof fetch)'].map((callee) => ({
       code: `async function load(urls: string[], signal: AbortSignal) { for (const u of urls) { if (signal.aborted) return; await ${callee}(u); } }`,
       errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'signal' } }],
@@ -240,7 +240,7 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
       code: `async function run(o: { url: string; 'signal': AbortSignal }) { await fetch(o.url); }`,
       errors: [{ messageId: 'unforwardedSignal', data: { name: 'o.signal' } }],
     },
-    // \`self.fetch\` is \`fetch\`.
+    // `self.fetch` is `fetch`.
     {
       code: `async function load(urls: string[], signal: AbortSignal) { for (const u of urls) { if (signal.aborted) return; await self.fetch(u); } }`,
       errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
@@ -286,12 +286,12 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
       code: `async function run(signal: AbortSignal) { function spin() { return signal.aborted || spin(); } spin(); await doWork(); }`,
       errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
     },
-    // Reading \`reason\` is not a check.
+    // Reading `reason` is not a check.
     {
       code: `async function run(signal: AbortSignal) { await first(); if (ready) { log(signal.reason.message); signal.reason; } }`,
       errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
     },
-    // \`globalThis.AbortSignal\` and an intersection are signals too.
+    // `globalThis.AbortSignal` and an intersection are signals too.
     {
       code: `async function run(sig: globalThis.AbortSignal) { await doWork(); }`,
       errors: [{ messageId: 'unforwardedSignal', data: { name: 'sig' } }],

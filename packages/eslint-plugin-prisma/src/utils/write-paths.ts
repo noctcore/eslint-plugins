@@ -56,10 +56,16 @@ interface OpenTry {
   thrown: Count;
 }
 
+/** `using lock = ...` and `await using lock = ...`. */
+function isDisposed(statement: TSESTree.Statement): boolean {
+  return statement.type === AST_NODE_TYPES.VariableDeclaration && statement.kind.endsWith('using');
+}
+
 /**
  * The `try` whose block ends with this write: nothing can throw after it. A
  * destructuring declaration does not count, because its pattern runs after the
- * write and can throw.
+ * write and can throw. Nor does a block that declares with `using` or
+ * `await using`: disposal runs after its last statement and can throw.
  */
 function endedBy(call: TSESTree.CallExpression): TSESTree.Node | undefined {
   const value = call.parent.type === AST_NODE_TYPES.AwaitExpression ? call.parent : call;
@@ -77,6 +83,7 @@ function endedBy(call: TSESTree.CallExpression): TSESTree.Node | undefined {
   const block = statement?.parent;
   return block?.type === AST_NODE_TYPES.BlockStatement &&
     block.body.at(-1) === statement &&
+    !block.body.some(isDisposed) &&
     block.parent.type === AST_NODE_TYPES.TryStatement &&
     block.parent.block === block
     ? block.parent
