@@ -321,11 +321,12 @@ const STRAIGHT_STATEMENTS = new Set<AST_NODE_TYPES>([
 ]);
 
 /** Chain words whose assertion settles only when its promise does. */
-const DEFERRED = new Set(['resolves', 'rejects', 'eventually']);
+const DEFERRED = new Set(['resolves', 'rejects', 'eventually', 'rejected', 'rejectedWith', 'fulfilled', 'become']);
 
 /**
  * `expect(value).toBe(1)`, awaited or not, on something other than a literal. A `.resolves`,
- * `.rejects` or `.eventually` checks nothing before the `try` ends unless it is awaited.
+ * `.rejects`, `.eventually` or a promise ending of chai-as-promised checks nothing before the `try`
+ * ends unless it is awaited.
  */
 function isAssertion(node: TSESTree.Expression): boolean {
   const awaited = node.type === AST_NODE_TYPES.AwaitExpression;

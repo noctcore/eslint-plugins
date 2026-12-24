@@ -182,6 +182,10 @@ ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
       'expect(load()).toBe(1); log();',
       'expect(load()).resolves.toBe(1);',
       "expect(load()).rejects.toThrow('x');",
+      "expect(load()).to.be.rejectedWith('x');",
+      'expect(load()).to.be.rejected();',
+      'expect(load()).to.be.fulfilled();',
+      'expect(load()).to.become(1);',
     ].map((body) => ({
       code: `it('x', () => { try { ${body} } catch (e) { expect(e.message).toBe('x'); } });`,
       errors: [{ messageId: 'conditionalExpect' as const }],
