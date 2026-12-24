@@ -1,4 +1,4 @@
-import { allowInAliasDescription, resolveAllowIn } from '@noctcore/eslint-utils';
+import { allowInAliasDescription, calleePath, resolveAllowIn } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
@@ -41,6 +41,8 @@ type MessageIds = 'rawSqlTouchesTable' | 'rawSqlUnreadable' | 'rawSqlUnsafe';
  *   - `$queryRawUnsafe` / `$executeRawUnsafe` are ALWAYS reported, allowlist or
  *     not. They take a string, so they are an injection sink as well as a
  *     tenant escape.
+ *   - A method that is only used as a test mock (`isUsedAsMock`) runs no SQL
+ *     and is left alone, whatever the file.
  *
  * The carve-out is a floor, not a proof: a tableless statement can still call
  * a SQL function that reads a table. That is a reviewed-code problem; the rule
@@ -121,6 +123,36 @@ function rawMethodName(node: TSESTree.Node): string | null {
 
 function isRawMethod(name: string): boolean {
   return TEMPLATE_METHODS.has(name) || TYPED_METHODS.has(name) || UNSAFE_METHODS.has(name);
+}
+
+/** The mock helpers that take the method itself and hand back its mock. */
+const MOCK_WRAPPERS: ReadonlySet<string> = new Set(['expect', 'vi.mocked', 'jest.mocked']);
+
+/**
+ * True when the method is not called here and is only read as a mock: the
+ * object of a `.mock` or `.mockXxx` property, or an argument of `expect`,
+ * `vi.mocked` or `jest.mocked`, through any TypeScript casts.
+ */
+function isUsedAsMock(node: TSESTree.MemberExpression): boolean {
+  let current: TSESTree.Node = node;
+  let parent = node.parent;
+  while (
+    parent.type === AST_NODE_TYPES.TSAsExpression ||
+    parent.type === AST_NODE_TYPES.TSNonNullExpression ||
+    parent.type === AST_NODE_TYPES.TSSatisfiesExpression ||
+    parent.type === AST_NODE_TYPES.TSTypeAssertion
+  ) {
+    current = parent;
+    parent = parent.parent;
+  }
+  if (parent.type === AST_NODE_TYPES.MemberExpression) {
+    return parent.object === current && /^mock($|[A-Z])/u.test(rawMethodName(parent) ?? '');
+  }
+  return (
+    parent.type === AST_NODE_TYPES.CallExpression &&
+    parent.callee !== current &&
+    MOCK_WRAPPERS.has(calleePath(parent.callee) ?? '')
+  );
 }
 
 /** True for `Prisma.raw(...)`, `Prisma.join(...)` or a `Prisma.sql\`...\`` fragment. */
@@ -211,7 +243,7 @@ export const noRawSqlOutsideAllowlistRule = createRule<RuleOptions, MessageIds>(
     return {
       MemberExpression(node): void {
         const method = rawMethodName(node);
-        if (method === null || !isRawMethod(method)) {
+        if (method === null || !isRawMethod(method) || isUsedAsMock(node)) {
           return;
         }
         const parent = node.parent;

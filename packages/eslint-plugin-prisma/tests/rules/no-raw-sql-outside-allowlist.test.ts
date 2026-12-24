@@ -59,6 +59,16 @@ ruleTester.run('no-raw-sql-outside-allowlist', noRawSqlOutsideAllowlistRule, {
       filename: SERVICE,
       options: [{ allowIn: ['**/reports/**'], allowedFiles: ['**/foo/foo.service.ts'] }],
     },
+    // A raw method that is only used as a test mock runs no SQL, in any file.
+    { code: 'mockDb.$executeRaw.mockResolvedValueOnce(0);', filename: SERVICE },
+    { code: 'const calls = db.$queryRawUnsafe.mock.calls;', filename: SERVICE },
+    { code: '(tx.$executeRaw as jest.Mock).mockReturnValue(0);', filename: SERVICE },
+    { code: 'expect(tx.$executeRawUnsafe).toHaveBeenCalled();', filename: SERVICE },
+    { code: 'expect(tx.$executeRawUnsafe).toHaveBeenNthCalledWith(1, sql);', filename: SERVICE },
+    { code: 'const a = vi.mocked(db.$queryRawUnsafe);', filename: SERVICE },
+    { code: 'const b = jest.mocked(db.$queryRaw);', filename: SERVICE },
+    { code: 'const c = vi.mocked((db as any).$queryRawUnsafe);', filename: SERVICE },
+    { code: 'const d = vi.mocked(db.$queryRawTyped);', filename: SERVICE },
   ],
   invalid: [
     // Setting `allowIn` replaces the default list.
@@ -125,6 +135,43 @@ ruleTester.run('no-raw-sql-outside-allowlist', noRawSqlOutsideAllowlistRule, {
       code: 'const { $queryRaw } = this.prisma.client;',
       filename: SERVICE,
       errors: [{ messageId: 'rawSqlUnreadable', data: { method: '$queryRaw' } }],
+    },
+    // Calling the method, or handing it on to anything else, still reports.
+    {
+      code: 'await db.$queryRawUnsafe(sql, ...params);',
+      filename: SERVICE,
+      errors: [{ messageId: 'rawSqlUnsafe', data: { method: '$queryRawUnsafe' } }],
+    },
+    {
+      code: 'await tx.$executeRawUnsafe(`SET search_path TO "${schema}"`);',
+      filename: SERVICE,
+      errors: [{ messageId: 'rawSqlUnsafe', data: { method: '$executeRawUnsafe' } }],
+    },
+    {
+      code: 'register(tx.$executeRaw);',
+      filename: SERVICE,
+      errors: [{ messageId: 'rawSqlUnreadable', data: { method: '$executeRaw' } }],
+    },
+    {
+      code: 'expect(await db.$queryRawUnsafe(sql)).toEqual([]);',
+      filename: SERVICE,
+      errors: [{ messageId: 'rawSqlUnsafe', data: { method: '$queryRawUnsafe' } }],
+    },
+    {
+      code: 'const m = wrapper.mocked(db.$queryRaw);',
+      filename: SERVICE,
+      errors: [{ messageId: 'rawSqlUnreadable', data: { method: '$queryRaw' } }],
+    },
+    {
+      code: 'const name = db.$queryRaw.mocking;',
+      filename: SERVICE,
+      errors: [{ messageId: 'rawSqlUnreadable', data: { method: '$queryRaw' } }],
+    },
+    {
+      // A real query in a test file is still a real query.
+      code: 'await db.$queryRaw`SELECT id FROM "Account"`;',
+      filename: 'apps/api/src/modules/foo/foo.spec.ts',
+      errors: [{ messageId: 'rawSqlTouchesTable', data: { keyword: 'FROM' } }],
     },
   ],
 });

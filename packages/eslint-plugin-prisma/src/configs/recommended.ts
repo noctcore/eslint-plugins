@@ -14,6 +14,11 @@
  * `restrict-model-writes` (`restrictions`). A preset entry that reports nothing
  * would read as coverage the project does not have.
  *
+ * Also not here: `no-raw-sql-outside-allowlist`. Too few of the reports on real
+ * code were problems: a file or statement that legitimately runs raw SQL is a
+ * project fact, and `*Unsafe` with operator-configured or fixed text reads the
+ * same as a sink.
+ *
  * Also not here: `mutation-entry-must-reach-audit`, which needs type
  * information and throws without it, so a preset entry would break every
  * untyped lint that spreads the preset.
@@ -39,7 +44,6 @@
 export const recommended = {
   'noctcore-prisma/no-audit-write-in-transaction': 'error',
   'noctcore-prisma/no-cross-tenant-id-in-where': 'error',
-  'noctcore-prisma/no-raw-sql-outside-allowlist': 'error',
   'noctcore-prisma/no-request-body-in-write': 'error',
   'noctcore-prisma/no-unscoped-prisma-outside-allowlist': 'error',
   'noctcore-prisma/prisma-tx-uses-tx-not-client': 'error',
