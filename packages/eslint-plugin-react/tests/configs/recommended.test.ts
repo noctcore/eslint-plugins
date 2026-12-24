@@ -31,6 +31,7 @@ const STRICT_ONLY: readonly string[] = [
   'noctcore-react/max-state-per-hook',
   'noctcore-react/no-jsx-computation',
   'noctcore-react/no-state-in-component-body',
+  'noctcore-react/no-unguarded-web-storage',
 ];
 
 describe('presets', () => {

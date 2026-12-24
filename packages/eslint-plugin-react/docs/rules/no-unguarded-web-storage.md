@@ -3,7 +3,7 @@
 > A `localStorage` / `sessionStorage` access must sit inside a `try` with a `catch`, because the access itself can throw. 💡
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💡 Offers editor suggestions · 💭 Type information: not needed
+☑️ In `strict` at `error`, not in `recommended` · 💡 Offers editor suggestions · 💭 Type information: not needed
 <!-- end generated rule header -->
 
 ## Why
@@ -17,11 +17,16 @@ The code compiles, the tests pass under jsdom, and the exception lands in a rend
 handler for a slice of real users. Wrapped in `try`, a storage failure degrades to a default. Bare,
 it is a blank screen.
 
+It is in `strict`, not in `recommended`: whether storage can throw depends on where the code runs,
+and the files often do not say. Renderer code of an Electron app can read like web code, so on real
+projects too many reports were about calls that cannot throw. Turn it on with
+`'noctcore-react/no-unguarded-web-storage': 'error'`.
+
 ### Severity
 
-Ships as `error` in the `recommended` preset. A report is a call that can throw for some users, and
-the guard that silences it is the fix, not a workaround. Code that only runs where storage cannot fail
-is described under [Electron](#electron) and [When not to use it](#when-not-to-use-it).
+Ships as `error` in the `strict` preset. In a web app a report is a call that can throw for some users,
+and the guard that silences it is the fix, not a workaround. Code that only runs where storage cannot
+fail is described under [Electron](#electron) and [When not to use it](#when-not-to-use-it).
 
 ## What it flags
 
@@ -193,14 +198,15 @@ around the declaration would scope `x` to it.
 
 In an Electron window the user cannot switch storage off, so a read or a `removeItem` does not throw.
 A write can still run out of quota. In Electron code the rule therefore reports only writes:
-`setItem(...)`, and an assignment such as `localStorage.theme = 'dark'`.
+`setItem(...)`, and a member that is written to, as in `localStorage.theme = 'dark'`,
+`localStorage.visits++` or a destructuring target.
 
 A file counts as Electron code when either is true:
 
 - it loads `electron` or a subpath of it at the top level, with `import`, `require` or
   `await import(...)`;
-- a `package.json` from its folder up to the workspace root lists `electron` in any dependency field.
-  The workspace root is the nearest folder with a lockfile, `pnpm-workspace.yaml` or `.git`.
+- the nearest `package.json` above it lists `electron` in any dependency field. The search stops at
+  the workspace root: the nearest folder with a lockfile, `pnpm-workspace.yaml` or `.git`.
 
 ```tsx bad reports=1
 // Electron renderer code: the write can still hit the quota
@@ -213,11 +219,12 @@ export function remember(folder: string): void {
 }
 ```
 
-Two limits follow from reading only the file and the manifests:
+Two limits follow from reading only the file and one manifest:
 
-- An app folder with its own lockfile ends the search there. If its `package.json` does not list
-  `electron` (the version is declared one level up), a file that does not load `electron` is read as
-  web code.
+- A package of an Electron app whose own `package.json` does not list `electron` (the version is
+  declared at the root) is read as web code, unless the file loads `electron`. A root manifest does
+  not speak for a package below it, because the root of a monorepo also lists what only one
+  workspace uses. Exempt such folders with `allowIn`.
 - Code that Electron runs inside somebody else's page, such as a preload or an injected script, can
   find storage blocked, and is still treated as Electron code.
 

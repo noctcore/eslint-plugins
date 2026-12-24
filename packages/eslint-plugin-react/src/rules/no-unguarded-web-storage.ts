@@ -9,7 +9,7 @@ import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
-import { packageDeclares } from '../utils';
+import { nearestPackageDeclares } from '../utils';
 
 const RULE_NAME = 'no-unguarded-web-storage';
 
@@ -49,9 +49,9 @@ type MessageIds = 'unguarded' | 'wrapInTry';
  * by default, where storage runs under jsdom and cannot throw).
  *
  * In an Electron window the user cannot switch storage off, so in Electron code
- * only a write (`setItem`, or an assignment to a member) is reported: it can
+ * only a write (`setItem`, or a member that is written to) is reported: it can
  * still run out of quota. A file is Electron code when it loads `electron`, or
- * when a `package.json` up to the workspace root depends on it. Not autofixed,
+ * when its nearest `package.json` depends on it. Not autofixed,
  * since wrapping changes control flow; a suggestion wraps the statement in
  * `try { ... } catch { ... }` where that is a plain expression or return
  * statement.
@@ -83,7 +83,7 @@ const optionSchema: JSONSchema4 = {
     detectElectron: {
       type: 'boolean',
       description:
-        'In a file that loads `electron`, or in a package that depends on it, report only writes. Default `true`; `false` reports every access there too.',
+        'In a file that loads `electron`, or whose nearest `package.json` depends on it, report only writes. Default `true`; `false` reports every access there too.',
     },
   },
 };
@@ -149,13 +149,39 @@ function loadsElectron(program: TSESTree.Program): boolean {
   });
 }
 
-/** True for `setItem(...)` and for a member that is assigned to: the steps that can run out of quota. */
+const TYPE_WRAPPERS: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.TSAsExpression,
+  AST_NODE_TYPES.TSNonNullExpression,
+  AST_NODE_TYPES.TSSatisfiesExpression,
+  AST_NODE_TYPES.TSTypeAssertion,
+]);
+
+/** True when `node` is written to: assigned, counted up or a destructuring target. */
+function isTarget(node: TSESTree.Node): boolean {
+  const parent = node.parent!;
+  switch (parent.type) {
+    case AST_NODE_TYPES.AssignmentExpression:
+    case AST_NODE_TYPES.AssignmentPattern:
+      return parent.left === node;
+    case AST_NODE_TYPES.UpdateExpression:
+    case AST_NODE_TYPES.ArrayPattern:
+    case AST_NODE_TYPES.RestElement:
+      return true;
+    case AST_NODE_TYPES.Property:
+      return parent.value === node && parent.parent.type === AST_NODE_TYPES.ObjectPattern;
+    default:
+      return TYPE_WRAPPERS.has(parent.type) && isTarget(parent);
+  }
+}
+
+/** True for `setItem(...)` and for a member that is written to: the steps that can run out of quota. */
 function isStorageWrite(member: TSESTree.MemberExpression): boolean {
-  const { property, parent } = member;
-  const name = !member.computed
-    ? property.type === AST_NODE_TYPES.Identifier && property.name
-    : property.type === AST_NODE_TYPES.Literal && property.value;
-  return name === 'setItem' || (parent.type === AST_NODE_TYPES.AssignmentExpression && parent.left === member);
+  const { property } = member;
+  let name: unknown;
+  if (property.type === AST_NODE_TYPES.Literal) name = property.value;
+  else if (property.type === AST_NODE_TYPES.TemplateLiteral) name = property.quasis[0]?.value.cooked;
+  else if (!member.computed && property.type === AST_NODE_TYPES.Identifier) name = property.name;
+  return name === 'setItem' || isTarget(member);
 }
 
 /** Array methods that call their callback before they return. */
@@ -299,7 +325,7 @@ export const noUnguardedWebStorageRule = createRule<RuleOptions, MessageIds>({
     function isElectronCode(): boolean {
       electron ??=
         options.detectElectron !== false &&
-        (loadsElectron(sourceCode.ast) || packageDeclares(context.filename, context.cwd, 'electron'));
+        (loadsElectron(sourceCode.ast) || nearestPackageDeclares(context.filename, context.cwd, 'electron'));
       return electron;
     }
 

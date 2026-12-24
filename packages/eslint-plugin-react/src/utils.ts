@@ -89,19 +89,19 @@ const manifests = createFileCache((text): ReadonlySet<string> | null => {
 });
 
 /**
- * True when a `package.json` from the file's directory up to the workspace root
- * declares `name` as a dependency of any kind. Without a workspace root the walk
- * ends at the first `package.json`, so a stray manifest higher up the disk is
- * never read.
+ * True when the `package.json` nearest to the file declares `name` as a
+ * dependency of any kind. A manifest higher up does not speak for a package
+ * below it: the root of a monorepo also lists what only one workspace uses. The
+ * walk stops at the workspace root.
  */
-export function packageDeclares(filename: string, cwd: string, name: string): boolean {
+export function nearestPackageDeclares(filename: string, cwd: string, name: string): boolean {
   let dir = path.dirname(path.resolve(cwd, filename));
   const root = findRepoRoot(dir);
   for (;;) {
     const declared = manifests.get(path.join(dir, 'package.json'));
-    if (declared?.has(name) === true) return true;
+    if (declared !== undefined) return declared?.has(name) === true;
     const parent = path.dirname(dir);
-    if (dir === root || parent === dir || (root === null && declared !== undefined)) return false;
+    if (dir === root || parent === dir) return false;
     dir = parent;
   }
 }
