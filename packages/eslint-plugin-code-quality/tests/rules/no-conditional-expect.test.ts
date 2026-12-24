@@ -95,6 +95,9 @@ ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
     { code: "it('x', () => { try { check(); assert.fail('no'); } catch (e) { expect(e).toBeInstanceOf(assert.AssertionError); } });", errors: [{ messageId: 'conditionalExpect' }] },
     { code: "it('x', () => { try { check(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(chai.AssertionError); } });", errors: [{ messageId: 'conditionalExpect' }] },
     { code: "it('x', () => { try { check(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(globalThis.Error); } });", errors: [{ messageId: 'conditionalExpect' }] },
+    // A runner without the failing helper throws one of these from the call itself.
+    { code: "it('x', () => { try { check(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(TypeError); } });", errors: [{ messageId: 'conditionalExpect' }] },
+    { code: "it('x', () => { try { check(); fail('no'); } catch (e) { expect(e).toBeInstanceOf(ReferenceError); } });", errors: [{ messageId: 'conditionalExpect' }] },
     // The runner's own failure is an `Error`, so this `catch` accepts it.
     {
       code: "it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(Error); } });",

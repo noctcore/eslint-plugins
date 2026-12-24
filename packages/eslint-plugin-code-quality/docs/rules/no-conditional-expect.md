@@ -67,7 +67,8 @@ it('returns the value', () => {
   `expect(error).toBeInstanceOf(ParseError)`. The runner's failure is not a `ParseError`, so the
   test fails when nothing else throws. With `Error`, `Object` or `AssertionError` as the class, also
   as `assert.AssertionError` or `globalThis.Error`, or with another first assertion, the `catch`
-  could accept that failure and is reported.
+  could accept that failure and is reported. So are `TypeError` and `ReferenceError`: where the
+  runner has no `expect.unreachable` or global `fail`, the call itself throws one of them.
 - Loop bodies, unless `checkLoops` is on.
 - A `.catch((error) => expect(error)...)` handler on a promise: it is a call, not a `catch` clause.
 - Expects inside tests that a suite-level loop or `if` generates: the search stops at the enclosing

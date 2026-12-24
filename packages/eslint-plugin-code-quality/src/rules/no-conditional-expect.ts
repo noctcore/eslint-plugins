@@ -55,8 +55,17 @@ const ASSERTION_COUNT_GUARDS = new Set(['assertions', 'hasAssertions']);
 /** Calls that fail the test wherever they run. */
 const FAILING_CALLS = new Set(['expect.unreachable', 'expect.fail', 'assert.fail', 'fail']);
 
-/** Classes a runner's own assertion error is an instance of. */
-const RUNNER_ERROR_CLASSES = new Set(['Error', 'Object', 'AssertionError']);
+/**
+ * Classes the failing step's own error can be an instance of: a runner's assertion error, or the
+ * `TypeError` / `ReferenceError` thrown where the runner has no such helper.
+ */
+const FAILURE_CLASSES = new Set([
+  'Error',
+  'Object',
+  'AssertionError',
+  'TypeError',
+  'ReferenceError',
+]);
 
 const optionSchema: JSONSchema4 = {
   type: 'object',
@@ -183,7 +192,7 @@ function requiresOwnClass(node: TSESTree.Node, caught: string): boolean {
     value?.type === AST_NODE_TYPES.Identifier &&
     value.name === caught &&
     expected !== undefined &&
-    !RUNNER_ERROR_CLASSES.has((calleeMatchText(expected) ?? 'Error').split('.').at(-1) ?? 'Error')
+    !FAILURE_CLASSES.has((calleeMatchText(expected) ?? 'Error').split('.').at(-1) ?? 'Error')
   );
 }
 
