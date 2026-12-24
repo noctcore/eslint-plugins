@@ -4,8 +4,8 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 1905,
-    "production": 1729,
+    "findings": 2463,
+    "production": 2261,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -67,6 +67,10 @@
           "findings": 5,
           "production": 1
         },
+        "observability/structured-log-arguments": {
+          "findings": 26,
+          "production": 8
+        },
         "security/no-user-controlled-fetch-url": {
           "findings": 16,
           "production": 13
@@ -100,13 +104,9 @@
           "findings": 21,
           "production": 16
         },
-        "react/context-value-must-be-memoized": {
-          "findings": 6,
-          "production": 6
-        },
-        "react/no-unguarded-web-storage": {
-          "findings": 9,
-          "production": 0
+        "observability/structured-log-arguments": {
+          "findings": 3,
+          "production": 3
         },
         "react/password-input-requires-autocomplete": {
           "findings": 6,
@@ -200,29 +200,29 @@
           "findings": 3,
           "production": 3
         },
+        "observability/no-sensitive-fields-in-logs": {
+          "findings": 2,
+          "production": 2
+        },
+        "observability/structured-log-arguments": {
+          "findings": 98,
+          "production": 97
+        },
         "prisma/prisma-write-in-transaction": {
           "findings": 3,
           "production": 3
         },
-        "react/context-value-must-be-memoized": {
-          "findings": 2,
-          "production": 2
-        },
         "react/no-prop-drilling": {
-          "findings": 7,
-          "production": 7
-        },
-        "react/no-unguarded-web-storage": {
-          "findings": 7,
-          "production": 7
+          "findings": 5,
+          "production": 5
         },
         "react/password-input-requires-autocomplete": {
           "findings": 2,
           "production": 1
         },
         "react/props-must-be-visual": {
-          "findings": 27,
-          "production": 27
+          "findings": 16,
+          "production": 16
         },
         "react/require-effect-cancellation": {
           "findings": 5,
@@ -272,6 +272,14 @@
         "observability/no-error-detail-loss": {
           "findings": 2,
           "production": 2
+        },
+        "observability/no-sensitive-fields-in-logs": {
+          "findings": 2,
+          "production": 2
+        },
+        "observability/structured-log-arguments": {
+          "findings": 2,
+          "production": 2
         }
       }
     },
@@ -319,21 +327,13 @@
           "findings": 1,
           "production": 1
         },
-        "react/context-value-must-be-memoized": {
-          "findings": 1,
-          "production": 1
-        },
-        "react/no-unguarded-web-storage": {
-          "findings": 78,
-          "production": 78
+        "observability/structured-log-arguments": {
+          "findings": 277,
+          "production": 277
         },
         "react/password-input-requires-autocomplete": {
           "findings": 1,
           "production": 1
-        },
-        "react/props-must-be-visual": {
-          "findings": 5,
-          "production": 5
         },
         "security/no-shell-interpolation": {
           "findings": 10,
@@ -373,15 +373,11 @@
           "findings": 25,
           "production": 25
         },
-        "react/context-value-must-be-memoized": {
-          "findings": 1,
-          "production": 1
+        "observability/structured-log-arguments": {
+          "findings": 18,
+          "production": 18
         },
         "react/password-input-requires-autocomplete": {
-          "findings": 1,
-          "production": 1
-        },
-        "react/require-effect-cancellation": {
           "findings": 1,
           "production": 1
         },
@@ -442,21 +438,17 @@
           "findings": 11,
           "production": 11
         },
-        "react/context-value-must-be-memoized": {
+        "observability/structured-log-arguments": {
+          "findings": 38,
+          "production": 37
+        },
+        "react/no-prop-drilling": {
           "findings": 2,
           "production": 2
         },
-        "react/no-prop-drilling": {
-          "findings": 4,
-          "production": 4
-        },
-        "react/props-must-be-visual": {
-          "findings": 3,
-          "production": 3
-        },
         "react/require-effect-cancellation": {
-          "findings": 3,
-          "production": 3
+          "findings": 2,
+          "production": 2
         },
         "security/no-user-controlled-fetch-url": {
           "findings": 7,
@@ -497,9 +489,9 @@
           "findings": 3,
           "production": 3
         },
-        "react/no-unguarded-web-storage": {
-          "findings": 10,
-          "production": 10
+        "observability/structured-log-arguments": {
+          "findings": 6,
+          "production": 6
         },
         "react/password-input-requires-autocomplete": {
           "findings": 1,
@@ -531,6 +523,10 @@
         "code-quality/no-process-exit": {
           "findings": 2,
           "production": 2
+        },
+        "observability/structured-log-arguments": {
+          "findings": 1,
+          "production": 1
         }
       }
     },
@@ -561,6 +557,10 @@
           "findings": 1,
           "production": 1
         },
+        "observability/structured-log-arguments": {
+          "findings": 23,
+          "production": 23
+        },
         "prisma/prisma-write-in-transaction": {
           "findings": 2,
           "production": 2
@@ -579,7 +579,12 @@
       "skipped": {},
       "parseFailures": [],
       "crashes": [],
-      "rules": {}
+      "rules": {
+        "observability/structured-log-arguments": {
+          "findings": 1,
+          "production": 1
+        }
+      }
     },
     "logto-io/logto": {
       "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
@@ -655,6 +660,14 @@
           "findings": 26,
           "production": 26
         },
+        "observability/no-sensitive-fields-in-logs": {
+          "findings": 2,
+          "production": 2
+        },
+        "observability/structured-log-arguments": {
+          "findings": 144,
+          "production": 144
+        },
         "security/no-shell-interpolation": {
           "findings": 2,
           "production": 2
@@ -681,6 +694,10 @@
         "contracts/no-direct-process-env": {
           "findings": 29,
           "production": 29
+        },
+        "observability/structured-log-arguments": {
+          "findings": 6,
+          "production": 1
         },
         "security/no-user-controlled-redirect": {
           "findings": 1,
@@ -751,6 +768,14 @@
         "observability/no-error-detail-loss": {
           "findings": 4,
           "production": 4
+        },
+        "observability/no-sensitive-fields-in-logs": {
+          "findings": 7,
+          "production": 7
+        },
+        "observability/structured-log-arguments": {
+          "findings": 34,
+          "production": 34
         },
         "security/no-user-controlled-fetch-url": {
           "findings": 5,
@@ -841,14 +866,6 @@
           "findings": 1,
           "production": 1
         },
-        "react/context-value-must-be-memoized": {
-          "findings": 4,
-          "production": 3
-        },
-        "react/no-unguarded-web-storage": {
-          "findings": 5,
-          "production": 5
-        },
         "react/require-effect-cancellation": {
           "findings": 2,
           "production": 2
@@ -912,9 +929,13 @@
           "findings": 4,
           "production": 4
         },
-        "react/context-value-must-be-memoized": {
-          "findings": 5,
-          "production": 5
+        "observability/no-sensitive-fields-in-logs": {
+          "findings": 15,
+          "production": 6
+        },
+        "observability/structured-log-arguments": {
+          "findings": 8,
+          "production": 6
         },
         "react/no-prop-drilling": {
           "findings": 1,
@@ -1370,6 +1391,32 @@
       "decided": 26,
       "precision": 1
     },
+    "observability/no-sensitive-fields-in-logs": {
+      "findings": 28,
+      "production": 19,
+      "perThousandLines": 0.019,
+      "productionPerThousandLines": 0.017,
+      "projects": 5,
+      "crashes": 0,
+      "true": 8,
+      "falseAlarm": 20,
+      "debatable": 0,
+      "decided": 28,
+      "precision": 0.2857
+    },
+    "observability/structured-log-arguments": {
+      "findings": 685,
+      "production": 658,
+      "perThousandLines": 0.459,
+      "productionPerThousandLines": 0.591,
+      "projects": 15,
+      "crashes": 0,
+      "true": 17,
+      "falseAlarm": 8,
+      "debatable": 5,
+      "decided": 25,
+      "precision": 0.68
+    },
     "prisma/no-audit-write-in-transaction": {
       "findings": 0,
       "production": 0,
@@ -1474,19 +1521,6 @@
       "decided": 0,
       "precision": null
     },
-    "react/context-value-must-be-memoized": {
-      "findings": 21,
-      "production": 20,
-      "perThousandLines": 0.014,
-      "productionPerThousandLines": 0.018,
-      "projects": 7,
-      "crashes": 0,
-      "true": 8,
-      "falseAlarm": 13,
-      "debatable": 0,
-      "decided": 21,
-      "precision": 0.381
-    },
     "react/no-effect-derived-state": {
       "findings": 0,
       "production": 0,
@@ -1514,30 +1548,17 @@
       "precision": null
     },
     "react/no-prop-drilling": {
-      "findings": 12,
-      "production": 12,
-      "perThousandLines": 0.008,
-      "productionPerThousandLines": 0.011,
+      "findings": 8,
+      "production": 8,
+      "perThousandLines": 0.005,
+      "productionPerThousandLines": 0.007,
       "projects": 3,
       "crashes": 0,
       "true": 4,
-      "falseAlarm": 5,
+      "falseAlarm": 1,
       "debatable": 3,
-      "decided": 9,
-      "precision": 0.4444
-    },
-    "react/no-unguarded-web-storage": {
-      "findings": 109,
-      "production": 100,
-      "perThousandLines": 0.073,
-      "productionPerThousandLines": 0.09,
-      "projects": 5,
-      "crashes": 0,
-      "true": 10,
-      "falseAlarm": 13,
-      "debatable": 2,
-      "decided": 23,
-      "precision": 0.4348
+      "decided": 5,
+      "precision": 0.8
     },
     "react/password-input-requires-autocomplete": {
       "findings": 14,
@@ -1566,30 +1587,30 @@
       "precision": null
     },
     "react/props-must-be-visual": {
-      "findings": 35,
-      "production": 35,
-      "perThousandLines": 0.023,
-      "productionPerThousandLines": 0.031,
-      "projects": 3,
+      "findings": 16,
+      "production": 16,
+      "perThousandLines": 0.011,
+      "productionPerThousandLines": 0.014,
+      "projects": 1,
       "crashes": 0,
-      "true": 3,
-      "falseAlarm": 10,
+      "true": 13,
+      "falseAlarm": 3,
       "debatable": 0,
-      "decided": 13,
-      "precision": 0.2308
+      "decided": 16,
+      "precision": 0.8125
     },
     "react/require-effect-cancellation": {
-      "findings": 13,
-      "production": 13,
-      "perThousandLines": 0.009,
-      "productionPerThousandLines": 0.012,
-      "projects": 6,
+      "findings": 11,
+      "production": 11,
+      "perThousandLines": 0.007,
+      "productionPerThousandLines": 0.01,
+      "projects": 5,
       "crashes": 0,
       "true": 8,
-      "falseAlarm": 3,
+      "falseAlarm": 1,
       "debatable": 2,
-      "decided": 11,
-      "precision": 0.7273
+      "decided": 9,
+      "precision": 0.8889
     },
     "rsc/no-navigation-throw-in-try": {
       "findings": 0,
