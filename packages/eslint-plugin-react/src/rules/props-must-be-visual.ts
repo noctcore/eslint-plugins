@@ -26,7 +26,8 @@ type MessageIds = 'nonVisualProp';
  * `any` or untyped member: a flag, a callback or a named object type is not
  * taken for the secret. An identity name, and any custom pattern, reports on
  * every type that can carry the value: not a boolean, a function, a React node
- * or element, another `*Props` object or an indexed access.
+ * or element, another `*Props` object or an indexed access. A secret name that
+ * ends in `Id` (`credentialId`) is the id of a record, not the secret.
  *
  * `denyPropNames` entries are matched as case-insensitive regular expressions
  * against each member of any `*Props` interface / object-type-literal. The rule
@@ -131,14 +132,22 @@ function cannotCarry(type: TSESTree.TypeNode): boolean {
   }
 }
 
+/** `credentialId`, `apiKeyID`, `credential_ids`; case matters, so `Paid` is a word. */
+const RECORD_ID_RE = /(?:Id|ID|_id)s?$/;
+
+/** A name that only the secret patterns deny, as opposed to an identity name. */
+function isSecretName(name: string): boolean {
+  return (
+    SECRET_PATTERNS.some((pattern) => pattern.test(name)) && !IDENTITY_PATTERNS.some((pattern) => pattern.test(name))
+  );
+}
+
 /** Whether the declared type of a denied member leaves the name standing. */
 function typeCanCarry(name: string, type: TSESTree.TypeNode | undefined): boolean {
   if (type === undefined) return true;
   const members = typeMembers(type);
   if (members.length === 0) return true;
-  const secretOnly =
-    SECRET_PATTERNS.some((pattern) => pattern.test(name)) && !IDENTITY_PATTERNS.some((pattern) => pattern.test(name));
-  return secretOnly
+  return isSecretName(name)
     ? members.every((member) => SECRET_CARRIERS.has(member.type))
     : !members.every(cannotCarry);
 }
@@ -159,17 +168,24 @@ export const propsMustBeVisualRule = createRule<RuleOptions, MessageIds>({
   },
   defaultOptions: [{ denyPropNames: [...DEFAULT_DENY_PROP_NAMES] }],
   create(context, [options]) {
-    const patterns = compileDenyPropNames(options.denyPropNames ?? DEFAULT_DENY_PROP_NAMES);
+    const sources = options.denyPropNames ?? DEFAULT_DENY_PROP_NAMES;
+    const patterns = compileDenyPropNames(sources);
+    const custom = compileDenyPropNames(sources.filter((source) => !DEFAULT_DENY_PROP_NAMES.includes(source)));
 
     function isDenied(name: string): boolean {
       return patterns.some((pattern) => pattern.test(name));
+    }
+
+    /** The id of a secret's record, unless a pattern of the user's own names it. */
+    function isRecordId(name: string): boolean {
+      return RECORD_ID_RE.test(name) && isSecretName(name) && !custom.some((pattern) => pattern.test(name));
     }
 
     function checkMembers(members: readonly TSESTree.TypeElement[]): void {
       for (const member of members) {
         const name = propertyName(member);
         const type = (member as TSESTree.TSPropertySignature).typeAnnotation?.typeAnnotation;
-        if (name !== null && isDenied(name) && typeCanCarry(name, type)) {
+        if (name !== null && isDenied(name) && !isRecordId(name) && typeCanCarry(name, type)) {
           context.report({ node: member, messageId: 'nonVisualProp', data: { prop: name } });
         }
       }

@@ -26,6 +26,13 @@ const QUIET_MEMBERS: readonly string[] = [
   'credential: { id: string }',
   'apiKey: string | ApiKeyRow',
   "jwt: 'none' | 'hs256'",
+  // A secret name that ends in `Id` is the id of a record, not the secret in it.
+  'credentialId: number',
+  'delegationCredentialId?: string | null',
+  'apiKeyId: string',
+  'credentialIds: string[]',
+  'apiKeyID',
+  'credential_id: string',
 ];
 
 /** Denied names that stay: the type can carry the value. */
@@ -43,6 +50,10 @@ const REPORTED_MEMBERS: readonly string[] = [
   'userIds: string[]',
   'sessionId: Id<Session>',
   'currentUser: { id: string }',
+  // Identity ids stay, and a lowercase `id` ending is part of a word, not a record id.
+  'currentUserId: string',
+  'sessionId: string',
+  'credentialPaid: string',
 ];
 
 ruleTester.run('props-must-be-visual', propsMustBeVisualRule, {
@@ -104,6 +115,13 @@ ruleTester.run('props-must-be-visual', propsMustBeVisualRule, {
       filename: FILE,
       options: [{ denyPropNames: ['ssn'] }],
       errors: [{ messageId: 'nonVisualProp', data: { prop: 'ssn' } }],
+    },
+    // A custom pattern that names a record id still reports it.
+    {
+      code: `interface FormProps { apiKeyId: string; }`,
+      filename: FILE,
+      options: [{ denyPropNames: ['^apiKeyId$'] }],
+      errors: [{ messageId: 'nonVisualProp' }],
     },
     {
       code: `interface OAuthButtonProps { clientSecret: string; }`,

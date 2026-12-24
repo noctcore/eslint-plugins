@@ -26,7 +26,8 @@ A name alone says little, so the declared type is read too:
 
 - A **secret** name (`token`, `jwt`, `secret`, `apiKey`, `credential`) reports only when the member is
   typed `string`, `number`, `unknown` or `any`, or has no type. `null` and `undefined` in a union do
-  not change that.
+  not change that. A secret name that ends in `Id`, `Ids`, `ID` or `_id` (`credentialId`,
+  `apiKeyIds`) is the id of a record, not the secret, so it stays quiet.
 - An **identity** name (`userId`, `userIds`, `currentUser...`, `sessionId`), and any pattern of your
   own, reports on every type that can carry the value, a named type or an object included
   (`currentUser: User`).
@@ -56,6 +57,8 @@ interface SettingsProps {
   onCredentialChange: (credential: string) => void;
   currentUserMenu?: React.ReactNode;
   credentialNotice: CredentialNoticeProps;
+  // the id of a record, not the secret in it
+  credentialId: number;
 }
 ```
 
@@ -63,6 +66,8 @@ interface SettingsProps {
   name, such as `React.ReactNode`, `JSX.Element` or `ComponentType`), another `*Props` type, or an
   indexed access such as `LayoutProps['menu']`. A callback stays quiet even when it passes the value
   on (`onCredentialChange: (credential: string) => void`).
+- A secret name ending in `Id`, `Ids`, `ID` or `_id`. Identity names (`userId`, `sessionId`) still
+  report, and so does a record id that a `denyPropNames` pattern of your own matches.
 - A secret name with any other type, such as `secret: ScanHit` or `credentials: Credential[]`. The
   rule reads one file, so it cannot see what a named type holds: a branded `AccessToken` type is
   missed too.
