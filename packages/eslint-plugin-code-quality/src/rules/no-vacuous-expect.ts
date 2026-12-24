@@ -8,7 +8,7 @@ import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
-import { calleeMatchText, runnerName } from '../utils/ast';
+import { calleeMatchText, runnerName, unwrapTypeWrappers } from '../utils/ast';
 
 const RULE_NAME = 'no-vacuous-expect';
 
@@ -33,17 +33,18 @@ export interface NoVacuousExpectOptions {
    * empty list turns the check off.
    */
   readonly renderRoots?: readonly string[];
+  /** Report a `typeof` check even when the same test pins the same expression. */
+  readonly strictTypeof?: boolean;
 }
 
 type RuleOptions = [NoVacuousExpectOptions];
 type MessageIds = 'typeofExpect' | 'tautologyExpect' | 'soleWeakExpect' | 'soleRenderRootExpect';
 
-const DEFAULT_WEAK_MATCHERS: readonly string[] = [
-  'toBeDefined',
-  'toBeTruthy',
-  'toBeFalsy',
-  'not.toBeUndefined',
-];
+/*
+ * `toBeTruthy` and `toBeFalsy` are not here: on a yes or no subject they pin the answer, and
+ * syntax cannot tell such a subject from an object.
+ */
+const DEFAULT_WEAK_MATCHERS: readonly string[] = ['toBeDefined', 'not.toBeUndefined'];
 
 const DEFAULT_ASSERTION_CALLEES: readonly string[] = ['^assert', '^expect\\w', '\\.expect$'];
 
@@ -101,6 +102,7 @@ const optionSchema: JSONSchema4 = {
       uniqueItems: true,
     },
     renderRoots: { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true },
+    strictTypeof: { type: 'boolean' },
   },
 };
 
@@ -110,6 +112,10 @@ interface TestFrame {
   readonly node: TestCallback;
   assertions: number;
   weak: { node: TSESTree.CallExpression; matcher: string; messageId: MessageIds } | null;
+  /** `typeof` checks, held back until every assertion of the test is known. */
+  readonly typeofChecks: { node: TSESTree.CallExpression; operand: string }[];
+  /** Source text of the subjects an assertion says more about than a type or a presence. */
+  readonly pinned: Set<string>;
 }
 
 interface MatcherCall {
@@ -220,7 +226,7 @@ function isTestCallback(node: TestCallback): boolean {
   return name !== null && TEST_RUNNERS.has(name);
 }
 
-function isTypeofExpression(node: TSESTree.Node | undefined): boolean {
+function isTypeofExpression(node: TSESTree.Node | undefined): node is TSESTree.UnaryExpression {
   return node?.type === AST_NODE_TYPES.UnaryExpression && node.operator === 'typeof';
 }
 
@@ -251,7 +257,7 @@ export const noVacuousExpectRule = createRule<RuleOptions, MessageIds>({
     type: 'problem',
     docs: {
       description:
-        'Disallow vacuous expects (`typeof` checks, literal tautologies, a sole `toBeDefined`/`toBeTruthy`, a sole presence check on the render root): a test must assert behaviour that a real regression would break.',
+        'Disallow vacuous expects (`typeof` checks, literal tautologies, a sole `toBeDefined`, a sole presence check on the render root): a test must assert behaviour that a real regression would break.',
     },
     schema: [optionSchema],
     messages: {
@@ -270,6 +276,7 @@ export const noVacuousExpectRule = createRule<RuleOptions, MessageIds>({
       weakMatchers: [...DEFAULT_WEAK_MATCHERS],
       assertionCallees: [...DEFAULT_ASSERTION_CALLEES],
       renderRoots: [...DEFAULT_RENDER_ROOTS],
+      strictTypeof: false,
     },
   ],
   create(context, [options]) {
@@ -278,7 +285,12 @@ export const noVacuousExpectRule = createRule<RuleOptions, MessageIds>({
       (source) => new RegExp(source, 'u'),
     );
     const renderRoots = new Set(options.renderRoots ?? DEFAULT_RENDER_ROOTS);
+    const strictTypeof = options.strictTypeof ?? false;
     const stack: TestFrame[] = [];
+
+    function subjectText(node: TSESTree.Node): string {
+      return context.sourceCode.getText(unwrapTypeWrappers(node));
+    }
 
     /** The declarator that binds `identifier`, when it is a `const` / `let` / `var` binding. */
     function declaratorOf(identifier: TSESTree.Identifier): TSESTree.VariableDeclarator | null {
@@ -356,7 +368,7 @@ export const noVacuousExpectRule = createRule<RuleOptions, MessageIds>({
 
     function enter(node: TestCallback): void {
       if (isTestCallback(node)) {
-        stack.push({ node, assertions: 0, weak: null });
+        stack.push({ node, assertions: 0, weak: null, typeofChecks: [], pinned: new Set() });
       }
     }
 
@@ -366,6 +378,11 @@ export const noVacuousExpectRule = createRule<RuleOptions, MessageIds>({
         return;
       }
       stack.pop();
+      for (const check of frame.typeofChecks) {
+        if (!frame.pinned.has(check.operand)) {
+          context.report({ node: check.node, messageId: 'typeofExpect' });
+        }
+      }
       if (frame.assertions === 1 && frame.weak !== null) {
         context.report({
           node: frame.weak.node,
@@ -401,6 +418,15 @@ export const noVacuousExpectRule = createRule<RuleOptions, MessageIds>({
           } else if (weakMatchers.has(call.matcher)) {
             frame.weak = { node, matcher: call.matcher, messageId: 'soleWeakExpect' };
           }
+          const subject = call.root.arguments[0];
+          if (
+            subject !== undefined &&
+            call.matcher !== 'toBeTypeOf' &&
+            !weakMatchers.has(call.matcher) &&
+            !isPresenceMatcher(call.matcher, node.arguments[0])
+          ) {
+            frame.pinned.add(subjectText(subject));
+          }
         }
 
         const negated = call.matcher.startsWith('not.');
@@ -411,7 +437,11 @@ export const noVacuousExpectRule = createRule<RuleOptions, MessageIds>({
         const actual = call.root.arguments[0];
         const expected = node.arguments[0];
         if (isTypeofExpression(actual) && isTypeofResult(expected)) {
-          context.report({ node, messageId: 'typeofExpect' });
+          if (frame === undefined || strictTypeof) {
+            context.report({ node, messageId: 'typeofExpect' });
+          } else {
+            frame.typeofChecks.push({ node, operand: subjectText(actual.argument) });
+          }
         } else if (!negated && isLiteralTautology(actual, expected)) {
           context.report({ node, messageId: 'tautologyExpect' });
         }
