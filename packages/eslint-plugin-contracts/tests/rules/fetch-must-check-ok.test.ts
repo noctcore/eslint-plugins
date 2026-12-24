@@ -187,8 +187,9 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       filename: FILE,
       errors: [{ messageId: 'missingOkCheck' as const }],
     })),
-    // A second `var` of the name assigns it again.
+    // A second `var` of the name assigns it again, and so does one that writes to a catch parameter.
     ...[
+      "async function load() { try { await run(); } catch (res) { if (res.ok) return; var res = await fetch('/b'); use(await res.json()); return; } }",
       "async function load() { var res = await fetch('/a'); if (res.ok) return; for (var res of list) { use(await res.json()); } return; }",
       "async function load() { var res = await fetch('/a'); if (res.ok) return; var { res } = await next(); use(await res.json()); return; }",
     ].map((code) => ({
@@ -198,6 +199,7 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
     })),
     ...[
       "async function load() { var res = await fetch('/a'); if (res.ok) { use(await res.json()); return; } var res = await fetch('/b'); const b = await res.json(); if (b.items) { use(b); return; } throw new Error('none'); }",
+      "async function load() { try { await run(); } catch (res) { var res = await fetch('/a'); if (res.ok) return; var res = await fetch('/b'); use(await res.json()); return; } }",
       "fetch('/a').then(async function (res) { if (res.ok) return; var res = await fetch('/b'); use(await res.json()); return; });",
     ].map((code) => ({
       code,

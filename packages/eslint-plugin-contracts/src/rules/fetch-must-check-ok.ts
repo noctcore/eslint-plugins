@@ -993,12 +993,17 @@ function checkedRead(
 }
 
 /** True for a response that is never assigned again, so a check of it still
- *  describes the one that is parsed. A second `var` of the name is a second
- *  definition, and its initializer is not told apart from the first. */
-function isAssignedOnce(response: TSESLint.Scope.Variable | null): boolean {
+ *  describes the one that is parsed. `id` has to be its only definition: a second
+ *  `var` of the name, or a `var` that writes to a catch parameter, assigns it with
+ *  an initializer too. */
+function isAssignedOnce(
+  id: TSESTree.Identifier,
+  response: TSESLint.Scope.Variable | null
+): boolean {
   return (
     response !== null &&
     response.defs.length === 1 &&
+    response.defs[0]?.name === id &&
     !response.references.some(
       (reference) => reference.isWrite() && reference.init !== true
     )
@@ -1130,7 +1135,7 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
     ): void {
       const { name } = id;
       const aliases = statusAliases(root, keys, name);
-      const settled = isAssignedOnce(variableOf(id, context.sourceCode));
+      const settled = isAssignedOnce(id, variableOf(id, context.sourceCode));
 
       for (const read of findJsonReads(root, keys, name)) {
         if (!isProtected(root, keys, name, aliases, read, dead, settled)) {
