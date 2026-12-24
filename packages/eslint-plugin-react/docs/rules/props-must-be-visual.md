@@ -26,6 +26,10 @@ A default name has to end where a word of the member name ends, or its plural: `
 `currentUserEmail` and `currentUsers`, not `currentUsername`, and `credential` matches
 `credentialsJson`, not `credentialed`. A pattern of your own is matched as written.
 
+Word ends are read from capitals, digits and underscores. A name written all in lowercase, such as
+`apikeyvalue` or `currentuserid`, is therefore quiet where the default stops inside it: add a pattern
+of your own for such names.
+
 A name alone says little, so the declared type is read too:
 
 - A **secret** name (`token`, `jwt`, `secret`, `apiKey`, `credential`) reports only when the member is
@@ -68,11 +72,12 @@ interface SettingsProps {
 }
 ```
 
-- A `.ts`, `.mts` or `.cts` file that takes nothing from a React package through `import`, `export
-  ... from`, `import()` or `require` (a module name with the word `react` or `preact` in it) and names no `React.` or `JSX.` type. It cannot hold JSX and
-  nothing ties it to React, so a `...Props` type there is the arguments of something else, such as a
-  server query or a factory. A types file for components that imports nothing of React goes quiet
-  too: name it `.tsx` to keep it checked.
+- A `.ts`, `.mts` or `.cts` file that takes nothing from a React package and names no `React.` or
+  `JSX.` type. A React package is one with the word `react` or `preact` in its name, taken through
+  `import`, `export ... from`, `import()` or `require`. Such a file cannot hold JSX and nothing ties
+  it to React, so a `...Props` type there is the arguments of something else, such as a server query
+  or a factory. A types file for components that imports nothing of React goes quiet too: name it
+  `.tsx` to keep it checked.
 - A captcha result: `captchaToken`, `recaptchaToken`, `turnstileToken` and `hcaptchaToken`, in any
   case. The browser makes it to send it once, so it is not a stored credential. Any other `...Token`
   still reports.
