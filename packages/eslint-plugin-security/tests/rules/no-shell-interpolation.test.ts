@@ -2545,9 +2545,14 @@ const started = (rest: string, before = ''): string =>
 /** The accepted cmdlet call, started by `callee` as `setup` declares it. */
 const startedBy = (setup: string, callee: string): string =>
   `${setup} export function stop(name: string) { if (!/^[A-Za-z0-9._-]+$/.test(name)) return; ${callee}('pwsh', ['-Command', \`Stop-Service -Name '\${name}'\`]); }`;
+/** The accepted cmdlet call, with the command held in a variable. */
+const held = (declaration: string, after = ''): string =>
+  `${EXEC_FILE} export function f(name: string) { if (!/^[A-Za-z0-9._-]+$/.test(name)) return; ${declaration} = \`(Get-Service -Name '\${name}').Status\`; ${after} execFile('pwsh', ['-Command', command]); }`;
 ruleTester.run('no-shell-interpolation: a checked value in a quoted cmdlet parameter', noShellInterpolationRule, {
   valid: [
     ...[
+      held('const command'),
+      held('let command'),
       service(`Get-Service -Name '${ESCAPED}'`),
       service(`(Get-Service -Name '${ESCAPED}').Status`),
       service("Get-Service -Name '${name}'"),
@@ -2610,6 +2615,12 @@ ruleTester.run('no-shell-interpolation: a checked value in a quoted cmdlet param
       started("{ ['shell']: true }"),
       started('win ? { shell: true } : {}'),
       started('shellOptions()'),
+      // A later write can put another program in front, or drop the single quotes.
+      held('let command', 'if (remote) { command = `ssh build-host ${command}`; }'),
+      held('let command', "command = 'git log ' + command;"),
+      held('let command', "command = `powershell -Command '${command}'`;"),
+      held('let command', 'command = command.replaceAll("\'", "");'),
+      held('let command; command', "[1].forEach(() => { command = 'git log '.concat(command); });"),
       // A function of the same name from elsewhere may start the program with a shell.
       startedBy("import { spawn } from './run-in-shell';", 'spawn'),
       startedBy("import spawn from 'cross-spawn';", 'spawn'),

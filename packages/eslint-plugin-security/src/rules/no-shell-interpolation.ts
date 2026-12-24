@@ -2153,7 +2153,8 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
       const { segments, before } = buildSegments(build, tail);
       const provenFor = (sink: TSESTree.Node): boolean =>
         commandReadings(segments, sink, sourceCode, trustEnvironment, before).every((reading) => {
-          const quoted = powershell && opensCmdletValue(reading.segments);
+          // A binding that is written again can put other text before the cmdlet or drop its quotes.
+          const quoted = powershell && build.target === null && opensCmdletValue(reading.segments);
           return classifyShellParts(reading.segments, reading.opaque).every(
             (part, index) =>
               before.has(part.node) ||
