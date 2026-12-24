@@ -16,33 +16,103 @@ and config files.
 
 ## What it flags
 
-Any `process.exit(...)` call in a file **not** covered by `allowIn`. Both the dot form
-(`process.exit()`) and the computed form (`process['exit']()`) are caught so a computed callee
+A `process.exit(...)` call in code that another file runs: a function, a method or a class of a
+module, unless the file is an entry point or is covered by `allowIn`. Both the dot form
+(`process.exit()`) and the computed form (`process['exit']()`) are caught, so a computed callee
 cannot bypass the rule.
 
 ```ts bad filename=src/orders/orders.service.ts
-if (!order) {
-  process.exit(1);
+export function loadOrder(order?: Order) {
+  if (!order) {
+    process.exit(1);
+  }
+  return order;
 }
 ```
 
 ```ts good filename=src/orders/orders.service.ts
-if (!order) {
-  throw new Error('order not found');
+export function loadOrder(order?: Order) {
+  if (!order) {
+    throw new Error('order not found');
+  }
+  return order;
+}
+```
+
+A handler that a library installs for its host is reported too, because the host loses the chance to
+clean up:
+
+```ts bad
+export function createServer() {
+  process.on('uncaughtException', () => process.exit(1));
 }
 ```
 
 Moving the exit to a CLI entrypoint is the other fix:
 
 ```ts good filename=scripts/migrate.ts relocation
-main().catch(() => process.exit(1));
+export const migrate = () => run().then(() => process.exit(0));
 ```
 
 ## What it does not flag
 
-- Files covered by `allowIn`: by default scripts, `bin` and `cli` directories, and config files.
+### Entry files
+
+A file is an entry point when it exports nothing (no `export`, `module.exports` or `exports.x`; a
+type-only export does not count) and it shows that it starts itself in one of three ways: it has a
+shebang, it registers `process.on` or `process.once` while it loads, or it calls a function it
+declares while it loads. Every exit in such a file is allowed, also inside its functions.
+
+```ts good
+async function main() {
+  if (!process.env.QUEUE) {
+    process.exit(1);
+  }
+  await consume(process.env.QUEUE);
+}
+
+main();
+```
+
+### Exits that run while the module loads
+
+In any file, an exit is allowed when it runs as the file is loaded: in a top-level statement (also
+inside a top-level `if`, `try` or loop), in the direct body of a top-level `async` IIFE, and in a
+`.then` or `.catch` callback on a call made there.
+
+```ts good
+export const app = createApp();
+
+if (!process.env.PORT) {
+  process.exit(1);
+}
+
+app.start().catch(() => process.exit(1));
+```
+
+### Also quiet
+
+- Files covered by `allowIn`: by default scripts, `bin` and `cli` directories, `cli.ts` and other
+  `cli` files, and config files.
 - An `exit` method on anything other than `process` (`queue.exit(0)`).
 - Setting `process.exitCode`, which lets the process finish its work before it ends.
+
+### Limits
+
+One file cannot show who calls a function, so these are reported even when they are startup or
+shutdown code: an exit inside an exported boot function, a shutdown method, a signal handler or a
+server `error` listener in a module that exports something or that shows none of the three signs
+above. Name such files in `allowIn`, keeping the defaults you want:
+
+```js
+'noctcore-code-quality/no-process-exit': ['error', {
+  allowIn: ['**/scripts/**', '**/bin/**', '**/cli.ts', '**/src/boot.ts', '**/src/server.ts'],
+}]
+```
+
+The opposite also holds: a module that exports nothing, is only imported for what it does on load
+and calls its own function there is taken for an entry file, and so is a library that exits while it
+is imported.
 
 ## Options
 
@@ -55,7 +125,13 @@ repo-relative glob such as `apps/server/**` works like a flat-config `files` glo
 (which may match zero leading directories) works from anywhere. Default:
 
 ```jsonc
-["**/scripts/**", "**/bin/**", "**/cli/**", "**/*.config.{ts,js,mjs,cjs,cts,mts}"]
+[
+  "**/scripts/**",
+  "**/bin/**",
+  "**/cli/**",
+  "**/cli.{ts,js,mjs,cjs,cts,mts}",
+  "**/*.config.{ts,js,mjs,cjs,cts,mts}"
+]
 ```
 
 ```js
