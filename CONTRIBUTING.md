@@ -448,7 +448,8 @@ settled from the linted file alone, so look at real code early. The order for a 
    It lints the open-source projects the bench pins and prints which judged findings stayed or went quiet, the new ones with
    their line, and the precision. Read the new ones, fix the rule, and repeat. Run `--all` before you trust a result.
 3. **Have what it reports judged.** `bun run bench:precision sample --rule <plugin>/<rule>` prints the findings that need
-   a verdict, for a rule in no preset after a check with `--all`. Verdicts go to `bench/precision/triage.json`; who
+   a verdict, for a rule in no preset after a check with `--all`. For a rule already in `recommended` it reads the record,
+   so run `bench:precision --update` first. Verdicts go to `bench/precision/triage.json`; who
    judges and how is in [`bench/README.md`](bench/README.md#precision-run).
 4. **Then decide on the preset.** A rule under 80% precision does not go into `recommended` (counted from 10 decided
    findings, or from three false alarms). It ships in `strict` where the plugin has one, or opt-in.
@@ -456,7 +457,7 @@ settled from the linted file alone, so look at real code early. The order for a 
 After any change to what a `recommended` rule reports, run `bun run bench:precision --update` (this one needs Docker)
 and commit `bench/precision/baseline.json` and `findings.json`: their diff lists every place that newly reports or went
 quiet. The `bench precision` workflow checks them on every pull request that touches rule code, the shared utils, a
-preset or the record, and lists on its summary page what came and went. It fails on a stale record, a lost true finding
+preset, the bench's code, the record or `bun.lock`, and lists on its summary page what came and went. It fails on a stale record, a lost true finding
 and a `recommended` rule under 80%. It also runs nightly.
 
 The Benchmark page shows that record with the verdicts in `bench/precision/triage.json`: findings and precision per rule

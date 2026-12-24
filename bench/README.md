@@ -351,11 +351,14 @@ Docker must be running, except for `rule`, `fetch` and `sample`. After a change 
 for a commit moved in the manifest: until then `sample` refuses the project, because recorded lines are of the old commit.
 
 The `bench precision` workflow runs `--check` nightly and on pull requests that touch rule code, the shared utils, a
-preset, the bench's code or the record. On a pull request it passes the findings recorded on the branch it merges into
+preset, the bench's code, the record or `bun.lock` (a new parser or ESLint can change findings too). On a pull request it passes the findings recorded on the branch it merges into
 as `--base <findings.json>`, and the run's summary page opens with what came and went since then, per rule and by verdict.
 
 **The order for a rule**: write it, try it with the fast check, judge or have judged what it reports, then decide on the
 preset. A rule under the floor (see Precision below) does not belong in `recommended`, and `--check` fails while one is there.
+A rule already in `recommended` that reports more is recorded before its new findings are judged, because `sample` reads the
+record: read them in the fast check, run `--update`, judge, and run `--update` again for the new precision. The first one
+refuses more than five new findings; pass `--allow-regressions` once you have read them, and say so in the pull request.
 
 **The fast check** (`rule <plugin>/<rule>[,...]`) lints with the named rules only, in a preset or not, from the built
 `dist/`. It reads the same files with the same parser and the same keys as the full run, and prints per rule which findings
@@ -368,7 +371,9 @@ stayed, went quiet or are new, by verdict, and the precision.
 - It compares with the committed record. A rule the record does not hold is compared with its judged findings.
 - It writes no record. All it found is in `out/precision/rule.json`, and after `--all` without options
   `sample --rule` takes what is still to be judged from there, for a rule that is in no preset yet.
-- It exits 1 when a rule threw or a project could not be fetched, never for what a rule reports.
+- It exits 1 when a rule threw, a file does not parse that the record does not list as such at this commit, no file was
+  linted at all, or a project could not be fetched. It never exits 1 for what a rule reports. Files that do not parse are
+  not in the number it says it linted.
 
 **The projects** (`precision/manifest.json`) are pinned by commit: `repo`, `commit`, `license`, `ecosystems`, the
 `paths` to lint, optionally `exclude`, and a `note`. No code is stored here. A licence must be on the allowlist in
@@ -455,7 +460,7 @@ as thin there.
 
 - a rule that throws (it goes quiet for that file, the other rules carry on, and the crash is reported by name);
 - a file that stopped parsing;
-- a finding judged `true` that is gone, or one judged `false-alarm` that had gone and came back;
+- a finding judged `true` that is gone, or one judged `false-alarm` that a rule in the record reports again;
 - a rule that gains more than five findings nobody has judged, on code it read before;
 - a rule in a `recommended` preset that is under the floor, whether or not anything changed;
 - a rule that joins a `recommended` preset with findings and without a single verdict;
