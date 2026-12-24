@@ -3832,6 +3832,21 @@
       ]
     },
     {
+      "key": "7659fdd778871e82",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "contracts/fetch-must-check-ok",
+      "path": "apps/web/components/apps/ics-feedcalendar/Setup.tsx",
+      "line": 51,
+      "verdict": "true",
+      "reason": "The body is parsed before res.ok is tested, with no catch in the handler. An error response without JSON throws at the parse, so the status is lost and the error message branch never runs.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "7d76e029bbace058",
       "project": "pmndrs/drei",
       "commit": "cde4f6aedb2a8a2cc22ea6b6b5209ce4dca3d823",
@@ -4889,6 +4904,36 @@
       ]
     },
     {
+      "key": "0d6f117e7deaea9c",
+      "project": "louislam/uptime-kuma",
+      "commit": "b689c38f897586a93880792cc7e9b39c587a5e11",
+      "rule": "contracts/no-direct-process-env",
+      "path": "server/setup-database.js",
+      "line": 210,
+      "verdict": "true",
+      "reason": "The setup request handler reads the app's own UPTIME_KUMA_DB_SOCKET raw, and the same file repeats the read elsewhere, although server/config.js exists. A misspelled name silently means no socket.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "0e20c6af9ff27b1b",
+      "project": "louislam/uptime-kuma",
+      "commit": "b689c38f897586a93880792cc7e9b39c587a5e11",
+      "rule": "contracts/no-direct-process-env",
+      "path": "server/server.js",
+      "line": 83,
+      "verdict": "true",
+      "reason": "An app setting is compared as a raw string outside server/config.js, and uptime-kuma-server.ts repeats the comparison. The default set above does not validate it, so a mistyped value goes unnoticed.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "0e8ddc8f37ab0556",
       "project": "cnpm/cnpmcore",
       "commit": "9e14233d428dbc1d01c0e37f312bf0c72275b3f6",
@@ -4917,6 +4962,112 @@
         "debatable",
         "false-alarm",
         "debatable"
+      ]
+    },
+    {
+      "key": "11b8a3d27bfdb1c2",
+      "project": "cnpm/cnpmcore",
+      "commit": "9e14233d428dbc1d01c0e37f312bf0c72275b3f6",
+      "rule": "contracts/no-direct-process-env",
+      "path": "app/common/adapter/binary/GithubBinary.ts",
+      "line": 30,
+      "verdict": "true",
+      "reason": "The adapter reads GITHUB_TOKEN from the environment while building a request. Nothing validates it at boot, so a missing or misnamed token silently gives unauthenticated, rate limited calls.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "1314c012e45312e0",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "contracts/no-direct-process-env",
+      "path": "packages/core/url/src/index.ts",
+      "line": 122,
+      "verdict": "true",
+      "reason": "getPublicUrl reads the setting per call and casts it to string. The validateURL check just before runs at use, not at boot, and an invalid value silently falls back to the request host.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "1321489df9049292",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "contracts/no-direct-process-env",
+      "path": "packages/app/src/main/cli/index.ts",
+      "line": 65,
+      "verdict": "false-alarm",
+      "reason": "localeFromEnv reads only LC_ALL, LC_MESSAGES and LANG, the standard system locale variables, and handles unset values. No app configuration is read, so nothing belongs in a validated config.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "150da3ff5ce02847",
+      "project": "brocoders/nestjs-boilerplate",
+      "commit": "9620f159eefe38f47747d02ab162852367c5472c",
+      "rule": "contracts/no-direct-process-env",
+      "path": "src/database/data-source.ts",
+      "line": 37,
+      "verdict": "true",
+      "reason": "The TypeORM CLI data source reads DATABASE_KEY raw, while database.config.ts validates the same variable for the app. Migrations bypass that check, so a missing key just becomes undefined.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "16a0cfa955196e60",
+      "project": "parse-community/parse-server",
+      "commit": "cc2b6620940c0b3ea9d0e736504328a41d6ee60e",
+      "rule": "contracts/no-direct-process-env",
+      "path": "src/Error.js",
+      "line": 15,
+      "verdict": "true",
+      "reason": "Library code reads the TESTING flag raw each time an error is built. Other source files repeat the read, some testing truthiness and some the value 1, which is the scattered untyped access described.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "179091a214301627",
+      "project": "notiz-dev/nestjs-prisma-starter",
+      "commit": "225e5a906865df237a681c1ad228a3ecf2909326",
+      "rule": "contracts/no-direct-process-env",
+      "path": "src/main.ts",
+      "line": 48,
+      "verdict": "true",
+      "reason": "PORT is read raw in bootstrap and overrides the typed nestConfig.port fetched through ConfigService a few lines above. The config factory never sees or validates the variable.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "18d4948399b5f17a",
+      "project": "ferdium/ferdium-app",
+      "commit": "2abc3f06f186930f5b99df9c9e3fbe58208062b7",
+      "rule": "contracts/no-direct-process-env",
+      "path": "src/environment-remote.ts",
+      "line": 56,
+      "verdict": "true",
+      "reason": "The flag is exported as a raw optional string with no parsing or check. The module is central, but a mistyped name silently selects another API in dev mode, and any non-empty value turns it on.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "debatable",
+        "true"
       ]
     },
     {
@@ -5800,6 +5951,22 @@
       ]
     },
     {
+      "key": "1d21d27d282076d9",
+      "project": "TryGhost/Ghost",
+      "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
+      "rule": "contracts/require-error-cause",
+      "path": "ghost/core/server/services/integrations/integrations-service.js",
+      "line": 48,
+      "verdict": "false-alarm",
+      "reason": "Only the bare NotFound or EmptyResponse marker from the model edit is translated, and the new NotFoundError states that same condition for Integration. Every other error is rethrown.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "1de05081fc9bdb5e",
       "project": "brocoders/nestjs-boilerplate",
       "commit": "9620f159eefe38f47747d02ab162852367c5472c",
@@ -5828,6 +5995,70 @@
       "judged": [
         "true",
         "true"
+      ]
+    },
+    {
+      "key": "1f2cfec3044b9c62",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "contracts/require-error-cause",
+      "path": "apps/web/app/api/parseRequestData.ts",
+      "line": 37,
+      "verdict": "true",
+      "reason": "Any failure reading the body becomes an HttpError without the cause its constructor accepts. The log line keeps only the error as text, so its stack and nested cause are lost.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "debatable",
+        "true"
+      ]
+    },
+    {
+      "key": "1f3219ef4c9bdc43",
+      "project": "TryGhost/Ghost",
+      "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
+      "rule": "contracts/require-error-cause",
+      "path": "ghost/core/server/services/webhooks/webhooks-service.js",
+      "line": 42,
+      "verdict": "false-alarm",
+      "reason": "Only a foreign key failure is translated. The webhooks table has one foreign key, integration_id, and the new error names it and the missing integration. Other errors are rethrown.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "true",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "1f98dd1b2032f77b",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "contracts/require-error-cause",
+      "path": "packages/core/src/database/find-entity-by-id.ts",
+      "line": 36,
+      "verdict": "false-alarm",
+      "reason": "Only the pool's NotFoundError is translated, and the new 404 names the table and id that matched no row, so the expected condition is fully stated. Other errors are rethrown.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "2292611c9e1ea000",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "contracts/require-error-cause",
+      "path": "packages/core/src/routes/experience/verification-routes/web-authn-verification.ts",
+      "line": 445,
+      "verdict": "false-alarm",
+      "reason": "The caught RequestError is rebuilt with the same class and code, only its status becomes 403. The original is created without data or a cause, so the failure is still fully described.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "false-alarm",
+        "false-alarm"
       ]
     },
     {
