@@ -1,9 +1,5 @@
 {
   "TryGhost/Ghost": {
-    "async-safety/forward-abort-signal": {
-      "081992c87a974862": "ghost/core/server/lib/mailgun/mailgun-client.js:293",
-      "1e560873744d8eb0": "ghost/core/server/services/email-analytics/newsletter-email-analytics-batch-processor.js:276"
-    },
     "async-safety/require-fetch-timeout": {
       "3c80659b27db5e51": "ghost/core/frontend/public/private.js:270",
       "f02877712ee829b2": "ghost/core/frontend/public/private.js:279",
@@ -1459,10 +1455,6 @@
     }
   },
   "electron/fiddle": {
-    "async-safety/forward-abort-signal": {
-      "37e2725acc380f12": "packages/app/src/fiddle/github.ts:291",
-      "35c152bd53d7ef58": "packages/app/src/main/documents/trust-binding.test.ts:55"
-    },
     "async-safety/require-fetch-timeout": {
       "ca148125b3475d03": "packages/app/src/main/run/process.test.ts:143",
       "76fa5cb87cb62a38": "packages/app/src/main/test-driver/server.ts:176"
@@ -1539,12 +1531,6 @@
     }
   },
   "excalidraw/excalidraw": {
-    "async-safety/forward-abort-signal": {
-      "cd04a5ca312cdea8": "packages/excalidraw/actions/actionExport.tsx:168",
-      "d64ba597f658e276": "packages/excalidraw/data/filesystem.ts:98",
-      "47b6a393561d0ca2": "packages/excalidraw/fonts/google/index.ts:372",
-      "4ac0d9c114a47add": "packages/excalidraw/fonts/google/index.ts:432"
-    },
     "async-safety/require-fetch-timeout": {
       "8c6ae75f9de06410": "packages/excalidraw/components/PublishLibrary.tsx:318",
       "25c85e25e03e0163": "packages/excalidraw/data/blob.ts:432",
@@ -2890,9 +2876,6 @@
     }
   },
   "verdaccio/verdaccio": {
-    "async-safety/forward-abort-signal": {
-      "2926c93015b1b41d": "packages/ui-components/src/providers/SearchProvider/SearchProvider.tsx:52"
-    },
     "async-safety/require-fetch-timeout": {
       "6a40ae3eb2898fe0": "packages/ui-components/public/mockServiceWorker.js:170",
       "efd89f2b4e77b09b": "packages/ui-components/public/mockServiceWorker.js:429",
