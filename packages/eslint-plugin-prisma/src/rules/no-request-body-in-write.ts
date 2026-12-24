@@ -48,6 +48,10 @@ type MessageIds = 'clientInputInWrite' | 'clientInputInWhere';
  *     can carry operators (`{ not: '' }`) and widen an update or delete to rows
  *     the handler never meant.
  *
+ * A file that imports from `msw`, `msw/*` or `@mswjs/data` is skipped whole: it
+ * mocks a server, and the writes it makes from a request go to an in-memory
+ * store, not to Prisma.
+ *
  * Deliberately left alone: anything parsed first (`Schema.parse(req.body)`,
  * `.safeParse(...).data`), explicit picks (`{ name: body.name }`), and spreads
  * of values that are not traced back to a source. Report-only: the fix is a
@@ -65,6 +69,9 @@ const DEFAULT_SOURCES: readonly string[] = [
 ];
 
 const WRITE_METHODS: ReadonlySet<string> = new Set(PRISMA_WRITE_METHODS);
+
+/** `msw`, `msw/<entry>` and `@mswjs/data`: the request mocking library and its in-memory database. */
+const MOCK_SERVER_MODULE = /^(msw(\/.*)?|@mswjs\/data)$/u;
 
 /* Keys under a relation field whose value is itself a write payload. */
 const NESTED_PAYLOAD_KEYS: ReadonlySet<string> = new Set(['create', 'update', 'data']);
@@ -230,6 +237,14 @@ export const noRequestBodyInWriteRule = createRule<RuleOptions, MessageIds>({
       }
     }
     const { sourceCode } = context;
+    const mocksAServer = sourceCode.ast.body.some(
+      (statement) =>
+        statement.type === AST_NODE_TYPES.ImportDeclaration &&
+        MOCK_SERVER_MODULE.test(statement.source.value),
+    );
+    if (mocksAServer) {
+      return {};
+    }
 
     /** Whether a member path is a source, or a deeper access on one. */
     function pathIsSource(path: string): boolean {

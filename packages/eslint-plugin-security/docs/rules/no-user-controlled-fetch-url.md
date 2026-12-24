@@ -276,6 +276,11 @@ them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `scr
   `https://api.example.com:6379/` passes a `hostname` allowlist and the request goes to port 6379
   of the allowed host. Check `host` (host and port) or `origin` (scheme, host and port) instead
   when the port matters: `ALLOWED_ORIGINS.has(new URL(input).origin)`.
+- **Very long built text is read up to a limit.** The rule reads at most 5,000 pieces of one URL
+  (templates that repeat each other many times reach that quickly). A piece is a value or a constant,
+  counted each time it is read; the text around it in a template does not count. The rest is unknown,
+  so such a URL is reported unless text with a `/`, `?` or `#` before that point already fixes the
+  origin or the URL is proven some other way.
 - **Redirects are followed.** The rule checks where the request starts. `fetch` and axios follow
   redirects by default, so an allowed host that answers with a `3xx` to an internal address takes
   the request there. Node's `http` / `https` do not follow redirects, but a wrapper that does

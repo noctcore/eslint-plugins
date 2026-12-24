@@ -16,6 +16,7 @@ import {
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
+import { PieceBudget } from './piece-budget';
 import { readShadowedByWith, rootShadowedByWith, withMayShadow } from './utils';
 import { conventionalCallee, flowStep, isReachableElsewhere, mayAddThen, stringPieces } from './value-flow';
 
@@ -248,7 +249,8 @@ export function hasFixedOrigin(
   trust: UrlTrust,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): boolean {
-  const parts = mergeText(flatten(node, trust, sourceCode, 0, new Set()));
+  const budget = new PieceBudget();
+  const parts = mergeText(flatten(node, trust, sourceCode, 0, new Set(), budget));
   const [head, ...rest] = parts;
   if (head === undefined) {
     // Only empty text: `''` is the current resource, which is same-origin.
@@ -256,6 +258,10 @@ export function hasFixedOrigin(
   }
   switch (head.kind) {
     case 'text':
+      if (budget.spent && !/[/?#\\]/u.test(head.value)) {
+        // `myapp` and then text left unread, which can finish the scheme name: `myapp://${host}`.
+        return false;
+      }
       return rest.length === 0 || prefixPinsOrigin(head.value) || (trust.loopback && loopbackWithPort(head.value, rest));
     case 'origin':
       return authorityClosedBy(rest, true);
@@ -1117,6 +1123,7 @@ function flatten(
   sourceCode: Readonly<TSESLint.SourceCode>,
   depth: number,
   seen: Set<TSESTree.Node>,
+  budget: PieceBudget,
 ): Part[] {
   const node = unwrap(raw, sourceCode);
   const role = trustedRole(node, trust, sourceCode);
@@ -1126,11 +1133,16 @@ function flatten(
   if (depth > MAX_RESOLVE_DEPTH) {
     return [{ kind: 'unknown' }];
   }
-  const next = (child: TSESTree.Expression): Part[] =>
-    flatten(child, trust, sourceCode, depth + 1, seen);
+  // A piece left unread is unknown: only text before it can fix the origin (`hasFixedOrigin` asks for a `/`, `?` or `#` there).
+  let lastRead: TSESTree.Expression | undefined;
+  const next = (child: TSESTree.Expression): Part[] => {
+    lastRead = child;
+    return budget.read(() => flatten(child, trust, sourceCode, depth + 1, seen, budget), [{ kind: 'unknown' }]);
+  };
   if (isNumberExpression(node, sourceCode)) {
     return [{ kind: 'number' }];
   }
+  const unread = budget.remaining;
   const parts = flattenNode(node, sourceCode, seen, next);
   if (parts.length !== 1 || parts[0]?.kind !== 'unknown') {
     return parts;
@@ -1138,7 +1150,13 @@ function flatten(
   // The value it holds exactly: a helper's argument, an object property or
   // array element, a callback's value (`./value-flow`).
   const step = flowStep(node, node, sourceCode);
-  return step === null || seen.has(step.node) ? parts : next(step.node as TSESTree.Expression);
+  // For a `const` that is the initializer `flattenNode` has just read: a second read gives the same answer.
+  if (step === null || seen.has(step.node) || step.node === lastRead) {
+    return parts;
+  }
+  // The answer dropped here (the object of `o.href`, when `o` is an object literal) is no piece of the value.
+  budget.rewind(unread);
+  return next(step.node as TSESTree.Expression);
 }
 
 function flattenNode(
@@ -1160,7 +1178,9 @@ function flattenNode(
         parts.push({ kind: 'text', value: quasi.value.cooked ?? quasi.value.raw });
         const expression = node.expressions[index];
         if (expression !== undefined) {
-          parts.push(...next(expression));
+          for (const part of next(expression)) {
+            parts.push(part);
+          }
         }
       });
       return parts;
