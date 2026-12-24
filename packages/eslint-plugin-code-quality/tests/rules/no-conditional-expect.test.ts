@@ -114,8 +114,10 @@ ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
       "import { AssertionError as Failure } from 'node:assert'; it('x', () => { try { check(); assert.fail('no'); } catch (e) { expect(e).toBeInstanceOf(Failure); } });",
       "import { 'AssertionError' as Failure } from 'node:assert'; it('x', () => { try { check(); assert.fail('no'); } catch (e) { expect(e).toBeInstanceOf(Failure); } });",
       "class Errors { static Base = Error; } it('x', () => { try { check(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(Errors.Base); } });",
+      "import * as errs from 'node:assert'; import Failure = errs.AssertionError; it('x', () => { try { check(); assert.fail('no'); } catch (e) { expect(e).toBeInstanceOf(Failure); } });",
       // This `fail` returns, so the test can pass without an assertion.
       `${IMPORTS}const fail = (m) => console.log(m); it('x', () => { try { check(); fail('no'); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });`,
+      `${IMPORTS}import { fail } from './helpers'; it('x', () => { try { check(); fail('no'); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });`,
     ].map((code) => ({ code, errors: [{ messageId: 'conditionalExpect' as const }] })),
     // A runner without the failing helper throws one of these from the call itself.
     { code: `${IMPORTS}it('x', () => { try { check(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(TypeError); } });`, errors: [{ messageId: 'conditionalExpect' }] },

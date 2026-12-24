@@ -71,7 +71,8 @@ it('returns the value', () => {
   and `ReferenceError`: where the runner has no `expect.unreachable` or global `fail`, the call itself
   throws one of them. A class held in a variable, a static member or a test table row is reported too,
   since it can be `Error` itself, and so is a global such as `RangeError`. A renamed import counts by
-  the name it has in its own module. A `fail` that the file declares or imports is no such ending,
+  the name it has in its own module; a default import of the runner's own error class has none, and is
+  taken for a class of yours. A class behind `import Failure = errors.AssertionError` is reported. A `fail` that the file declares or imports is no such ending,
   because it may return.
 - Loop bodies, unless `checkLoops` is on.
 - A `.catch((error) => expect(error)...)` handler on a promise: it is a call, not a `catch` clause.

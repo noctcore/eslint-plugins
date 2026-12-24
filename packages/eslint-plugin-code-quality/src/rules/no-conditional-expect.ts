@@ -196,7 +196,12 @@ function isOwnClass(node: TSESTree.Node, sourceCode: TSESLint.SourceCode): boole
   if (definition?.type === 'ClassName') {
     return root === node;
   }
-  return definition?.type === 'ImportBinding' && !FAILURE_CLASSES.has(importedName(definition.node));
+  // `import Failure = errors.AssertionError` can alias anything.
+  return (
+    definition?.type === 'ImportBinding' &&
+    definition.node.type !== AST_NODE_TYPES.TSImportEqualsDeclaration &&
+    !FAILURE_CLASSES.has(importedName(definition.node))
+  );
 }
 
 /** The name an import has in its own module, or an empty string for a default or namespace import. */

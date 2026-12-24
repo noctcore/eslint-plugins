@@ -59,6 +59,7 @@ const reported = [
   'function main() {\n  process.exit(1);\n}\nmain();\n(exports as any).main = main;',
   'function main() {\n  process.exit(1);\n}\nmain();\n(module as any).exports = main;',
   "function main() {\n  process.exit(1);\n}\nmain();\nmodule['exports'] = main;",
+  'function main() {\n  process.exit(1);\n}\nmain();\nmodule[`exports`] = main;',
   'function main() {\n  process.exit(1);\n}\nmain();\nconst e = exports;\ne.main = main;',
   'function main() {\n  process.exit(1);\n}\nmain();\nObject.assign(module, { exports: main });',
   'function main() {\n  process.exit(1);\n}\nmain();\nexport default main;',
