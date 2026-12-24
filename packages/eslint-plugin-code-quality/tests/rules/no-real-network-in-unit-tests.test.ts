@@ -35,8 +35,46 @@ ruleTester.run('no-real-network-in-unit-tests', noRealNetworkInUnitTestsRule, {
       code: "await fetch('https://example.com');",
       options: [{ integrationMarkers: ['.live.'] }],
     },
+    // A file that imports from MSW runs against its mock server.
+    {
+      filename: unit,
+      code: "import { http } from 'msw'; server.use(http.get(url, ok)); await fetch(url);",
+    },
+    {
+      filename: unit,
+      code: "import { setupServer } from 'msw/node'; await expect(fetch('http://127.0.0.1:4000/x')).rejects.toThrow();",
+    },
+    {
+      filename: unit,
+      code: "import { setupWorker } from 'msw/browser'; import axios from 'axios'; await axios.get('/x');",
+    },
   ],
   invalid: [
+    // Loopback is not a mock, and mocks of other modules do not cover the network.
+    {
+      filename: unit,
+      code: "vi.mock('./db'); vi.mock('./log'); await fetch('http://127.0.0.1:9229/json');",
+      errors: [{ messageId: 'realNetworkInUnitTest' }],
+    },
+    // Only MSW itself: a local `http.get` and a module that merely starts with the same letters.
+    {
+      filename: unit,
+      code: "import { http } from './http'; import x from 'mswjs-data'; http.get(url, ok); await fetch(url);",
+      errors: [{ messageId: 'realNetworkInUnitTest' }],
+    },
+    // A type import loads no mock server.
+    {
+      filename: unit,
+      code: "import type { RequestHandler } from 'msw'; await fetch('/x');",
+      errors: [{ messageId: 'realNetworkInUnitTest' }],
+    },
+    // Configured: MSW imports are not trusted.
+    {
+      filename: unit,
+      code: "import { http } from 'msw'; await fetch('/x');",
+      options: [{ mockServerModules: [] }],
+      errors: [{ messageId: 'realNetworkInUnitTest' }],
+    },
     {
       filename: unit,
       code: "await fetch('https://example.com');",

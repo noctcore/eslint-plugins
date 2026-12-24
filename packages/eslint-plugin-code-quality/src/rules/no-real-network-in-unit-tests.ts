@@ -22,6 +22,8 @@ export interface NoRealNetworkInUnitTestsOptions {
   readonly networkCallees?: readonly string[];
   /** Default-imported or global HTTP clients whose request methods, and direct calls, perform network I/O. */
   readonly httpClients?: readonly string[];
+  /** A file that imports one of these modules, or a subpath of one, runs against a mock server. */
+  readonly mockServerModules?: readonly string[];
 }
 
 type RuleOptions = [NoRealNetworkInUnitTestsOptions];
@@ -50,6 +52,7 @@ const DEFAULT_INTEGRATION_MARKERS: readonly string[] = [
 
 const DEFAULT_NETWORK_CALLEES: readonly string[] = ['fetch'];
 const DEFAULT_HTTP_CLIENTS: readonly string[] = ['axios'];
+const DEFAULT_MOCK_SERVER_MODULES: readonly string[] = ['msw'];
 
 const HTTP_CLIENT_METHODS = new Set([
   'get',
@@ -83,6 +86,7 @@ const optionSchema: JSONSchema4 = {
     integrationMarkers: stringList,
     networkCallees: stringList,
     httpClients: stringList,
+    mockServerModules: stringList,
   },
 };
 
@@ -128,6 +132,7 @@ export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>(
       integrationMarkers: [...DEFAULT_INTEGRATION_MARKERS],
       networkCallees: [...DEFAULT_NETWORK_CALLEES],
       httpClients: [...DEFAULT_HTTP_CLIENTS],
+      mockServerModules: [...DEFAULT_MOCK_SERVER_MODULES],
     },
   ],
   create(context, [options]) {
@@ -135,6 +140,7 @@ export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>(
     const integrationMarkers = options.integrationMarkers ?? DEFAULT_INTEGRATION_MARKERS;
     const networkCallees = new Set(options.networkCallees ?? DEFAULT_NETWORK_CALLEES);
     const httpClients = new Set(options.httpClients ?? DEFAULT_HTTP_CLIENTS);
+    const mockServerModules = options.mockServerModules ?? DEFAULT_MOCK_SERVER_MODULES;
     const relPath = toPosixRelative(context.filename, context.cwd);
 
     if (!testSuffixes.some((suffix) => relPath.endsWith(suffix))) {
@@ -149,6 +155,8 @@ export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>(
     const mocked = new Set<string>();
     /** Local import binding to its module, so `vi.mock('node-fetch')` covers `import fetch from 'node-fetch'`. */
     const importSources = new Map<string, string>();
+    /** True once the file imports a mock server, which answers `fetch` and every HTTP client. */
+    let usesMockServer = false;
 
     /**
      * True when `name` resolves to a local declaration (not an import, not a
@@ -219,6 +227,10 @@ export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>(
 
     return {
       ImportDeclaration(node: TSESTree.ImportDeclaration): void {
+        const source = node.source.value;
+        usesMockServer ||=
+          node.importKind !== 'type' &&
+          mockServerModules.some((name) => source === name || source.startsWith(`${name}/`));
         for (const specifier of node.specifiers) {
           importSources.set(specifier.local.name, node.source.value);
         }
@@ -245,6 +257,9 @@ export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>(
         }
       },
       'Program:exit'(): void {
+        if (usesMockServer) {
+          return;
+        }
         for (const { node, callee } of findings) {
           const root = callee.split('.')[0] ?? callee;
           const source = importSources.get(root);
