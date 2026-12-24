@@ -3,14 +3,14 @@
 > A test must assert behaviour that a real regression would break.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+☑️ In `strict` at `error`, not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
 
 ## Why
 
 Some assertions pass for almost any implementation. `expect(typeof handler).toBe('function')` proves
 a binding exists. `expect(true).toBe(true)` cannot fail. A test whose only assertion is
-`toBeDefined()` or `toBeTruthy()` stays green when the function returns the wrong object, the wrong
+`toBeDefined()` stays green when the function returns the wrong object, the wrong
 string or the wrong number. These tests add to the count and protect nothing.
 
 The rule matches on method names, not on a runner import, so it covers Jest, Vitest and Bun alike.
@@ -18,7 +18,7 @@ The rule matches on method names, not on a runner import, so it covers Jest, Vit
 ## What it flags
 
 - `typeofExpect`: `expect(typeof x).toBe('<typeof result>')`, also with `toEqual`, `toStrictEqual`
-  and `.not`.
+  and `.not`, unless the same test pins `x` with another assertion (see below).
 - `tautologyExpect`: `expect(<literal>).toBe(<same literal>)`, also with `toEqual` / `toStrictEqual`.
 - `soleWeakExpect`: a test (`it` / `test`, including `.concurrent`, `.each` and other modifiers)
   whose only assertion is a weak matcher.
@@ -120,6 +120,30 @@ it('mounts the form', () => {
 
 ## What it does not flag
 
+- A `typeof` check next to an assertion on the same expression that says more than a type or a
+  presence, before or after it: `expect(next.at).not.toBe(old.at)` beside
+  `expect(typeof next.at).toBe('number')`. The expressions are compared by their source text, so an
+  assertion on `x.fn()` does not cover `typeof x.fn`, and a name assigned again between the two is
+  not told apart. These do not count: `toBeDefined`, `toBeTruthy`, `not.toBeNull` and the other
+  presence matchers, `not.toBe(undefined)` and `not.toBe(null)` (also with `toEqual` and
+  `toStrictEqual`), `toBeTypeOf`, `toBeInstanceOf`, `expect.any(...)`, `expect.anything()` and the
+  `weakMatchers`.
+- A sole `toBeTruthy` or `toBeFalsy`: on a yes or no function, or a Testing Library query, it pins the
+  answer. A sole one on an object that also exists in the failure case is missed; add both matchers
+  to `weakMatchers` to report them.
+
+```ts good filename=src/token.test.ts
+it('moves the expiry date', () => {
+  const next = renew(session);
+  expect(next.expiresAt).not.toBe(session.expiresAt);
+  expect(typeof next.expiresAt).toBe('number');
+});
+
+it('rejects an unknown key', () => {
+  expect(isAllowedKey('nope')).toBeFalsy();
+});
+```
+
 - A weak matcher next to any other assertion. A test counts every `expect(...)` matcher plus any call
   matching `assertionCallees`, so a weak `expect` next to `assert.equal(...)`, `expectValidUser(...)`
   or supertest's `.expect(200)` is fine.
@@ -131,7 +155,7 @@ it('mounts the form', () => {
 - A root from a call that is not a `render*` function, checked with a matcher that says nothing
   about the DOM: `const { container } = await docker.inspect(id); expect(container).not.toBeNull()`
   is accepted, since nothing shows that `container` is a DOM node. A weak matcher there
-  (`toBeTruthy`, `toBeDefined`) is still reported, as `soleWeakExpect`. The same goes for a render
+  (`toBeDefined`, or one you list in `weakMatchers`) is still reported, as `soleWeakExpect`. The same goes for a render
   helper whose name does not start with `render`: `const { container } = setup();
   expect(container).not.toBeNull()` is not reported.
 - A render root checked for real content (`expect(container.textContent).toBe('Hello')`), a query
@@ -140,30 +164,34 @@ it('mounts the form', () => {
 ### Limitations
 
 Assertions are counted syntactically inside the test callback. An assertion hidden in a helper whose
-name does not match `assertionCallees` is not seen. A sole `toBeTruthy()` on a Testing Library
-`getBy*` query is reported even though the query itself throws when the element is missing; assert
-with a matcher that states the intent instead.
+name does not match `assertionCallees` is not seen. A sole `toBeDefined` is reported whatever its
+subject is, including a `.find()` lookup where being present is the whole point; assert on a field of
+the result, or compare the whole value.
 
 ## Options
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `weakMatchers` | `string[]` | `["toBeDefined", "toBeTruthy", "toBeFalsy", "not.toBeUndefined"]` | Matchers that cannot carry a test alone. Prefix `not.` for the negated form. |
+| `weakMatchers` | `string[]` | `["toBeDefined", "not.toBeUndefined"]` | Matchers that cannot carry a test alone. Prefix `not.` for the negated form. |
 | `assertionCallees` | `string[]` (regex sources) | `["^assert", "^expect\\w", "\\.expect$"]` | Calls that also count as an assertion. Matched against `name`, the dotted path of a member chain rooted at an identifier (`assert.strict.equal`), or `.name` for any other member (`request(app).expect`). |
+| `strictTypeof` | `boolean` | `false` | Report a `typeof` check even when the same test pins the same expression. |
 | `renderRoots` | `string[]` | `["container", "baseElement"]` | Names of the render root, as a binding or a member (`view.container`). A sole presence check on one is reported. `[]` turns that check off. |
 
 `toBeUndefined`, `toBeNull` and `not.toBeNull` are not weak by default: each pins one specific
 value, and `expect(container.querySelector('nav')).not.toBeNull()` is a real presence check.
 
 ```js
-// Treat toBeUndefined as weak too, and count a project helper as an assertion.
+// Treat toBeTruthy and toBeFalsy as weak too, and count a project helper as an assertion.
 'noctcore-code-quality/no-vacuous-expect': ['error', {
-  weakMatchers: ['toBeDefined', 'toBeTruthy', 'toBeFalsy', 'toBeUndefined'],
+  weakMatchers: ['toBeDefined', 'not.toBeUndefined', 'toBeTruthy', 'toBeFalsy'],
   assertionCallees: ['^assert', '^expect\\w', '\\.expect$', '^verifySnapshot$'],
   // A custom mount helper returns its root as `root`.
   renderRoots: ['container', 'baseElement', 'root'],
 }]
 ```
+
+**In `recommended`:** no. It is in `strict`, because a presence or `typeof` check is sometimes the
+outcome a test is about, and the syntax does not show which.
 
 ## When not to use it
 

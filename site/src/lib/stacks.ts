@@ -25,7 +25,7 @@ export interface StackGroup {
 
 /** The three plugins that fit almost any TypeScript codebase. */
 export const STARTER: readonly StarterPackage[] = [
-  { short: 'code-quality', sample: 'no-vacuous-expect' },
+  { short: 'code-quality', sample: 'no-focused-tests' },
   { short: 'async-safety', sample: 'require-fetch-timeout' },
   { short: 'contracts', sample: 'fetch-must-check-ok' },
 ];

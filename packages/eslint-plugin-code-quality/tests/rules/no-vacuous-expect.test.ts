@@ -93,14 +93,71 @@ ruleTester.run('no-vacuous-expect', noVacuousExpectRule, {
       filename: 'src/TurnstileField.test.tsx',
       options: [{ renderRoots: [] }],
     },
+    // A sole `toBeTruthy` / `toBeFalsy` pins the answer of a yes or no subject.
+    { code: "it('allows', () => { expect(isAllowed('a')).toBeTruthy(); });" },
+    { code: "it('rejects', () => { expect(isAllowed('nope')).toBeFalsy(); });" },
+    { code: "it('links', () => { render(<Footer />); expect(screen.getByRole('link')).toBeTruthy(); });", filename: 'src/Footer.test.tsx' },
+    // A `typeof` check next to an assertion that pins the same expression, before or after it.
+    { code: "it('x', () => { expect(next.at).not.toBe(old.at); expect(typeof next.at).toBe('number'); });" },
+    { code: "it('x', () => { expect(typeof next.at).toBe('number'); expect(next.at).toBeGreaterThan(0); });" },
+    { code: "it('x', () => { expect(typeof (next.id as string)).toEqual('string'); expect(next.id).toMatch(/^a/); });" },
   ],
   invalid: [
+    // A presence or type check spelled another way pins nothing.
+    { code: "it('x', () => { expect(fn).not.toBe(void 0); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).not.toBe(undefined); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).not.toBe(null); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).not.toEqual(undefined); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).not.toStrictEqual(null); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).toBeInstanceOf(Function); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).toEqual(expect.any(Function)); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).toEqual(expect.anything()); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).not.toBeTypeOf('number'); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    // The same expression with no assertion that pins it.
+    {
+      code: "it('x', () => { expect(typeof x.id).toBe('string'); expect(x.id).toBeDefined(); });",
+      errors: [{ messageId: 'typeofExpect' }],
+    },
+    {
+      code: "it('x', () => { expect(x.id).toBeTruthy(); expect(x.id).not.toBeNull(); expect(typeof x.id).toBe('string'); });",
+      errors: [{ messageId: 'typeofExpect' }],
+    },
+    {
+      code: "it('x', () => { expect(typeof x.fn).toBe('function'); expect(x.fn()).toBe(1); });",
+      errors: [{ messageId: 'typeofExpect' }],
+    },
+    {
+      code: "it('x', () => { expect(typeof x.a).toBe('string'); expect(typeof x.a).toBe('string'); });",
+      errors: [{ messageId: 'typeofExpect' }, { messageId: 'typeofExpect' }],
+    },
+    // Another test's assertion says nothing about this one.
+    {
+      code: "it('a', () => { expect(x).toBe(1); }); it('b', () => { expect(typeof x).toBe('number'); });",
+      errors: [{ messageId: 'typeofExpect' }],
+    },
+    // Outside a test there is no assertion to weigh it against.
+    {
+      code: "expect(typeof x).toBe('number'); expect(x).toBe(1);",
+      errors: [{ messageId: 'typeofExpect' }],
+    },
+    // Configured: every `typeof` check is reported.
+    {
+      code: "it('x', () => { expect(x).toBe(1); expect(typeof x).toBe('number'); });",
+      options: [{ strictTypeof: true }],
+      errors: [{ messageId: 'typeofExpect' }],
+    },
+    // A sole presence check on an awaited result that may wrap "none".
+    {
+      code: "it('finds', async () => { const team = await find(id); expect(team).toBeDefined(); });",
+      errors: [{ messageId: 'soleWeakExpect', data: { matcher: 'toBeDefined' } }],
+    },
     {
       code: "it('exists', () => { expect(service).toBeDefined(); });",
       errors: [{ messageId: 'soleWeakExpect', data: { matcher: 'toBeDefined' } }],
     },
     {
       code: "test('ok', async () => { expect(await load()).toBeTruthy(); });",
+      options: [{ weakMatchers: ['toBeTruthy'] }],
       errors: [{ messageId: 'soleWeakExpect', data: { matcher: 'toBeTruthy' } }],
     },
     {
@@ -113,7 +170,7 @@ ruleTester.run('no-vacuous-expect', noVacuousExpectRule, {
       errors: [{ messageId: 'soleWeakExpect' }],
     },
     {
-      code: "test.each([1, 2])('case %i', (n) => { expect(f(n)).toBeTruthy(); });",
+      code: "test.each([1, 2])('case %i', (n) => { expect(f(n)).toBeDefined(); });",
       errors: [{ messageId: 'soleWeakExpect' }],
     },
     {
@@ -219,8 +276,8 @@ ruleTester.run('no-vacuous-expect', noVacuousExpectRule, {
     },
     // Without that evidence a weak matcher on the same binding is still a sole weak expect.
     {
-      code: "it('inspects', async () => { const { container } = await docker.inspect(id); expect(container).toBeTruthy(); });",
-      errors: [{ messageId: 'soleWeakExpect', data: { matcher: 'toBeTruthy' } }],
+      code: "it('inspects', async () => { const { container } = await docker.inspect(id); expect(container).toBeDefined(); });",
+      errors: [{ messageId: 'soleWeakExpect', data: { matcher: 'toBeDefined' } }],
     },
     // A custom root name.
     {
