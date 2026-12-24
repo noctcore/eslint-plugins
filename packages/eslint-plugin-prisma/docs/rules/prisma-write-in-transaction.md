@@ -76,15 +76,15 @@ Writes on a parameter that holds a transaction client commit together, so they a
 their own:
 
 - A parameter typed `Prisma.TransactionClient`, never reassigned and without a default value.
-- A parameter named `tx`, never reassigned, without a default value and not typed `PrismaClient`: its
-  caller owns the transaction. When a call in the same file hands the function another Prisma client
-  there (`move(prisma)`), it is not trusted.
 - The first parameter of a callback given to a call whose name ends in `transaction`, in any case,
   such as a project helper `$transaction(prisma, 'name', async (tx) => ...)` or
   `runInTransaction(async (client) => ...)`.
 - The parameter of a local, unexported function, when every use of the function in the file is a call
   that passes a transaction client there (the client of a transaction callback, or a typed
   parameter). The function must not reassign the parameter either.
+
+A name alone is not enough. A parameter called `tx` with no such type, callback or calls is an
+ordinary client: a caller may pass it the root client.
 
 A write on any other client on the same path still commits alone, so the two are reported.
 
@@ -109,11 +109,6 @@ await prisma.$transaction((tx) => clear(tx, id));
 ```
 
 ```ts good
-async function issue(tx) {
-  await tx.token.create({ data });
-  await tx.client.update({ where, data });
-}
-
 async function close(id: string) {
   await $transaction(prisma, 'close', async (tx) => {
     await tx.order.update({ where: { id }, data });
@@ -153,8 +148,8 @@ async function deliver(id: string) {
 ```
 
 A write in a branch is still added to one before or after it on the same path, and so are the writes
-of two loops. A `catch`, a `finally` and the code after a `try` count from the most writes reached
-anywhere inside it.
+of two loops. A `finally` and the code after a `try` count from the most writes reached anywhere
+inside it, and so does a `catch`, apart from the last write of the block described above.
 
 ### Limits
 
@@ -166,9 +161,8 @@ anywhere inside it.
 - A branch inside a loop that returns or throws is added up too, so an update that returns from the
   loop and a create after the loop are reported, although only one of them runs.
 - A typed helper is trusted, even when a caller hands it the root client.
-- A parameter named `tx` is trusted on its name. A caller in another file may hand it the root client,
-  and then the writes commit one by one without a report. A call to a function named like a
-  transaction is trusted the same way, whatever it does with the callback.
+- A call to a function named like a transaction is trusted on its name, whatever it does with the
+  callback.
 - A method named `transaction` on a Prisma-like object is trusted to open a transaction, and every
   write inside it is taken as part of it, also one on the root client.
 - A first write that is harmless on its own, such as deleting expired rows before a create, is

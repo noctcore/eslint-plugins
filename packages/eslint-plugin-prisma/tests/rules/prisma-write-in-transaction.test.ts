@@ -29,11 +29,6 @@ const sparseParser = {
 
 ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
   valid: [
-    // A parameter named `tx` is the transaction of the caller.
-    `async function issue(tx) { await tx.token.create({ data }); await tx.client.update({ where, data }); }`,
-    `export async function issue({ id }, tx: any) { await tx.token.create({ data }); await tx.client.update({ where, data }); }`,
-    `class Repo { async move(tx) { await tx.a.delete({ where }); await tx.b.delete({ where }); } }`,
-    `async function f(tx) { await tx.a.create({ data }); await tx.b.create({ data }); } export const run = (tx) => f(tx);`,
     // The callback of a helper named like a transaction receives its client.
     `async function f() { await $transaction(prisma, 'name', async (prismaTx) => { await prismaTx.a.create({ data }); await prismaTx.b.create({ data }); }); }`,
     `async function f() { await this.runInTransaction(async (prismaTx) => { await prismaTx.a.create({ data }); await prismaTx.b.create({ data }); }); }`,
@@ -360,12 +355,18 @@ ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
     })),
   ],
   invalid: [
-    // A `tx` the file hands the root client to is not the caller's transaction.
+    // The name `tx` alone says nothing about which client the caller passes.
     ...[
-      `async function f(tx) { await tx.a.create({ data }); await tx.b.create({ data }); } export const run = () => f(prisma);`,
-      `export async function f(id, tx) { await tx.a.create({ data }); await tx.b.create({ data }); } export const run = () => f(1, this.prisma);`,
-      `const f = async (tx) => { await tx.a.create({ data }); await tx.b.create({ data }); }; export const run = () => f(prisma);`,
-      `async function f(tx: PrismaClient) { await tx.a.create({ data }); await tx.b.create({ data }); }`,
+      `async function issue(tx) { await tx.a.create({ data }); await tx.b.create({ data }); }`,
+      `async function f(tx: PrismaClient | Prisma.TransactionClient) { await tx.a.create({ data }); await tx.b.create({ data }); }`,
+      `async function f(tx: PrismaService) { await tx.a.create({ data }); await tx.b.create({ data }); }`,
+      `class S { constructor(private readonly prisma: PrismaService) {} async c() { await this.w(this.prisma); } private async w(tx) { await tx.a.create({ data }); await tx.b.create({ data }); } }`,
+      `class S { async c() { await this.#w(this.prisma); } async #w(tx) { await tx.a.create({ data }); await tx.b.create({ data }); } }`,
+      `class S { c() { return this.w(this.prisma); } w = async (tx) => { await tx.a.create({ data }); await tx.b.create({ data }); }; }`,
+      `async function f(tx) { await tx.a.create({ data }); await tx.b.create({ data }); } export const run = () => f(outer ?? prisma);`,
+      `async function f({ tx }) { await tx.a.create({ data }); await tx.b.create({ data }); } export const run = () => f({ tx: prisma });`,
+      `async function f(tx) { await tx.a.create({ data }); await tx.b.create({ data }); } export const run = () => f(new PrismaClient());`,
+      `export const run = () => (async (tx) => { await tx.a.create({ data }); await tx.b.create({ data }); })(prisma);`,
       // The helper's client says nothing about writes on the root client.
       `async function f() { await $transaction(prisma, 'name', async (tx) => { await tx.a.create({ data }); await prisma.b.create({ data }); }); }`,
       // Only the first parameter of the callback is the client.
@@ -432,11 +433,11 @@ ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
       options: [{ receiverPattern: '^db$' }],
       errors: [{ messageId: 'multiWriteNotTransactional' }],
     },
-    // txRootNames: the default `tx` is a Prisma client, and a default value makes
-    // it the root client when the caller passes none.
+    // txRootNames: the default `tx` is a Prisma client even when passed in as a
+    // parameter rather than opened here.
     {
       code: `
-        async function run(tx = prisma) {
+        async function run(tx) {
           await tx.invoice.create({ data: {} });
           await tx.invoiceLine.create({ data: {} });
         }
@@ -529,23 +530,23 @@ ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
       errors: [{ messageId: 'multiWriteNotTransactional' }],
     },
     {
-      code: `async function clear(prismaTx) { await prismaTx.a.deleteMany(); await prismaTx.b.deleteMany(); } export const run = () => prisma.$transaction((prismaTx) => clear(prismaTx)); register(clear);`,
+      code: `async function clear(tx) { await tx.a.deleteMany(); await tx.b.deleteMany(); } export const run = () => prisma.$transaction((tx) => clear(tx)); register(clear);`,
       errors: [{ messageId: 'multiWriteNotTransactional' }],
     },
     {
-      code: `async function clear(prismaTx) { await prismaTx.a.deleteMany(); await prismaTx.b.deleteMany(); } export const run = () => prisma.$transaction((prismaTx) => clear(prismaTx)); export { clear };`,
+      code: `async function clear(tx) { await tx.a.deleteMany(); await tx.b.deleteMany(); } export const run = () => prisma.$transaction((tx) => clear(tx)); export { clear };`,
       errors: [{ messageId: 'multiWriteNotTransactional' }],
     },
     {
-      code: `async function clear(prismaTx) { await prismaTx.a.deleteMany(); await prismaTx.b.deleteMany(); } export const run = (prismaTx) => clear(prismaTx);`,
+      code: `async function clear(tx) { await tx.a.deleteMany(); await tx.b.deleteMany(); } export const run = (tx) => clear(tx);`,
       errors: [{ messageId: 'multiWriteNotTransactional' }],
     },
     {
-      code: `export async function clear(prismaTx) { await prismaTx.a.deleteMany(); await prismaTx.b.deleteMany(); } export const run = () => prisma.$transaction((prismaTx) => clear(prismaTx));`,
+      code: `export async function clear(tx) { await tx.a.deleteMany(); await tx.b.deleteMany(); } export const run = () => prisma.$transaction((tx) => clear(tx));`,
       errors: [{ messageId: 'multiWriteNotTransactional' }],
     },
     {
-      code: `async function clear(prismaTx) { await prismaTx.a.deleteMany(); await prismaTx.b.deleteMany(); await clear(prismaTx); }`,
+      code: `async function clear(tx) { await tx.a.deleteMany(); await tx.b.deleteMany(); await clear(tx); }`,
       errors: [{ messageId: 'multiWriteNotTransactional' }],
     },
     // A function expression can call itself by its own name, with another client.
