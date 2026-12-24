@@ -104,6 +104,19 @@ describe('what is known of a rule', () => {
     const moved = 'b'.repeat(40);
     expect(known(['demo/x'], recordOf([location(1)], ['demo/x'], moved), [entry(location(2), ['true', 'true'], { commit: moved })])).toMatchObject({ before: [], places: [], unknown: ['demo/x'] });
   });
+
+  it('forgets a verdict in a file the manifest leaves out, but not a recorded finding there', () => {
+    const without = [{ ...DEMO, exclude: ['src/b.ts'] }];
+    const inB = location(7, DEMO.repo, 'src/b.ts');
+    const optIn = ['true', 'false-alarm'].map((verdict, n) => entry({ ...location(n, DEMO.repo, n === 0 ? 'src/a.ts' : 'src/b.ts'), rule: 'demo/opt-in' }, [verdict, verdict] as ['true', 'true']));
+    const left = knownFindings(['demo/opt-in'], without, recordOf([location(1)]), optIn);
+    expect(left.before.map((l) => l.path)).toEqual(['src/a.ts']);
+    expect(left.places.map((l) => l.path)).toEqual(['src/a.ts']);
+    // Its only verdict is gone with the file, so nothing says where to look.
+    expect(knownFindings(['demo/opt-in'], without, null, optIn.slice(1))).toEqual({ before: [], places: [], unknown: ['demo/opt-in'] });
+    // The record is out of date until it is written again.
+    expect(knownFindings(['demo/x'], without, recordOf([inB]), []).before.map((l) => l.path)).toEqual(['src/b.ts']);
+  });
 });
 
 describe('sampling from a check', () => {

@@ -9,6 +9,7 @@
  */
 import { locations, type Location, type PrecisionRecord, type ProjectBaseline } from './baseline';
 import { judgedCounts, ruleChange, tally, withVerdict, type RuleChange, type Verdicts } from './changes';
+import { selectFile } from './files';
 import { lintFiles, type FilesResult } from './lint';
 import type { PrecisionProject } from './manifest';
 import { crashLines, fewerFilesLines, newParseFailures } from './ratchet';
@@ -49,11 +50,15 @@ export interface KnownFindings {
 
 /** What is known of the rules at the commits the manifest pins. */
 export function knownFindings(rules: readonly string[], projects: readonly PrecisionProject[], record: PrecisionRecord | null, triage: readonly TriageEntry[]): KnownFindings {
-  const commits = new Map(projects.map((p) => [p.repo, p.commit]));
+  const pinned = new Map(projects.map((p) => [p.repo, p]));
   const wanted = new Set(rules);
-  const inRecord = (record === null ? [] : locations(record.findings)).filter((l) => wanted.has(l.rule) && record?.baseline.projects[l.project]?.commit === commits.get(l.project));
+  const inRecord = (record === null ? [] : locations(record.findings)).filter((l) => wanted.has(l.rule) && record?.baseline.projects[l.project]?.commit === pinned.get(l.project)?.commit);
   const keys = new Set(inRecord.map((l) => l.key));
-  const judged = triage.filter((e) => wanted.has(e.rule) && e.commit === commits.get(e.project) && !keys.has(e.key));
+  const judged = triage.filter((e) => {
+    const project = pinned.get(e.project);
+    // A verdict outlives its file when the manifest leaves the file out, and then there is nothing to compare it with.
+    return wanted.has(e.rule) && project?.commit === e.commit && selectFile(project, e.path, 0, false) === 'source' && !keys.has(e.key);
+  });
   const places = [...inRecord, ...judged];
   return {
     // A verdict on a finding a recorded rule no longer has is of an earlier version of the rule.
