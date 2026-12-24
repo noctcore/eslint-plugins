@@ -72,12 +72,22 @@ async function move() {
 }
 ```
 
-So are writes on a parameter that holds a transaction client:
+Writes on a parameter that holds a transaction client commit together, so they are not reported on
+their own:
 
-- A parameter typed `Prisma.TransactionClient`, without a default value.
+- A parameter typed `Prisma.TransactionClient`, never reassigned and without a default value.
 - The parameter of a local, unexported function, when every use of the function in the file is a call
   that passes a transaction client there (the client of a transaction callback, or a typed
-  parameter).
+  parameter). The function must not reassign the parameter either.
+
+A write on any other client on the same path still commits alone, so the two are reported.
+
+```ts bad
+async function refund(tx: Prisma.TransactionClient, id: string) {
+  await tx.refund.create({ data });
+  await prisma.order.update({ where: { id }, data: change }); // reported
+}
+```
 
 ```ts good
 async function move(tx: Prisma.TransactionClient, id: string) {
@@ -95,7 +105,8 @@ await prisma.$transaction((tx) => clear(tx, id));
 ### Writes that cannot both run
 
 The arms of an `if`, a `switch` and a ternary are not added together, and a branch that returns or
-throws does not carry its writes on.
+throws does not carry its writes on, unless a `break` can leave the branch first. This does not hold
+inside a loop, where both arms can run, on different iterations: there the arms are added up.
 
 ```ts good
 async function save(id?: string) {
@@ -115,7 +126,8 @@ anywhere inside it.
 - A helper imported from another file, a class method, or a helper that is exported or passed around
   as a value is not followed: type its client parameter as `Prisma.TransactionClient`.
 - A typed helper is trusted, even when a caller hands it the root client.
-- A method named `transaction` on a Prisma-like object is trusted to open a transaction.
+- A method named `transaction` on a Prisma-like object is trusted to open a transaction, and every
+  write inside it is taken as part of it, also one on the root client.
 - A first write that is harmless on its own, such as deleting expired rows before a create, is
   reported: the rule cannot know that.
 - A write in a loop counts once, however often it runs.
@@ -130,6 +142,10 @@ anywhere inside it.
 | `txRootNames` | `string[]` | `['tx']` | Root names that count as a Prisma client, e.g. a `tx` passed into a helper. |
 | `transactionFunctions` | `string[]` | `[]` | Names of project helpers that open a transaction and pass the client to their callback, e.g. `['withTransaction']`. |
 | `allowIn` | `string[]` (globs) | `['**/*.{spec,test,e2e-spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}', '**/__tests__/**', '**/__mocks__/**', '**/{test,tests,testing}/**']` | Files that are not checked. Replaces the default list; `[]` checks test code too. |
+
+The default folder globs are matched against the path below the working directory, so a project
+checked out inside a folder named `test` is still checked. Globs you set match as they do in other
+rules, where a `**/` glob also matches folders above the project.
 
 `clientProperties` is empty by default on purpose: `this.client` is just as often an HTTP or SDK
 client (`this.client.messages.create(...)`), and recognising it by name would report that code.

@@ -27,9 +27,9 @@ export interface TransactionClients {
   isClientParameter(identifier: TSESTree.Identifier): boolean;
 }
 
-/** A parameter annotated `Prisma.TransactionClient`, with no default that could be the root client. */
+/** A parameter annotated `Prisma.TransactionClient`. */
 function isTypedClient(name: TSESTree.Node): boolean {
-  if (name.type !== AST_NODE_TYPES.Identifier || name.parent?.type === AST_NODE_TYPES.AssignmentPattern) {
+  if (name.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
   const type = name.typeAnnotation?.typeAnnotation;
@@ -52,6 +52,22 @@ export function createTransactionClients(
   receivers: ResolvedReceiverOptions,
   wrappers: ReadonlySet<string>,
 ): TransactionClients {
+  // One read of its references per variable, however often it is asked about.
+  const unwritten = new Map<TSESLint.Scope.Variable, boolean>();
+
+  /**
+   * True when nothing puts another value in the variable: no assignment and no
+   * default. Either could be the root client.
+   */
+  function isNeverWritten(variable: TSESLint.Scope.Variable): boolean {
+    let never = unwritten.get(variable);
+    if (never === undefined) {
+      never = !variable.references.some((reference) => reference.isWrite());
+      unwritten.set(variable, never);
+    }
+    return never;
+  }
+
   /** `<prisma-like>.transaction`, the function itself. */
   function isTransactionMember(raw: TSESTree.Node): boolean {
     const node = unwrapTypeWrappers(raw);
@@ -69,7 +85,7 @@ export function createTransactionClients(
     const name = variableOf(identifier, sourceCode)?.defs[0]?.name;
     const holder = name?.parent;
     if (holder?.type === AST_NODE_TYPES.VariableDeclarator) {
-      return holder.id === name && holder.init !== null && isTransactionMember(holder.init);
+      return holder.id === name && holder.init != null && isTransactionMember(holder.init);
     }
     if (
       holder?.type !== AST_NODE_TYPES.Property ||
@@ -106,7 +122,7 @@ export function createTransactionClients(
   /** A typed client, or the client parameter of a transaction callback. */
   function isHandedOut(variable: TSESLint.Scope.Variable): boolean {
     const def = variable.defs[0];
-    if (def?.type !== 'Parameter') {
+    if (def?.type !== 'Parameter' || !isNeverWritten(variable)) {
       return false;
     }
     if (isTypedClient(def.name)) {
@@ -187,7 +203,7 @@ export function createTransactionClients(
     isClientParameter(identifier): boolean {
       const variable = variableOf(identifier, sourceCode);
       const def = variable?.defs[0];
-      if (!variable || def?.type !== 'Parameter' || def.name.parent?.type === AST_NODE_TYPES.AssignmentPattern) {
+      if (!variable || def?.type !== 'Parameter' || !isNeverWritten(variable)) {
         return false;
       }
       let known = parameters.get(variable);

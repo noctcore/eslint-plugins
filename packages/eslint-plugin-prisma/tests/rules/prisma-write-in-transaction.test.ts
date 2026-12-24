@@ -1,9 +1,47 @@
 import { ruleTester } from '@noctcore/eslint-test-utils';
+import * as tsParser from '@typescript-eslint/parser';
+import { Linter } from 'eslint';
+import { describe, expect, it } from 'vitest';
 
 import { prismaWriteInTransactionRule } from '../../src/rules/prisma-write-in-transaction';
 
+/** `@typescript-eslint/parser` without the `init` of a declarator that has none. */
+const sparseParser = {
+  parseForESLint(code: string, options: Parameters<typeof tsParser.parseForESLint>[1]) {
+    const result = tsParser.parseForESLint(code, options);
+    const strip = (node: unknown): void => {
+      if (node === null || typeof node !== 'object') {
+        return;
+      }
+      if (Reflect.get(node, 'type') === 'VariableDeclarator' && Reflect.get(node, 'init') === null) {
+        Reflect.deleteProperty(node, 'init');
+      }
+      for (const [key, child] of Object.entries(node)) {
+        if (key !== 'parent') {
+          (Array.isArray(child) ? child : [child]).forEach(strip);
+        }
+      }
+    };
+    strip(result.ast.body);
+    return result;
+  },
+};
+
 ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
   valid: [
+    // A branch in a loop body that sits in its own function is one path per call.
+    {
+      code: `function f(xs) { for (const x of xs) { run(async () => { if (x) { await prisma.a.update({ data }); } else { await prisma.a.create({ data }); } }); } }`,
+    },
+    // A `break` that stays inside the arm does not make the arm reach further.
+    {
+      code: `async function f(c, xs) { if (c) { for (const x of xs) { if (x) break; } await prisma.a.create({ data }); return; } await prisma.b.create({ data }); }`,
+    },
+    // A parser may leave `init` off a declarator that has none.
+    {
+      code: `let t; t(() => {}); for (const cb of cbs) cb(() => {});`,
+      languageOptions: { parser: sparseParser },
+    },
     // A single write alone is safe; nothing to coordinate.
     {
       code: `
@@ -485,6 +523,86 @@ ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
       code: `async function f() { const { transaction } = store; await transaction(async () => { await prisma.a.create({ data }); await prisma.b.create({ data }); }); }`,
       errors: [{ messageId: 'multiWriteNotTransactional' }],
     },
+    // A write on the root client beside one on a transaction client can stay committed alone.
+    {
+      code: `async function f(tx: Prisma.TransactionClient) { await tx.a.create({ data }); await prisma.b.create({ data }); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function f(tx: Prisma.TransactionClient) { await prisma.a.create({ data }); await tx.b.create({ data }); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function clear(tx) { await tx.a.deleteMany(); await prisma.b.deleteMany(); } export const run = () => prisma.$transaction((tx) => clear(tx));`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    // A parameter the function writes to can hold the root client.
+    {
+      code: `async function f(tx?: Prisma.TransactionClient) { tx = tx ?? prisma; await tx.a.create({ data }); await tx.b.create({ data }); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function f(tx?: Prisma.TransactionClient) { tx ??= prisma; await tx.a.create({ data }); await tx.b.create({ data }); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function f(tx?: Prisma.TransactionClient) { if (!tx) tx = prisma; await tx.a.create({ data }); await tx.b.create({ data }); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function h(tx) { tx = prisma; await tx.a.create({ data }); await tx.b.create({ data }); } export const run = () => prisma.$transaction((tx) => h(tx));`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function h(tx) { await tx.a.create({ data }); await tx.b.create({ data }); } export async function run(tx: Prisma.TransactionClient) { tx = prisma; await h(tx); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    // A `break` can reach the code after the branch although a `return` or `throw` follows it.
+    {
+      code: `async function f(k, c) { switch (k) { case 'a': await prisma.a.create({ data }); if (c) break; return; } await prisma.b.create({ data }); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function f(k, c) { switch (k) { case 'a': if (c) { await prisma.a.create({ data }); break; } return null; } await prisma.b.create({ data }); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function f(k) { switch (k) { case 1: try { await prisma.a.create({ data }); break; } catch (e) { log(e); } return; } await prisma.b.create({ data }); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function f(c) { out: { if (c) { await prisma.a.create({ data }); if (c.x) break out; return; } } await prisma.b.create({ data }); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    // In a loop, both arms run in one call, on different iterations.
+    {
+      code: `async function f(xs) { for (const x of xs) { if (x.a) { await prisma.a.create({ data }); if (x.more) continue; return; } } await prisma.b.create({ data }); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function f(xs) { for (const x of xs) { if (x.a) { await prisma.a.create({ data }); if (x.done) break; throw new Error('x'); } } await prisma.b.create({ data }); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function f(xs) { for (const x of xs) { if (x.id) { await prisma.a.update({ data }); } else { await prisma.a.create({ data }); } } }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function f(xs) { for (let i = 0; i < xs.length; i += 1) { switch (xs[i].t) { case 1: await prisma.a.delete({ where }); break; default: await prisma.a.create({ data }); } } }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function f(xs) { for (const k in xs) { await (xs[k] ? prisma.a.update({ data }) : prisma.a.create({ data })); } }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function f(q) { while (q.length) { if (q.pop()) await prisma.a.update({ data }); else await prisma.a.create({ data }); } }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
+    {
+      code: `async function f(q) { do { if (q.pop()) await prisma.a.update({ data }); else await prisma.a.create({ data }); } while (q.length); }`,
+      errors: [{ messageId: 'multiWriteNotTransactional' }],
+    },
     // Test code is policed again once `allowIn` says so.
     {
       code: `async function f() { await prisma.a.create({ data }); await prisma.b.create({ data }); }`,
@@ -493,4 +611,23 @@ ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
       errors: [{ messageId: 'multiWriteNotTransactional' }],
     },
   ],
+});
+
+describe('prisma-write-in-transaction default allowIn', () => {
+  const code = 'async function f() { await prisma.a.create({}); await prisma.b.create({}); }';
+  const reports = (cwd: string, filename: string): number =>
+    new Linter({ configType: 'flat', cwd }).verify(
+      code,
+      {
+        plugins: { p: { rules: { write: prismaWriteInTransactionRule } } },
+        rules: { 'p/write': 'error' },
+      } as unknown as Linter.Config,
+      { filename },
+    ).length;
+
+  it('looks only below the working directory', () => {
+    expect(reports('/work/testing/app', '/work/testing/app/src/user.js')).toBe(1);
+    expect(reports('/work/testing/app', '/work/testing/app/tests/user.js')).toBe(0);
+    expect(reports('/work/app', '/work/app/user.spec.js')).toBe(0);
+  });
 });

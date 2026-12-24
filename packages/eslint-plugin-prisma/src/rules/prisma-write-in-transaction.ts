@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import { fileMatchesAnyGlob, resolveAllowIn } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
@@ -35,10 +37,11 @@ type MessageIds = 'multiWriteNotTransactional';
  * commits, the second throws, and the row set is left half-written. The Nth such
  * write (default N = 2) is reported, once per function.
  *
- * A write is transactional when it is lexically inside a call that opens a
- * transaction, or when its receiver is a parameter that holds a transaction
- * client (`createTransactionClients`). Writes on paths that cannot both run are
- * not added up (`createWritePaths`).
+ * A write lexically inside a call that opens a transaction is not counted. A
+ * write on a parameter that holds a transaction client is counted but cannot be
+ * reported alone: a path is reported only when it also writes through the root
+ * client, which commits on its own (`createTransactionClients`). Writes on paths
+ * that cannot both run are not added up (`createWritePaths`).
  *
  * A call counts as a Prisma write when its method is a Prisma write method and
  * its receiver chain looks like a Prisma client (`receiverLooksLikePrisma`):
@@ -97,7 +100,13 @@ export const prismaWriteInTransactionRule = createRule<RuleOptions, MessageIds>(
   defaultOptions: [{ thresholdWrites: DEFAULT_THRESHOLD }],
   create(context, [options]) {
     const allowIn = resolveAllowIn(options, [], DEFAULT_ALLOW_IN);
-    if (fileMatchesAnyGlob(context.filename, allowIn, context.cwd)) {
+    // The default folder globs look only below the working directory: a checkout
+    // inside a folder named `test` is not test code.
+    const filename =
+      options.allowIn === undefined
+        ? path.relative(context.cwd, context.filename)
+        : context.filename;
+    if (fileMatchesAnyGlob(filename, allowIn, context.cwd)) {
       return {};
     }
 
@@ -112,20 +121,22 @@ export const prismaWriteInTransactionRule = createRule<RuleOptions, MessageIds>(
     /*
      * A write CallExpression has a non-computed MemberExpression callee whose
      * property is one of the Prisma write methods, and whose receiver chain
-     * looks like a Prisma client that is not a transaction client parameter.
+     * looks like a Prisma client. Its receiver, or null for any other call.
      */
-    function isUnprotectedWrite(node: TSESTree.CallExpression): boolean {
+    function writeReceiver(node: TSESTree.CallExpression): TSESTree.Expression | null {
       const callee = node.callee;
-      if (
-        callee.type !== AST_NODE_TYPES.MemberExpression ||
-        callee.computed ||
-        callee.property.type !== AST_NODE_TYPES.Identifier ||
-        !WRITE_METHODS.has(callee.property.name) ||
-        !receiverLooksLikePrisma(callee.object, receivers)
-      ) {
-        return false;
-      }
-      const root = rootIdentifier(callee.object);
+      return callee.type === AST_NODE_TYPES.MemberExpression &&
+        !callee.computed &&
+        callee.property.type === AST_NODE_TYPES.Identifier &&
+        WRITE_METHODS.has(callee.property.name) &&
+        receiverLooksLikePrisma(callee.object, receivers)
+        ? callee.object
+        : null;
+    }
+
+    /** False for a receiver that starts at a transaction client parameter. */
+    function isRootClient(receiver: TSESTree.Expression): boolean {
+      const root = rootIdentifier(receiver);
       return root === null || !transactions.isClientParameter(root);
     }
 
@@ -139,7 +150,8 @@ export const prismaWriteInTransactionRule = createRule<RuleOptions, MessageIds>(
           open.add(node);
           return;
         }
-        if (open.size === 0 && isUnprotectedWrite(node) && paths.record()) {
+        const receiver = open.size === 0 ? writeReceiver(node) : null;
+        if (receiver !== null && paths.record(isRootClient(receiver))) {
           context.report({ node, messageId: 'multiWriteNotTransactional' });
         }
       },

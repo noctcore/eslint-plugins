@@ -5,31 +5,70 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
  *
  * Read from the syntax as the traversal goes: the arms of an `if`, a `switch`
  * and a ternary start from the same count and the highest one carries on; an arm
- * that returns or throws carries nothing on. Loops and `&&` / `||` count in
- * sequence, and a `catch`, a `finally` and the code after a `try` start from the
- * highest count reached anywhere inside it.
+ * that returns or throws carries nothing on, unless a `break` in it can leave the
+ * branch first. A branch inside a loop is not split, because its arms can both
+ * run on different iterations. Loops and `&&` / `||` count in sequence, and a
+ * `catch`, a `finally` and the code after a `try` start from the highest count
+ * reached anywhere inside it.
  */
 export interface WritePaths {
-  /** Count one write. True when it is the first to reach the threshold in its function. */
-  record(): boolean;
+  /**
+   * Count one write. True when it is the first in its function to reach the
+   * threshold on a path that writes through the root client. Writes on a
+   * transaction client alone never do: they commit together.
+   */
+  record(onRoot: boolean): boolean;
   /** Listeners that follow functions and branches. */
   readonly listeners: TSESLint.RuleListener;
 }
 
+/** What one path has written so far. */
+interface Count {
+  readonly writes: number;
+  /** Whether one of them goes through the root client. */
+  readonly root: boolean;
+}
+
+/** The most that any of the paths has written. */
+function highest(...[first, ...rest]: [Count, ...Count[]]): Count {
+  return rest.reduce(
+    (most, next) => ({ writes: Math.max(most.writes, next.writes), root: most.root || next.root }),
+    first,
+  );
+}
+
 interface FunctionCount {
-  count: number;
+  count: Count;
   reported: boolean;
   /** The highest count reached inside each open `try`. */
-  readonly peaks: number[];
+  readonly peaks: Count[];
+  /** How many loops are open. */
+  loops: number;
 }
 
 interface Branch {
   /** The count every arm starts from. */
-  readonly base: number;
+  readonly base: Count;
   /** The highest count of an arm that reaches the code after the branch. */
-  max?: number;
+  max?: Count;
   /** The count of a `switch` case that falls into the next one. */
-  carried?: number;
+  carried?: Count;
+}
+
+const LOOPS: ReadonlySet<string> = new Set([
+  AST_NODE_TYPES.ForStatement,
+  AST_NODE_TYPES.ForInStatement,
+  AST_NODE_TYPES.ForOfStatement,
+  AST_NODE_TYPES.WhileStatement,
+  AST_NODE_TYPES.DoWhileStatement,
+]);
+
+/** True when the `break` ends this statement. */
+function endsAt(node: TSESTree.Node, jump: TSESTree.BreakStatement): boolean {
+  if (jump.label) {
+    return node.type === AST_NODE_TYPES.LabeledStatement && node.label.name === jump.label.name;
+  }
+  return node.type === AST_NODE_TYPES.SwitchStatement || LOOPS.has(node.type);
 }
 
 /** True when the statement never reaches the one after it: it returns or throws. */
@@ -62,12 +101,26 @@ function breaks(node: TSESTree.Node | undefined): boolean {
 export function createWritePaths(threshold: number): WritePaths {
   const functions: FunctionCount[] = [];
   const branches = new Map<TSESTree.Node, Branch>();
+  /** The nodes a `break` can leave before their end. */
+  const broken = new Set<TSESTree.Node>();
 
   function enterFunction(): void {
-    functions.push({ count: 0, reported: false, peaks: [] });
+    functions.push({ count: { writes: 0, root: false }, reported: false, peaks: [], loops: 0 });
   }
   function exitFunction(): void {
     functions.pop();
+  }
+  function enterLoop(): void {
+    const scope = functions.at(-1);
+    if (scope !== undefined) {
+      scope.loops += 1;
+    }
+  }
+  function exitLoop(): void {
+    const scope = functions.at(-1);
+    if (scope !== undefined) {
+      scope.loops -= 1;
+    }
   }
 
   /** Any node: when it is an arm of a branch, rewind the count to where the arm starts. */
@@ -89,12 +142,12 @@ export function createWritePaths(threshold: number): WritePaths {
         : (parent.type === AST_NODE_TYPES.IfStatement ||
             parent.type === AST_NODE_TYPES.ConditionalExpression) &&
           (node === parent.consequent || node === parent.alternate);
-    if (!isArm) {
+    if (!isArm || scope.loops > 0) {
       return;
     }
     const branch = branches.get(parent) ?? { base: scope.count };
     branches.set(parent, branch);
-    scope.count = Math.max(branch.base, branch.carried ?? 0);
+    scope.count = highest(branch.base, branch.carried ?? branch.base);
   }
 
   function exitArm(node: TSESTree.Node): void {
@@ -104,16 +157,15 @@ export function createWritePaths(threshold: number): WritePaths {
       return;
     }
     if (node.type === AST_NODE_TYPES.SwitchCase) {
-      const stops = node.consequent.some(leaves);
-      const exits = !stops && breaks(node.consequent.at(-1));
-      branch.carried = stops || exits ? undefined : scope.count;
-      if (!exits) {
+      const runsOn = !node.consequent.some(leaves) && !breaks(node.consequent.at(-1));
+      branch.carried = runsOn ? scope.count : undefined;
+      if (!broken.has(node)) {
         return;
       }
-    } else if (leaves(node)) {
+    } else if (leaves(node) && !broken.has(node)) {
       return;
     }
-    branch.max = Math.max(branch.max ?? 0, scope.count);
+    branch.max = highest(branch.max ?? scope.count, scope.count);
   }
 
   /** After the branch: the highest arm, counting the path that takes none. */
@@ -130,23 +182,25 @@ export function createWritePaths(threshold: number): WritePaths {
       node.type === AST_NODE_TYPES.SwitchStatement
         ? !node.cases.some((c) => c.test === null)
         : node.type === AST_NODE_TYPES.IfStatement && node.alternate == null;
-    const ends = [branch.max, branch.carried, skippable ? branch.base : undefined].filter(
-      (end) => end !== undefined,
-    );
-    scope.count = ends.length === 0 ? branch.base : Math.max(...ends);
+    const [first = branch.base, ...rest] = [
+      branch.max,
+      branch.carried,
+      skippable ? branch.base : undefined,
+    ].filter((end) => end !== undefined);
+    scope.count = highest(first, ...rest);
   }
 
   return {
-    record(): boolean {
+    record(onRoot): boolean {
       const scope = functions.at(-1);
       if (scope === undefined) {
         return false;
       }
-      scope.count += 1;
+      scope.count = { writes: scope.count.writes + 1, root: scope.count.root || onRoot };
       for (let i = 0; i < scope.peaks.length; i += 1) {
-        scope.peaks[i] = Math.max(scope.peaks[i] ?? 0, scope.count);
+        scope.peaks[i] = highest(scope.peaks[i] ?? scope.count, scope.count);
       }
-      if (scope.reported || scope.count < threshold) {
+      if (scope.reported || !scope.count.root || scope.count.writes < threshold) {
         return false;
       }
       scope.reported = true;
@@ -171,6 +225,24 @@ export function createWritePaths(threshold: number): WritePaths {
       'IfStatement:exit': exitBranch,
       'ConditionalExpression:exit': exitBranch,
       'SwitchStatement:exit': exitBranch,
+      ForStatement: enterLoop,
+      'ForStatement:exit': exitLoop,
+      ForInStatement: enterLoop,
+      'ForInStatement:exit': exitLoop,
+      ForOfStatement: enterLoop,
+      'ForOfStatement:exit': exitLoop,
+      WhileStatement: enterLoop,
+      'WhileStatement:exit': exitLoop,
+      DoWhileStatement: enterLoop,
+      'DoWhileStatement:exit': exitLoop,
+      BreakStatement(jump: TSESTree.BreakStatement): void {
+        let node: TSESTree.Node = jump;
+        while (node.parent && !endsAt(node.parent, jump)) {
+          broken.add(node);
+          node = node.parent;
+        }
+        broken.add(node);
+      },
       TryStatement(): void {
         const scope = functions.at(-1);
         scope?.peaks.push(scope.count);
