@@ -91,7 +91,8 @@ The rule cannot see into a constructor of yours. One that drops the value or tur
 the chain without a report; list it in `autofixConstructors` to require `cause` again. `Error`, the
 other built-in errors, `DOMException` and the `WebAssembly` errors read only `cause`, so
 `new Error(err)` still reports, and so does anything made from the error, such as `err.message` or
-`` `${err}` ``. A parameter or variable that reuses the name of the caught error is another value.
+`` `${err}` ``. A parameter or variable that reuses the name of the caught error is another value, and
+so is a caught variable that is assigned again (`err = err.message`, also `err = toError(err)`).
 
 ```ts bad reports=2
 try { work(); } catch (err) { throw new Error(String(err)); }

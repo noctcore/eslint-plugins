@@ -189,6 +189,17 @@ ruleTester.run('require-error-cause', requireErrorCauseRule, {
       filename: FILE,
       errors: [{ messageId: 'missingCause' as const, suggestions: 1 }],
     })),
+    // A binding that is assigned again may hold another value.
+    ...[
+      'try { work(); } catch (err) { err = err.message; throw new StorageError(err); }',
+      "try { work(); } catch (err) { err = 'failed'; throw new StorageError({ err }); }",
+    ].map((code) => ({ code, filename: FILE, errors: [{ messageId: 'missingCause' as const, suggestions: 1 }] })),
+    // The `WebAssembly` errors are built in through a longer path too.
+    {
+      code: 'try { work(); } catch (err) { throw new globalThis.WebAssembly.RuntimeError(err); }',
+      filename: FILE,
+      errors: [{ messageId: 'missingCause', suggestions: 1 }],
+    },
     // A parameter that shadows the binding is not the caught error.
     {
       code: 'try { work(); } catch (err) { run((err) => { throw new StorageError(err); }); }',

@@ -82,11 +82,12 @@ function constructorSimpleName(node: TSESTree.NewExpression): string | null {
 
 /** `new WebAssembly.RuntimeError()`: built in, though a project may use the bare name for its own class. */
 function isWebAssembly({ callee }: TSESTree.NewExpression): boolean {
-  return (
-    callee.type === AST_NODE_TYPES.MemberExpression &&
-    callee.object.type === AST_NODE_TYPES.Identifier &&
-    callee.object.name === 'WebAssembly'
-  );
+  if (callee.type !== AST_NODE_TYPES.MemberExpression) {
+    return false;
+  }
+  // Also as `globalThis.WebAssembly`.
+  const owner = callee.object.type === AST_NODE_TYPES.MemberExpression ? callee.object.property : callee.object;
+  return owner.type === AST_NODE_TYPES.Identifier && owner.name === 'WebAssembly';
 }
 
 /** True for a constructor name that reads as an error type. */
@@ -135,12 +136,13 @@ function handsOnCaughtError(
 ): boolean {
   const isCaught = (value: TSESTree.Node | null): boolean => {
     const bare = value ? unwrapTypeWrappers(value) : null;
-    // A parameter or local of the same name shadows the binding, and is another value.
-    return (
-      bare?.type === AST_NODE_TYPES.Identifier &&
-      bare.name === binding &&
-      variableOf(bare, sourceCode)?.defs[0]?.type === 'CatchClause'
-    );
+    if (bare?.type !== AST_NODE_TYPES.Identifier || bare.name !== binding) {
+      return false;
+    }
+    // A parameter or local of the same name shadows the binding, and a binding that is
+    // assigned again may hold something else: both are another value.
+    const variable = variableOf(bare, sourceCode);
+    return variable?.defs[0]?.type === 'CatchClause' && !variable.references.some((reference) => reference.isWrite());
   };
   if (ctor === 'AggregateError') {
     const errors = node.arguments[0];
