@@ -39,9 +39,11 @@ function isOwnLine(comment: TSESTree.Comment, lines: readonly string[]): boolean
 
 // Ends with `.`, `!`, `?` or `:`, before any closing quote or bracket.
 const SENTENCE_END = /[.!?:]["'`)\]]*$/u;
-// Tool directives are not prose, so the line below one starts afresh.
+// Tool directives and region markers are not prose: they neither leave a sentence
+// open nor carry one on. They start with `@`, `$`, `#` or `/`, with a tool's name
+// (`cspell:disable`, `stylelint-disable`, `prettier-ignore`) or with a known word.
 const DIRECTIVE =
-  /^(?:eslint|oxlint-|tslint:|deno-lint-|@ts-|prettier-|biome-|istanbul|c8\s|v8\s+ignore|#(?:end)?region)/u;
+  /^(?:[@$#/]|[\w-]+(?::(?=\S)|-(?:disable|ignore|lint))|(?:eslint|noinspection|(?:end)?region)\b|(?:istanbul|c8|v8)\s+ignore)/u;
 
 /** True when the comment's sentence goes on: prose with no end mark. */
 function isOpenSentence(text: string): boolean {
@@ -82,7 +84,8 @@ export function continuedSentence(
       comment === undefined ||
       comment.loc.start.line !== previous.loc.start.line + 1 ||
       !isOwnLine(comment, lines) ||
-      !/^\p{Ll}/u.test(commentText(comment))
+      !/^\p{Ll}/u.test(commentText(comment)) ||
+      DIRECTIVE.test(commentText(comment))
     ) {
       break;
     }

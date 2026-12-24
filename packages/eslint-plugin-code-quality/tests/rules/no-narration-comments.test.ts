@@ -66,6 +66,24 @@ ruleTester.run('no-narration-comments', noNarrationCommentsRule, {
       '// v8 ignore next\n// Now we log the user',
       '// #region setup\n// Now we create the user',
       '// #endregion\n// Now we create the user',
+      // A tool directive or region marker below does not carry the sentence on.
+      '// Now we log the user\n// oxlint-disable-next-line no-console -- kept because the CLI has no logger',
+      '// Now we build the matrix\n// prettier-ignore because the columns line up',
+      // Nor does one above leave it open.
+      ...[
+        '// cspell:disable-next-line',
+        '// jscpd:ignore-start',
+        '// stylelint-disable',
+        '// noinspection JSUnused',
+        '// $FlowFixMe',
+        '// @flow',
+        // Split, or vitest reads it as this file's own environment.
+        `// @vitest-${'environment'} jsdom`,
+        '/// <reference types="node" />',
+        '//region setup',
+        '// region setup',
+        '// # region x',
+      ].map((directive) => `${directive}\n// now we go`),
       '// Cached for a day\n\n// Now we attach the user',
       'load(); // cached for a day\n// Now we attach the user',
       '// Cached for a day\nload(); // now we attach the user',

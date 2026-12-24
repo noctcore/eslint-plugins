@@ -39,7 +39,7 @@ construction: `here we`, `now we`, `first[,] we`, `then[,] we`, `next[,] we`, `f
 - A first sentence that gives its reason with `because`, `since`, `to avoid` or `what makes`.
 - A line that carries on the sentence of the line comment above it. The sentence carries on when
   that line has text, does not end with `.`, `!`, `?` or `:`, and is not a tool directive or a
-  region marker (`eslint-disable`, `@ts-expect-error`, `#region` and the like).
+  region marker.
 
 ```ts good
 // Let's assume every visitor is in the same time zone.
@@ -49,18 +49,25 @@ construction: `here we`, `now we`, `first[,] we`, `then[,] we`, `next[,] we`, `f
 ```
 
 The first sentence of a line comment may run over several lines. A line continues it when the line
-above has no end mark and the line itself starts with a lower-case letter. A reason in a later
-sentence does not count:
+above has no end mark and the line itself starts with a lower-case letter and is not a tool
+directive. A reason in a later sentence does not count:
 
 ```ts bad
 // Now we load the rows. The cache is skipped because it is stale.
 ```
+
+A comment counts as a tool directive or region marker when it starts with `@`, `$`, `#` or `/`
+(`@ts-expect-error`, `$FlowFixMe`, `#region`, `/// <reference>`), with a tool's name joined to
+`:`, `-disable`, `-ignore` or `-lint` (`cspell:disable`, `stylelint-disable`, `prettier-ignore`),
+or with `eslint`, `noinspection`, `region`, `endregion`, `istanbul ignore`, `c8 ignore` or
+`v8 ignore`.
 
 ### Limits
 
 - The words are English, and a reason given any other way ("as", "so that", "to keep") is not seen.
 - `since` may mean time, and a plain restatement that happens to hold one of the words is quiet.
 - A step comment written under a comment line with no end mark is taken for its continuation.
+  That includes a directive in a form not named above.
 - A note that adds a fact without naming a reason is still reported.
 
 **In `recommended`:** no. It is in `strict`, because the opening words do not show whether a step
