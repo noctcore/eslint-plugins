@@ -99,6 +99,12 @@ must not return or `yield` a value, or `break` or `continue` out of itself, whic
 to the code that follows. The check has to be the whole test: with `!res.ok || force` the response may
 be good.
 
+A status test shows the response is bad only when no success is on its other side. These do: `ok`,
+`===` or `!==` with `200`, and a split at `300` or above (`>= 300`, `>= 400`, `> 299`, `< 300`,
+`< 400`, `<= 299`, and so on, up to `400`). A test for another code does not, `201`, `202` and `204`
+included: past `if (res.status === 204) return;` the response may still be a 200. Neither does
+`>= 200` or `< 200`. Such a test can still count as the check for a parse on its success side.
+
 ```ts good
 export async function loadUser(id: string) {
   const res = await fetch(`/api/users/${id}`);

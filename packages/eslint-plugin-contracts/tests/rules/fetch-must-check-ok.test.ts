@@ -153,6 +153,13 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       "async function load() { const res = await fetch('/a'); expect(res.ok).toBe(true); return res.json(); }",
       "async function load() { const res = await fetch('/a'); expect(res.ok).toBeTruthy(); return res.json(); }",
       "async function load() { const res = await fetch('/a'); assert.strictEqual(res.status, 200); return res.json(); }",
+      // Every response on the other side of these tests has failed.
+      "async function load() { const res = await fetch('/a'); if (res.status >= 300) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (res.status > 299) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (300 <= res.status) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (res.status <= 299) { return res.json(); } const b = await res.json(); throw new Error(b.message); }",
+      "async function load() { const res = await fetch('/a'); if (!(res.status < 400)) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (res.status === 200) { return res.json(); } else { const b = await res.json(); throw new Error(b.message); } }",
     ].map((code) => ({ code, filename: FILE })),
     // A jump that stays inside the failure branch hands nothing out of it.
     "async function load() { const res = await fetch('/a'); if (!res.ok) { const b = await res.json(); for (const e of b.errors) { if (!e) continue; if (e.last) break; log(e); } switch (b.code) { case 1: break; } done: { break done; } throw new Error(b.message); } return null; }",
@@ -456,6 +463,17 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       "async function load() { outer: for (;;) { const res = await fetch('/a'); if (!res.ok) { rows.push(await res.json()); for (;;) { break outer; } return; } } }",
       "async function load() { for (;;) { const res = await fetch('/a'); if (res.ok) { return 1; } rows.push(await res.json()); if (full) break; throw new Error('x'); } }",
       "async function* load() { const res = await fetch('/a'); if (!res.ok) { yield await res.json(); return; } }",
+      // The test sets one success code apart, so the other side still holds successes.
+      "async function load() { const res = await fetch('/a'); if (res.status !== 204) { const u = await res.json(); setUser(u); return; } setUser(null); }",
+      "async function load() { const res = await fetch('/a'); if (res.status === 204) { return; } const u = await res.json(); setUser(u); return; }",
+      "async function load() { const res = await fetch('/a'); if (res.status === 204) return; const b = await res.json(); if (b.user) { setUser(b.user); return; } throw new Error('no user'); }",
+      "async function load() { const res = await fetch('/a'); if (res.status === 204) { clear(); } else { setUser(await res.json()); return; } done(); }",
+      "async function load() { const res = await fetch('/a'); if (res.status === 202) { schedule(); return; } const job = await res.json(); finish(job); return; }",
+      "async function load() { const res = await fetch('/a'); if (res.status !== 201) { const b = await res.json(); throw new Error(b.message); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (res.status >= 200) { setUser(await res.json()); return; } fail(); }",
+      "async function load() { const res = await fetch('/a'); if (res.status < 200) return; setUser(await res.json()); return; }",
+      "async function load() { const res = await fetch('/a'); if ((res.status === 204) === false) { setUser(await res.json()); return; } setUser(null); }",
+      "fetch('/a').then(async (res) => { const code = res.status; if (code !== 204) { render(await res.json()); return; } });",
     ].map((code) => ({
       code,
       filename: FILE,

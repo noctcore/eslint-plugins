@@ -195,6 +195,22 @@ function comparisonPolarity(
   return typeof value === 'number' ? statusPolarity(operator, value) : 'opaque';
 }
 
+/** True when the failing side of a status comparison holds no success: a test for
+ *  200, or a split at 300 or above. `=== 204` and `>= 200` say enough about the
+ *  success branch (see `statusPolarity`), but their other side is ordinary data. */
+function separatesFailures(operator: string, value: number): boolean {
+  switch (operator) {
+    case '<':
+    case '>=':
+      return value >= 300;
+    case '<=':
+    case '>':
+      return value >= 299;
+    default:
+      return value === 200;
+  }
+}
+
 /** A syntactic check of the response, resolved back to what governs it. */
 interface ICheck {
   /** The `if`/ternary/loop, `&&`, or assertion call the read feeds. */
@@ -209,6 +225,9 @@ interface ICheck {
   /** The read is one operand of a larger `||`. The test can then be true while
    *  the response is bad, so the THEN branch proves nothing. */
   underOr: boolean;
+  /** Whatever fails the test, or passes it when negated, is a failed response.
+   *  True for `ok`; a status comparison has to earn it. */
+  isolatesFailure: boolean;
 }
 
 /** A non-computed `<object>.<prop>` read, e.g. `res.json` or `res.ok`. */
@@ -284,6 +303,7 @@ interface IClimbState {
   compared: boolean;
   underAnd: boolean;
   underOr: boolean;
+  isolatesFailure: boolean;
 }
 
 /** Nodes that CONSUME a condition. Reaching one ends the walk either way: it
@@ -451,7 +471,15 @@ function combinatorStep(
         return 'stop';
       }
 
-      const polarity = comparisonPolarity(parent, parent.left === child);
+      const readIsLeft = parent.left === child;
+      const polarity = comparisonPolarity(parent, readIsLeft);
+      const status = literalValue(readIsLeft ? parent.right : parent.left);
+
+      // A comparison with a boolean keeps what the inner one established.
+      if (typeof status === 'number') {
+        const operator = readIsLeft ? parent.operator : mirror(parent.operator);
+        state.isolatesFailure = separatesFailures(operator, status);
+      }
 
       state.compared = true;
       // A comparison replaces whatever the walk carried: `res.status >= 400`
@@ -498,6 +526,7 @@ function climb(read: TSESTree.Node, parse: TSESTree.Node): ICheck | null {
     compared: false,
     underAnd: false,
     underOr: false,
+    isolatesFailure: true,
   };
   let child: TSESTree.Node = read;
   let parent: TSESTree.Node | undefined = read.parent;
@@ -864,6 +893,7 @@ function readsFailureOnly(
   if (
     owner.type !== AST_NODE_TYPES.IfStatement ||
     !check.compared ||
+    !check.isolatesFailure ||
     check.underAnd ||
     check.underOr
   ) {
