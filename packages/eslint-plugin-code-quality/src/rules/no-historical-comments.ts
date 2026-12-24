@@ -39,7 +39,7 @@ const HISTORICAL_PATTERNS: readonly HistoricalPattern[] = [
   { pattern: /\bthis\s+used\s+to\b/giu },
   {
     pattern: /\bused\s+to\s+be\b/giu,
-    // "where the row used to be" is a position: "where", then the phrase ends the clause.
+    // A position, not history: "where" comes first and the phrase ends the clause.
     isRuntime: (match, sentence) =>
       /\bwhere\b/iu.test(sentence.slice(0, match.index)) &&
       /^\s*(?:[.,;:!?)]|$)/u.test(sentence.slice(match.index + match[0].length)),
