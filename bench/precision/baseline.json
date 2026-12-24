@@ -1517,11 +1517,11 @@
       "productionPerThousandLines": 0.037,
       "projects": 15,
       "crashes": 0,
-      "true": 32,
-      "falseAlarm": 6,
+      "true": 33,
+      "falseAlarm": 7,
       "debatable": 0,
-      "decided": 38,
-      "precision": 0.8421
+      "decided": 40,
+      "precision": 0.825
     },
     "electron/webpreferences-locked": {
       "findings": 14,
