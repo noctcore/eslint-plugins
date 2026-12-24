@@ -11272,6 +11272,51 @@
         "false-alarm",
         "false-alarm"
       ]
+    },
+    {
+      "key": "7480472134cce93c",
+      "project": "ferdium/ferdium-app",
+      "commit": "2abc3f06f186930f5b99df9c9e3fbe58208062b7",
+      "rule": "security/no-user-controlled-fetch-url",
+      "path": "src/internal-server/app/Controllers/Http/UserController.js",
+      "line": 17,
+      "verdict": "debatable",
+      "reason": "The import handler passes the unchecked server field from the request as url, so it picks the host. Policy question: may the token-gated local desktop server call any sync server its own user names?",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "debatable"
+      ]
+    },
+    {
+      "key": "90195958d078193b",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "security/no-user-controlled-fetch-url",
+      "path": "apps/web/app/api/logo/route.ts",
+      "line": 196,
+      "verdict": "false-alarm",
+      "reason": "The Host header only selects a team row; the URL is its stored logo or a fixed fallback. This branch runs only after isTrustedInternalUrl accepts the URL against WEBAPP_URL.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "b303ef73bbad9bfc",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "security/no-user-controlled-fetch-url",
+      "path": "apps/web/app/api/logo/route.ts",
+      "line": 206,
+      "verdict": "false-alarm",
+      "reason": "The Host header only selects a team row whose stored logo URL is fetched, and this branch runs only after validateUrlForSSRF accepts that URL. The request does not supply the origin.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
     }
   ]
 }
