@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { offlineContainerArgs } from '../src/container';
 import { buildRecord, locations, serialize, type Location, type PrecisionBaseline, type PrecisionRecord, type RecordedFindings } from '../src/precision/baseline';
+import { changedRules } from '../src/precision/changes';
 import { findingKeys, lintProject, type Finding, type ProjectResult } from '../src/precision/lint';
 import { readPrecisionManifest, type PrecisionProject } from '../src/precision/manifest';
 import { comparePrecision, judgePrecision, type PrecisionComparison } from '../src/precision/ratchet';
@@ -377,6 +378,25 @@ describe('the ratchet', () => {
     });
     expect(baseline.rules['demo/silent']).toMatchObject({ findings: 0, precision: null });
     expect(locations(findings).map((l) => l.key).sort()).toEqual([...base, support, ...others].map((l) => l.key).sort());
+  });
+
+  it('shows what came and went since the base branch, by verdict', () => {
+    const lost = base[1] as Location;
+    const fresh = location(9);
+    const left = { ...location(5), rule: 'demo/left' };
+    const triage = [entry(base[0] as Location, ['true', 'true']), entry(lost, ['false-alarm', 'false-alarm'])];
+    const run = now([base[0] as Location, fresh]);
+    const from = record({ results: [result('owner/demo', [...base, left]), result('owner/other', others)], rules: ['demo/left', 'demo/x'] }, null);
+    const to = record({ ...run, triage }, null);
+    const render = (changes: ReturnType<typeof changedRules> | null): string =>
+      renderPrecisionMarkdown({ baseline: to.baseline, projects: [DEMO, OTHER], results: run.results, milliseconds: {}, triage, comparison: compare(run, { ...run, triage }), changes });
+    const markdown = render(changedRules(from.findings, to.findings));
+    expect(markdown).toContain('| `demo/x` | 3 | 3 | 1 (1 false-alarm) | 1 (1 not judged) | 50% | 100% |');
+    expect(markdown).toContain('| `demo/left` (left `recommended`) | 1 | 0 | 1 (1 not judged) | 0 | - | - |');
+    expect(markdown).toContain('- not judged: `demo/x` at owner/demo/src/a.ts:10');
+    expect(markdown).toContain('- false-alarm: `demo/x` at owner/demo/src/a.ts:3');
+    expect(render(changedRules(to.findings, to.findings))).toContain('No rule reports anything more or less.');
+    expect(render(null)).not.toContain('Changes since the base branch');
   });
 
   it('renders one row per rule with findings, with no raw markup from a project', () => {

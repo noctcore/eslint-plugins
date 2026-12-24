@@ -4,7 +4,9 @@
  * committed record.
  *
  *   bun run bench:precision              fetch, lint in a container, report, compare with the record
- *   bun run bench:precision --check      also exit 1 on a regression or a stale record (the nightly job)
+ *   bun run bench:precision --check      also exit 1 on a regression or a stale record (nightly and on pull requests)
+ *   bun run bench:precision --check --base <findings.json>   also report what came and went since that record
+ *                                        (the pull request job passes the one of the branch it merges into)
  *   bun run bench:precision --update     rewrite bench/precision/baseline.json and findings.json
  *   bun run bench:precision --update --allow-regressions   record a regression on purpose
  *   bun run bench:precision fetch        only fetch the pinned projects into the cache
@@ -33,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { BUN_IMAGE, CONTAINER_REPO, hostUser, offlineContainerArgs, runDocker } from '../container';
 import { benchRuleId } from '../score';
 import { buildRecord, locations, serialize, type Location, type PrecisionBaseline, type PrecisionRecord, type RecordedFindings } from './baseline';
-import { verdictsByKey } from './changes';
+import { changedRules, verdictsByKey } from './changes';
 import { fetchedFile, fetchProjects, readIndex, type ProjectFailure } from './fetch';
 import { pathClass, printable, sourceLines } from './files';
 import { lintProject, materialize, type FilesResult, type ProjectResult } from './lint';
@@ -98,7 +100,7 @@ const SWITCHES: Readonly<Record<Flags['command'], readonly string[]>> = {
   'rule-part': [],
 };
 const VALUES: Readonly<Record<Flags['command'], readonly string[]>> = {
-  run: [],
+  run: ['--base'],
   fetch: [],
   lint: [],
   sample: ['--rule', '--limit', '--context'],
@@ -189,10 +191,19 @@ function readRecord(): PrecisionRecord | null {
   };
 }
 
+/** The findings `--base` names, or null without it. */
+function baseFindings(flags: Flags): RecordedFindings | null {
+  const path = flags.values.get('--base');
+  if (path === undefined) return null;
+  if (!existsSync(path)) throw new UsageError(`--base: there is no file ${path}`);
+  return JSON.parse(readFileSync(path, 'utf8')) as RecordedFindings;
+}
+
 async function run(flags: Flags): Promise<number> {
   const projects = readPrecisionManifest(MANIFEST);
   // Read before the long part, so a broken verdict file fails at once.
   const triage = readTriage(TRIAGE);
+  const base = baseFindings(flags);
   const unfetched = await fetchAll(projects);
   const status = lintInContainer();
   if (status !== 0) return status;
@@ -201,9 +212,10 @@ async function run(flags: Flags): Promise<number> {
   const committed = readRecord();
   const current = buildRecord({ projects, results, rules, notMeasured, triage, committed });
   const comparison = comparePrecision({ projects, results, unfetched, triage, committed, current });
-  const markdown = renderPrecisionMarkdown({ baseline: current.baseline, projects, results, milliseconds, triage, comparison });
+  const changes = base === null ? null : changedRules(base, current.findings);
+  const markdown = renderPrecisionMarkdown({ baseline: current.baseline, projects, results, milliseconds, triage, comparison, changes });
   writeFileSync(join(OUT, 'report.md'), markdown);
-  writeFileSync(join(OUT, 'report.json'), `${JSON.stringify({ baseline: current.baseline, milliseconds, unfetched, comparison, results }, null, 2)}\n`);
+  writeFileSync(join(OUT, 'report.json'), `${JSON.stringify({ baseline: current.baseline, milliseconds, unfetched, comparison, changes: changes?.map(({ rule, gone, fresh }) => ({ rule, gone, fresh })), results }, null, 2)}\n`);
   console.log(markdown);
   console.log(`Wrote ${join('bench', 'out', 'precision', 'report.md')} and report.json.`);
   const stepSummary = env('GITHUB_STEP_SUMMARY');

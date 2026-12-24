@@ -1,5 +1,5 @@
 /** What a rule reports now next to what it reported before, sorted by verdict. */
-import type { Location } from './baseline';
+import { locations, type Location, type RecordedFindings } from './baseline';
 import { countVerdicts, VERDICTS, type TriageEntry, type Verdict, type VerdictCounts } from './triage';
 
 export type Verdicts = ReadonlyMap<string, TriageEntry>;
@@ -29,6 +29,15 @@ export function ruleChange(rule: string, before: readonly Location[], now: reado
     gone: was.filter((l) => !isKeys.has(l.key)),
     fresh: is.filter((l) => !wasKeys.has(l.key)),
   };
+}
+
+/** The rules that report something else than in another record, by name. */
+export function changedRules(before: RecordedFindings, now: RecordedFindings): RuleChange[] {
+  const [was, is] = [locations(before), locations(now)];
+  return [...new Set([...was, ...is].map((l) => l.rule))]
+    .sort()
+    .map((rule) => ruleChange(rule, was, is))
+    .filter((change) => change.gone.length > 0 || change.fresh.length > 0);
 }
 
 export function withVerdict(items: readonly Location[], verdicts: Verdicts, verdict: Verdict | null): Location[] {
