@@ -3,7 +3,7 @@
 > Two or more Prisma writes on one path through a function must run inside a transaction.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+🔘 Opt-in: not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
 
 ## Why
@@ -196,6 +196,10 @@ client (`this.client.messages.create(...)`), and recognising it by name would re
 ```js
 'noctcore-prisma/prisma-write-in-transaction': ['error', { clientProperties: ['client'] }]
 ```
+
+**In `recommended`:** no, because too few of its reports on real code were problems: writes that
+are independent, safe to repeat or undone by hand read the same as writes that must commit together.
+Turn it on with `'noctcore-prisma/prisma-write-in-transaction': 'error'`.
 
 ## When not to use it
 
