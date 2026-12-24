@@ -21,7 +21,9 @@ export interface MoneyMustBeDecimalOptions {
   /**
    * Regex fragments (case-insensitive) naming fields that hold an integer count
    * of minor units (cents), where `number` is the correct type. A money-named
-   * field matching one of these is not reported. Empty by default.
+   * field matching one of these is not reported. Defaults to the four snake_case
+   * payment names (`amount_paid`, `amount_total`, `amount_off`, `unit_amount`);
+   * setting it replaces them.
    */
   readonly minorUnitPatterns?: readonly string[];
   /**
