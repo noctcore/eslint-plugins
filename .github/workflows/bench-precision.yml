@@ -26,6 +26,8 @@ on:
       - 'packages/eslint-utils/src/**'
       - 'bench/precision/**'
       - 'bench/src/**'
+      # A new parser, TypeScript or ESLint can change what is reported without a line of ours changing.
+      - 'bun.lock'
       - '.github/workflows/bench-precision.yml'
 
 permissions:
