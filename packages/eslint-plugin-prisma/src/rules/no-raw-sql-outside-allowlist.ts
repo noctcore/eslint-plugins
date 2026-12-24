@@ -132,7 +132,7 @@ const MOCK_WRAPPERS: ReadonlySet<string> = new Set(['expect', 'vi.mocked', 'jest
  * True when the method is not called here and is only read as a mock: the
  * object of a `.mock` or `.mockXxx` property, or an argument of `expect`,
  * `vi.mocked` or `jest.mocked`, through any TypeScript casts. A wrapper whose
- * result is called or tagged runs the method when nothing mocks it, since
+ * result is run directly still runs the method when nothing mocks it, since
  * `vi.mocked` only changes the type.
  */
 function isUsedAsMock(node: TSESTree.MemberExpression): boolean {
@@ -145,7 +145,7 @@ function isUsedAsMock(node: TSESTree.MemberExpression): boolean {
     parent.type === AST_NODE_TYPES.CallExpression &&
     parent.callee !== current &&
     MOCK_WRAPPERS.has(calleePath(parent.callee) ?? '') &&
-    !isInvoked(parent)
+    !runsTheMethod(parent)
   );
 }
 
@@ -163,10 +163,16 @@ function outermostCast(node: TSESTree.Node): TSESTree.Node {
   return current;
 }
 
-/** True when the value is called, or used as a template tag. */
-function isInvoked(node: TSESTree.Node): boolean {
+/** The `Function.prototype` methods that run a function, or make one that does. */
+const FUNCTION_RUNNERS: ReadonlySet<string> = new Set(['call', 'apply', 'bind']);
+
+/** True when the value is called or used as a template tag, directly or through `call`. */
+function runsTheMethod(node: TSESTree.Node): boolean {
   const current = outermostCast(node);
   const parent = current.parent;
+  if (parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === current) {
+    return FUNCTION_RUNNERS.has(rawMethodName(parent) ?? '');
+  }
   return (
     (parent?.type === AST_NODE_TYPES.CallExpression && parent.callee === current) ||
     (parent?.type === AST_NODE_TYPES.TaggedTemplateExpression && parent.tag === current)

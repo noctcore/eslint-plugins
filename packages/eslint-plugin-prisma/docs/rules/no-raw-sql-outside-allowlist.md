@@ -51,10 +51,12 @@ const rows = await prisma.invoice.findMany({ where: { accountId } });
 - A keyword inside an interpolated value: `${fromDate}` is a bound parameter, not the text `FROM`.
 - A raw method that a test only uses as a mock, in any file: the object of a `.mock` or `.mockXxx`
   property (`db.$executeRaw.mockResolvedValueOnce(0)`, `db.$queryRawUnsafe.mock.calls`), or an
-  argument of `expect`, `vi.mocked` or `jest.mocked`, through TypeScript casts too. A call that
-  runs the method (`expect(await db.$queryRawUnsafe(sql))`, or calling the result of `vi.mocked`,
-  which only changes the type), and a method saved to a variable,
-  destructured or passed to any other function, is still reported.
+  argument of `expect`, `vi.mocked` or `jest.mocked`, through TypeScript casts too. A call that runs
+  the method is still reported, such as `expect(await db.$queryRawUnsafe(sql))`. So is running the
+  result of `vi.mocked` or `jest.mocked`, which only changes the type: calling it, using it as a
+  template tag, or taking its `call`, `apply` or `bind`. What happens to that result after it is
+  saved to a variable or passed on is not followed. A raw method itself that is saved to a variable,
+  destructured or passed to any other function is still reported.
 - Any raw SQL in an `allowIn` file, except the `*Unsafe` variants. Allowlisted files skip
   everything except the `*Unsafe` report.
 
