@@ -153,6 +153,9 @@ ruleTester.run('fake-timers-must-be-restored', fakeTimersMustBeRestoredRule, {
     { code: "it.concurrent('real', () => {}); it.concurrent('fake', () => { vi.useFakeTimers(); });", errors: [{ messageId: 'timersNotRestored' }] },
     { code: "describe.concurrent('x', () => { it('real', () => {}); it('fake', () => { vi.useFakeTimers(); }); });", errors: [{ messageId: 'timersNotRestored' }] },
     { code: "describe('x', { concurrent: true }, () => { it('real', () => {}); it('fake', () => { vi.useFakeTimers(); }); });", errors: [{ messageId: 'timersNotRestored' }] },
+    { code: "describe.shuffle('x', () => { it('real', () => {}); it('fake', () => { vi.useFakeTimers(); }); });", errors: [{ messageId: 'timersNotRestored' }] },
+    { code: "describe('x', { shuffle: true }, () => { it('real', () => {}); it('fake', () => { vi.useFakeTimers(); }); });", errors: [{ messageId: 'timersNotRestored' }] },
+    { code: "describe('x', { 'concurrent': true }, () => { it('real', () => {}); it('fake', () => { vi.useFakeTimers(); }); });", errors: [{ messageId: 'timersNotRestored' }] },
     // A hook in a helper function is installed wherever the helper is called.
     { code: "function useClock() { beforeEach(() => { vi.useFakeTimers(); }); }\ndescribe('a', () => { useClock(); it('x', () => {}); });\nit('real', () => {});", errors: [{ messageId: 'timersNotRestored' }] },
     { code: "const useClock = () => { beforeEach(() => { vi.useFakeTimers(); }); };\ndescribe('a', () => { useClock(); it('x', () => {}); });\nit('real', () => {});", errors: [{ messageId: 'timersNotRestored' }] },

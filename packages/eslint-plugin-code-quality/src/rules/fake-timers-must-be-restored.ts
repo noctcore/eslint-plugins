@@ -53,6 +53,8 @@ const TESTS = new Set(['it', 'fit', 'test', 'specify']);
 const SUITES = new Set(['describe', 'fdescribe', 'xdescribe', 'suite', 'context']);
 const SETUP_HOOKS = new Set(['beforeAll', 'beforeEach', 'before']);
 const NOT_TESTS = new Set(['step', 'afterEach', 'afterAll', 'use']);
+/** Modifiers and run options under which tests do not run in source order. */
+const UNORDERED = ['concurrent', 'shuffle'];
 /** Calls that make a runner under a name of the file's choice, whose tests are then not seen. */
 const RUNNER_MAKERS = new Set(['it.extend', 'test.extend']);
 /** Modifiers that give a runner a condition, not a table: `describe.runIf(ok)(...)` runs once. */
@@ -172,8 +174,8 @@ function enclosingSuite(node: TSESTree.Node): TSESTree.CallExpression | null {
 }
 
 /**
- * True for a call whose callee reads a helper's hook rather than a suite's: the nearest function
- * around it is not a suite callback, so the hook is installed wherever that function is called.
+ * True for a hook installed by a helper function rather than by a suite callback: the nearest
+ * function around the call is not one, so the hook lands wherever that function is called.
  */
 function inHelper(node: TSESTree.Node): boolean {
   for (let child: TSESTree.Node = node; child.parent; child = child.parent) {
@@ -191,12 +193,17 @@ function hasRunOption(node: TSESTree.CallExpression, name: string): boolean {
   return node.arguments.some(
     (argument) =>
       argument.type === AST_NODE_TYPES.ObjectExpression &&
-      argument.properties.some(
-        (property) =>
-          property.type === AST_NODE_TYPES.Property &&
-          property.key.type === AST_NODE_TYPES.Identifier &&
-          property.key.name === name,
-      ),
+      argument.properties.some((property) => {
+        if (property.type !== AST_NODE_TYPES.Property) {
+          return false;
+        }
+        const { key } = property;
+        // `{ shuffle: true }` and `{ 'shuffle': true }`.
+        return (
+          (key.type === AST_NODE_TYPES.Identifier && key.name === name) ||
+          (key.type === AST_NODE_TYPES.Literal && key.value === name)
+        );
+      }),
   );
 }
 
@@ -204,7 +211,8 @@ function hasRunOption(node: TSESTree.CallExpression, name: string): boolean {
  * The tests a fake clock is meant for, judged by where the call sits: the whole file (module
  * level, or a top-level `beforeAll` / `beforeEach`), one suite (its hook), one test, or the
  * body of a suite, which runs before any test of the file. Null when the order cannot be read:
- * a helper function, also one that installs a hook, an `afterEach`, a callback the runner runs at an unknown time.
+ * a helper function, also one that installs a hook, an `afterEach`, a callback the runner runs at
+ * an unknown time.
  */
 function fakeScope(
   node: TSESTree.CallExpression,
@@ -382,7 +390,7 @@ export const fakeTimersMustBeRestoredRule = createRule<RuleOptions, MessageIds>(
     const tests: TSESTree.CallExpression[] = [];
     const requireRestore = options.requireRestore ?? false;
     let hasRestore = false;
-    /** Set by a runner under another name, or by concurrent tests: source order says nothing. */
+    /** Set by a runner under another name, or by concurrent or shuffled tests. */
     let unreadable = false;
 
     /** True when a called import is a declared shared suite, or its source restores timers. */
@@ -417,7 +425,7 @@ export const fakeTimersMustBeRestoredRule = createRule<RuleOptions, MessageIds>(
         }
         unreadable ||=
           RUNNER_MAKERS.has(calleePath(node.callee) ?? '') ||
-          (kind !== null && hasRunOption(node, 'concurrent'));
+          (kind !== null && UNORDERED.some((name) => hasRunOption(node, name)));
         const method = calledMethodName(node);
         if (method === null) {
           return;
@@ -430,9 +438,9 @@ export const fakeTimersMustBeRestoredRule = createRule<RuleOptions, MessageIds>(
         }
       },
       MemberExpression(node: TSESTree.MemberExpression): void {
-        // `it.concurrent`, `describe.concurrent.each(table)` and an alias of either.
+        // `it.concurrent`, `describe.shuffle.each(table)` and an alias of either.
         // The name first: finding the root walks the chain.
-        if (calleeName(node) === 'concurrent') {
+        if (UNORDERED.includes(calleeName(node) ?? '')) {
           const root = runnerName(node) ?? '';
           unreadable ||= TESTS.has(root) || SUITES.has(root);
         }

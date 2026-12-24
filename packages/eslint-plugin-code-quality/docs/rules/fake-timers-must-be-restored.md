@@ -58,8 +58,8 @@ It also reports every fake timer call without a restore where it cannot tell wha
 - a file that declares no test, such as a helper or a setup module;
 - a call in a helper function, also inside a hook the helper installs, in an `afterEach` /
   `afterAll`, or in a callback at module level;
-- a file with concurrent tests (`.concurrent` or `{ concurrent: true }`), which do not run in source
-  order;
+- a file with concurrent or shuffled tests (`.concurrent`, `.shuffle`, `{ concurrent: true }` or
+  `{ shuffle: true }`), which do not run in source order;
 - a file that declares a test inside a function it calls later, so source order is not run order;
 - a file that calls `test.extend` or `it.extend`, since tests declared through the new runner are
   not seen.
@@ -119,9 +119,10 @@ it('expires the session', () => {
 ### Limitations
 
 The quiet cases rest on two facts the rule cannot read from the runner config: tests run in source
-order, and each test file gets its own globals. With a shuffled test order, Vitest with `isolate`
-off, or another runner that shares globals between files, a fake clock can still leak; turn
-`requireRestore` on there. Tests that an imported suite declares are not seen, so a clock faked
+order, and each test file gets its own globals. With an order shuffled in the runner config, Vitest
+with `isolate` off, or another runner that shares globals between files, a fake clock can still leak.
+The same holds under Mocha, which runs a suite's own tests before its nested suites, also the ones
+written above them. Turn `requireRestore` on there. Tests that an imported suite declares are not seen, so a clock faked
 before such a suite runs is judged by this file's own tests. The same holds for tests declared
 through a runner renamed any other way than by `test.extend` or `it.extend`, such as an aliased
 import.
