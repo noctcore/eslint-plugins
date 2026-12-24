@@ -103,6 +103,15 @@ ruleTester.run('no-vacuous-expect', noVacuousExpectRule, {
     { code: "it('x', () => { expect(typeof (next.id as string)).toEqual('string'); expect(next.id).toMatch(/^a/); });" },
   ],
   invalid: [
+    // A presence or type check spelled another way pins nothing.
+    { code: "it('x', () => { expect(fn).not.toBe(undefined); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).not.toBe(null); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).not.toEqual(undefined); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).not.toStrictEqual(null); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).toBeInstanceOf(Function); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).toEqual(expect.any(Function)); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).toEqual(expect.anything()); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
+    { code: "it('x', () => { expect(fn).not.toBeTypeOf('number'); expect(typeof fn).toBe('function'); });", errors: [{ messageId: 'typeofExpect' }] },
     // The same expression with no assertion that pins it.
     {
       code: "it('x', () => { expect(typeof x.id).toBe('string'); expect(x.id).toBeDefined(); });",

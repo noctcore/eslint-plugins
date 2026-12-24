@@ -124,8 +124,10 @@ it('mounts the form', () => {
   presence, before or after it: `expect(next.at).not.toBe(old.at)` beside
   `expect(typeof next.at).toBe('number')`. The expressions are compared by their source text, so an
   assertion on `x.fn()` does not cover `typeof x.fn`, and a name assigned again between the two is
-  not told apart. `toBeDefined`, `toBeTruthy`, `not.toBeNull` and the other presence matchers,
-  `toBeTypeOf` and the `weakMatchers` do not count.
+  not told apart. These do not count: `toBeDefined`, `toBeTruthy`, `not.toBeNull` and the other
+  presence matchers, `not.toBe(undefined)` and `not.toBe(null)` (also with `toEqual` and
+  `toStrictEqual`), `toBeTypeOf`, `toBeInstanceOf`, `expect.any(...)`, `expect.anything()` and the
+  `weakMatchers`.
 - A sole `toBeTruthy` or `toBeFalsy`: on a yes or no function, or a Testing Library query, it pins the
   answer. A sole one on an object that also exists in the failure case is missed; add both matchers
   to `weakMatchers` to report them.

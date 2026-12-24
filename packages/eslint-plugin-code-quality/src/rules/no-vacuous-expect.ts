@@ -89,6 +89,12 @@ const TYPEOF_RESULTS = new Set([
 
 const EQUALITY_MATCHERS = new Set(['toBe', 'toEqual', 'toStrictEqual']);
 
+/** Matchers that say what kind of value the subject is, and nothing about which one. */
+const TYPE_MATCHERS = new Set(['toBeTypeOf', 'toBeInstanceOf']);
+
+/** `expect.any(String)` and `expect.anything()` match a kind of value, not one. */
+const ANY_VALUE_CALLS = new Set(['expect.any', 'expect.anything']);
+
 const TEST_RUNNERS = new Set(['it', 'test']);
 
 const optionSchema: JSONSchema4 = {
@@ -214,6 +220,24 @@ function isPresenceMatcher(matcher: string, expected: TSESTree.Node | undefined)
     EMPTY_STRING_PRESENCE_MATCHERS.has(matcher) &&
     expected?.type === AST_NODE_TYPES.Literal &&
     expected.value === ''
+  );
+}
+
+/** True when `matcher(expected)` says no more about the subject than its type or presence. */
+function saysOnlyTypeOrPresence(matcher: string, expected: TSESTree.Node | undefined): boolean {
+  const negated = matcher.startsWith('not.');
+  const base = negated ? matcher.slice('not.'.length) : matcher;
+  if (TYPE_MATCHERS.has(base) || isPresenceMatcher(matcher, expected)) {
+    return true;
+  }
+  if (expected?.type === AST_NODE_TYPES.CallExpression) {
+    return ANY_VALUE_CALLS.has(calleeMatchText(expected.callee) ?? '');
+  }
+  return (
+    negated &&
+    EQUALITY_MATCHERS.has(base) &&
+    ((expected?.type === AST_NODE_TYPES.Literal && expected.value === null) ||
+      (expected?.type === AST_NODE_TYPES.Identifier && expected.name === 'undefined'))
   );
 }
 
@@ -421,9 +445,8 @@ export const noVacuousExpectRule = createRule<RuleOptions, MessageIds>({
           const subject = call.root.arguments[0];
           if (
             subject !== undefined &&
-            call.matcher !== 'toBeTypeOf' &&
             !weakMatchers.has(call.matcher) &&
-            !isPresenceMatcher(call.matcher, node.arguments[0])
+            !saysOnlyTypeOrPresence(call.matcher, node.arguments[0])
           ) {
             frame.pinned.add(subjectText(subject));
           }
