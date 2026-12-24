@@ -119,7 +119,8 @@ export function requestReach(trust: UrlTrust, sourceCode: Readonly<TSESLint.Sour
     }
     const body = from.fn.parent?.parent;
     const receivers = body?.type === AST_NODE_TYPES.ClassBody ? [body.range[0], ...(typed.get(String(body.parent.id?.name)) ?? [])] : null;
-    const keys = receivers?.map((receiver) => `${receiver}.${lastName(from.name)}`) ?? [String(from.name.range[0])];
+    // Inside itself a function expression is also called by its own name.
+    const keys = receivers?.map((receiver) => `${receiver}.${lastName(from.name)}`) ?? [from.name, from.fn.id ?? from.name].map(({ range }) => String(range[0]));
     return keys.some((key) => {
       const at = `${key}/${from.index}`;
       // The parameter may be a whole URL, or stand in the middle of a host.

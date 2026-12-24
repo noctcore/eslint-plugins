@@ -291,33 +291,31 @@ export function hasFixedOrigin(
 /** The runtime expressions that pick the host of the text `before` and a URL after it, or the whole URL when it is too long to read. */
 export function hostExpressions(node: TSESTree.Node, before: string, trust: UrlTrust, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Node[] {
   const [read, judged] = [new PieceBudget(MAX_HOST_PIECES), new PieceBudget(MAX_HOST_PIECES)];
-  const nodes = hostNodes([{ kind: 'text', value: before }, ...flatten(node as TSESTree.Expression, trust, sourceCode, 0, new Set(), read, true)], judged);
+  const nodes = hostNodes(flatten(node as TSESTree.Expression, trust, sourceCode, 0, new Set(), read, true), judged, before);
   return read.spent || judged.spent ? [node] : nodes;
 }
 
-/** The nodes in the host part. A choice is judged after the text before it, and choices inside choices multiply, so each one counts. */
-function hostNodes(parts: readonly Part[], budget: PieceBudget): TSESTree.Node[] {
-  return hostPart(mergeText(parts)).flatMap(([part, before]) =>
-    'choices' in part
-      ? part.choices!.flatMap((choice) => budget.read(() => hostNodes([...before, ...choice], budget), []))
-      : 'nodes' in part ? part.nodes : [],
+/** The nodes in the host part. A choice is judged after what stands before it, and choices inside choices multiply, so each one counts. */
+function hostNodes(parts: readonly Part[], budget: PieceBudget, before: string, runtime = false): TSESTree.Node[] {
+  return hostPart(mergeText(parts), before, runtime).flatMap(([part, ...state]) =>
+    'choices' in part ? part.choices!.flatMap((choice) => budget.read(() => hostNodes(choice, budget, ...state), [])) : 'nodes' in part ? part.nodes : [],
   );
 }
 
-/** The parts that are not text before a `/`, `?` or `#` closes the authority, each with what stands before it. */
-function hostPart(parts: readonly Part[]): [Part, Part[]][] {
-  const open: [Part, Part[]][] = [];
-  let prefix = '';
+/** The parts that are not text before a `/`, `?` or `#` closes the authority, each with the text before it and whether that holds a runtime part. */
+function hostPart(parts: readonly Part[], prefix = '', runtime = false): [Part, string, boolean][] {
+  const open: [Part, string, boolean][] = [];
   for (const part of parts) {
     if (part.kind === 'text') {
       prefix += part.value.replace(/\\/gu, '/');
       continue;
     }
     // After a runtime part, slashes may still open an authority: `${scheme}://${host}`, `${scheme}//${host}`.
-    if (open.length === 0 ? prefixPinsOrigin(prefix) : /[/?#]/u.test(prefix.replace(/^(?:[^/?#:]*:\/*|[^/?#]*\/{2,}|\/)/u, ''))) {
+    if (!runtime ? prefixPinsOrigin(prefix) : /[/?#]/u.test(prefix.replace(/^(?:[^/?#:]*:\/*|[^/?#]*\/{2,}|\/)/u, ''))) {
       break;
     }
-    open.push([part, [...(open.length === 0 ? [] : unknown()), { kind: 'text', value: prefix }]]);
+    open.push([part, prefix, runtime]);
+    runtime = true;
     // Only the slashes and the first colon count from here on, so the rest shrinks to keep a long URL cheap.
     prefix = `${prefix}${part.kind === 'path' ? '/' : 'x'}`.replace(/:[^/?#]+/gu, ':x').replace(/[^/?#:]+/gu, 'x');
   }

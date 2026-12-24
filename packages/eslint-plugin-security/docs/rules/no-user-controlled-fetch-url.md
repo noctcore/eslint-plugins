@@ -80,10 +80,11 @@ taken apart (`send({ url })`), counts when a call passes request data in its pla
 - The request data must come before a `/`, `?` or `#` that closes the host: `` send(`eu-${req.query.r}`) ``
   counts, `` send(`/items/${req.params.id}`) `` does not. An object written in the call
   (`send({ url: req.query.u })`) does not count, and the fields of any other object are not told apart.
-- The calls that are followed are a function called by the name it is declared or stored under
-  (`send(req.query.u)`), a method called on `this` in the same class, and a method called on a variable,
-  parameter or field that is declared with the class as its type (`mailer: Mailer`). That name is matched over the whole file, so two classes that are held under the
-  same name and have a method of the same name are not told apart.
+- The calls that are followed are a function called by its own name or by the name of the variable it is
+  declared in (`send(req.query.u)`), a method called on `this` in the same class, and a method called on
+  a variable, parameter or field that is declared with the class as its type (`mailer: Mailer`). That
+  name is matched over the whole file, so two classes that are held under the same name and have a
+  method of the same name are not told apart.
 
 What `+=` appends to a variable is judged after each value the variable is assigned. After
 `` let url = `http://${ip}` `` the host is open, so `` url += `:${req.query.port}` `` is reported, and
