@@ -126,6 +126,12 @@ record id or the name of a storage slot. If it is in your code, list it:
 logger.info('token revoked', { tokenKey });
 ```
 
+`allowNames` takes exact names, so another name ending in `TokenKey` still reports:
+
+```ts bad options={"allowNames":["tokenKey"]}
+logger.info('token signed', { signingTokenKey });
+```
+
 Also not reported:
 
 - A longer word that merely contains a denyName (`tokenizer`, `tokenize`): matching is by name
