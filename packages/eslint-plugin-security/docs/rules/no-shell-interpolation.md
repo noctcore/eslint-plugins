@@ -656,7 +656,8 @@ PowerShell. After an allowlist of literals, with a regex or a variable as the se
 the result is put in a variable first, the value counts as unchecked.
 
 A value that fills the single quotes after a parameter of a PowerShell cmdlet cannot be read as an
-option, so its regex may admit a leading `-` there:
+option, so its regex may admit a leading `-` there. It must not admit a typographic single quote
+(U+2018, U+2019, U+201A or U+201B), which PowerShell also reads as the end of the text:
 
 ```ts good
 import { execFile } from 'node:child_process';
@@ -668,10 +669,12 @@ export function status(name: string) {
 ```
 
 This is read only in the `-Command` argument of `powershell` or `pwsh` started without a shell: a
-shell in between would remove the single quotes. The call must show that, so it has no options, or
-an object literal written in the call with no spread, computed key or type cast. Options held in a
-variable (`execFile('pwsh', args, options)`) keep the report. A callback may follow when it is a
-function written in the call.
+shell in between would remove the single quotes. The call must show that. The function it calls is
+`spawn`, `spawnSync`, `execFile` or `execFileSync`, imported or required from `child_process` in
+the same file; one with that name from another module, or wrapped with `promisify`, keeps the
+report. The call has no options, or an object literal written in the call with no spread, computed
+key or type cast. Options held in a variable (`execFile('pwsh', args, options)`) keep the report. A
+callback may follow when it is a function written in the call.
 
 The command must begin with the cmdlet (an opening `(` may come first), written as `Verb-Noun` with
 the verb `Get`, `Test`, `Stop` or `Restart`, and only the first value in it is read this way. Other

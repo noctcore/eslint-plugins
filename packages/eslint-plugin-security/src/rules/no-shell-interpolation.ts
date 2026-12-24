@@ -229,6 +229,7 @@ function isDynamicCommandString(
 
 const SHELL_QUOTE = /^shell-quote$/u;
 const PATH_MODULE = /^(?:node:)?path$/u;
+const CHILD_PROCESS_MODULE = /^(?:node:)?child_process$/u;
 
 /** True when every use of a module binding reads one of its members by a fixed name. */
 function onlyMembersRead(identifier: TSESTree.Identifier, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
@@ -263,26 +264,35 @@ function isModuleBinding(
 }
 
 /**
- * The words of `quote([a, b])` from the `shell-quote` package, bound by an
- * import or a `require` (by name, or as a member of the module when the
- * module binding is only used to read its members): an inline array with no
- * spread or hole. Null for anything else.
+ * True when `callee` is one of the functions `names` of a module, bound by an
+ * import or a `require`: by name, or as a member of the module when the
+ * module binding is only used to read its members.
+ */
+function isModuleFunction(
+  callee: TSESTree.Node,
+  module: RegExp,
+  names: readonly string[],
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): boolean {
+  return callee.type === AST_NODE_TYPES.MemberExpression
+    ? !callee.optional &&
+        !callee.computed &&
+        names.includes(memberKey(callee) ?? '') &&
+        isModuleBinding(callee.object, module, ['*', 'default'], sourceCode) &&
+        onlyMembersRead(callee.object, sourceCode)
+    : isModuleBinding(callee, module, names, sourceCode);
+}
+
+/**
+ * The words of `quote([a, b])` from the `shell-quote` package (see
+ * {@link isModuleFunction}): an inline array with no spread or hole. Null for anything else.
  */
 function quotedWords(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Expression[] | null {
   if (node.type !== AST_NODE_TYPES.CallExpression || node.optional || node.arguments.length !== 1) {
     return null;
   }
-  const callee = node.callee;
-  const named = isModuleBinding(callee, SHELL_QUOTE, ['quote'], sourceCode);
-  const member =
-    callee.type === AST_NODE_TYPES.MemberExpression &&
-    !callee.optional &&
-    !callee.computed &&
-    memberKey(callee) === 'quote' &&
-    isModuleBinding(callee.object, SHELL_QUOTE, ['*', 'default'], sourceCode) &&
-    onlyMembersRead(callee.object, sourceCode);
   const list = unwrapTypeWrappers(node.arguments[0] as TSESTree.Node);
-  if ((!named && !member) || list.type !== AST_NODE_TYPES.ArrayExpression) {
+  if (!isModuleFunction(node.callee, SHELL_QUOTE, ['quote'], sourceCode) || list.type !== AST_NODE_TYPES.ArrayExpression) {
     return null;
   }
   const words: TSESTree.Expression[] = [];
@@ -557,19 +567,11 @@ function fixedPathJoinTexts(node: TSESTree.Node, sourceCode: Readonly<TSESLint.S
 /** {@link fixedPathJoinTexts} for the call itself. */
 function pathJoinTexts(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): string[] | null {
   const call = unwrapTypeWrappers(node);
-  if (call.type !== AST_NODE_TYPES.CallExpression || call.optional) {
-    return null;
-  }
-  const callee = call.callee;
-  const named = isModuleBinding(callee, PATH_MODULE, ['join'], sourceCode);
-  const member =
-    callee.type === AST_NODE_TYPES.MemberExpression &&
-    !callee.optional &&
-    memberKey(callee) === 'join' &&
-    !callee.computed &&
-    isModuleBinding(callee.object, PATH_MODULE, ['*', 'default'], sourceCode) &&
-    onlyMembersRead(callee.object, sourceCode);
-  if (!named && !member) {
+  if (
+    call.type !== AST_NODE_TYPES.CallExpression ||
+    call.optional ||
+    !isModuleFunction(call.callee, PATH_MODULE, ['join'], sourceCode)
+  ) {
     return null;
   }
   const words: string[] = [];
@@ -2156,7 +2158,7 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
             (part, index) =>
               before.has(part.node) ||
               partContexts(part).every((where) =>
-                provenAt(part.node, quoted && index === 0 && where === 'shell' ? 'shell-word' : where, sink),
+                provenAt(part.node, quoted && index === 0 && where === 'shell' ? 'cmdlet-value' : where, sink),
               ),
           );
         });
@@ -2253,8 +2255,12 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
           if (builds.length === 0 && hasRuntime(tail)) {
             builds.push(exactly(head, node));
           }
-          // A shell in between removes the quotes PowerShell would read.
-          const powershell = program.powershell && optionsAreInline(args);
+          // A shell in between removes the quotes PowerShell would read, and
+          // a function of the same name from elsewhere may start one.
+          const powershell =
+            program.powershell &&
+            optionsAreInline(args) &&
+            isModuleFunction(node.callee, CHILD_PROCESS_MODULE, [...CONDITIONAL_SHELL], sourceCode);
           return { reportAt: program.reportAt, unknown: false, builds, tail, powershell, command: head };
         });
       }

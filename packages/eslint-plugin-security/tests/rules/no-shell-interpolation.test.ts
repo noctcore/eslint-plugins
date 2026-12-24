@@ -2534,13 +2534,17 @@ ruleTester.run('no-shell-interpolation: helpers whose callers all pass fixed tex
 });
 
 // A checked value escaped for a quoted cmdlet parameter.
+const EXEC_FILE = "import { execFile } from 'node:child_process';";
 const service = (command: string, check = '^[A-Za-z0-9._-]+$', program = "'powershell', ['-NoProfile', '-Command', "): string =>
-  `export function status(name: string) { if (!/${check}/.test(name)) throw new Error('bad'); execFile(${program}\`${command}\`]); }`;
+  `${EXEC_FILE} export function status(name: string) { if (!/${check}/.test(name)) throw new Error('bad'); execFile(${program}\`${command}\`]); }`;
 const ESCAPED = '${name.replaceAll("\'", "\'\'")}';
 const NO_DASH = '^[a-z][a-z0-9-]*$';
 /** The accepted cmdlet call with something after its args, and code before the call. */
 const started = (rest: string, before = ''): string =>
-  `export function stop(name: string, given: SpawnOptions) { if (!/^[A-Za-z0-9._-]+$/.test(name)) return; ${before} execFile('pwsh', ['-Command', \`Stop-Service -Name '\${name}'\`], ${rest}); }`;
+  `${EXEC_FILE} export function stop(name: string, given: SpawnOptions) { if (!/^[A-Za-z0-9._-]+$/.test(name)) return; ${before} execFile('pwsh', ['-Command', \`Stop-Service -Name '\${name}'\`], ${rest}); }`;
+/** The accepted cmdlet call, started by `callee` as `setup` declares it. */
+const startedBy = (setup: string, callee: string): string =>
+  `${setup} export function stop(name: string) { if (!/^[A-Za-z0-9._-]+$/.test(name)) return; ${callee}('pwsh', ['-Command', \`Stop-Service -Name '\${name}'\`]); }`;
 ruleTester.run('no-shell-interpolation: a checked value in a quoted cmdlet parameter', noShellInterpolationRule, {
   valid: [
     ...[
@@ -2553,6 +2557,11 @@ ruleTester.run('no-shell-interpolation: a checked value in a quoted cmdlet param
       started('{ timeout: 5000 }, (error) => { done(error); }'),
       started("{ shell: false, 'windowsHide': true }"),
       started('function (error) { done(error); }'),
+      // The runner of `child_process`, however the file binds it.
+      startedBy("const { execFile } = require('child_process');", 'execFile'),
+      startedBy("import { spawn as start } from 'child_process';", 'start'),
+      startedBy("import * as cp from 'node:child_process';", 'cp.spawnSync'),
+      startedBy("const cp = require('node:child_process');", 'cp.execFileSync'),
       // The replacement alone, wherever the regex proves the value on its own.
       service(`git log ${ESCAPED}`, NO_DASH),
       service("ls ${name.replace(' ', '_')}", NO_DASH, "'sh', ['-c', "),
@@ -2601,9 +2610,28 @@ ruleTester.run('no-shell-interpolation: a checked value in a quoted cmdlet param
       started("{ ['shell']: true }"),
       started('win ? { shell: true } : {}'),
       started('shellOptions()'),
+      // A function of the same name from elsewhere may start the program with a shell.
+      startedBy("import { spawn } from './run-in-shell';", 'spawn'),
+      startedBy("import spawn from 'cross-spawn';", 'spawn'),
+      startedBy("const cp = require('./child_process');", 'cp.spawn'),
+      startedBy("const cp = require('child_process'); cp.spawn = shellSpawn;", 'cp.spawn'),
+      startedBy('', 'spawn'),
+      startedBy('', 'this.spawn'),
+      // PowerShell reads a typographic quote as a single quote, so it ends the text.
+      ...['\u2018', '\u2019', '\u201a', '\u201b', '\\u2019', '\u2010-\u2027'].flatMap((quote) => [
+        service("Get-Service -Name '${name}'", `^[a-z${quote}:-]+$`),
+        service(`Get-Service -Name '${ESCAPED}'`, `^[a-z${quote}:-]+$`),
+        service("Get-Service -Name '${name}'", `^[a-z][a-z${quote}:-]*$`),
+      ]),
       // A folder in double quotes, and arguments quoted for Windows.
       "function open(dir: string) { spawn('code', [`\"${dir}\"`], { shell: true }); }",
       "export function run(cmd: string, args: string[]) { const win = process.platform === 'win32'; if (win && args.some((a) => /[\"%\\r\\n]/.test(a))) return; spawn(cmd, win ? args.map((a) => `\"${a}\"`) : args, { shell: win }); }",
     ].map((code) => ({ code, filename: TS, errors: error })),
+    // A wrapper declared here reports at its own call and where it is called.
+    {
+      code: startedBy("import * as cp from 'node:child_process'; const spawn = (cmd, args) => cp.spawn(cmd, args, { shell: true });", 'spawn'),
+      filename: TS,
+      errors: [...error, ...error],
+    },
   ],
 });
