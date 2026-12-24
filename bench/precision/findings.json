@@ -208,11 +208,6 @@
       "106b119cee190eab": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.debug.runner.tsx:372",
       "cb63d9accd24c990": "packages/insomnia/src/routes/organization.tsx:237"
     },
-    "security/no-shell-interpolation": {
-      "27fc125752c04f1e": "packages/insomnia-inso/src/cli.test.ts:120",
-      "37f4ad45bf583a08": "packages/insomnia-inso/src/cli.test.ts:324",
-      "93d308c6bdf7fe0d": "packages/insomnia-inso/src/scripts/artifacts.ts:22"
-    },
     "security/no-user-controlled-fetch-url": {
       "52aaceff11317ca3": "packages/insomnia-inso/src/cli.ts:203",
       "ac4a06051a92f3ed": "packages/insomnia-inso/src/commands/lint-specification.ts:70",
@@ -1424,18 +1419,6 @@
     "react/password-input-requires-autocomplete": {
       "bc53b656c8c551ce": "app/src/ui/copilot/edit-byok-provider-dialog.tsx:270"
     },
-    "security/no-shell-interpolation": {
-      "935ae987fe4e48ba": "app/src/lib/shells/win32.ts:493",
-      "6db7b50cd64f6457": "app/src/lib/shells/win32.ts:500",
-      "991b15232ef546dc": "app/src/lib/shells/win32.ts:514",
-      "16c71bf0cee7fa4f": "app/src/lib/shells/win32.ts:521",
-      "33850370f34c3545": "app/src/lib/shells/win32.ts:528",
-      "e8ae035d8c9c2a7d": "app/src/lib/shells/win32.ts:552",
-      "c9abe630640056ec": "app/src/lib/shells/win32.ts:557",
-      "06cd9cc5b6d1baca": "app/src/lib/shells/win32.ts:564",
-      "366e1582115e951a": "app/src/lib/shells/win32.ts:573",
-      "4bbbc454c1874a4c": "app/src/lib/shells/win32.ts:577"
-    },
     "security/no-user-controlled-fetch-url": {
       "c73d1e0ea0eb1ae0": "app/src/lib/api.ts:2481",
       "8cafaf4f662b778b": "app/src/lib/api.ts:2564",
@@ -1486,9 +1469,6 @@
     },
     "react/password-input-requires-autocomplete": {
       "f695b9997aca203d": "packages/app/src/renderer/features/gists/SignInDialog.tsx:122"
-    },
-    "security/no-shell-interpolation": {
-      "87f08244f5cbb106": "packages/app/src/fiddle/modules.ts:222"
     },
     "security/no-user-controlled-fetch-url": {
       "23e0d6264d041331": "packages/app/src/main/run/process.test.ts:143",
@@ -2267,11 +2247,6 @@
       "e7f5b7d6a7b05482": "packages/medusa/src/commands/bundle-analyze.ts:42",
       "90b76a0e35271663": "packages/medusa/src/commands/utils/dev-server/recovery-service.ts:65",
       "4948dd11a3554c97": "packages/medusa/src/commands/utils/license-check.ts:53"
-    },
-    "security/no-shell-interpolation": {
-      "8ea9be70418b260e": "packages/medusa/src/commands/develop.ts:300",
-      "b05aef9604864b10": "packages/medusa/src/commands/mcloud.ts:63",
-      "cfb566034225e192": "packages/medusa/src/commands/mcloud.ts:88"
     },
     "security/no-user-controlled-fetch-url": {
       "893e2769313f1e5c": "packages/medusa/src/commands/utils/license-check.ts:40",

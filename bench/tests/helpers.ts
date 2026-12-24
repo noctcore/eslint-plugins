@@ -16,7 +16,7 @@ export const SHELL_CATEGORY = JSON.stringify({
   title: 'Command injection',
   cwe: 'CWE-78',
   rules: ['security/no-shell-interpolation'],
-  overrides: {},
+  overrides: { 'security/no-shell-interpolation': 'error' },
 });
 
 export function header(pair: string, title = 'a case'): string {
