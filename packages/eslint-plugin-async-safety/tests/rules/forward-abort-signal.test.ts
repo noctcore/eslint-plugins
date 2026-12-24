@@ -72,6 +72,19 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
     { code: `async function run(signal: AbortSignal) { for (;;) { try { return await doWork(); } catch (e) { if (signal.aborted) throw e; } } }` },
     { code: `async function run(signal: AbortSignal) { await first(); try { await doWork(); } catch (e) { if (signal.aborted) return; throw e; } }` },
     { code: `async function run(signal: AbortSignal) { try { await doWork(); } catch (e) { await cleanUp(); if (signal.aborted) return; throw e; } }` },
+    // A catch handler whose check comes before another awaited step, in the handler or after the \`try\`.
+    ...[
+      'try { await warmUp(); } catch (e) { if (signal.aborted) return; log(e); } await build(); await publish();',
+      'try { await a(); } catch { signal.throwIfAborted(); await retry(); }',
+      'try { await a(); } catch (e) { if (signal.aborted) throw e; } await b();',
+      'try { try { await a(); } catch (e) { if (signal.aborted) return; log(e); } await b(); } finally { done(); }',
+      'try { return await primary.read(key); } catch (error) { if (signal.aborted) throw error; return await replica.read(key); }',
+      'try { return await primary.read(key); } catch (error) { if (signal.aborted) throw error; } return await replica.read(key);',
+      'const stopped = () => signal.aborted; try { await a(); } catch (e) { if (stopped()) return; await b(); }',
+    ].map((body) => ({ code: `async function run(signal: AbortSignal) { ${body} }` })),
+    {
+      code: `async function run(o: { signal?: AbortSignal }) { try { return await primary.read(key); } catch (error) { if (o.signal?.aborted) throw error; return await replica.read(key); } }`,
+    },
     // Checked after the try, or in its \`finally\`, however the awaited value leaves.
     { code: `async function run(signal: AbortSignal) { try { await doWork(); } catch (e) { log(e); } if (signal.aborted) return; save(); }` },
     { code: `async function run(signal: AbortSignal) { try { return await doWork(); } catch (e) { log(e); } if (signal.aborted) return; save(); }` },

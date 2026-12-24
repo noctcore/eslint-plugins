@@ -31,8 +31,9 @@ type MessageIds = 'unforwardedSignal';
  *   - wiring the abort by hand is forwarding too: `signal.addEventListener(...)`,
  *     `signal.onabort = ...` and `AbortSignal.any([signal, ...])`;
  *   - checking the signal between awaited steps stops the function by itself, so
- *     it passes unless it also calls `fetch`, which takes a signal. A `catch`
- *     handler that only sorts the error of its own `try` block is not such a step;
+ *     it passes unless it also calls `fetch`, which takes a signal. A check in a
+ *     `catch` handler that nothing awaited follows only sorts the error of its
+ *     `try` block, and is not such a step;
  *   - a `signal` typed as something else (`NodeJS.Signals`) is skipped.
  * No fix: the correct call to thread it through is the author's choice.
  */
@@ -272,6 +273,7 @@ const LOOPS: ReadonlySet<AST_NODE_TYPES> = new Set([
 function awaitPoints(fn: TSESTree.Node, keys: VisitorKeys) {
   const loops = new Set<TSESTree.Node>();
   const firstEnd = new Map<TSESTree.Node, number>();
+  const lastStart = new Map<TSESTree.Node, number>();
   forEachDescendant(fn, keys, (node) => {
     const forAwait = node.type === AST_NODE_TYPES.ForOfStatement && node.await;
     if (!forAwait && node.type !== AST_NODE_TYPES.AwaitExpression) {
@@ -293,6 +295,10 @@ function awaitPoints(fn: TSESTree.Node, keys: VisitorKeys) {
         caught ||= child === current.block || (child === current.handler && current.finalizer != null);
       }
     }
+    if (current == null) {
+      return;
+    }
+    lastStart.set(current, Math.max(node.range[0], lastStart.get(current) ?? 0));
     // Otherwise `return await x` leaves the function, so no later check runs after it.
     const leaves =
       node.parent?.type === AST_NODE_TYPES.ReturnStatement || node.parent?.type === AST_NODE_TYPES.ThrowStatement;
@@ -303,7 +309,7 @@ function awaitPoints(fn: TSESTree.Node, keys: VisitorKeys) {
       firstEnd.set(scope, Math.min(node.range[1], firstEnd.get(scope) ?? Infinity));
     }
   });
-  return { loops, firstEnd };
+  return { loops, firstEnd, lastStart };
 }
 
 /** The variable a local function is called by: `function stopped()` or `const stopped = () => ...`. */
@@ -324,18 +330,20 @@ function localName(
  * True when one of the `checks` of a signal runs between awaited steps of `fn`:
  * inside a loop that awaits, or after an await. A check in a local function also
  * runs where that function is called. In a `catch` handler the awaits of its own
- * `try` block do not count: the check there only sorts the error of failed work.
+ * `try` block count only when the function awaits again after the check: with no
+ * later step to stop, the check only sorts the error of failed work.
  */
 function checkedBetweenSteps(
   checks: readonly TSESTree.Node[],
   fn: FunctionNode,
   sourceCode: Readonly<TSESLint.SourceCode>,
-  { loops, firstEnd }: ReturnType<typeof awaitPoints>,
+  { loops, firstEnd, lastStart }: ReturnType<typeof awaitPoints>,
 ): boolean {
   // Shared by all checks: a local function is followed to its calls only once.
   const followed = new Set<TSESTree.Node>();
   const runsBetweenSteps = (site: TSESTree.Node): boolean => {
     let position = site.range[0];
+    let handled: number | undefined; // where the check in a `catch` handler sits.
     for (let node: TSESTree.Node | undefined = site; node != null; node = node.parent) {
       if (loops.has(node)) {
         return true;
@@ -345,15 +353,22 @@ function checkedBetweenSteps(
         if (awaited) {
           return true;
         }
+        handled ??= position;
         position = node.parent.range[0]; // only what ran before the `try` is left.
         continue;
       }
       if (!isFunctionNode(node)) {
         continue;
       }
-      if (awaited) {
+      // A handler's check after one await and before another is between two steps.
+      const betweenSteps =
+        handled !== undefined &&
+        (firstEnd.get(node) ?? Infinity) <= handled &&
+        (lastStart.get(node) ?? 0) > handled;
+      if (awaited || betweenSteps) {
         return true;
       }
+      handled = undefined;
       if (node === fn) {
         return false;
       }
