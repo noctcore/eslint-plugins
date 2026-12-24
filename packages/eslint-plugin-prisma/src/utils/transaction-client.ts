@@ -21,8 +21,10 @@ export interface TransactionClients {
   opensTransaction(call: TSESTree.CallExpression): boolean;
   /**
    * The identifier is a parameter that holds a transaction client: typed
-   * `Prisma.TransactionClient`, or the parameter of a local helper that every
-   * call in the file passes one to.
+   * `Prisma.TransactionClient`, the first parameter of the callback of a call
+   * named like a transaction, one named `tx` that no call in the file hands
+   * another client, or the parameter of a local helper that every call in the
+   * file passes a transaction client to.
    */
   isClientParameter(identifier: TSESTree.Identifier): boolean;
 }
@@ -39,6 +41,25 @@ function isTypedClient(name: TSESTree.Node): boolean {
     type.typeName.left.type === AST_NODE_TYPES.Identifier &&
     type.typeName.left.name === 'Prisma' &&
     type.typeName.right.name === 'TransactionClient'
+  );
+}
+
+/** `$transaction(prisma, 'name', callback)`, `runInTransaction(callback)`. */
+const TRANSACTION_NAME_RE = /transaction$/i;
+
+/** The name a transaction client goes by when a caller passes it on. */
+const CLIENT_NAME = 'tx';
+
+/** A parameter annotated `PrismaClient`: the root client, whatever its name. */
+function isTypedRoot(name: TSESTree.Node): boolean {
+  if (name.type !== AST_NODE_TYPES.Identifier) {
+    return false;
+  }
+  const type = name.typeAnnotation?.typeAnnotation;
+  return (
+    type?.type === AST_NODE_TYPES.TSTypeReference &&
+    type.typeName.type === AST_NODE_TYPES.Identifier &&
+    type.typeName.name === 'PrismaClient'
   );
 }
 
@@ -134,7 +155,63 @@ export function createTransactionClients(
       fn.params[0] === def.name &&
       call?.type === AST_NODE_TYPES.CallExpression &&
       call.arguments.some((argument) => argument === fn) &&
-      opensTransaction(call)
+      (opensTransaction(call) || TRANSACTION_NAME_RE.test(calleeName(call.callee) ?? ''))
+    );
+  }
+
+  /** A parameter named `tx` that nothing replaces and no annotation makes the root client. */
+  function isNamedClient(variable: TSESLint.Scope.Variable): boolean {
+    const def = variable.defs[0];
+    return (
+      def?.type === 'Parameter' &&
+      variable.name === CLIENT_NAME &&
+      !isTypedRoot(def.name) &&
+      isNeverWritten(variable)
+    );
+  }
+
+  /** What a function goes by: its declaration's name, its own, or the constant holding it. */
+  function namesOf(fn: TSESTree.Node): TSESLint.Scope.Variable[] {
+    const declared =
+      fn.type === AST_NODE_TYPES.FunctionDeclaration || fn.type === AST_NODE_TYPES.FunctionExpression
+        ? sourceCode.getDeclaredVariables(fn).filter((variable) => variable.defs[0]?.type === 'FunctionName')
+        : [];
+    const holder = fn.parent;
+    return holder?.type === AST_NODE_TYPES.VariableDeclarator
+      ? [...declared, ...sourceCode.getDeclaredVariables(holder)]
+      : declared;
+  }
+
+  /** Whether a call in the file passes another Prisma client in this parameter's place. */
+  function isHandedAnotherClient(parameter: TSESLint.Scope.Variable): boolean {
+    const def = parameter.defs[0];
+    if (def?.type !== 'Parameter') {
+      return false;
+    }
+    const fn = def.node as TSESTree.FunctionLike;
+    const index = fn.params.indexOf(def.name as TSESTree.Parameter);
+    if (index < 0) {
+      return false;
+    }
+    return namesOf(fn).some((helper) =>
+      helper.references.some((reference) => {
+        const identifier = reference.identifier as TSESTree.Node;
+        const call = identifier.parent;
+        const passed =
+          call?.type === AST_NODE_TYPES.CallExpression && call.callee === identifier
+            ? call.arguments[index]
+            : undefined;
+        if (passed === undefined || passed.type === AST_NODE_TYPES.SpreadElement) {
+          return false;
+        }
+        const argument = unwrapTypeWrappers(passed);
+        if (!receiverLooksLikePrisma(argument, receivers)) {
+          return false;
+        }
+        const source =
+          argument.type === AST_NODE_TYPES.Identifier ? variableOf(argument, sourceCode) : null;
+        return source === null || !(isHandedOut(source) || isNamedClient(source));
+      }),
     );
   }
 
@@ -191,7 +268,7 @@ export function createTransactionClients(
       if (source === parameter) {
         continue;
       }
-      if (source === null || !isHandedOut(source)) {
+      if (source === null || !(isHandedOut(source) || isNamedClient(source))) {
         return false;
       }
       passed = true;
@@ -213,7 +290,10 @@ export function createTransactionClients(
       }
       let known = parameters.get(variable);
       if (known === undefined) {
-        known = isTypedClient(def.name) || everyCallPassesClient(variable);
+        known =
+          isHandedOut(variable) ||
+          (isNamedClient(variable) && !isHandedAnotherClient(variable)) ||
+          everyCallPassesClient(variable);
         parameters.set(variable, known);
       }
       return known;

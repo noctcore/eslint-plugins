@@ -76,6 +76,12 @@ Writes on a parameter that holds a transaction client commit together, so they a
 their own:
 
 - A parameter typed `Prisma.TransactionClient`, never reassigned and without a default value.
+- A parameter named `tx`, never reassigned, without a default value and not typed `PrismaClient`: its
+  caller owns the transaction. When a call in the same file hands the function another Prisma client
+  there (`move(prisma)`), it is not trusted.
+- The first parameter of a callback given to a call whose name ends in `transaction`, in any case,
+  such as a project helper `$transaction(prisma, 'name', async (tx) => ...)` or
+  `runInTransaction(async (client) => ...)`.
 - The parameter of a local, unexported function, when every use of the function in the file is a call
   that passes a transaction client there (the client of a transaction callback, or a typed
   parameter). The function must not reassign the parameter either.
@@ -102,6 +108,20 @@ async function clear(tx: any, id: string) {
 await prisma.$transaction((tx) => clear(tx, id));
 ```
 
+```ts good
+async function issue(tx) {
+  await tx.token.create({ data });
+  await tx.client.update({ where, data });
+}
+
+async function close(id: string) {
+  await $transaction(prisma, 'close', async (tx) => {
+    await tx.order.update({ where: { id }, data });
+    await tx.stock.update({ where, data: change });
+  });
+}
+```
+
 ### Writes that cannot both run
 
 The arms of an `if`, a `switch` and a ternary are not added together, and a branch that returns or
@@ -114,6 +134,21 @@ async function save(id?: string) {
     return prisma.item.update({ where: { id }, data });
   }
   return prisma.item.create({ data });
+}
+```
+
+A write that is the last statement of a `try` block, awaited, returned or stored in a `const`, is not
+added to the writes of its `catch`: the `catch` runs only when that write did not happen. With
+anything after it in the block, both can run.
+
+```ts good
+async function deliver(id: string) {
+  try {
+    await send(id);
+    await prisma.job.update({ where: { id }, data: completed });
+  } catch (error) {
+    await prisma.job.update({ where: { id }, data: failed });
+  }
 }
 ```
 
@@ -131,6 +166,9 @@ anywhere inside it.
 - A branch inside a loop that returns or throws is added up too, so an update that returns from the
   loop and a create after the loop are reported, although only one of them runs.
 - A typed helper is trusted, even when a caller hands it the root client.
+- A parameter named `tx` is trusted on its name. A caller in another file may hand it the root client,
+  and then the writes commit one by one without a report. A call to a function named like a
+  transaction is trusted the same way, whatever it does with the callback.
 - A method named `transaction` on a Prisma-like object is trusted to open a transaction, and every
   write inside it is taken as part of it, also one on the root client.
 - A first write that is harmless on its own, such as deleting expired rows before a create, is

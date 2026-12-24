@@ -38,7 +38,8 @@ type MessageIds = 'multiWriteNotTransactional';
  * write (default N = 2) is reported, once per function.
  *
  * A write lexically inside a call that opens a transaction is not counted. A
- * write on a parameter that holds a transaction client is counted but cannot be
+ * write on a parameter that holds a transaction client (a typed one, one named
+ * `tx`, the callback's of a transaction helper) is counted but cannot be
  * reported alone: a path is reported only when it also writes through the root
  * client, which commits on its own (`createTransactionClients`). Writes on paths
  * that cannot both run are not added up (`createWritePaths`).
@@ -151,7 +152,7 @@ export const prismaWriteInTransactionRule = createRule<RuleOptions, MessageIds>(
           return;
         }
         const receiver = open.size === 0 ? writeReceiver(node) : null;
-        if (receiver !== null && paths.record(isRootClient(receiver))) {
+        if (receiver !== null && paths.record(node, isRootClient(receiver))) {
           context.report({ node, messageId: 'multiWriteNotTransactional' });
         }
       },
