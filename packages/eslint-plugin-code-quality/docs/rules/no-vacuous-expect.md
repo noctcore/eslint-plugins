@@ -3,7 +3,7 @@
 > A test must assert behaviour that a real regression would break.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+☑️ In `strict` at `error`, not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
 
 ## Why
@@ -187,6 +187,9 @@ value, and `expect(container.querySelector('nav')).not.toBeNull()` is a real pre
   renderRoots: ['container', 'baseElement', 'root'],
 }]
 ```
+
+**In `recommended`:** no. It is in `strict`, because a presence or `typeof` check is sometimes the
+outcome a test is about, and the syntax does not show which.
 
 ## When not to use it
 
