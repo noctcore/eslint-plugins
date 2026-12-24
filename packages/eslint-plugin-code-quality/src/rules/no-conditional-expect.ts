@@ -150,14 +150,15 @@ function isUnconditionalPart(node: TSESTree.Node, child: TSESTree.Node): boolean
 }
 
 /** `expect.unreachable()`, `fail()` or `expect(true).toBe(false)`. */
-function alwaysFails(node: TSESTree.Node): boolean {
+function alwaysFails(node: TSESTree.Node, sourceCode: TSESLint.SourceCode): boolean {
   if (node.type !== AST_NODE_TYPES.CallExpression) {
     return false;
   }
-  if (FAILING_CALLS.has(calleeMatchText(node.callee) ?? '')) {
-    return true;
-  }
   const { callee } = node;
+  if (FAILING_CALLS.has(calleeMatchText(callee) ?? '')) {
+    // A `fail` the file declares or imports may return normally.
+    return callee.type !== AST_NODE_TYPES.Identifier || !variableOf(callee, sourceCode)?.defs.length;
+  }
   const actual =
     callee.type === AST_NODE_TYPES.MemberExpression &&
     callee.object.type === AST_NODE_TYPES.CallExpression &&
@@ -191,8 +192,19 @@ function isOwnClass(node: TSESTree.Node, sourceCode: TSESLint.SourceCode): boole
   if (root.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
-  const definition = variableOf(root, sourceCode)?.defs[0]?.type;
-  return definition === 'ImportBinding' || definition === 'ClassName';
+  const definition = variableOf(root, sourceCode)?.defs[0];
+  if (definition?.type === 'ClassName') {
+    return root === node;
+  }
+  return definition?.type === 'ImportBinding' && !FAILURE_CLASSES.has(importedName(definition.node));
+}
+
+/** The name an import has in its own module, or an empty string for a default or namespace import. */
+function importedName(node: TSESTree.Node): string {
+  if (node.type !== AST_NODE_TYPES.ImportSpecifier) {
+    return '';
+  }
+  return node.imported.type === AST_NODE_TYPES.Identifier ? node.imported.name : node.imported.value;
 }
 
 /** `expect(error).toBeInstanceOf(LoadError)` on the caught value, for a class of the code's own. */
@@ -238,7 +250,7 @@ function cannotBeSkipped(clause: TSESTree.CatchClause, sourceCode: TSESLint.Sour
   return (
     clause.param?.type === AST_NODE_TYPES.Identifier &&
     last?.type === AST_NODE_TYPES.ExpressionStatement &&
-    alwaysFails(last.expression) &&
+    alwaysFails(last.expression, sourceCode) &&
     clause.parent.block.body.every(({ type }) => STRAIGHT_STATEMENTS.has(type)) &&
     first?.type === AST_NODE_TYPES.ExpressionStatement &&
     requiresOwnClass(first.expression, clause.param.name, sourceCode)

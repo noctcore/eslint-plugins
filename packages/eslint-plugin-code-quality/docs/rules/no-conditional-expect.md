@@ -69,8 +69,10 @@ it('returns the value', () => {
   `Object` or `AssertionError` as the class, also as `assert.AssertionError` or `globalThis.Error`, or
   with another first assertion, the `catch` could accept that failure and is reported. So are `TypeError`
   and `ReferenceError`: where the runner has no `expect.unreachable` or global `fail`, the call itself
-  throws one of them. A class held in a variable or a test table row is reported too, since it can be
-  `Error` itself, and so is a global such as `RangeError`.
+  throws one of them. A class held in a variable, a static member or a test table row is reported too,
+  since it can be `Error` itself, and so is a global such as `RangeError`. A renamed import counts by
+  the name it has in its own module. A `fail` that the file declares or imports is no such ending,
+  because it may return.
 - Loop bodies, unless `checkLoops` is on.
 - A `.catch((error) => expect(error)...)` handler on a promise: it is a call, not a `catch` clause.
 - Expects inside tests that a suite-level loop or `if` generates: the search stops at the enclosing
