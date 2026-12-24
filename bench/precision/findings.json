@@ -21,7 +21,6 @@
       "2e85eb3cbeb3a408": "ghost/core/server/services/activitypub/activity-pub-service.ts:213"
     },
     "code-quality/no-historical-comments": {
-      "be16abfab71a7d3c": "ghost/core/frontend/services/sitemap/base-site-map-generator.js:225",
       "68d8db51e63b9c4f": "ghost/core/server/data/importer/importers/data/posts-importer.js:39",
       "f16b2eb315f69660": "ghost/core/server/data/migrations/versions/5.0/2022-05-13-11-38-drop-none-email-recipient-filter.ts:6",
       "f25a31ddf40005a5": "ghost/core/server/lib/mail/format-address-for-delivery.ts:12",
@@ -335,11 +334,6 @@
       "bc249242b7f642c8": "apps/nextjs-app/src/lib/api-client.ts:72",
       "3df9565498f2a62a": "apps/nextjs-pages/public/mockServiceWorker.js:193",
       "adc479733c47e05c": "apps/react-vite/public/mockServiceWorker.js:193"
-    },
-    "code-quality/no-narration-comments": {
-      "beb06b1684ce6274": "apps/nextjs-app/src/types/api.ts:1",
-      "4547cc5557d6ae50": "apps/nextjs-pages/src/types/api.ts:1",
-      "1dde0c1e1621c2e8": "apps/react-vite/src/types/api.ts:1"
     },
     "contracts/fetch-must-check-ok": {
       "dee11e86e43d1894": "apps/nextjs-app/src/lib/api-client.ts:87"
@@ -1119,12 +1113,6 @@
       "32b49d78f401d3ab": "apps/web/lib/app-providers.tsx:36",
       "3fdd45b2dfd22883": "apps/web/modules/onboarding/store/onboarding-store.ts:219"
     },
-    "code-quality/no-process-exit": {
-      "27e7ef5e93537dfa": "apps/api/v2/src/main.ts:58",
-      "f94e4443e227044f": "apps/api/v2/src/modules/slots/slots-2024-04-15/workers/slots.worker.ts:31",
-      "9d4718ea464c51f0": "apps/api/v2/src/swagger/generate-swagger-script.ts:10",
-      "07e889e90de0148b": "apps/api/v2/src/swagger/generate-swagger-script.ts:14"
-    },
     "code-quality/no-vacuous-expect": {
       "f01d3b1ffb6a1d26": "apps/api/v2/src/modules/auth/guards/or-guard/or.guard.spec.ts:49",
       "38d2617a98daf4da": "apps/api/v2/src/modules/auth/guards/or-guard/or.guard.spec.ts:102",
@@ -1683,22 +1671,16 @@
       "c580bf1533d750f2": "app/src/ui/lib/update-store.ts:275"
     },
     "code-quality/no-historical-comments": {
-      "6f8ec5326045252f": "app/src/lib/assisted-commit/selection-display.ts:201",
       "e3088e5e9ac8c0fd": "app/src/lib/git/environment.ts:33",
-      "3ddcae9557ca6cfe": "app/src/lib/git/log.ts:187",
-      "11f1fe86ffbce027": "app/src/lib/stores/app-store.ts:10251"
+      "3ddcae9557ca6cfe": "app/src/lib/git/log.ts:187"
     },
     "code-quality/no-narration-comments": {
       "106aea9ee636eda4": "app/src/lib/git/for-each-ref.ts:101",
       "b26ffc9b4d4f20a3": "app/src/lib/git/update-index.ts:146",
       "50768f71b860215f": "app/src/lib/git/update-index.ts:166",
-      "f4fee957d786b079": "app/src/lib/stores/app-store.ts:6562",
       "648c38f0d4a0b0e4": "app/src/lib/stores/app-store.ts:6567",
-      "f711939d822f9bc1": "app/src/lib/stores/git-store.ts:853",
-      "0f6170a4c6d5441a": "app/src/lib/stores/git-store.ts:856",
       "be8a1439109c8178": "app/src/lib/stores/git-store.ts:890",
       "2ac17abb1d9965e9": "app/src/main-process/alive-origin-filter.ts:11",
-      "11c741e3d58a3d3a": "app/src/ui/lib/avatar.tsx:536",
       "331668cf05dbccca": "app/src/ui/lib/list/list.tsx:1044",
       "f9d1177ff5d148d5": "app/src/ui/lib/list/section-list.tsx:1109"
     },
@@ -2505,9 +2487,6 @@
       "7f12b8bb04c625f2": "packages/excalidraw/wysiwyg/textWysiwyg.test.tsx:1539"
     },
     "code-quality/no-historical-comments": {
-      "3e2abd7f29d99203": "packages/excalidraw/components/App.duplicate.ts:373",
-      "e6424a0018edeeed": "packages/excalidraw/components/App.tsx:3800",
-      "d5c98f17dad6e018": "packages/excalidraw/components/TopPicksDnD/topPicksDnD.tsx:522",
       "6f8b313936587133": "packages/excalidraw/data/library.ts:536",
       "a8d5419143246562": "packages/excalidraw/renderer/interactiveScene.ts:123",
       "5159ce2c899ba5f2": "packages/excalidraw/tests/element/bucketFill.test.ts:207",
@@ -2829,10 +2808,6 @@
     }
   },
   "hagopj13/node-express-boilerplate": {
-    "code-quality/no-process-exit": {
-      "e566df9d875f9a48": "src/index.js:18",
-      "37894405f27eed37": "src/index.js:21"
-    },
     "contracts/no-direct-process-env": {
       "8c53c79c8e39b1c2": "src/config/config.js:29"
     },
@@ -2952,16 +2927,6 @@
       "7b3d7b6e8e7d2bd4": "packages/hoppscotch-backend/src/user-collection/user-collection.service.spec.ts:2531",
       "1549a3220f3123c8": "packages/hoppscotch-backend/src/user-collection/user-collection.service.spec.ts:2532",
       "de0ef619cc9515e0": "packages/hoppscotch-backend/src/user-collection/user-collection.service.spec.ts:2535"
-    },
-    "code-quality/no-process-exit": {
-      "df853ed8e82552a7": "packages/hoppscotch-backend/prod_run.mjs:16",
-      "31441320e4504a6e": "packages/hoppscotch-backend/prod_run.mjs:20",
-      "40c5d605fe8261e3": "packages/hoppscotch-backend/prod_run.mjs:38",
-      "f7646880d487320f": "packages/hoppscotch-backend/prod_run.mjs:42",
-      "77883bb837b9d559": "packages/hoppscotch-backend/prod_run.mjs:92",
-      "5078b2ebb65bd8db": "packages/hoppscotch-backend/prod_run.mjs:99",
-      "78228121e03fe69f": "packages/hoppscotch-backend/prod_run.mjs:108",
-      "be013624e1313b74": "packages/hoppscotch-backend/src/main.ts:124"
     },
     "code-quality/no-vacuous-expect": {
       "384864e2e668a375": "packages/hoppscotch-backend/src/published-docs/published-docs.service.spec.ts:1953",
@@ -3222,9 +3187,6 @@
       "840a94c00a0f1c8c": "packages/core/src/utils/connectors/authorization-error.test.ts:30",
       "2f1025bf597d08ef": "packages/core/src/utils/test-utils.ts:61"
     },
-    "code-quality/no-narration-comments": {
-      "55980ca7c2332b5a": "packages/core/src/routes/admin-user/personal-access-token.ts:89"
-    },
     "code-quality/no-pr-reference-comments": {
       "f9912e58efba0859": "packages/core/src/caches/well-known.ts:68",
       "fd5612bf94c3306e": "packages/core/src/libraries/hook/utils.ts:45",
@@ -3415,9 +3377,6 @@
     "code-quality/no-process-exit": {
       "95825e6b3a1bd848": "server/database.js:648",
       "17e14f5526092f37": "server/database.js:692",
-      "1ea99a18a8f25e2c": "server/server.js:53",
-      "7ee45e69eb5c88d5": "server/server.js:230",
-      "bb16f5a1b2437f80": "server/server.js:241",
       "12bde49d6bf2ea9a": "server/server.js:1456",
       "d20d59bbc8e61a42": "server/uptime-kuma-server.ts:116"
     },
@@ -3986,10 +3945,6 @@
       "6454f5d6c8ea8d7d": "src/Adapters/Auth/weibo.js:96",
       "63d65e686a8dc5de": "src/Adapters/Auth/weibo.js:131"
     },
-    "code-quality/no-narration-comments": {
-      "5b75a537909b4eb0": "src/RestWrite.js:676",
-      "74cfea09cde230b9": "src/RestWrite.js:780"
-    },
     "code-quality/no-pr-reference-comments": {
       "0187f323eb125b02": "src/Adapters/Storage/Mongo/MongoCollection.js:183",
       "6323b6f1dd9cc5f8": "src/ParseServer.ts:228",
@@ -4128,9 +4083,6 @@
       "f702cb9751f61fa0": "src/core/useFont.tsx:27",
       "202c34d4baf83a01": "src/core/useSpriteLoader.tsx:429"
     },
-    "code-quality/no-narration-comments": {
-      "cfe63b908069c404": "src/core/RenderTexture.tsx:68"
-    },
     "code-quality/no-pr-reference-comments": {
       "8f44718670c1a4ce": "src/core/ArcballControls.tsx:70",
       "c67c718a1a1ab300": "src/core/DeviceOrientationControls.tsx:46",
@@ -4195,9 +4147,6 @@
       "d67375784701b579": "src/lib/prisma.test.ts:120",
       "5090f8262b4e0ffc": "src/queries/sql/getWebsiteStats.test.ts:122",
       "515ca3504d7278d9": "src/queries/sql/revenue/revenueFilters.test.ts:189"
-    },
-    "code-quality/no-process-exit": {
-      "eceda1f26151df5f": "packages/mcp/src/cli.ts:8"
     },
     "code-quality/no-vacuous-expect": {
       "b37d170e7da1e83c": "packages/api-client/src/client.test.ts:41",
@@ -4504,8 +4453,7 @@
       "e3158b525f3d87c9": "packages/verdaccio/test/disabled_test/sanity/incomplete.ts:68"
     },
     "code-quality/no-historical-comments": {
-      "6eddd031d2b2691e": "packages/logger/test/logger.spec.ts:192",
-      "8395f5d627131af7": "packages/ui-components/src/components/Versions/Versions.test.tsx:148"
+      "6eddd031d2b2691e": "packages/logger/test/logger.spec.ts:192"
     },
     "code-quality/no-pr-reference-comments": {
       "40b31cfe285232ee": "packages/auth/src/utils.ts:123",
@@ -4525,9 +4473,7 @@
       "33f7a10c74d83a5f": "packages/verdaccio/test/disabled_test/uplinks/cache.ts:25"
     },
     "code-quality/no-process-exit": {
-      "19bf1355fdbcbb03": "packages/admin-cli/src/cli.ts:46",
-      "091fbb154592a972": "packages/node-api/src/server.ts:150",
-      "3b3aa19e5e544f92": "packages/ui-components/tools/generate-github-markdown.mjs:61"
+      "091fbb154592a972": "packages/node-api/src/server.ts:150"
     },
     "code-quality/no-real-network-in-unit-tests": {
       "857642ed42830520": "packages/ui-components/vitest/msw.spec.ts:31",
