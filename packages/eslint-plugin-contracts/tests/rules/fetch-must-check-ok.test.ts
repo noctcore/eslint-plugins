@@ -576,6 +576,23 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       "async function load() { const res = await fetch('/a'); switch (kind) { case 'blob': { if (!res.ok) { throw new Error('x'); } return res.blob(); } default: { const body = await res.json().catch(() => null); setUser(body); } } }",
       "async function load() { const res = await fetch('/a'); let user = null; try { user = await res.json(); } catch { if (!res.ok) { toast('x'); } } setUser(user); }",
       "async function load() { const res = await fetch('/a'); if (asFile) { const note = res.ok ? '' : 'failed'; return save(res, note); } else { const report = await res.json().catch(() => null); setReport(report); } }",
+      // A ternary is no check of this kind, wherever it stands.
+      "async function f() { const res = await fetch('/a'); const user = await res.json().catch(() => null); button.onclick = () => (res.ok ? hide() : show()); setUser(user); }",
+      "async function f() { const res = await fetch('/a'); const user = await res.json().catch(() => null); onRetry(() => (res.status >= 400 ? again() : null)); setUser(user); }",
+      "async function f() { const res = await fetch('/a'); const user = await res.json().catch(() => null); return { user, describe: () => (res.ok ? 'ok' : 'bad') }; }",
+      "async function f() { const res = await fetch('/a'); let data = null; try { data = await res.json(); } catch {} log.debug(() => `x ${res.ok ? 'ok' : 'failed'}`); return data; }",
+      "async function f() { const res = await fetch('/a'); if (asFile) return res.ok ? res.blob() : null; else { const r = await res.json().catch(() => null); setReport(r); } }",
+      "async function f() { const res = await fetch('/a'); const data = asJson ? await res.json().catch(() => null) : res.ok ? await res.text() : null; use(data); }",
+      // The check is not on the way: the branch of the parse can leave before it.
+      "async function f() { const res = await fetch('/a'); if (asJson) { const data = await res.json().catch(() => null); return { data }; } if (!res.ok) { throw new Error('x'); } return { data: await res.text() }; }",
+      "async function f() { const res = await fetch('/a'); switch (kind) { case 'json': { const d = await res.json().catch(() => null); return d; } default: break; } if (!res.ok) { throw new Error('x'); } }",
+      "async function f() { const res = await fetch('/a'); for (const url of urls) { if (url) { const b = await res.json().catch(() => null); out.push(b); continue; } if (!res.ok) { throw new Error('x'); } } }",
+      "async function f() { const res = await fetch('/a'); if (asJson) { const report = await res.json().catch(() => null); setReport(report); } else if (!res.ok) { throw new Error('x'); } }",
+      "async function f() { const res = await fetch('/a'); let b; if (x) b = await res.json().catch(() => null); else if (!res.ok) throw new Error('x'); use(b); }",
+      "async function f() { const res = await fetch('/a'); const b = await res.json().catch(() => null); if (b === null) return null; if (!res.ok) { throw new Error('x'); } return b; }",
+      "async function f() { const res = await fetch('/a'); try { const b = await res.json().catch(() => null); return b; } finally { done(); } if (!res.ok) { throw new Error('x'); } }",
+      "async function f() { const res = await fetch('/a'); if (res.status !== 404) { const d = await res.json().catch(() => null); return d; } }",
+      "async function f() { const res = await fetch('/a'); if (res.status === 404 || force) { const d = await res.json().catch(() => null); return d; } }",
     ].map((code) => ({
       code,
       filename: FILE,

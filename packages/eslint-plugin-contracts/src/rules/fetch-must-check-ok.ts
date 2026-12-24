@@ -1164,9 +1164,9 @@ function fallsBack(
   return caught;
 }
 
-/** The blocks that hold an `if` or ternary telling every failed response from
- *  every good one. Only a read of the response's own binding counts. */
-function blocksTellingFailureApart(
+/** The `if`s that tell every failed response from every good one. Only a read of
+ *  the response's own binding counts. */
+function ifsTellingFailureApart(
   response: TSESLint.Scope.Variable,
   parse: TSESTree.Node
 ): Set<TSESTree.Node> {
@@ -1183,32 +1183,101 @@ function blocksTellingFailureApart(
 
     if (
       check !== null &&
-      (check.owner.type === AST_NODE_TYPES.IfStatement ||
-        check.owner.type === AST_NODE_TYPES.ConditionalExpression) &&
+      check.owner.type === AST_NODE_TYPES.IfStatement &&
       (check.compared || propReadOn(node, response.name, OK_PROP)) &&
       check.polarity !== 'opaque' &&
       check.isolatesFailure &&
       !check.underAnd &&
       !check.underOr
     ) {
-      found.add(scopeOfCheck(check.owner));
+      found.add(check.owner);
     }
   }
 
   return found;
 }
 
-/** True when one of `blocks` holds `node` in the same function: a check in another
- *  branch or a `catch` is not on the way the node takes, and a callback's check
- *  runs when the callback does, if at all. */
-function standsIn(node: TSESTree.Node, blocks: Set<TSESTree.Node>): boolean {
+/** True for a test that lets only named status codes in:
+ *  `res.status === 416 || res.status === 404`. */
+function namesStatusCodes(test: TSESTree.Node, name: string): boolean {
+  if (test.type === AST_NODE_TYPES.LogicalExpression) {
+    return (
+      test.operator === '||' &&
+      namesStatusCodes(test.left, name) &&
+      namesStatusCodes(test.right, name)
+    );
+  }
+
+  return (
+    test.type === AST_NODE_TYPES.BinaryExpression &&
+    test.operator === '===' &&
+    propReadOn(test.left, name, 'status') &&
+    typeof literalValue(test.right) === 'number'
+  );
+}
+
+/** Statements that run on into the one after them, unless they throw. */
+const RUNS_ON: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.ExpressionStatement,
+  AST_NODE_TYPES.VariableDeclaration,
+  AST_NODE_TYPES.TryStatement,
+]);
+
+/** True when the response's status is asked for on the way `parse` takes, within
+ *  its function: the parse is in a branch of one of `ifs`, or in the branch of an
+ *  `if` for named status codes, or one of `ifs` stands before it, or is the very
+ *  next statement. A check further down may never be reached. */
+function asksOnTheWay(
+  parse: TSESTree.Node,
+  ifs: Set<TSESTree.Node>,
+  name: string
+): boolean {
+  // Only the parse's own statement, or the `try` that holds nothing else, is
+  // known to reach the statement after it.
+  let ownStatement = true;
+
   for (
-    let current: TSESTree.Node | undefined = node.parent;
-    current !== undefined && !isFunctionNode(current);
+    let current: TSESTree.Node = parse;
+    current.parent !== undefined && !isFunctionNode(current);
     current = current.parent
   ) {
-    if (blocks.has(current)) {
-      return true;
+    const parent: TSESTree.Node = current.parent;
+
+    if (parent.type === AST_NODE_TYPES.IfStatement && current !== parent.test) {
+      if (
+        ifs.has(parent) ||
+        (current === parent.consequent && namesStatusCodes(parent.test, name))
+      ) {
+        return true;
+      }
+    }
+
+    if (
+      parent.type === AST_NODE_TYPES.BlockStatement ||
+      parent.type === AST_NODE_TYPES.Program ||
+      parent.type === AST_NODE_TYPES.SwitchCase
+    ) {
+      const statements: TSESTree.Node[] =
+        parent.type === AST_NODE_TYPES.SwitchCase
+          ? parent.consequent
+          : parent.body;
+      const index = statements.indexOf(current);
+      const next = statements[index + 1];
+
+      if (
+        statements.slice(0, index).some((statement) => ifs.has(statement)) ||
+        (ownStatement &&
+          RUNS_ON.has(current.type) &&
+          next !== undefined &&
+          ifs.has(next))
+      ) {
+        return true;
+      }
+
+      ownStatement &&=
+        statements.length === 1 &&
+        parent.parent?.type === AST_NODE_TYPES.TryStatement &&
+        parent.parent.block === parent;
     }
   }
 
@@ -1306,7 +1375,7 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
       const settled = isAssignedOnce(id, response);
 
       // Found once for the binding, then each parse is held against them.
-      let told: Set<TSESTree.Node> | undefined;
+      let ifs: Set<TSESTree.Node> | undefined;
 
       for (const read of findJsonReads(root, keys, name)) {
         if (
@@ -1314,7 +1383,11 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
           !(
             settled &&
             fallsBack(read, keys) &&
-            standsIn(read, (told ??= blocksTellingFailureApart(response!, read)))
+            asksOnTheWay(
+              read,
+              (ifs ??= ifsTellingFailureApart(response!, read)),
+              name
+            )
           )
         ) {
           context.report({ node: read, messageId: 'missingOkCheck' });

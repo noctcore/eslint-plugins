@@ -144,11 +144,16 @@ A parse is also quiet when both of these hold:
   inline handler that gives back a value, or its statement is all that a `try` holds and the `catch`
   does not `throw`, `return`, `break` or `continue`. An inline handler gives back a value when it
   contains no `throw` and returns only a literal, a name, an object or an array.
-- An `if` or ternary in the same function as the parse tells every failed response of that same
-  variable from every good one: `ok`, or a status split such as `!== 200` or `>= 400`. It may stand
-  after the parse, in a block that holds the parse. A check inside another branch, a `switch` case,
-  the `catch` of the parse, a callback or another nested function does not count for a parse outside
-  it.
+- The status of that same variable is asked for on the way to the parse, in the same function:
+  - the parse stands in a branch of an `if` that tells every failed response from every good one
+    (`ok`, or a status split such as `!== 200` or `>= 400`), or in the branch of an `if` for named
+    status codes (`res.status === 412`, `res.status === 416 || res.status === 404`), or
+  - such a failure `if` stands before it, in a block that holds the parse, or
+  - such a failure `if` is the very next statement after the parse, or after the `try` that holds only
+    the parse.
+
+A ternary is not counted here, and neither is a check further down, after other statements or past the
+branch the parse stands in, since the code may leave before it gets there.
 
 ```ts good
 export async function loadUser(id: string) {
@@ -160,8 +165,8 @@ export async function loadUser(id: string) {
 ```
 
 This holds only for a response that is assigned once. A status that is never asked for still reports,
-and so does a test of one code (`res.status === 404`), a parse without a fallback, and a parse that is
-returned as it stands.
+and so do a test of one code next to the parse (`if (res.status === 404) return;`), a parse without a
+fallback, and a parse that is returned as it stands.
 
 ```ts bad reports=2
 export async function loadTag() {
@@ -178,9 +183,9 @@ export async function loadOrder(id: string) {
 ```
 
 A handler that hides a failure in this way is trusted as far as the check, no further: the rule does
-not follow what happens to the body, and the check does not have to leave or guard it. So a body used
-as data before the check is missed, and so is one whose check only logs or counts the failure, or an
-error body kept in a variable and returned later.
+not follow what happens to the body, and the check does not have to leave or guard it. So a check that
+only logs or counts the failure is accepted, and so is an error body kept in a variable and returned
+later.
 
 A fallback that throws again, or leaves the function, keeps the status from being read, so it reports:
 
