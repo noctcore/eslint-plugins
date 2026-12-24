@@ -69,6 +69,7 @@ export function envUses(
   const deleted = new WeakMap<TSESTree.Node, ReadonlySet<string>>();
   const testsOf = new WeakMap<TSESTree.Node, TSESTree.IfStatement | null>();
   const params = new WeakMap<TSESTree.Node, boolean>();
+  const callees = new WeakMap<TSESLint.Scope.Variable, TSESTree.FunctionLike | null>();
 
   /** The keys a statement deletes, itself or through nested blocks and `if`s. */
   function deletedKeys(statement: TSESTree.Statement): ReadonlySet<string> {
@@ -161,28 +162,51 @@ export function envUses(
     }
   }
 
-  /** True when every use of this parameter, inside its function, reads a system variable. */
-  function paramTakesOnlySystem(fn: TSESTree.Node, param: TSESTree.Parameter): boolean {
-    const binding = param.type === AST_NODE_TYPES.AssignmentPattern ? param.left : param;
+  /** True when every read of this parameter's binding, inside its function, is a system variable. */
+  function bindingTakesOnlySystem(fn: TSESTree.Node, binding: TSESTree.Node): boolean {
     if (binding.type !== AST_NODE_TYPES.Identifier) {
       return patternTakesOnlySystem(binding);
     }
+    const variable = sourceCode.getDeclaredVariables(fn).find((candidate) => candidate.name === binding.name);
+    return (
+      variable?.defs.length === 1 &&
+      variable.references.every(
+        // `init` is the default value the parameter is given.
+        (reference) =>
+          reference.init === true ||
+          (reference.isReadOnly() && readsByName(reference.identifier as TSESTree.Identifier)),
+      )
+    );
+  }
+
+  /** True when the function can only read system variables of what this parameter receives. */
+  function paramTakesOnlySystem(fn: TSESTree.Node, param: TSESTree.Parameter): boolean {
     let only = params.get(param);
     if (only === undefined) {
-      const variable = sourceCode.getDeclaredVariables(fn).find((candidate) => candidate.name === binding.name);
       only =
-        variable?.defs.length === 1 &&
         // `arguments` reads any parameter without naming it.
         !sourceCode.getScope(fn).set.get('arguments')?.references.length &&
-        variable.references.every(
-          // `init` is the default value the parameter is given.
-          (reference) =>
-            reference.init === true ||
-            (reference.isReadOnly() && readsByName(reference.identifier as TSESTree.Identifier)),
-        );
+        bindingTakesOnlySystem(fn, param.type === AST_NODE_TYPES.AssignmentPattern ? param.left : param);
       params.set(param, only);
     }
     return only;
+  }
+
+  /** The function a name always calls: a `const`, or a declaration that is not assigned again. */
+  function declaredFunction(variable: TSESLint.Scope.Variable): TSESTree.FunctionLike | null {
+    let fn = callees.get(variable);
+    if (fn === undefined) {
+      const def = variable.defs.length === 1 ? variable.defs[0] : undefined;
+      let node: TSESTree.Node | null | undefined;
+      if (def?.type === 'FunctionName' && !variable.references.some((reference) => reference.isWrite())) {
+        node = def.node as TSESTree.Node;
+      } else if (def?.type === 'Variable' && def.parent?.kind === 'const') {
+        node = def.node.init;
+      }
+      fn = node && isFunctionNode(node) ? node : null;
+      callees.set(variable, fn);
+    }
+    return fn;
   }
 
   /** True when argument `node` goes to a function declared in this file that only reads system variables of it. */
@@ -195,15 +219,14 @@ export function envUses(
     ) {
       return false;
     }
-    const defs = variableOf(call.callee, sourceCode)?.defs;
-    const def = defs?.length === 1 ? defs[0] : undefined;
-    let fn: TSESTree.Node | null | undefined;
-    if (def?.type === 'FunctionName') {
-      fn = def.node as TSESTree.Node;
-    } else if (def?.type === 'Variable' && def.parent?.kind === 'const') {
-      fn = def.node.init;
+    const variable = variableOf(call.callee, sourceCode);
+    const fn = variable ? declaredFunction(variable) : null;
+    if (fn === null) {
+      return false;
     }
-    if (!fn || !isFunctionNode(fn)) {
+    // A TypeScript `this` parameter takes no argument, so the positions would not line up.
+    const [first] = fn.params;
+    if (first?.type === AST_NODE_TYPES.Identifier && first.name === 'this') {
       return false;
     }
     const param = fn.params[index];

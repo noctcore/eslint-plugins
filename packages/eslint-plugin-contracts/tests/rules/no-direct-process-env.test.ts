@@ -297,10 +297,19 @@ ruleTester.run("no-direct-process-env", noDirectProcessEnvRule, {
       'function read(vars = process.env) { return use(...arguments); }',
       'function read(vars) { vars.HOME; return arguments[0].SECRET; } read(process.env);',
       'const read = function read(vars) { vars.HOME; return () => arguments[0]; }; read(process.env);',
+      'function read({ HOME }) { return arguments[0].SECRET; } read(process.env);',
+      'function read({ HOME } = process.env) { return arguments[0].SECRET; }',
+      // The call reaches the value assigned later, not the declared body.
+      'function read(vars) { return vars.HOME; } read = other; read(process.env);',
       // A destructuring assignment evaluates to the whole object.
       'let HOME; const all = ({ HOME } = process.env); use(all.SECRET);',
       'let HOME; use(({ HOME } = process.env));',
     ].map((code) => ({ code, filename: component, errors: [{ messageId: 'directProcessEnv' as const }] })),
+    // A TypeScript `this` parameter takes no argument.
+    ...[
+      'function load(this: void, vars: Vars) { return vars.SECRET; } load(process.env);',
+      'const load = function (this: Db, vars: Vars) { return vars.SECRET; }; load(process.env);',
+    ].map((code) => ({ code, filename: '/repo/src/load.ts', errors: [{ messageId: 'directProcessEnv' as const }] })),
     // `allowIn` still replaces the default list.
     {
       code: 'const port = process.env.PORT;',

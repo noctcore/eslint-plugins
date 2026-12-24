@@ -58,8 +58,9 @@ casing (`Path`, `LocalAppData`), the others only as written. `NODE_ENV` is never
 
 The whole `process.env` is also quiet as a parameter default, or as an argument to a function declared
 in the same file, when every use of that parameter reads a listed name. A function that uses
-`arguments` reports, since that reads a parameter without naming it. Passed to an imported function,
-logged, returned or stored, it reports, since one file cannot tell what is read. So does a
+`arguments` reports, since that reads a parameter without naming it. So does a call to a function
+with a `this` parameter, or to a function declaration that is assigned again. Passed to an imported
+function, logged, returned or stored, it reports, since one file cannot tell what is read. So does a
 destructuring assignment whose value is used (`all = ({ HOME } = process.env)`).
 
 ```ts good
