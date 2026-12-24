@@ -13,7 +13,6 @@ import { recommended } from './recommended';
 export const TEST_RULE_IDS = [
   'noctcore-code-quality/no-focused-tests',
   'noctcore-code-quality/skipped-tests-need-tracking',
-  'noctcore-code-quality/no-vacuous-expect',
   'noctcore-code-quality/no-conditional-expect',
   'noctcore-code-quality/no-swallowed-assertion',
   'noctcore-code-quality/fake-timers-must-be-restored',

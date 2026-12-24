@@ -9,10 +9,14 @@ import { recommended } from './recommended';
  * `prefer-early-return` is a style preference with no fix, and `no-bare-date-now` asks for
  * a project clock seam (`nowMs()` / `now()`) that a stranger's repo does not have.
  *
+ * `no-vacuous-expect` is here because a presence or `typeof` check is sometimes the outcome a
+ * test is about, and the syntax does not show which.
+ *
  * Every rule is `error` or `off`, never `warn`, as in `recommended`.
  */
 export const strict = {
   ...recommended,
   'noctcore-code-quality/no-bare-date-now': 'error',
+  'noctcore-code-quality/no-vacuous-expect': 'error',
   'noctcore-code-quality/prefer-early-return': 'error',
 } as const;

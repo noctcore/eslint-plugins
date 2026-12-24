@@ -1,6 +1,34 @@
 import { ruleTester } from '@noctcore/eslint-test-utils';
+import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
+import { Linter } from 'eslint';
+import { describe, expect, it } from 'vitest';
 
 import { noConditionalExpectRule } from '../../src/rules/no-conditional-expect';
+
+/** The names the `catch` cases check against, as the imports a real test file would have. */
+const IMPORTS =
+  "import { LoadError } from './errors'; import * as errors from './errors'; import assert from 'node:assert'; import * as chai from 'chai'; ";
+
+describe('no-conditional-expect performance', () => {
+  const linter = new Linter({ configType: 'flat' });
+  const config = [
+    {
+      plugins: {
+        'noctcore-code-quality': { rules: { 'no-conditional-expect': noConditionalExpectRule } },
+      },
+      rules: { 'noctcore-code-quality/no-conditional-expect': 'error' as const },
+    },
+  ];
+  const source = (count: number): string =>
+    `${IMPORTS}it('x', () => { try { ${'load(); '.repeat(count)}expect.unreachable(); } catch (e) { ` +
+    `expect(e).toBeInstanceOf(LoadError); ${'expect(e.code).toBe(1); '.repeat(count)}} });`;
+
+  it('reads a `try` once for all the assertions of its `catch`', () => {
+    expectLinearScaling(source(500), source(4_000), (code) => {
+      linter.verify(code, config);
+    });
+  }, 60_000);
+});
 
 ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
   valid: [
@@ -45,22 +73,97 @@ ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
     // Loops are not conditional by default: table-driven loops are idiomatic.
     { code: "it('all', () => { for (const row of rows) { expect(row.id).toBeGreaterThan(0); } });" },
     { code: "it('x', () => { for (const p of ['B', 'C']) { if (p) { log(p); } expect(f(p)).toBe(1); } });" },
+    // Branches are not checked by default: narrowing, both arms and filters are quiet.
+    { code: "it('x', () => { expect(r.ok).toBe(true); if (r.ok) { expect(r.value).toBe(1); } });" },
+    { code: "it('x', () => { if (admin) { expect(links).toContain('a'); return; } expect(links).not.toContain('a'); });" },
+    { code: "it('x', () => { switch (kind) { case 'a': expect(a).toBe(1); break; } });" },
+    { code: "it('x', () => { flag ? expect(a).toBe(1) : expect(b).toBe(1); ready && expect(c).toBe(1); });" },
+    { code: "function check(reply, headers) { if (headers) { expect(reply.headers).toEqual(headers); } }" },
+    // The `try` fails on purpose, and the `catch` first requires a class the runner's failure is not.
+    ...[
+      'expect.unreachable()',
+      "expect.fail('no')",
+      "assert.fail('no')",
+      "fail('no')",
+      'expect(true).toBe(false)',
+    ].map((failure) => ({
+      code: `${IMPORTS}it('x', async () => { try { await load(); ${failure}; } catch (error) { expect(error).toBeInstanceOf(LoadError); expect(error.code).toBe(1); } });`,
+    })),
+    {
+      code: `${IMPORTS}it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e as Error).toBeInstanceOf(errors.Missing); } });`,
+    },
+    {
+      code: "class LoadError extends Error {} it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });",
+    },
   ],
   invalid: [
+    // The class arrives in a variable or a table row, which can hold `Error` itself.
+    ...[
+      "it.each([Error, RangeError])('x', (cls) => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(cls); } });",
+      "const Base = Error; it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(Base); } });",
+      "const errors = { Base: Error }; it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(errors.Base); } });",
+      "it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(RangeError); } });",
+    ].map((code) => ({ code, errors: [{ messageId: 'conditionalExpect' as const }] })),
+    { code: `${IMPORTS}it('x', async () => { try { const r = await load(); if (!r) return; expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });`, errors: [{ messageId: 'conditionalExpect' }] },
+    { code: `${IMPORTS}it('x', () => { for (const c of cases) { try { if (c.skip) continue; expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(LoadError); } } });`, errors: [{ messageId: 'conditionalExpect' }] },
+    { code: `${IMPORTS}it('x', () => { try { check(); assert.fail('no'); } catch (e) { expect(e).toBeInstanceOf(assert.AssertionError); } });`, errors: [{ messageId: 'conditionalExpect' }] },
+    { code: `${IMPORTS}it('x', () => { try { check(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(chai.AssertionError); } });`, errors: [{ messageId: 'conditionalExpect' }] },
+    { code: `${IMPORTS}it('x', () => { try { check(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(globalThis.Error); } });`, errors: [{ messageId: 'conditionalExpect' }] },
+    // A renamed import is still the runner's own error, and so may be a static member of a class.
+    ...[
+      "import { AssertionError as Failure } from 'node:assert'; it('x', () => { try { check(); assert.fail('no'); } catch (e) { expect(e).toBeInstanceOf(Failure); } });",
+      "import { 'AssertionError' as Failure } from 'node:assert'; it('x', () => { try { check(); assert.fail('no'); } catch (e) { expect(e).toBeInstanceOf(Failure); } });",
+      "class Errors { static Base = Error; } it('x', () => { try { check(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(Errors.Base); } });",
+      // This `fail` returns, so the test can pass without an assertion.
+      `${IMPORTS}const fail = (m) => console.log(m); it('x', () => { try { check(); fail('no'); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });`,
+    ].map((code) => ({ code, errors: [{ messageId: 'conditionalExpect' as const }] })),
+    // A runner without the failing helper throws one of these from the call itself.
+    { code: `${IMPORTS}it('x', () => { try { check(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(TypeError); } });`, errors: [{ messageId: 'conditionalExpect' }] },
+    { code: `${IMPORTS}it('x', () => { try { check(); fail('no'); } catch (e) { expect(e).toBeInstanceOf(ReferenceError); } });`, errors: [{ messageId: 'conditionalExpect' }] },
+    // The runner's own failure is an `Error`, so this `catch` accepts it.
+    {
+      code: `${IMPORTS}it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(Error); } });`,
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
+    // No class check: the message assertion is not read.
+    {
+      code: "it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e.message).toBe('x'); } });",
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
+    // The failing assertion is not the last statement that can be reached.
+    {
+      code: `${IMPORTS}it('x', () => { try { if (a) { expect.unreachable(); } load(); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });`,
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
+    // A literal assertion that passes is no failure.
+    {
+      code: `${IMPORTS}it('x', () => { try { load(); expect(true).toBe(true); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });`,
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
+    // `checkBranches` reports every `catch`.
+    {
+      code: `${IMPORTS}it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });`,
+      options: [{ checkBranches: true }],
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
     {
       code: "it('x', () => { if (result.ok) { expect(result.value).toBe(1); } });",
+      options: [{ checkBranches: true }],
       errors: [{ messageId: 'conditionalExpect' }],
     },
     {
       code: "it('x', () => { flag ? expect(a).toBe(1) : noop(); });",
+      options: [{ checkBranches: true }],
       errors: [{ messageId: 'conditionalExpect' }],
     },
     {
       code: "it('x', () => { ready && expect(a).toBe(1); });",
+      options: [{ checkBranches: true }],
       errors: [{ messageId: 'conditionalExpect' }],
     },
     {
       code: "it('x', () => { switch (kind) { case 'a': expect(a).toBe(1); break; } });",
+      options: [{ checkBranches: true }],
       errors: [{ messageId: 'conditionalExpect' }],
     },
     {
@@ -85,11 +188,13 @@ ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
     // A branch inside a loop is conditional either way.
     {
       code: "it('x', () => { for (const o of outcomes) { if (o.failed) { expect(o.reason).toBe('x'); } } });",
+      options: [{ checkBranches: true }],
       errors: [{ messageId: 'conditionalExpect' }],
     },
     // A callback inside a branch is still conditional.
     {
       code: "it('x', () => { if (items) { items.forEach((i) => expect(i).toBe(1)); } });",
+      options: [{ checkBranches: true }],
       errors: [{ messageId: 'conditionalExpect' }],
     },
     // A guard in a different test does not cover this one.
@@ -98,10 +203,44 @@ ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
         it('a', () => { expect.assertions(1); expect(1 + 1).toBe(2); });
         it('b', () => { if (x) { expect(x).toBe(1); } });
       `,
+      options: [{ checkBranches: true }],
       errors: [{ messageId: 'conditionalExpect' }],
     },
     {
       code: "it('x', () => { if (a) { t.expect(a).toBe(1); } });",
+      options: [{ checkBranches: true }],
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
+    // Nothing fails when no error is thrown, whatever ran before the `try`.
+    {
+      code: `
+        it('rejects', async () => {
+          expect(ready).toBe(true);
+          try { await load(); } catch (error) { expect(error).toBeInstanceOf(LoadError); }
+        });
+      `,
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
+    // A `try` that ends with a throw, behind an `if` on a value nothing asserted.
+    {
+      code: `
+        it('rejects', async () => {
+          if (handler) {
+            try { await handler.load(); throw new Error('expected'); } catch (error) { expect(error).toBeDefined(); }
+          }
+        });
+      `,
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
+    // An `if` inside a `catch` is still inside the `catch`.
+    {
+      code: "it('x', async () => { try { await load(); } catch (e) { if (e.code) { expect(e.code).toBe(1); } } });",
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
+    // Checked branches: an `else` is not covered by the assertion on the condition.
+    {
+      code: "it('x', () => { expect(r.ok).toBe(true); if (r.ok) { log(r); } else { expect(r.error).toBe(1); } });",
+      options: [{ checkBranches: true }],
       errors: [{ messageId: 'conditionalExpect' }],
     },
   ],
