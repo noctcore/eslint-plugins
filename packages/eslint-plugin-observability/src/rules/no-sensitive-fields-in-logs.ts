@@ -290,19 +290,16 @@ export const noSensitiveFieldsInLogsRule = createRule<RuleOptions, MessageIds>({
       }
       visit(node);
       const covered = new Set(writtenOver(node));
-      const enter = (child: TSESTree.Node): void => {
-        walk(child, visit, overwritable || covered.has(child));
-      };
       for (const key of keys[node.type] ?? []) {
         const value: unknown = Reflect.get(node, key);
         if (Array.isArray(value)) {
           for (const child of value) {
             if (isNode(child)) {
-              enter(child);
+              walk(child, visit, overwritable || covered.has(child));
             }
           }
         } else if (isNode(value)) {
-          enter(value);
+          walk(value, visit, overwritable || covered.has(value));
         }
       }
     }
