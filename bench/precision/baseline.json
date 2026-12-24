@@ -4,8 +4,8 @@
     "files": 18059,
     "lines": 2633760,
     "productionLines": 1807851,
-    "findings": 2434,
-    "production": 2103,
+    "findings": 1903,
+    "production": 1657,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -73,14 +73,6 @@
         "react/require-effect-cancellation": {
           "findings": 2,
           "production": 2
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 27,
-          "production": 10
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 56,
-          "production": 53
         }
       }
     },
@@ -127,14 +119,6 @@
         "observability/no-error-detail-loss": {
           "findings": 5,
           "production": 1
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 16,
-          "production": 13
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 25,
-          "production": 25
         }
       }
     },
@@ -180,14 +164,6 @@
         "react/password-input-requires-autocomplete": {
           "findings": 3,
           "production": 3
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 5,
-          "production": 3
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 5,
-          "production": 5
         }
       }
     },
@@ -239,14 +215,6 @@
         "react/require-effect-cancellation": {
           "findings": 8,
           "production": 8
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 21,
-          "production": 16
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 1,
-          "production": 1
         }
       }
     },
@@ -272,10 +240,6 @@
         "react/password-input-requires-autocomplete": {
           "findings": 6,
           "production": 6
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 27,
-          "production": 6
         }
       }
     },
@@ -299,10 +263,6 @@
         "contracts/no-direct-process-env": {
           "findings": 18,
           "production": 18
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 3,
-          "production": 3
         }
       }
     },
@@ -372,14 +332,6 @@
         "security/no-timing-unsafe-compare": {
           "findings": 1,
           "production": 1
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 8,
-          "production": 8
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 19,
-          "production": 19
         }
       }
     },
@@ -455,10 +407,6 @@
         "react/password-input-requires-autocomplete": {
           "findings": 1,
           "production": 1
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 7,
-          "production": 7
         }
       }
     },
@@ -485,10 +433,6 @@
         "react/password-input-requires-autocomplete": {
           "findings": 1,
           "production": 1
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 3,
-          "production": 2
         }
       }
     },
@@ -534,10 +478,6 @@
         "react/require-effect-cancellation": {
           "findings": 2,
           "production": 2
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 7,
-          "production": 7
         }
       }
     },
@@ -581,14 +521,6 @@
         "react/require-effect-cancellation": {
           "findings": 1,
           "production": 1
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 6,
-          "production": 6
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 1,
-          "production": 1
         }
       }
     },
@@ -622,10 +554,6 @@
           "production": 1
         },
         "observability/no-error-detail-loss": {
-          "findings": 1,
-          "production": 1
-        },
-        "security/no-user-controlled-redirect": {
           "findings": 1,
           "production": 1
         }
@@ -700,14 +628,6 @@
         "react/require-effect-cancellation": {
           "findings": 1,
           "production": 1
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 15,
-          "production": 9
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 10,
-          "production": 7
         }
       }
     },
@@ -729,10 +649,6 @@
         "contracts/no-direct-process-env": {
           "findings": 2,
           "production": 2
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 3,
-          "production": 3
         }
       }
     },
@@ -764,10 +680,6 @@
         "observability/no-error-detail-loss": {
           "findings": 26,
           "production": 26
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 168,
-          "production": 168
         }
       }
     },
@@ -803,10 +715,6 @@
         "observability/no-error-detail-loss": {
           "findings": 3,
           "production": 3
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 2,
-          "production": 2
         }
       }
     },
@@ -826,10 +734,6 @@
         "contracts/no-direct-process-env": {
           "findings": 29,
           "production": 29
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 1,
-          "production": 1
         }
       }
     },
@@ -888,14 +792,6 @@
         "observability/no-error-detail-loss": {
           "findings": 4,
           "production": 4
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 5,
-          "production": 5
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 3,
-          "production": 3
         }
       }
     },
@@ -919,10 +815,6 @@
         "contracts/fetch-must-check-ok": {
           "findings": 4,
           "production": 4
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 3,
-          "production": 3
         },
         "three/update-projection-matrix-after-camera-change": {
           "findings": 1,
@@ -1001,14 +893,6 @@
         "react/require-effect-cancellation": {
           "findings": 1,
           "production": 1
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 39,
-          "production": 27
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 12,
-          "production": 12
         }
       }
     },
@@ -1051,14 +935,6 @@
         "react/require-effect-cancellation": {
           "findings": 2,
           "production": 2
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 7,
-          "production": 7
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 1,
-          "production": 1
         }
       }
     },
@@ -1114,10 +990,6 @@
         "react/require-effect-cancellation": {
           "findings": 1,
           "production": 1
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 6,
-          "production": 3
         }
       }
     },
@@ -1171,14 +1043,6 @@
         "security/no-timing-unsafe-compare": {
           "findings": 2,
           "production": 2
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 15,
-          "production": 6
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 1,
-          "production": 1
         }
       }
     },
@@ -1204,10 +1068,6 @@
           "production": 3
         },
         "electron/webpreferences-locked": {
-          "findings": 2,
-          "production": 2
-        },
-        "security/no-user-controlled-fetch-url": {
           "findings": 2,
           "production": 2
         }
@@ -1773,32 +1633,6 @@
       "debatable": 0,
       "decided": 3,
       "precision": 1
-    },
-    "security/no-user-controlled-fetch-url": {
-      "findings": 395,
-      "production": 316,
-      "perThousandLines": 0.15,
-      "productionPerThousandLines": 0.175,
-      "projects": 22,
-      "crashes": 0,
-      "true": 1,
-      "falseAlarm": 24,
-      "debatable": 5,
-      "decided": 25,
-      "precision": 0.04
-    },
-    "security/no-user-controlled-redirect": {
-      "findings": 136,
-      "production": 130,
-      "perThousandLines": 0.052,
-      "productionPerThousandLines": 0.072,
-      "projects": 13,
-      "crashes": 0,
-      "true": 0,
-      "falseAlarm": 14,
-      "debatable": 3,
-      "decided": 14,
-      "precision": 0
     },
     "security/presigned-post-requires-policy": {
       "findings": 0,
