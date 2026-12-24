@@ -1,0 +1,252 @@
+import { isFunctionNode, variableOf } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
+
+import { stateSetterSource } from './utils';
+
+/*
+ * The two ways an effect drops a stale result without a cancel flag:
+ *
+ *  - a counter: `const ticket = ++ref.current`, compared with `ref.current`
+ *    before the update;
+ *  - an updater that keeps the previous state unless a member of it still equals
+ *    a `const` the effect bound before the async step:
+ *    `setState((prev) => (prev.request === request ? next : prev))`.
+ *
+ * The guard must cover EVERY update that runs late (after an `await`, or inside
+ * a function of the effect), and must sit after the last `await` before it. A
+ * setter handed on as a value (`.catch(setError)`) cannot be guarded.
+ */
+
+type Test = (node: TSESTree.BinaryExpression) => boolean;
+type Variables = ReadonlyMap<TSESLint.Scope.Variable, string>;
+
+const CALLBACK_METHODS: ReadonlySet<string> = new Set(['then', 'catch', 'finally']);
+
+/** True when `test` evaluating to `when` means that a comparison `matches` accepts found its two sides equal. */
+function implies(test: TSESTree.Expression, when: boolean, matches: Test): boolean {
+  if (test.type === AST_NODE_TYPES.BinaryExpression && /^[!=]==?$/u.test(test.operator)) {
+    return matches(test) && test.operator.startsWith('=') === when;
+  }
+  if (test.type === AST_NODE_TYPES.UnaryExpression && test.operator === '!') {
+    return implies(test.argument, !when, matches);
+  }
+  return (
+    test.type === AST_NODE_TYPES.LogicalExpression &&
+    test.operator === (when ? '&&' : '||') &&
+    (implies(test.left, when, matches) || implies(test.right, when, matches))
+  );
+}
+
+/** True when the statement leaves the function or the loop iteration. */
+function exits(statement: TSESTree.Statement): boolean {
+  if (statement.type === AST_NODE_TYPES.BlockStatement) {
+    const last = statement.body.at(-1);
+    return last !== undefined && exits(last);
+  }
+  return (
+    statement.type === AST_NODE_TYPES.ReturnStatement ||
+    statement.type === AST_NODE_TYPES.ThrowStatement ||
+    statement.type === AST_NODE_TYPES.ContinueStatement
+  );
+}
+
+/** The largest entry of the ascending list that is below `limit`, by `at`. */
+function lastBefore<T>(list: readonly T[], limit: number, at: (entry: T) => number): T | undefined {
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (at(list[middle]!) < limit) low = middle + 1;
+    else high = middle;
+  }
+  return list[low - 1];
+}
+
+/** `updater` returns its previous state unless a comparison `matches` accepts holds. */
+function keepsPreviousState(
+  updater: TSESTree.ArrowFunctionExpression | TSESTree.FunctionExpression,
+  previous: string,
+  matches: Test,
+): boolean {
+  const isPrevious = (node: TSESTree.Node | null): boolean =>
+    node?.type === AST_NODE_TYPES.Identifier && node.name === previous;
+  const isChoice = (node: TSESTree.Node | null): boolean =>
+    node?.type === AST_NODE_TYPES.ConditionalExpression &&
+    ((isPrevious(node.alternate) && implies(node.test, true, matches)) ||
+      (isPrevious(node.consequent) && implies(node.test, false, matches)));
+  if (updater.body.type !== AST_NODE_TYPES.BlockStatement) {
+    return isChoice(updater.body);
+  }
+  for (const statement of updater.body.body) {
+    if (statement.type === AST_NODE_TYPES.ReturnStatement) {
+      return isChoice(statement.argument);
+    }
+    if (statement.type === AST_NODE_TYPES.IfStatement) {
+      const then = statement.consequent;
+      const returned = then.type === AST_NODE_TYPES.BlockStatement ? then.body[0] : then;
+      return (
+        returned?.type === AST_NODE_TYPES.ReturnStatement &&
+        isPrevious(returned.argument) &&
+        implies(statement.test, false, matches)
+      );
+    }
+    // A loop or a `switch` above the check could return a new state first.
+    if (
+      statement.type !== AST_NODE_TYPES.VariableDeclaration &&
+      statement.type !== AST_NODE_TYPES.ExpressionStatement
+    ) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when every late state update of the effect is behind a token check.
+ * `nodes` is the whole effect in source order.
+ */
+export function isTokenGuarded(
+  effectFn: TSESTree.Node,
+  nodes: readonly TSESTree.Node[],
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): boolean {
+  const awaits: number[] = [];
+  let firstAsync = Infinity;
+  for (const node of nodes) {
+    if (node.type === AST_NODE_TYPES.AwaitExpression) {
+      awaits.push(node.range[0]);
+      firstAsync = Math.min(firstAsync, node.range[0]);
+    } else if (
+      node.type === AST_NODE_TYPES.CallExpression &&
+      node.callee.type === AST_NODE_TYPES.MemberExpression &&
+      node.callee.property.type === AST_NODE_TYPES.Identifier &&
+      CALLBACK_METHODS.has(node.callee.property.name)
+    ) {
+      for (const argument of node.arguments) firstAsync = Math.min(firstAsync, argument.range[0]);
+    }
+  }
+
+  // `const` values bound before the async step, and among them the counter tokens with their ref.
+  const bound = new Map<TSESLint.Scope.Variable, string>();
+  const tokens = new Map<TSESLint.Scope.Variable, string>();
+  for (const node of nodes) {
+    if (
+      node.type !== AST_NODE_TYPES.VariableDeclarator ||
+      node.id.type !== AST_NODE_TYPES.Identifier ||
+      (node.parent as TSESTree.VariableDeclaration).kind !== 'const' ||
+      node.range[1] > firstAsync
+    ) {
+      continue;
+    }
+    const variable = variableOf(node.id, sourceCode);
+    if (variable === null) continue;
+    bound.set(variable, node.id.name);
+    const init = node.init;
+    if (
+      init?.type === AST_NODE_TYPES.UpdateExpression &&
+      init.operator === '++' &&
+      init.prefix &&
+      init.argument.type === AST_NODE_TYPES.MemberExpression &&
+      sourceCode.getText(init.argument).endsWith('.current')
+    ) {
+      tokens.set(variable, sourceCode.getText(init.argument));
+    }
+  }
+
+  const isOneOf = (node: TSESTree.Node, variables: Variables): string | undefined => {
+    if (node.type !== AST_NODE_TYPES.Identifier) return undefined;
+    const variable = variableOf(node, sourceCode);
+    return variable === null ? undefined : variables.get(variable);
+  };
+  const isCounterCheck: Test = ({ left, right }) =>
+    [
+      [left, right],
+      [right, left],
+    ].some(([token, current]) => {
+      const ref = isOneOf(token!, tokens);
+      return ref !== undefined && sourceCode.getText(current as TSESTree.Node) === ref;
+    });
+
+  const exitGuards = new Map<TSESTree.BlockStatement, readonly TSESTree.IfStatement[]>();
+  // Many updates can sit under one condition, so each condition is read once per branch.
+  const branches = [new Map<TSESTree.Node, boolean>(), new Map<TSESTree.Node, boolean>()] as const;
+  const counterImplied = (test: TSESTree.Expression, when: boolean): boolean => {
+    const known = branches[when ? 0 : 1];
+    let answer = known.get(test);
+    if (answer === undefined) {
+      answer = implies(test, when, isCounterCheck);
+      known.set(test, answer);
+    }
+    return answer;
+  };
+  /** The counter check that must have held for `call` to run, after the last `await` before it. */
+  const behindCounter = (call: TSESTree.CallExpression): boolean => {
+    const lastAwait = lastBefore(awaits, call.range[0], (start) => start) ?? -1;
+    const holds = (test: TSESTree.Expression, when: boolean): boolean =>
+      test.range[0] > lastAwait && counterImplied(test, when);
+    let child: TSESTree.Node = call;
+    while (!isFunctionNode(child) && child.parent !== undefined) {
+      const parent: TSESTree.Node = child.parent;
+      if (parent.type === AST_NODE_TYPES.IfStatement || parent.type === AST_NODE_TYPES.ConditionalExpression) {
+        if (child !== parent.test && holds(parent.test, child === parent.consequent)) return true;
+      } else if (parent.type === AST_NODE_TYPES.LogicalExpression) {
+        if (parent.operator === '&&' && child === parent.right && holds(parent.left, true)) return true;
+      } else if (parent.type === AST_NODE_TYPES.BlockStatement) {
+        let guards = exitGuards.get(parent);
+        if (guards === undefined) {
+          guards = parent.body.filter(
+            (statement): statement is TSESTree.IfStatement =>
+              statement.type === AST_NODE_TYPES.IfStatement &&
+              exits(statement.consequent) &&
+              counterImplied(statement.test, false),
+          );
+          exitGuards.set(parent, guards);
+        }
+        const guard = lastBefore(guards, child.range[0], (statement) => statement.range[0]);
+        if (guard !== undefined && guard.range[0] > lastAwait) return true;
+      }
+      child = parent;
+    }
+    return false;
+  };
+
+  const behindUpdater = ({ arguments: [updater] }: TSESTree.CallExpression): boolean => {
+    if (
+      (updater?.type !== AST_NODE_TYPES.ArrowFunctionExpression &&
+        updater?.type !== AST_NODE_TYPES.FunctionExpression) ||
+      updater.params[0]?.type !== AST_NODE_TYPES.Identifier
+    ) {
+      return false;
+    }
+    const previous = updater.params[0].name;
+    return keepsPreviousState(updater, previous, ({ left, right }) =>
+      [
+        [left, right],
+        [right, left],
+      ].some(
+        ([member, value]) =>
+          member!.type === AST_NODE_TYPES.MemberExpression &&
+          sourceCode.getText(member as TSESTree.Node).startsWith(`${previous}.`) &&
+          isOneOf(value as TSESTree.Node, bound) !== undefined,
+      ),
+    );
+  };
+
+  const runsLate = (call: TSESTree.CallExpression): boolean => {
+    if (awaits.length > 0 && call.range[0] > awaits[0]!) return true;
+    let node: TSESTree.Node | undefined = call.parent;
+    while (node !== undefined && node !== effectFn && !isFunctionNode(node)) node = node.parent;
+    return node !== effectFn;
+  };
+
+  return nodes.every((node) => {
+    if (node.type !== AST_NODE_TYPES.Identifier) return true;
+    const parent = node.parent;
+    const isName =
+      (parent.type === AST_NODE_TYPES.MemberExpression && parent.property === node && !parent.computed) ||
+      (parent.type === AST_NODE_TYPES.Property && parent.key === node && !parent.shorthand);
+    if (isName || stateSetterSource(node, sourceCode.getScope(node)) === null) return true;
+    if (parent.type !== AST_NODE_TYPES.CallExpression || parent.callee !== node) return false;
+    return !runsLate(parent) || behindCounter(parent) || behindUpdater(parent);
+  });
+}

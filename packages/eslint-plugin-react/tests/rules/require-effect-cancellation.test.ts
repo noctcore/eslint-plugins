@@ -4,8 +4,50 @@ import { requireEffectCancellationRule } from '../../src/rules/require-effect-ca
 
 const FILE = 'Widget.tsx';
 
+const component = (effect: string): string => `function C({ query, request }) {
+  const [rows, setRows] = useState([]);
+  const latest = useRef(0);
+  useEffect(() => { ${effect} }, [query]);
+}`;
+
+const TICKET = 'const ticket = ++latest.current;';
+
+/** Every late update is dropped when a newer run of the effect has taken over. */
+const TOKEN_GUARDED: readonly string[] = [
+  `${TICKET} search(query).then((found) => { if (ticket === latest.current) setRows(found); });`,
+  `${TICKET} search(query).then((found) => { if (latest.current !== ticket) return; setRows(found); }, () => { if (ticket !== latest.current) { return; } setRows([]); });`,
+  `${TICKET} const timer = setTimeout(() => { search(query).then((found) => { if (ticket !== latest.current || !found) return; setRows(found); }); }, 300); return () => clearTimeout(timer);`,
+  `${TICKET} search(query).then((found) => ticket === latest.current && setRows(found));`,
+  `${TICKET} search(query).then((found) => { if (ticket !== latest.current) {} else { setRows(found); } });`,
+  `(async () => { ${TICKET} const found = await search(query); if (ticket !== latest.current) return; setRows(found); })();`,
+  `const key = query; search(query).then(() => setRows((prev) => (prev.key === key ? { ...prev, done: true } : prev)));`,
+  `const key = query; search(query).then((found) => setRows((prev) => { if (prev.key !== key) return prev; return { ...prev, found }; }));`,
+  `const api = request; api.then(() => { setRows((prev) => (prev.api !== api ? prev : { ...prev, ok: true })); });`,
+];
+
+/** The token does not protect every late update. */
+const NOT_TOKEN_GUARDED: readonly string[] = [
+  `${TICKET} search(query).then((found) => setRows(found));`,
+  `${TICKET} search(query).then((found) => { if (query === found.query) setRows(found); });`,
+  `${TICKET} search(query).then((found) => { if (ticket === found.ticket) setRows(found); });`,
+  `${TICKET} search(query).then((ticket) => { if (ticket === latest.current) setRows(ticket); });`,
+  `${TICKET} search(query).then((found) => { if (ticket === latest.current) log(); setRows(found); });`,
+  `${TICKET} search(query).then((found) => { if (ticket === latest.current || found) setRows(found); });`,
+  `${TICKET} search(query).then((found) => { if (ticket !== latest.current) log(); setRows(found); });`,
+  `${TICKET} search(query).then((found) => { if (ticket === latest.current) setRows(found); }, () => setRows([]));`,
+  `${TICKET} search(query).then((found) => { if (ticket === latest.current) setRows(found); }).catch(setRows);`,
+  `(async () => { ${TICKET} const found = await search(query); if (ticket !== latest.current) return; const more = await next(found); setRows(more); })();`,
+  `search(query).then((found) => { const late = ++latest.current; if (late === latest.current) setRows(found); });`,
+  `search(query).then((found) => setRows((prev) => [...prev, found]));`,
+  `search(query).then((found) => setRows((prev) => (prev.id === found.id ? found : prev)));`,
+  `(async () => { const found = await search(query); setRows((prev) => (prev.id === found ? found : prev)); })();`,
+  `const key = query; search(query).then((found) => setRows((prev) => (prev.key === key ? found : [])));`,
+  `const key = query; search(query).then((found) => setRows((prev) => { switch (prev.kind) { case 'a': return found; } if (prev.key !== key) return prev; return found; }));`,
+];
+
 ruleTester.run('require-effect-cancellation', requireEffectCancellationRule, {
   valid: [
+    ...TOKEN_GUARDED.map((effect) => ({ code: component(effect), filename: FILE })),
     // No async step — a synchronous setState is not this rule's concern.
     {
       code: `function C() { const [ready, setReady] = useState(false); useEffect(() => { setReady(true); }, []); }`,
@@ -93,6 +135,11 @@ ruleTester.run('require-effect-cancellation', requireEffectCancellationRule, {
     },
   ],
   invalid: [
+    ...NOT_TOKEN_GUARDED.map((effect) => ({
+      code: component(effect),
+      filename: FILE,
+      errors: [{ messageId: 'missingCancellation' as const }],
+    })),
     // A cleanup that only clears a timer or a listener does not cancel the fetch.
     {
       code: `function C() {
