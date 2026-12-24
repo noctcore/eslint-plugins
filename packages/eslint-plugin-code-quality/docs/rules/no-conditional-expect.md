@@ -97,7 +97,8 @@ it('rejects bad input', async () => {
   `assert.AssertionError` or `globalThis.Error`. So is a class held in a variable, a static member or
   a test table row, since it can be `Error` itself. A renamed import counts by the name it has in its
   own module; a default import of the runner's own error class has none, and is taken for a class of
-  yours. A class behind `import Failure = errors.AssertionError` is reported. A `fail` that the file declares or imports is no failing call, because it may return.
+  yours. A class behind `import Failure = errors.AssertionError` is reported. A `fail` that the file
+  declares or imports is no failing call, because it may return.
 - Loop bodies, unless `checkLoops` is on.
 - A `.catch((error) => expect(error)...)` handler on a promise: it is a call, not a `catch` clause.
 - Expects inside tests that a suite-level loop or `if` generates: the search stops at the enclosing

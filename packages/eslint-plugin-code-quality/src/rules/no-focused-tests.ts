@@ -115,7 +115,7 @@ function isRunnerFunction(variable: TSESLint.Scope.Variable): boolean {
     case 'Variable':
       return (
         definition.parent?.declare === true ||
-        variable.references.some((reference) => reference.isWrite() && !reference.init) === true ||
+        variable.references.some((reference) => reference.isWrite() && !reference.init) ||
         !isOwnResult(definition.node.init)
       );
     default:
