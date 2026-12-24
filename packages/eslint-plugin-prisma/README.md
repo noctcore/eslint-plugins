@@ -62,9 +62,8 @@ soft-deletable or single-writer is never guessed: those lists default to empty.
 `recommended` turns on the six rules whose defaults hold with no project knowledge.
 `no-raw-sql-outside-allowlist` is opt-in because too few of its reports on real code were problems
 without your allowlist; turn it on with `'noctcore-prisma/no-raw-sql-outside-allowlist': 'error'`.
-Four more need your model
-registry (`tenantModels`, `softDeleteModels`, `restrictions`) and are left out of the preset on
-purpose: an entry that reports nothing would read as coverage you do not have.
+Four more need your model registry (`tenantModels`, `softDeleteModels`, `restrictions`) and are left
+out of the preset on purpose: an entry that reports nothing would read as coverage you do not have.
 `mutation-entry-must-reach-audit` follows calls across files through the type checker, refuses to run
 without it, and is not in `recommended` for that reason. The four query-shape rules
 (`no-query-in-iteration`, `findmany-requires-bound`, `no-external-io-in-transaction`,

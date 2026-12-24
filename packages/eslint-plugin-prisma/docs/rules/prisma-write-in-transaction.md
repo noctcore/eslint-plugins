@@ -105,7 +105,7 @@ await prisma.$transaction((tx) => clear(tx, id));
 ### Writes that cannot both run
 
 The arms of an `if`, a `switch` and a ternary are not added together, and a branch that returns or
-throws does not carry its writes on, unless a `break` can leave the branch first. This does not hold
+throws does not carry its writes on, unless a `break` can leave the branch first. None of this holds
 inside a loop, where both arms can run, on different iterations: there the arms are added up.
 
 ```ts good
@@ -123,8 +123,13 @@ anywhere inside it.
 
 ### Limits
 
-- A helper imported from another file, a class method, or a helper that is exported or passed around
-  as a value is not followed: type its client parameter as `Prisma.TransactionClient`.
+- A helper imported from another file, a class method, a function expression with a name of its own
+  (`const clear = async function inner(tx) {}`), or a helper that is exported or passed around as a
+  value is not followed: type its client parameter as `Prisma.TransactionClient`.
+- A callback passed to `map` or `forEach` is its own function, also inside a loop: its opposite arms
+  are not added up, although the callback can run once per item.
+- A branch inside a loop that returns or throws is added up too, so an update that returns from the
+  loop and a create after the loop are reported, although only one of them runs.
 - A typed helper is trusted, even when a caller hands it the root client.
 - A method named `transaction` on a Prisma-like object is trusted to open a transaction, and every
   write inside it is taken as part of it, also one on the root client.
