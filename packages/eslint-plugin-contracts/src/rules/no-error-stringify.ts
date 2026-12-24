@@ -134,6 +134,34 @@ function isCaughtBinding(variable: TSESLint.Scope.Variable): boolean {
   });
 }
 
+/** The name `x` of a test that is exactly `x instanceof Error`, negated or not. */
+function errorTest(test: TSESTree.Node): { id: TSESTree.Identifier; negated: boolean } | null {
+  const negated = test.type === AST_NODE_TYPES.UnaryExpression && test.operator === '!';
+  const inner = negated ? (test as TSESTree.UnaryExpression).argument : test;
+  return inner.type === AST_NODE_TYPES.BinaryExpression &&
+    inner.operator === 'instanceof' &&
+    inner.left.type === AST_NODE_TYPES.Identifier &&
+    inner.right.type === AST_NODE_TYPES.Identifier &&
+    inner.right.name === 'Error'
+    ? { id: inner.left, negated }
+    : null;
+}
+
+/** True when this statement always leaves the block it is in. */
+function leaves(node: TSESTree.Statement): boolean {
+  switch (node.type) {
+    case AST_NODE_TYPES.ReturnStatement:
+    case AST_NODE_TYPES.ThrowStatement:
+    case AST_NODE_TYPES.ContinueStatement:
+    case AST_NODE_TYPES.BreakStatement:
+      return true;
+    case AST_NODE_TYPES.BlockStatement:
+      return node.body.some(leaves);
+    default:
+      return false;
+  }
+}
+
 export const noErrorStringifyRule = createRule<RuleOptions, MessageIds>({
   name: RULE_NAME,
   meta: {
@@ -164,6 +192,56 @@ export const noErrorStringifyRule = createRule<RuleOptions, MessageIds>({
       }
       const variable = findVariable(context.sourceCode.getScope(node), node);
       return variable !== null && isCaughtBinding(variable);
+    }
+
+    // What a name stands for where it is written: its variable, or the bare name of an undeclared global.
+    type Binding = TSESLint.Scope.Variable | string;
+    const bindingOf = (node: TSESTree.Identifier): Binding =>
+      findVariable(context.sourceCode.getScope(node), node) ?? node.name;
+
+    // For each block, the variables an `if (x instanceof Error)` of it lets past only as non-errors,
+    // with where that `if` ends. Kept, so a block with many reports is read once.
+    const exits = new WeakMap<TSESTree.Node, Map<Binding, number>>();
+
+    function exitsOf(block: TSESTree.BlockStatement | TSESTree.Program): Map<Binding, number> {
+      let found = exits.get(block);
+      if (found === undefined) {
+        found = new Map();
+        for (const statement of block.body) {
+          if (statement.type !== AST_NODE_TYPES.IfStatement) continue;
+          const test = errorTest(statement.test);
+          if (test === null || test.negated || !leaves(statement.consequent)) continue;
+          const binding = bindingOf(test.id);
+          if (!found.has(binding)) found.set(binding, statement.range[1]);
+        }
+        exits.set(block, found);
+      }
+      return found;
+    }
+
+    /** True where an `instanceof Error` check has shown the value is not an Error. */
+    function isNotAnError(node: TSESTree.Identifier): boolean {
+      const binding = bindingOf(node);
+      let child: TSESTree.Node = node;
+      for (let current: TSESTree.Node | undefined = node.parent; current != null; current = current.parent) {
+        if (
+          current.type === AST_NODE_TYPES.ConditionalExpression ||
+          current.type === AST_NODE_TYPES.IfStatement
+        ) {
+          const test = errorTest(current.test);
+          const side = test?.negated === true ? current.consequent : current.alternate;
+          if (test !== null && side === child && bindingOf(test.id) === binding) {
+            return true;
+          }
+        } else if (
+          (current.type === AST_NODE_TYPES.BlockStatement || current.type === AST_NODE_TYPES.Program) &&
+          (exitsOf(current).get(binding) ?? Infinity) <= node.range[0]
+        ) {
+          return true;
+        }
+        child = current;
+      }
+      return false;
     }
 
     /**
@@ -198,7 +276,8 @@ export const noErrorStringifyRule = createRule<RuleOptions, MessageIds>({
           callee.property.type === AST_NODE_TYPES.Identifier &&
           callee.property.name === 'toString' &&
           node.arguments.length === 0 &&
-          isErrorIdentifier(callee.object)
+          isErrorIdentifier(callee.object) &&
+          !isNotAnError(callee.object)
         ) {
           report(node, callee.object.name, node, true);
         }
@@ -206,7 +285,7 @@ export const noErrorStringifyRule = createRule<RuleOptions, MessageIds>({
       // bare `${error}` inside a template literal
       TemplateLiteral(node): void {
         for (const expr of node.expressions) {
-          if (isErrorIdentifier(expr)) {
+          if (isErrorIdentifier(expr) && !isNotAnError(expr)) {
             report(expr, expr.name, expr, false);
           }
         }
@@ -221,7 +300,7 @@ export const noErrorStringifyRule = createRule<RuleOptions, MessageIds>({
           return;
         }
         for (const side of sides) {
-          if (isErrorIdentifier(side)) {
+          if (isErrorIdentifier(side) && !isNotAnError(side)) {
             report(node, side.name, node, true);
             return;
           }

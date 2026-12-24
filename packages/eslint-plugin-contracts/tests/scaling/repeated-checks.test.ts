@@ -5,14 +5,15 @@ import { describe, expect, it } from 'vitest';
 
 import { fetchMustCheckOkRule } from '../../src/rules/fetch-must-check-ok';
 import { moneyMustBeDecimalRule } from '../../src/rules/money-must-be-decimal';
+import { noErrorStringifyRule } from '../../src/rules/no-error-stringify';
 import { requireErrorCauseRule } from '../../src/rules/require-error-cause';
 
 const linter = new Linter({ configType: 'flat' });
 const config = [
   {
     languageOptions: { parser: tsParser },
-    plugins: { c: { rules: { cause: requireErrorCauseRule, fetch: fetchMustCheckOkRule, money: moneyMustBeDecimalRule } } },
-    rules: { 'c/cause': 'error', 'c/fetch': 'error', 'c/money': 'error' },
+    plugins: { c: { rules: { cause: requireErrorCauseRule, fetch: fetchMustCheckOkRule, money: moneyMustBeDecimalRule, stringify: noErrorStringifyRule } } },
+    rules: { 'c/cause': 'error', 'c/fetch': 'error', 'c/money': 'error', 'c/stringify': 'error' },
   },
 ];
 
@@ -45,6 +46,14 @@ describe('contracts: repeated checks of one block or object', () => {
   it('require-error-cause stays near-linear in throws times uses of the caught binding', () => {
     const code = (count: number): string =>
       `try { go(); } catch (err) { ${lines(count, () => 'use(err); if (x) throw new XError(err);')} }`;
+    expectLinearScaling(parsed(code(1000), 0), parsed(code(8000), 0), (sourceCode) => {
+      linter.verify(sourceCode, config as never);
+    });
+  }, 60_000);
+
+  it('no-error-stringify stays near-linear in stringified errors after an exiting instanceof check', () => {
+    const code = (count: number): string =>
+      `function f(err) { ${lines(count, () => 'use();')} if (err instanceof Error) return; ${lines(count, () => 'use(`${err}`);')} }`;
     expectLinearScaling(parsed(code(1000), 0), parsed(code(8000), 0), (sourceCode) => {
       linter.verify(sourceCode, config as never);
     });

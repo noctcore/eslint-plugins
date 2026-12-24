@@ -9,6 +9,15 @@ ruleTester.run('no-error-stringify', noErrorStringifyRule, {
       code: 'const msg = error instanceof Error ? error.message : String(error);',
     },
     { code: 'logger.error("failed", error instanceof Error ? error.stack : String(error));' },
+    // `instanceof Error` has shown the value is not an Error.
+    ...[
+      "const m = err instanceof Error ? err.message : err.toString();",
+      "const m = err instanceof Error ? err.message : `failed: ${err}`;",
+      "const m = !(err instanceof Error) ? '' + err : err.message;",
+      "if (err instanceof Error) { use(err.message); } else { use(`${err}`); }",
+      "function f(err) { if (err instanceof Error) return err.message; return `${err}`; }",
+      "try { go(); } catch (e) { if (e instanceof Error) { throw e; } log2(e.toString()); }",
+    ].map((code) => ({ code })),
     // Member access, not stringify.
     { code: 'const m = `${error.message}`;' },
     // Bare String(error) is intentionally not policed (guarded idiom uses it).
@@ -32,6 +41,20 @@ ruleTester.run('no-error-stringify', noErrorStringifyRule, {
     { code: 'audit.error(`failed: ${error}`);', options: [{ loggers: ['audit'] }] },
   ],
   invalid: [
+    // A check that does not rule an Error out.
+    ...[
+      'const m = err instanceof Error ? `${err}` : \'x\';',
+      'const m = err instanceof TypeError ? err.message : `${err}`;',
+      'const m = err instanceof Error && err.code ? err.code : `${err}`;',
+      'const m = other instanceof Error ? other.message : `${err}`;',
+      'function f(err) { if (err instanceof Error) { use(err); } return `${err}`; }',
+      'function f(err) { use(`${err}`); if (err instanceof Error) return; }',
+      'function f(err) { if (ready) { if (err instanceof Error) return; } return `${err}`; }',
+      'if (error instanceof Error) throw error; load().catch((error) => `${error}`);',
+    ].map((code) => ({
+      code,
+      errors: [{ messageId: 'noErrorStringify' as const, suggestions: 1 }],
+    })),
     // Outside a logger call, and in a callback passed to a logger (another function), it still reports.
     {
       code: 'logger.error(`x`, () => `${error}`);',
