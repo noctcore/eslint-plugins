@@ -33,7 +33,8 @@ array literal (`value={[a, b]}`), or an arrow or function expression (`value={()
 and only when the provider's subtree renders something passed in from outside, at any depth:
 
 - `{children}`, `{props.children}`, `{this.props.children}`, or another parameter or prop of the
-  component rendered as a child, also through a variable taken from one;
+  component rendered as a child, also through a variable taken from one, or inside JSX that is held
+  in a variable or a `useMemo` and rendered under the provider;
 - a call of a render function from outside (`{children(api)}`, `{props.render()}`), and
   `cloneElement` or `Children.map` over outside content;
 - anything spread onto a host element (`<div {...props} />`).
@@ -82,7 +83,8 @@ would flag unrelated library providers.
 - One file cannot show whether an imported child is memoized. A `memo` component created under the
   provider would be skipped with a stable value, and is not reported.
 - Content that reaches the subtree another way, such as a router outlet component, or `children`
-  spread onto a custom component, is not seen.
+  spread onto a custom component, is not seen. Neither is outside content that a local function or a
+  `useMemo` callback returns without any JSX around it (`useMemo(() => children, [children])`).
 - One file cannot show how often the parents render either. A provider at the root of an app is
   reported although it may only render when the value really changes.
 

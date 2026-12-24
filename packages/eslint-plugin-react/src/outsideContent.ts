@@ -72,6 +72,8 @@ export function outsideContentChecker(
 
   /** True when the value of `node` may be an element that came from outside. */
   function passes(node: TSESTree.Node): boolean {
+    // JSX held in a variable or a memo: the walk has marked it where it renders outside content.
+    if (marked.has(node)) return true;
     const expression = unwrapTypeWrappers(node as TSESTree.Expression);
     switch (expression.type) {
       case AST_NODE_TYPES.Identifier: {

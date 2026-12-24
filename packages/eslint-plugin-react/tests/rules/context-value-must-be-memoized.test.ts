@@ -89,6 +89,13 @@ const FROM_OUTSIDE: readonly string[] = [
   `function P({ children }) { return <TagContext value={[a]}>{children}</TagContext>; }`,
 ];
 
+/** Outside content inside JSX that is built first and rendered under the provider. */
+const HELD: readonly string[] = [
+  'const body = <section><h2>{title}</h2>{children}</section>;',
+  'let body; if (wide) body = <Box>{children}</Box>; else body = <div>{children}</div>;',
+  'const body = useMemo(() => <Big>{children}</Big>, [children]);',
+].map((body) => `function P({ children, title, wide }) { ${body} return <Ctx.Provider value={{ a: 1 }}>{body}</Ctx.Provider>; }`);
+
 const WRAPPER = provide('{children}');
 
 ruleTester.run('context-value-must-be-memoized', contextValueMustBeMemoizedRule, {
@@ -109,6 +116,7 @@ ruleTester.run('context-value-must-be-memoized', contextValueMustBeMemoizedRule,
     { code: `export function P({ children }) { return <ThemeContext.Provider value={store.snapshot()}>{children}</ThemeContext.Provider>; }`, filename: TSX },
   ],
   invalid: [
+    ...HELD.map((code) => ({ code, filename: TSX, errors: [{ messageId: 'inlineValue' as const }] })),
     ...FROM_OUTSIDE.map((code) => ({ code, filename: TSX, errors: [{ messageId: 'inlineValue' as const }] })),
     // The same wrapper in source code, and in a test file once the list is replaced.
     { code: WRAPPER, filename: 'src/testing-tools.tsx', errors: [{ messageId: 'inlineValue' }] },
