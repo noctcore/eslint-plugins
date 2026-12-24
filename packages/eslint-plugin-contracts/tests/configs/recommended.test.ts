@@ -30,6 +30,7 @@ type RuleMeta = { meta?: { docs?: { requiresOptions?: boolean } } };
 const STRICT_ONLY: readonly string[] = [
   'noctcore-contracts/money-must-be-decimal',
   'noctcore-contracts/require-error-cause',
+  'noctcore-contracts/schema-enum-field-consistency',
   'noctcore-contracts/wire-message-naming',
   'noctcore-contracts/zod-schema-naming',
 ];

@@ -4,8 +4,11 @@
 > same module.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+☑️ In `strict` at `error`, not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
+
+This rule is in `strict`, not `recommended`: it matches fields by name alone, so the `status` or `type`
+of two unrelated objects in one module read as the same field.
 
 ## Why
 
