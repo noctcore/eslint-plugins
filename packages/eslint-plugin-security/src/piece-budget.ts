@@ -6,19 +6,34 @@
 export const MAX_PIECES = 5000;
 
 /**
- * Counts the pieces read while one value is expanded. Past the limit
- * {@link take} is false, and the caller must read the piece as unknown, never
- * as absent: a value that is only partly read is not proven.
+ * Counts the pieces read while one value is expanded: every value or constant
+ * at the end of a chain of names, each time it is read. The names, templates
+ * and `+` on the way to it are not counted, nor is the text between them.
  */
 export class PieceBudget {
   private left = MAX_PIECES;
+  private refused = false;
 
-  take(): boolean {
-    this.left -= 1;
-    return this.left >= 0;
+  /**
+   * What `expand` reads, or `unread` past the limit, which must stand for an
+   * unknown piece, never an absent one: a value only partly read is not proven.
+   */
+  read<T>(expand: () => T, unread: T): T {
+    if (this.left === 0) {
+      this.refused = true;
+      return unread;
+    }
+    const before = this.left;
+    const result = expand();
+    if (this.left === before) {
+      // It read no other piece, so it is one itself.
+      this.left -= 1;
+    }
+    return result;
   }
 
+  /** True when some piece was left unread. */
   get spent(): boolean {
-    return this.left < 0;
+    return this.refused;
   }
 }

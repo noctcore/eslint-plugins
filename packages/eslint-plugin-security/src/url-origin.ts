@@ -1120,10 +1120,6 @@ function flatten(
   seen: Set<TSESTree.Node>,
   budget: PieceBudget,
 ): Part[] {
-  // Text that comes after an unknown part never settles the origin, so the pieces left out cannot make the URL trusted.
-  if (!budget.take()) {
-    return [{ kind: 'unknown' }];
-  }
   const node = unwrap(raw, sourceCode);
   const role = trustedRole(node, trust, sourceCode);
   if (role !== undefined) {
@@ -1132,8 +1128,9 @@ function flatten(
   if (depth > MAX_RESOLVE_DEPTH) {
     return [{ kind: 'unknown' }];
   }
+  // Text that comes after an unknown part never settles the origin, so the pieces left out cannot make the URL trusted.
   const next = (child: TSESTree.Expression): Part[] =>
-    flatten(child, trust, sourceCode, depth + 1, seen, budget);
+    budget.read(() => flatten(child, trust, sourceCode, depth + 1, seen, budget), [{ kind: 'unknown' }]);
   if (isNumberExpression(node, sourceCode)) {
     return [{ kind: 'number' }];
   }

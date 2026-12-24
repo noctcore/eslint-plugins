@@ -308,20 +308,28 @@ function quotedWords(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCo
  * Text next to text comes back as one string. A `const` whose parts would take
  * the command past {@link MAX_PIECES} or {@link MAX_HELD_TEXT} stays the one
  * runtime value its name is, so it reports unless it is proven itself.
+ *
+ * With `elide`, for a caller that asks what one word is (see {@link staticWord}),
+ * fixed text is never turned into a runtime value: long text loses its middle.
  */
 function commandSegments(
   node: TSESTree.Node,
   sourceCode: Readonly<TSESLint.SourceCode>,
   from = 0,
+  elide = false,
 ): (string | TSESTree.Node)[] {
   const segments: (string | TSESTree.Node)[] = [];
   let heldText = 0;
+  let values = 0;
   const add = (segment: string | TSESTree.Node): void => {
     const last = segments.at(-1);
     if (typeof segment === 'string' && typeof last === 'string') {
-      segments[segments.length - 1] = last + segment;
+      const text = last + segment;
+      segments[segments.length - 1] =
+        elide && text.length > MAX_HELD_TEXT ? text.slice(0, MAX_HELD_TEXT / 2) + text.slice(-MAX_HELD_TEXT / 2) : text;
     } else {
       segments.push(segment);
+      values += typeof segment === 'string' ? 0 : 1;
     }
   };
   const collect = (raw: TSESTree.Node, depth: number): void => {
@@ -358,11 +366,11 @@ function commandSegments(
       add(String(part.value));
     } else {
       const init = depth < MAX_CONST_DEPTH ? constStringInit(part, sourceCode) : null;
-      const held = init === null ? null : heldSegments(init, sourceCode, depth + 1);
+      const held = init === null ? null : heldSegments(init, sourceCode, depth + 1, elide);
       const text = held === null ? 0 : textLength(held);
       // One long constant is read whole: only text that adds up is cut.
-      const tooLong = heldText > 0 && heldText + text > MAX_HELD_TEXT;
-      if (held === null || tooLong || segments.length + held.length > MAX_PIECES) {
+      const tooLong = !elide && heldText > 0 && heldText + text > MAX_HELD_TEXT;
+      if (held === null || tooLong || values + valueCount(held) > MAX_PIECES) {
         add(part);
       } else {
         heldText += text;
@@ -381,19 +389,29 @@ function textLength(segments: Segments): number {
   return segments.reduce((total, segment) => total + (typeof segment === 'string' ? segment.length : 0), 0);
 }
 
-const HELD_SEGMENTS = new WeakMap<TSESTree.Node, Map<number, Segments>>();
+function valueCount(segments: Segments): number {
+  return segments.reduce((total, segment) => total + (typeof segment === 'string' ? 0 : 1), 0);
+}
+
+const HELD_SEGMENTS = new WeakMap<TSESTree.Node, Map<string, Segments>>();
 
 /**
  * {@link commandSegments} of a `const` initializer read `depth` moves deep.
  * Kept per depth, because a command that repeats a name reads it every time.
  */
-function heldSegments(init: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>, depth: number): Segments {
-  const known = HELD_SEGMENTS.get(init) ?? new Map<number, Segments>();
+function heldSegments(
+  init: TSESTree.Node,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+  depth: number,
+  elide: boolean,
+): Segments {
+  const known = HELD_SEGMENTS.get(init) ?? new Map<string, Segments>();
   HELD_SEGMENTS.set(init, known);
-  let segments = known.get(depth);
+  const key = `${String(depth)}:${String(elide)}`;
+  let segments = known.get(key);
   if (segments === undefined) {
-    segments = commandSegments(init, sourceCode, depth);
-    known.set(depth, segments);
+    segments = commandSegments(init, sourceCode, depth, elide);
+    known.set(key, segments);
   }
   return segments;
 }
@@ -517,11 +535,12 @@ function pathJoinTexts(node: TSESTree.Node, sourceCode: Readonly<TSESLint.Source
   }
   const words: string[] = [];
   for (const argument of call.arguments) {
-    const word = argument.type === AST_NODE_TYPES.SpreadElement ? null : staticWord(argument, sourceCode);
-    if (word === null) {
+    // The whole text is needed here: a part left out may hold a separator or a wrapper.
+    const segments = argument.type === AST_NODE_TYPES.SpreadElement ? null : commandSegments(argument, sourceCode);
+    if (segments === null || hasRuntime(segments)) {
       return null;
     }
-    words.push(word);
+    words.push(segments.join(''));
   }
   return [...new Set([posix.join(...words), win32.join(...words)])];
 }
@@ -677,13 +696,17 @@ const SHELL_PROGRAMS: ReadonlySet<string> = new Set(['env', 'cmd', 'powershell',
 /** Shell options that take the next word as their value (`-o pipefail`). */
 const VALUED_SHELL_OPTIONS = /^[-+][a-zA-Z]*[oO]$/u;
 
-/** The static text of a string literal, a template without values or a `const` holding one; else null. */
+/**
+ * The static text of a string literal, a template without values or a `const`
+ * holding one; else null. Text past {@link MAX_HELD_TEXT} loses its middle: the
+ * start still tells an option or an assignment, the end a program's name.
+ */
 function staticWord(
   node: TSESTree.Node,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): string | null {
-  const segments = commandSegments(node, sourceCode);
-  return segments.every((segment) => typeof segment === 'string') ? segments.join('') : null;
+  const segments = commandSegments(node, sourceCode, 0, true);
+  return hasRuntime(segments) ? null : segments.join('');
 }
 
 /** `env` options that take no value. */

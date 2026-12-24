@@ -37,7 +37,7 @@ const reports = (rule: RuleName, code: string): number => {
 };
 
 const wrap = (body: string): string =>
-  `import { exec } from 'node:child_process';\nexport async function h(req, res) {\n${body}\n}`;
+  `import { exec, spawn } from 'node:child_process';\nexport async function h(req, res) {\n${body}\n}`;
 const template = (name: string, reads: number): string =>
   `\`${Array.from({ length: reads }, () => `\${${name}}`).join(' ')}\``;
 
@@ -80,6 +80,29 @@ describe.each(Object.keys(RULES) as RuleName[])('%s: text that repeats a name wh
   });
 });
 
+/** The names next to each other. */
+const glue = (name: string, reads: number): string => `\`${`\${${name}}`.repeat(reads)}\``;
+
+describe('text below the limit is read to its end', () => {
+  const colour = (reads: number): string => `\`${'<td style="color:${c}">x</td>'.repeat(reads)}\``;
+  // 4,900 reads, in one template or in two that multiply: the limit is 5,000.
+  it.each<[RuleName, string]>([
+    ['html', `const c = 'red'; const row = ${colour(4900)}; const page = \`<table>\${row}</table>\`; res.send(page);`],
+    ['html', `const a = 'x'; const b = ${template('a', 70)}; const p = ${template('b', 70)}; res.send(\`<p>\${p}</p>\`);`],
+    ['fetch', `const a = 'x'; const p = ${glue('a', 4900)}; fetch(new URL(p, 'https://api.example.com/'));`],
+    ['fetch', `const a = 'x'; const b = ${glue('a', 70)}; const p = ${glue('b', 70)}; fetch(new URL(p, 'https://api.example.com/'));`],
+    ['redirect', `const a = 'x'; const p = ${glue('a', 4900)}; res.redirect(new URL(p, 'https://api.example.com/'));`],
+    ['redirect', `const a = 'x'; const b = ${glue('a', 70)}; const p = ${glue('b', 70)}; res.redirect(new URL(p, 'https://api.example.com/'));`],
+    ['shell', `const a = 'x'; const b = ${template('a', 70)}; const p = ${template('b', 70)}; exec(\`echo \${p}\`);`],
+    [
+      'shell',
+      `const v = req.query.v; if (!/^[a-z]+$/.test(v)) return; const b = ${template('v', 70)}; const p = ${template('b', 70)}; exec(\`echo \${p}\`);`,
+    ],
+  ])('%s: stays silent on 4,900 proven pieces', (rule, body) => {
+    expect(reports(rule, wrap(body))).toBe(0);
+  }, 60_000);
+});
+
 describe('text past the limit is unknown, not absent', () => {
   const many = (name: string): string => template(name, 6000);
 
@@ -105,11 +128,33 @@ describe('text past the limit is unknown, not absent', () => {
     expect(reports('html', wrap(`${empty} ctx.body = b + page + ' hello ' + req.query.q;`))).toBe(1);
   });
 
+  it('keeps the report on placeholders filled in a constant text of over a million characters', () => {
+    const levels = `const r0 = '{{n}}'; const r1 = ${template('r0', 60)}; const r2 = ${template('r1', 60)}; const r3 = ${template('r2', 60)};`;
+    expect(reports('html', wrap(`${levels} res.send(('<p>' + r3).replaceAll('{{n}}', req.query.n));`))).toBeGreaterThan(0);
+  });
+
   it('reads fixed command text whole, however many names it comes from', () => {
     const command = `const a = 'ls'; const b = ${many('a')};`;
     expect(reports('shell', wrap(`${command} exec(b);`))).toBe(0);
     const empty = `const e = ''; const p = \`sh${'${e}'.repeat(6000)}\`;`;
     expect(reports('shell', wrap(`${empty} spawn(p, ['-c', \`ls \${req.query.dir}\`]);`))).toBe(1);
+  });
+
+  it('knows the shell program and the words before it, however long their fixed text is', () => {
+    const run = (path: string, list: string): string => `${path} spawn(${list}, \`ls \${req.query.dir}\`]);`;
+    const levels = `const r0 = '/x'; const r1 = ${glue('r0', 28)}; const r2 = ${glue('r1', 28)}; const r3 = ${glue('r2', 28)};`;
+    expect(reports('shell', wrap(run(levels, "`${r3}/sh`, ['-c'")))).toBe(1);
+    expect(reports('shell', wrap(run(levels, "`${r3}/ls`, ['-c'")))).toBe(0);
+    const line = `const line = '${'d'.repeat(20_000)}';`;
+    expect(reports('shell', wrap(run(line, "`/${line}/${line}/bash`, ['-c'")))).toBe(1);
+    expect(reports('shell', wrap(run(line, "'env', [`DATA=${line}${line}`, 'sh', '-c'")))).toBe(1);
+    expect(reports('shell', wrap(run(line, "'env', [`/${line}/${line}/sh`, '-c'")))).toBe(1);
+  });
+
+  it('keeps the report on a command whose program is a `path.join` of very long text', () => {
+    const line = `const line = '${'d'.repeat(20_000)}';`;
+    const command = "exec(`${path.join(`${line}; sudo `, line)} ${req.query.dir}`);";
+    expect(reports('shell', `import path from 'node:path';\n${wrap(`${line} ${command}`)}`)).toBe(1);
   });
 
   it('reads a long literal in a command without running out of arguments', () => {

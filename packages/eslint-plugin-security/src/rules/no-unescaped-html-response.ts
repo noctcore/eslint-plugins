@@ -24,7 +24,7 @@ import {
   staticString,
   unwrap,
 } from '../html-safety';
-import { PieceBudget } from '../piece-budget';
+import { MAX_PIECES, PieceBudget } from '../piece-budget';
 import { callArguments, flowSteps } from '../value-flow';
 
 const RULE_NAME = 'no-unescaped-html-response';
@@ -120,6 +120,8 @@ const TAG = /<[a-z!/]/iu;
 const SCRIPTABLE_TYPE = /htm|xml|svg/iu;
 const MAX_DEPTH = 8;
 const MAX_STATES = 24;
+/** The longest constant text put together from names; longer text is read as a value. */
+const MAX_CONSTANT_TEXT = 1_000_000;
 /** String methods: their arguments are not what they return (`q.replace(/\n/g, '<br>')`). */
 const STRING_METHODS: ReadonlySet<string> = new Set([
   'at',
@@ -391,6 +393,10 @@ class HtmlBuilder {
   private readonly bound = new Map<TSESLint.Scope.Variable, TSESTree.Node>();
   private readonly undoing = new Set<TSESTree.Node>();
   private readonly budget = new PieceBudget();
+  /** What the lookups below answered, by node, and by lookup with depth. */
+  private readonly answers = new Map<TSESTree.Node, Map<string, boolean | string | null>>();
+  /** How often a decoder call was met again while its own arguments were read. */
+  private cycles = 0;
 
   constructor(
     private readonly judge: HtmlSafety,
@@ -403,7 +409,28 @@ class HtmlBuilder {
 
   /** True when the body repeats itself past what is read: `text` and `parts` then hold only some of it. */
   get cut(): boolean {
-    return this.budget.spent;
+    return this.budget.spent || this.cycles >= MAX_PIECES;
+  }
+
+  /**
+   * Keeps what a lookup answers about a node, because text that repeats a name
+   * asks again each time. An answer that ran into a cycle holds only inside it,
+   * so it is not kept, unless there are so many that the body counts as cut.
+   */
+  private remember<T extends boolean | string | null>(lookup: string, node: TSESTree.Node, depth: number, answer: () => T): T {
+    const known = this.answers.get(node) ?? new Map<string, boolean | string | null>();
+    this.answers.set(node, known);
+    const key = `${lookup}:${String(depth)}`;
+    const kept = known.get(key);
+    if (kept !== undefined) {
+      return kept as T;
+    }
+    const before = this.cycles;
+    const result = answer();
+    if (this.cycles === before || this.cycles >= MAX_PIECES) {
+      known.set(key, result);
+    }
+    return result;
   }
 
   private feed(states: readonly HtmlState[], text: string): HtmlState[] {
@@ -470,9 +497,10 @@ class HtmlBuilder {
   }
 
   private visit(node: TSESTree.Node, states: HtmlState[], depth: number): HtmlState[] {
-    if (!this.budget.take()) {
-      return states;
-    }
+    return this.budget.read(() => this.visitPiece(node, states, depth), states);
+  }
+
+  private visitPiece(node: TSESTree.Node, states: HtmlState[], depth: number): HtmlState[] {
     if (depth > MAX_DEPTH) {
       return this.dynamic(node, states);
     }
@@ -586,9 +614,10 @@ class HtmlBuilder {
 
   /** True for a string or number built only from literals and `const` text, through `+` and templates. */
   private constantText(node: TSESTree.Node, depth: number): boolean {
-    if (depth > MAX_DEPTH || !this.budget.take()) {
-      return false;
-    }
+    return depth <= MAX_DEPTH && this.remember('text', node, depth, () => this.readsConstantText(node, depth));
+  }
+
+  private readsConstantText(node: TSESTree.Node, depth: number): boolean {
     const inner = unwrap(node);
     switch (inner.type) {
       case AST_NODE_TYPES.Literal:
@@ -612,9 +641,10 @@ class HtmlBuilder {
 
   /** The text of a string or number built only from literals and `const` text, else null. */
   private constantString(node: TSESTree.Node, depth: number): string | null {
-    if (depth > MAX_DEPTH || !this.budget.take()) {
-      return null;
-    }
+    return depth > MAX_DEPTH ? null : this.remember('string', node, depth, () => this.readConstantString(node, depth));
+  }
+
+  private readConstantString(node: TSESTree.Node, depth: number): string | null {
     const inner = unwrap(node);
     switch (inner.type) {
       case AST_NODE_TYPES.Literal:
@@ -625,7 +655,7 @@ class HtmlBuilder {
           text += quasi.value.cooked ?? quasi.value.raw;
           const expression = inner.expressions[index];
           const part = expression === undefined ? '' : this.constantString(expression, depth + 1);
-          if (part === null) {
+          if (part === null || (part !== '' && text.length + part.length > MAX_CONSTANT_TEXT)) {
             return null;
           }
           text += part;
@@ -638,7 +668,7 @@ class HtmlBuilder {
         }
         const left = this.constantString(inner.left, depth + 1);
         const right = left === null ? null : this.constantString(inner.right, depth + 1);
-        return left === null || right === null ? null : left + right;
+        return left === null || right === null || left.length + right.length > MAX_CONSTANT_TEXT ? null : left + right;
       }
       case AST_NODE_TYPES.Identifier: {
         const init = this.judge.constInit(inner);
@@ -651,10 +681,11 @@ class HtmlBuilder {
 
   /** True for a node that builds markup, directly, through a `const` or through string methods called on it. */
   private carriesMarkup(node: TSESTree.Node, depth = 0): boolean {
+    return depth <= MAX_DEPTH && this.remember('markup', node, depth, () => this.holdsMarkup(node, depth));
+  }
+
+  private holdsMarkup(node: TSESTree.Node, depth: number): boolean {
     const inner = unwrap(node);
-    if (depth > MAX_DEPTH || !this.budget.take()) {
-      return false;
-    }
     if (inner.type === AST_NODE_TYPES.Identifier) {
       const init = this.judge.constInit(inner, false);
       return init !== null && this.carriesMarkup(init, depth + 1);
@@ -687,10 +718,11 @@ class HtmlBuilder {
 
   /** True for a decoder call given markup, also wrapped in `String(...)` a string method (`.trim()`), `+` or a template, or held in a `const`. */
   private undoesMarkup(node: TSESTree.Node, depth = 0): boolean {
+    return depth <= MAX_DEPTH && this.remember('undone', node, depth, () => this.holdsUndoneMarkup(node, depth));
+  }
+
+  private holdsUndoneMarkup(node: TSESTree.Node, depth: number): boolean {
     const inner = unwrap(node);
-    if (depth > MAX_DEPTH || !this.budget.take()) {
-      return false;
-    }
     if (inner.type === AST_NODE_TYPES.Identifier) {
       const init = this.judge.constInit(inner, false);
       return init !== null && this.undoesMarkup(init, depth + 1);
@@ -729,7 +761,11 @@ class HtmlBuilder {
   private markupUndone(call: TSESTree.CallExpression): TSESTree.Node[] | null {
     const callee = unwrap(call.callee);
     // A call met again while its own arguments are read (`const a = decode(b)`, `const b = decode(a)`) is not followed.
-    if (this.undoing.has(call) || (!this.judge.decodes(callee) && !this.judge.isRequestInput(callee))) {
+    if (this.undoing.has(call)) {
+      this.cycles += 1;
+      return null;
+    }
+    if (!this.judge.decodes(callee) && !this.judge.isRequestInput(callee)) {
       return null;
     }
     this.undoing.add(call);
@@ -1011,6 +1047,9 @@ class HtmlBuilder {
         if (segments !== null) {
           let current = states;
           for (const segment of segments) {
+            if (this.cut) {
+              break;
+            }
             if ('text' in segment) {
               current = this.feed(current, segment.text);
               continue;
