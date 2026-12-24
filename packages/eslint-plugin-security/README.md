@@ -38,7 +38,7 @@ export default [
   {
     files: ['**/*.{ts,tsx}'],
     rules: {
-      'noctcore-security/no-user-controlled-fetch-url': ['error', { trustedOrigins: ['config.apiUrl'] }],
+      'noctcore-security/no-timing-unsafe-compare': ['error', { secretSources: ['config.webhookSecret'] }],
     },
   },
 ];

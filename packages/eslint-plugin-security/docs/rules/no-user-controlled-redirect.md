@@ -75,24 +75,26 @@ taken apart (`send({ url })`), counts when a call passes request data in its pla
 - The request data must come before a `/`, `?` or `#` that closes the host: `` send(`eu-${req.query.r}`) ``
   counts, `` send(`/items/${req.params.id}`) `` does not. An object written in the call
   (`send({ url: req.query.u })`) does not count, and the fields of any other object are not told apart.
-- The calls that are followed are a function called by its own name (`send(req.query.u)`), and a method
-  called on `this` or on a variable, parameter or field that is declared with the class as its type
-  (`mailer: Mailer`). That name is matched over the whole file, so two classes that are held under the
+- The calls that are followed are a function called by the name it is declared or stored under
+  (`send(req.query.u)`), a method called on `this` in the same class, and a method called on a variable,
+  parameter or field that is declared with the class as its type (`mailer: Mailer`). That name is matched over the whole file, so two classes that are held under the
   same name and have a method of the same name are not told apart.
 
 What `+=` appends to a variable is judged after each value the variable is assigned. After
 `` let url = `http://${ip}` `` the host is open, so `` url += `:${req.query.port}` `` is reported, and
 `url += '/a/' + req.query.id` is not. An earlier `+=` is not taken into account: after `url = base` and
-`url += '/search?a=1'`, the append `url += '&page=' + req.query.page` is reported. Write such a URL in one
-template.
+`url += '/search?a=1'`, the append `url += '&page=' + req.query.page` is reported, and so is
+`` url = `${url}&page=${req.query.page}` ``. A parameter that is written with `+=` is not read this way
+either: request data anywhere in what is appended is reported. Write such a URL in one template.
 
 A call that is given request data or the whole request (`targetOf(req)`) counts as request data itself,
 whatever it returns.
 
 Everything else is left to **`strict`**: a parameter whose caller is in another file, the parameter of a
-callback (`urls.map((url) => ...)`, `.then((body) => ...)`), a static method, a method of an object
-literal or of a `new Mailer()` without a type, a value a helper gets on its own (from a database, a
-file), a class field, an options object that is filled key by key or passed on, a stream or a queue.
+callback (`urls.map((url) => ...)`, `.then((body) => ...)`), a static method, an inherited method called
+on `this`, a method of an object literal or of a `new Mailer()` without a type, a value a helper gets on
+its own (from a database, a file), a class field, an options object that is filled key by key or passed
+on, a stream or a queue.
 
 Turn `strict` on where a stored link or a value from another file should be reviewed too, and in a
 library or a server that takes redirect targets from its callers:
@@ -156,7 +158,7 @@ cannot be read (`target[key] = value`). The rule does not check what is written.
 
 By default, request data that is written to the `host`, `hostname`, `port`, `protocol` or `href` of a
 URL object is seen only when the URL is built on a configured value, as above. On any other runtime base
-(`new URL('/x', base)`, or a base with a fallback) it is left to `strict`.
+(`new URL('/x', base)`, a base with a fallback, or a choice between two URLs) it is left to `strict`.
 
 An **empty** base turns `` `${BASE_PATH}/${slug}` `` into `/${slug}`, and a slug that starts with
 `/` then makes `//evil.com`: keep the base non-empty, or put text after the slash (`/items/${slug}`).
