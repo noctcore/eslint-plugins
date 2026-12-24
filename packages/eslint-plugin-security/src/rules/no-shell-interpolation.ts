@@ -3,6 +3,7 @@ import { posix, win32 } from 'node:path';
 import {
   AST_NODE_TYPES,
   findVariable,
+  isFunctionNode,
   unwrapTypeWrappers,
   type TSESLint,
   type TSESTree,
@@ -10,7 +11,8 @@ import {
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
-import { type GuardContext, isProvenSafeValue, peelStringWrappers } from '../guards';
+import { type GuardContext, isProvenSafeValue, peelStringWrappers, SHELL_UNSAFE } from '../guards';
+import { literalCallerTexts } from '../literal-callers';
 import { MAX_PIECES } from '../piece-budget';
 import { classifyShellParts, commandName, type ShellPart } from '../shell-words';
 import { closesRuntimeKey, withMayShadow } from '../utils';
@@ -227,6 +229,7 @@ function isDynamicCommandString(
 
 const SHELL_QUOTE = /^shell-quote$/u;
 const PATH_MODULE = /^(?:node:)?path$/u;
+const CHILD_PROCESS_MODULE = /^(?:node:)?child_process$/u;
 
 /** True when every use of a module binding reads one of its members by a fixed name. */
 function onlyMembersRead(identifier: TSESTree.Identifier, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
@@ -261,26 +264,35 @@ function isModuleBinding(
 }
 
 /**
- * The words of `quote([a, b])` from the `shell-quote` package, bound by an
- * import or a `require` (by name, or as a member of the module when the
- * module binding is only used to read its members): an inline array with no
- * spread or hole. Null for anything else.
+ * True when `callee` is one of the functions `names` of a module, bound by an
+ * import or a `require`: by name, or as a member of the module when the
+ * module binding is only used to read its members.
+ */
+function isModuleFunction(
+  callee: TSESTree.Node,
+  module: RegExp,
+  names: readonly string[],
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): boolean {
+  return callee.type === AST_NODE_TYPES.MemberExpression
+    ? !callee.optional &&
+        !callee.computed &&
+        names.includes(memberKey(callee) ?? '') &&
+        isModuleBinding(callee.object, module, ['*', 'default'], sourceCode) &&
+        onlyMembersRead(callee.object, sourceCode)
+    : isModuleBinding(callee, module, names, sourceCode);
+}
+
+/**
+ * The words of `quote([a, b])` from the `shell-quote` package (see
+ * {@link isModuleFunction}): an inline array with no spread or hole. Null for anything else.
  */
 function quotedWords(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Expression[] | null {
   if (node.type !== AST_NODE_TYPES.CallExpression || node.optional || node.arguments.length !== 1) {
     return null;
   }
-  const callee = node.callee;
-  const named = isModuleBinding(callee, SHELL_QUOTE, ['quote'], sourceCode);
-  const member =
-    callee.type === AST_NODE_TYPES.MemberExpression &&
-    !callee.optional &&
-    !callee.computed &&
-    memberKey(callee) === 'quote' &&
-    isModuleBinding(callee.object, SHELL_QUOTE, ['*', 'default'], sourceCode) &&
-    onlyMembersRead(callee.object, sourceCode);
   const list = unwrapTypeWrappers(node.arguments[0] as TSESTree.Node);
-  if ((!named && !member) || list.type !== AST_NODE_TYPES.ArrayExpression) {
+  if (!isModuleFunction(node.callee, SHELL_QUOTE, ['quote'], sourceCode) || list.type !== AST_NODE_TYPES.ArrayExpression) {
     return null;
   }
   const words: TSESTree.Expression[] = [];
@@ -470,6 +482,37 @@ function partContexts(part: ShellPart): GuardContext[] {
   return [part.midWord ? 'shell-word' : 'shell'];
 }
 
+/**
+ * The `x` of `x.replaceAll("'", "''")` (or `replace`) when the search text is
+ * a literal holding a character of {@link SHELL_UNSAFE}: a regex that proves
+ * `x` admits none of them, so the call then finds nothing and gives `x` back.
+ */
+function escapedValue(part: TSESTree.Node): TSESTree.Node | null {
+  const member = part.type === AST_NODE_TYPES.CallExpression ? part.callee : null;
+  const search = part.type === AST_NODE_TYPES.CallExpression ? part.arguments[0] : undefined;
+  return member?.type === AST_NODE_TYPES.MemberExpression &&
+    ['replace', 'replaceAll'].includes(memberKey(member) ?? '') &&
+    search?.type === AST_NODE_TYPES.Literal &&
+    typeof search.value === 'string' &&
+    [...search.value].some((char) => SHELL_UNSAFE.includes(char))
+    ? member.object
+    : null;
+}
+
+/**
+ * A PowerShell cmdlet up to the opening quote of a parameter's value
+ * (`Get-Service -Name '`), which it binds even when the text starts with `-`.
+ * A native program reads that as an option, and so may one that a cmdlet of
+ * another verb starts (`Start-Process git -ArgumentList '-x'`).
+ */
+const CMDLET_VALUE = /^\(?(?:Get|Test|Stop|Restart)-[A-Z][A-Za-z]*(?: -[A-Za-z]+(?: \w+)?)* -[A-Za-z]+ '$/u;
+
+/** True when the first value of a PowerShell command is the start of such a quoted text. */
+function opensCmdletValue([before, value, after]: Segments): boolean {
+  const quoted = typeof before === 'string' && CMDLET_VALUE.test(before) && typeof value !== 'string';
+  return quoted && typeof after === 'string' && after.startsWith("'");
+}
+
 /** True when some part of a command is a runtime value. */
 function hasRuntime(segments: readonly (string | TSESTree.Node)[]): boolean {
   return segments.some((segment) => typeof segment !== 'string');
@@ -479,6 +522,12 @@ function hasRuntime(segments: readonly (string | TSESTree.Node)[]): boolean {
 const MAX_READINGS = 64;
 
 type Segments = readonly (string | TSESTree.Node)[];
+
+/** The text of an expression with no runtime part, whole; else null. */
+function fixedCommandText(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): string | null {
+  const segments = commandSegments(node, sourceCode);
+  return hasRuntime(segments) ? null : segments.join('');
+}
 
 /**
  * The texts a value can hold when it is proven by literals alone (an
@@ -518,29 +567,21 @@ function fixedPathJoinTexts(node: TSESTree.Node, sourceCode: Readonly<TSESLint.S
 /** {@link fixedPathJoinTexts} for the call itself. */
 function pathJoinTexts(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): string[] | null {
   const call = unwrapTypeWrappers(node);
-  if (call.type !== AST_NODE_TYPES.CallExpression || call.optional) {
-    return null;
-  }
-  const callee = call.callee;
-  const named = isModuleBinding(callee, PATH_MODULE, ['join'], sourceCode);
-  const member =
-    callee.type === AST_NODE_TYPES.MemberExpression &&
-    !callee.optional &&
-    memberKey(callee) === 'join' &&
-    !callee.computed &&
-    isModuleBinding(callee.object, PATH_MODULE, ['*', 'default'], sourceCode) &&
-    onlyMembersRead(callee.object, sourceCode);
-  if (!named && !member) {
+  if (
+    call.type !== AST_NODE_TYPES.CallExpression ||
+    call.optional ||
+    !isModuleFunction(call.callee, PATH_MODULE, ['join'], sourceCode)
+  ) {
     return null;
   }
   const words: string[] = [];
   for (const argument of call.arguments) {
     // The whole text is needed here: a part left out may hold a separator or a wrapper.
-    const segments = argument.type === AST_NODE_TYPES.SpreadElement ? null : commandSegments(argument, sourceCode);
-    if (segments === null || hasRuntime(segments)) {
+    const text = argument.type === AST_NODE_TYPES.SpreadElement ? null : fixedCommandText(argument, sourceCode);
+    if (text === null) {
       return null;
     }
-    words.push(segments.join(''));
+    words.push(text);
   }
   return [...new Set([posix.join(...words), win32.join(...words)])];
 }
@@ -549,8 +590,9 @@ function pathJoinTexts(node: TSESTree.Node, sourceCode: Readonly<TSESLint.Source
  * Every way the command can read. A value proven by literals is read as each
  * text it can hold (`A${e}1` with `e === '='` is an assignment, `${p}` with
  * `p` in `['sudo', 'ls']` may be a wrapper), and so are a `path.join` of fixed
- * text (see {@link fixedPathJoinTexts}) and a request DTO field restricted to
- * literals (see {@link fieldLiteralTexts}); every reading must hold. A value
+ * text (see {@link fixedPathJoinTexts}), a request DTO field restricted to
+ * literals (see {@link fieldLiteralTexts}) and a parameter every caller hands
+ * fixed text (see {@link literalCallerTexts}); every reading must hold. A value
  * proven some other way that a program name needs (a value from `process.env`
  * under `trustEnvironment`), or one with more texts than {@link MAX_READINGS}
  * allows, is opaque: its text is not known. So is each value in `before`, the
@@ -565,7 +607,7 @@ function commandReadings(
 ): { readonly segments: Segments; readonly opaque: ReadonlySet<TSESTree.Node> }[] {
   const opaque = new Set<TSESTree.Node>(before);
   // A command that repeats a name holds the same part many times: each part is judged once.
-  const textsOf = new Map<TSESTree.Node, string[] | null>();
+  const textsOf = new Map<TSESTree.Node, readonly string[] | null>();
   for (const segment of segments) {
     if (typeof segment === 'string' || textsOf.has(segment)) {
       continue;
@@ -574,7 +616,8 @@ function commandReadings(
       ? null
       : (fixedPathJoinTexts(segment, sourceCode) ??
         fieldLiteralTexts(segment, sourceCode) ??
-        literalTexts(segment, sink, sourceCode));
+        literalTexts(segment, sink, sourceCode) ??
+        literalCallerTexts(segment, sourceCode, (node) => fixedCommandText(node, sourceCode), MAX_READINGS));
     textsOf.set(segment, texts);
     if (
       texts === null &&
@@ -638,6 +681,23 @@ function argsRequestShell(args: readonly TSESTree.Node[]): boolean {
           isShellEnabled(prop.value),
       ),
   );
+}
+
+/**
+ * True when {@link argsRequestShell} can see every option of the call: what
+ * follows the args array is a callback written here or an object literal with
+ * plain keys. Options from anywhere else (a binding, a spread, a call) may
+ * hold `shell`.
+ */
+function optionsAreInline(args: readonly TSESTree.Node[]): boolean {
+  return args
+    .slice(2)
+    .every(
+      (arg) =>
+        isFunctionNode(arg) ||
+        (arg.type === AST_NODE_TYPES.ObjectExpression &&
+          arg.properties.every((prop) => prop.type === AST_NODE_TYPES.Property && !prop.computed)),
+    );
 }
 
 /**
@@ -1471,6 +1531,8 @@ interface ShellProgram {
   readonly reportAt: TSESTree.Node;
   /** The args may have been changed before the call: the command is whatever was put there. */
   readonly unknown: boolean;
+  /** PowerShell reads the command, with no other shell before it. */
+  readonly powershell: boolean;
 }
 
 /** An element of an args list, and the spread in the call's own array it came through. */
@@ -1553,7 +1615,7 @@ function shellProgramCommand(
   // element reached through a spread where the call spreads it.
   const inline = unwrapTypeWrappers(list) === held.array;
   const at = (item: ArgItem): TSESTree.Node => (inline ? (item.through ?? item.node ?? list) : list);
-  const unknown: ShellProgram = { parts: [], reportAt: list, unknown: true };
+  const unknown: ShellProgram = { parts: [], reportAt: list, unknown: true, powershell: false };
   let name = programNames(text).find((candidate) => SHELL_PROGRAMS.has(candidate));
   let start = 0;
   if (name === 'env') {
@@ -1629,10 +1691,10 @@ function shellProgramCommand(
         return null;
       }
       const parts = (first ? [head] : rest).map((entry) => entry.node as TSESTree.Node);
-      return { parts, reportAt: at(head), unknown: false };
+      return { parts, reportAt: at(head), unknown: false, powershell };
     }
     if (commandFlag && (word === null || !/^[-+]/u.test(word))) {
-      return { parts: [element], reportAt: at(item), unknown: false };
+      return { parts: [element], reportAt: at(item), unknown: false, powershell: false };
     }
     if (word === null) {
       // A runtime option before `-c` may be anything; nothing is read.
@@ -2044,11 +2106,20 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
     // value in the program name is proven only by a literal allowlist or a
     // constant.
     const proven = new Map<string, boolean>();
+    /** A checked value stays checked through a `.replaceAll()` that cannot find its search text (see {@link escapedValue}). */
+    const escapeKeepsProof = (part: TSESTree.Node, where: GuardContext, sink: TSESTree.Node): boolean => {
+      const value = escapedValue(part);
+      // A literal from an allowlist may hold the search text; only a regex refuses it.
+      const literals: string[] = [];
+      const onLiteral = (text: string): unknown => literals.push(text);
+      return value !== null && isProvenSafeValue(value, sink, where, sourceCode, { onLiteral }) && literals.length === 0;
+    };
     const provenAt = (part: TSESTree.Node, where: GuardContext, sink: TSESTree.Node): boolean => {
       const key = `${part.range.join(':')}:${where}:${sink.range.join(':')}`;
       let known = proven.get(key);
       if (known === undefined) {
-        known = isProvenSafeValue(part, sink, where, sourceCode, { trustEnvironment });
+        known =
+          isProvenSafeValue(part, sink, where, sourceCode, { trustEnvironment }) || escapeKeepsProof(part, where, sink);
         proven.set(key, known);
       }
       return known;
@@ -2078,14 +2149,20 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
       return { segments, before };
     };
 
-    const provenBuild = (build: CommandBuild, tail: Segments): boolean => {
+    const provenBuild = (build: CommandBuild, tail: Segments, powershell = false): boolean => {
       const { segments, before } = buildSegments(build, tail);
       const provenFor = (sink: TSESTree.Node): boolean =>
-        commandReadings(segments, sink, sourceCode, trustEnvironment, before).every((reading) =>
-          classifyShellParts(reading.segments, reading.opaque).every(
-            (part) => before.has(part.node) || partContexts(part).every((where) => provenAt(part.node, where, sink)),
-          ),
-        );
+        commandReadings(segments, sink, sourceCode, trustEnvironment, before).every((reading) => {
+          // A binding that is written again can put other text before the cmdlet or drop its quotes.
+          const quoted = powershell && build.target === null && opensCmdletValue(reading.segments);
+          return classifyShellParts(reading.segments, reading.opaque).every(
+            (part, index) =>
+              before.has(part.node) ||
+              partContexts(part).every((where) =>
+                provenAt(part.node, quoted && index === 0 && where === 'shell' ? 'cmdlet-value' : where, sink),
+              ),
+          );
+        });
       // Text after the command is read at the call, so only a command with
       // nothing after it can be proven where it was built.
       const builtAt = build.builtAt ?? null;
@@ -2132,6 +2209,8 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
       readonly builds: readonly CommandBuild[];
       /** Text the shell reads after the command: a joined args array, the rest of a `cmd.exe` line. */
       readonly tail: Segments;
+      /** PowerShell reads the command itself (see {@link ShellProgram}), with no shell in between. */
+      readonly powershell?: boolean;
       /** The expression that is the command. */
       readonly command: TSESTree.Node | null;
     }
@@ -2177,7 +2256,13 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
           if (builds.length === 0 && hasRuntime(tail)) {
             builds.push(exactly(head, node));
           }
-          return { reportAt: program.reportAt, unknown: false, builds, tail, command: head };
+          // A shell in between removes the quotes PowerShell would read, and
+          // a function of the same name from elsewhere may start one.
+          const powershell =
+            program.powershell &&
+            optionsAreInline(args) &&
+            isModuleFunction(node.callee, CHILD_PROCESS_MODULE, [...CONDITIONAL_SHELL], sourceCode);
+          return { reportAt: program.reportAt, unknown: false, builds, tail, powershell, command: head };
         });
       }
       const shellArgs = CONDITIONAL_SHELL.has(info.name) ? shellArgSegments(args, sourceCode) : null;
@@ -2311,7 +2396,8 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
           return;
         }
         const failed = findings(node, runner.info).find(
-          (finding) => finding.unknown || finding.builds.some((build) => !provenBuild(build, finding.tail)),
+          (finding) =>
+            finding.unknown || finding.builds.some((build) => !provenBuild(build, finding.tail, finding.powershell)),
         );
         if (failed !== undefined) {
           report(failed.reportAt, runner.direct.name);
