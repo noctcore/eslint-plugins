@@ -120,6 +120,23 @@ const REPORTED: readonly string[] = [
   // The host of a URL on a configured base, written later.
   'import { BASE } from "./config"; app.get("/", (req, res) => { const u = new URL("/x", BASE); u.hostname = `${req.query.r}.a.example`; U(u); });',
   'import { BASE } from "./config"; app.get("/", (req, res) => { const u = new URL(BASE); u.host = req.query.h; U(u.href); });',
+  // A choice is judged where it stands: after text that leaves the host open, its own text closes nothing.
+  'app.get("/", (req, res) => { U(`https://api.example.com${req.query.p ? "@" + req.query.p : ""}`); });',
+  'app.get("/", (req, res) => { U(`https://${req.query.t ? `t-${req.query.t}` : "www"}.example.com/x`); });',
+  'app.get("/", (req, res) => { U("http://localhost" + (req.query.port ? ":" + req.query.port : "") + "/x"); });',
+  'app.get("/", (req, res) => { U(`https://${process.env.H || `t-${req.query.t}`}/x`); });',
+  'import { BASE } from "./config"; app.get("/", (req, res) => { U(`${BASE}${req.query.p ? "." + req.query.p : ""}/x`); });',
+  'app.get("/", (req, res) => { U(`${process.env.SCHEME}://${req.query.t ? (req.query.e ? `e-${req.query.t}` : "a") : "www"}.example.com/x`); });',
+  // An argument may land in the middle of the host, so text before the request data closes nothing by itself.
+  'function call(host) { return U(`https://${host}/x`); } app.get("/", (req, res) => call(`t-${req.query.t}.example.com`));',
+  'function call(p) { return U(`https://api.example.com${p}`); } app.get("/", (req, res) => call(`@${req.query.t}`));',
+  'class S { get(host: string) { return U(`https://${host}/x`); } } class C { constructor(private s: S) {} @Get() x(@Query("r") r: string) { return this.s.get(`eu-${r}.example.com`); } }',
+  // A parameter taken apart.
+  'function send({ url }) { return U(url); } app.post("/", (req, res) => send(req.body));',
+  'function send({ to: { url = "/" } = {} }) { return U(url); } app.post("/", (req, res) => send(req.body));',
+  'class C { @Post() go(@Body() dto: Dto) { return this.send(dto); } private send({ url }: Dto) { return U(url); } }',
+  'class C { constructor(private s: S) {} @Post() go(@Body() dto: Dto) { return this.s.send(dto); } } class S { async send({ url, id }: Dto) { return U(url); } }',
+  'function send(...urls) { U(urls[0]); } app.post("/", (req, res) => { send(req.body.u); });',
 ];
 
 /** Request data that takes a way the default does not follow: another call, a returned value, a field, a listener, an options object. */
@@ -151,7 +168,6 @@ const NOT_FOLLOWED: readonly string[] = [
   'function send(options) { const o = Object.assign({}, DEFAULTS, options); U(o.target); } app.get("/", (req, res) => send({ target: req.query.u }));',
   'function send(o) { U(o.target); } app.post("/", (req, res) => { const options = {}; options.target = req.body.u; send(options); });',
   'function send(o) { U(o.a.b.c.d.e); } app.post("/", (req, res) => { send({ a: { b: { c: { d: { e: req.body.u } } } } }); });',
-  'function send(...urls) { U(urls[0]); } app.post("/", (req, res) => { send(req.body.u); });',
   'function send(o) { U(urlFor(o)); } app.get("/", (req, res) => send({ target: req.query.u }));',
   'function visit(n) { U(n.u); visit(n.a0); visit(n.a1); visit(n.a2); visit(n.a3); visit(n.a4); visit(n.a5); visit(n.a6); visit(n.a7); visit(n.a8); visit(n.a9); visit(n.a10); visit(n.a11); visit(n.a12); visit(n.a13); visit(n.a14); visit(n.a15); visit(n.a16); visit(n.a17); visit(n.a18); visit(n.a19); } app.post("/", (req, res) => { visit({ a1: { a2: { a3: { a4: { u: req.body.u } } } } }); });',
   'exports.go = (u) => { U(u); }; exports.h = (req, res) => exports.go(req.query.u);',
@@ -160,6 +176,9 @@ const NOT_FOLLOWED: readonly string[] = [
   'function go(u) { U(u); } const run = go; app.get("/", (req, res) => run(req.query.u));',
   'const ping = (u) => { U(u); }; app.post("/", (req, res) => { req.body.urls.forEach(ping); });',
   'function ping({ u }) { U(u); } app.post("/", (req, res) => req.json().then(ping));',
+  'app.post("/", async (req, res) => { await Promise.all(req.body.urls.map((u) => U(u))); });',
+  'app.post("/", (req, res) => { req.body.urls.forEach((u) => { U(u); }); });',
+  'app.post("/", (req, res) => { req.json().then((b) => U(b.u)); });',
   'const svc = { run(u) { U(u); } }; app.get("/", (req, res) => svc.run(req.query.u));',
   'const svc = { run: (u) => { U(u); } }; app.get("/", (req, res) => svc.run(req.query.u));',
   'class S { run(u) { U(u); } } app.get("/", (req, res) => new S().run(req.query.u));',
@@ -201,6 +220,9 @@ const REFILLED: readonly string[] = [
   'class C { set(req) { [this.base, this.id] = req.body.pair; } run() { U(`${this.base}/x`); } }',
   'class C { run() { U(this.context.req.query.u); } }',
   'class C { get target() { return this.req.query.u; } run() { U(this.target); } }',
+  // React fills `state` through `setState`.
+  'class A extends React.Component { state = { next: "" }; onChange = (e) => { this.setState({ next: e.target.value }); }; go = () => { U(this.state.next); }; }',
+  'class A extends React.Component { constructor(props) { super(props); this.state = { next: "" }; } go() { U(`${this.state.next}/x`); } }',
   'class S { run() { U(`${this.base}/x`); } } const api = new S(); app.get("/", (req, res) => { api.base = req.query.u; });',
   'class S { configure(o) { this.o = o; } run() { U(`${this.o.endpoint}/x`); } } const s = new S(); app.post("/", (req, res) => { s.configure({ endpoint: req.body.u }); });',
   'class C { urls = []; add(req) { this.urls.push(req.body.u); } run() { U(this.urls[0]); } }',
@@ -229,6 +251,20 @@ const UNKNOWN: readonly string[] = [
   'export async function send(id) { const row = await load(id); U(row.url); }',
   'export const get = (id) => { const { API_URL } = process.env; U(`${API_URL}/x`); };',
   'export function get(appUrl) { return U(`${appUrl}/x`); }',
+  // A fallback, and a name that may hold the request.
+  'const API = process.env.API_URL || "https://a.example"; export const get = () => U(`${API}/x`);',
+  'import { A } from "./config"; const API = process.env.API_URL ?? A; export const get = () => U(`${API}/x`);',
+  'import { A, B } from "./config"; export const get = (c) => U(`${c ? A : B}/x`);',
+  'import { context } from "./config"; export const get = () => U(`${context.base}/x`);',
+  'import * as cfg from "./config"; export const get = () => U(`${cfg.event.base}/x`);',
+  // Request data after a choice, or in an argument, that closes the host.
+  'app.get("/", (req, res) => { U(`${baseUrl()}${req.query.p ? "/items/" + req.query.p : ""}`); });',
+  'app.get("/", (req, res) => { U(`${baseUrl()}/${req.query.p ? `items-${req.query.p}` : ""}`); });',
+  'app.get("/", (req, res) => { U(`/${req.query.p ? `items-${req.query.p}` : ""}`); });',
+  'app.get("/", (req, res) => { U((req.query.p ? `/items/${req.query.p}` : "/") + suffix()); });',
+  'function send(u) { U(u); } app.get("/", (req, res) => send(`/items/${req.query.p}`));',
+  'function send(u) { U(u); } app.get("/", (req, res) => send(`https://a.example/${req.query.p}`));',
+  'function send({ id, url }) { U(url); } app.get("/", (req, res) => send({ id: req.query.id, url: targetOf(1) }));',
   'function send(url) { U(url + suffix()); } send("https://a.example/");',
   'const send = (opts) => { U(opts.target); }; app.get("/", (req, res) => send({ id: req.query.id, target: targetOf(1) }));',
   'function outer(o) { inner(o); } function inner(o) { U(o.target); } app.get("/", (req, res) => outer({ id: req.query.id, target: targetOf(1) }));',

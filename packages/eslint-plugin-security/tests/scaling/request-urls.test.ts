@@ -1,4 +1,5 @@
 import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
+import * as parser from '@typescript-eslint/parser';
 import { Linter, type SourceCode } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
@@ -13,13 +14,15 @@ import { noUserControlledRedirectRule } from '../../src/rules/no-user-controlled
 describe('the URL rules: many functions between requests and URLs', () => {
   const linter = new Linter({ configType: 'flat' });
   const config = [
+    { files: ['**/*.ts'], languageOptions: { parser } },
     {
+      files: ['**/*.js', '**/*.ts'],
       plugins: { s: { rules: { url: noUserControlledFetchUrlRule, redirect: noUserControlledRedirectRule } } },
       rules: { 's/url': 'error', 's/redirect': 'error' },
     },
   ];
   const numbers = (count: number): number[] => Array.from({ length: count }, (_, index) => index);
-  const shapes: Record<string, (count: number) => { code: string; reports: number }> = {
+  const shapes: Record<string, (count: number) => { code: string; reports: number; ts?: boolean }> = {
     'a chain of helpers that hand a parameter on': (count) => ({
       code: `${numbers(count).map((n) => `function f${n}(u) { f${n + 1}(u); }`).join('\n')}
         function f${count}(u) { fetch(u); } app.get('/', (req, res) => f0(req.query.u));`,
@@ -110,6 +113,19 @@ describe('the URL rules: many functions between requests and URLs', () => {
       code: numbers(count).map((n) => `class A${n} { run(u) { fetch(u); } } const s${n} = make(); s${n}.run(build(${n}));`).join('\n'),
       reports: 0,
     }),
+    'many classes that each hold their own service under one name': (count) => ({
+      code: numbers(count).map((n) => `class S${n} { load(u: string) { fetch(u); } } class C${n} { constructor(private service: S${n}) {} find(@Param('id') id: string) { this.service.load(\`https://a.example/${n}/\${id}\`); } }`).join('\n'),
+      reports: 0,
+      ts: true,
+    }),
+    'many functions of one name, each called in its own scope': (count) => ({
+      code: numbers(count).map((n) => `function mount${n}(app) { function send(u) { fetch(u); } app.get('/${n}', (req, res) => send('/a/' + req.query.u)); }`).join('\n'),
+      reports: 0,
+    }),
+    'one address with many choices': (count) => ({
+      code: `function h(req, res) { fetch(\`https://a.example${'${req.query.p ? "/" + req.query.p : ""}'.repeat(count)}\`); }`,
+      reports: 0,
+    }),
     'many choices between configured addresses': (count) => ({
       code: `import { A, B } from './config'; ${numbers(count).map((n) => `function h${n}(x) { let u = x ? A : B; if (x) u = x.u; fetch(u); }`).join('\n')}`,
       reports: 0,
@@ -131,8 +147,8 @@ describe('the URL rules: many functions between requests and URLs', () => {
   for (const [name, shape] of Object.entries(shapes)) {
     it(`stays near-linear in ${name}`, () => {
       const parsed = (count: number): { source: SourceCode; reports: number } => {
-        const { code, reports } = shape(count);
-        expect(linter.verify(code, config as never)).toHaveLength(reports);
+        const { code, reports, ts } = shape(count);
+        expect(linter.verify(code, config as never, ts ? 'a.ts' : 'a.js')).toHaveLength(reports);
         return { source: linter.getSourceCode(), reports };
       };
       expectLinearScaling(parsed(100), parsed(800), ({ source, reports }) => {

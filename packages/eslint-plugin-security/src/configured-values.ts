@@ -141,7 +141,8 @@ export function isConfiguredValue(node: TSESTree.Node, sourceCode: SourceCode): 
   const first = keys.at(-1);
   switch (root.type) {
     case AST_NODE_TYPES.ThisExpression:
-      return !names.has('this[]') && !movesUrlHost(sourceCode) && names.has(`${classOfThis(root)?.range[0]}.${first}`);
+      // React fills `this.state` through `setState`.
+      return first !== 'state' && !names.has('this[]') && !movesUrlHost(sourceCode) && names.has(`${classOfThis(root)?.range[0]}.${first}`);
     case AST_NODE_TYPES.MetaProperty:
       return first === 'env';
     case AST_NODE_TYPES.Identifier:

@@ -217,12 +217,12 @@ type Part =
   | { readonly kind: 'path' }
   /** A value fixed outside any request (see `./configured-values`). */
   | { readonly kind: 'configured' }
-  /** `nodes`: the expressions this file does not fix, each of which may pick the host. */
-  | { readonly kind: 'number' | 'unknown'; readonly nodes: readonly TSESTree.Node[] };
+  /** `nodes`: what this file does not fix and may pick the host. `choices`: the values it is one of, judged where it stands. */
+  | { readonly kind: 'number' | 'unknown'; readonly nodes: readonly TSESTree.Node[]; readonly choices?: readonly Part[][] };
 
 const unknown = (...nodes: TSESTree.Node[]): Part[] => [{ kind: 'unknown', nodes }];
 /** A value that is one of `choices`, or takes its host from any of them. */
-const oneOf = (...choices: Part[][]): Part[] => [{ kind: 'unknown', nodes: choices.flatMap(hostNodes) }];
+const oneOf = (...choices: Part[][]): Part[] => [{ kind: 'unknown', nodes: choices.flatMap(hostNodes), choices }];
 
 const MAX_RESOLVE_DEPTH = 8;
 
@@ -286,16 +286,14 @@ export function hasFixedOrigin(
   }
 }
 
-/** The runtime expressions of a URL that sit where its host is picked, or the whole URL when it is too long to read. */
-export function hostExpressions(node: TSESTree.Node, trust: UrlTrust, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Node[] {
+/** The runtime expressions that pick the host of the text `before` and a URL after it, or the whole URL when it is too long to read. */
+export function hostExpressions(node: TSESTree.Node, before: string, trust: UrlTrust, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Node[] {
   const budget = new PieceBudget();
-  const nodes = hostNodes(flatten(node as TSESTree.Expression, trust, sourceCode, 0, new Set(), budget));
+  const nodes = hostNodes([{ kind: 'text', value: before }, ...flatten(node as TSESTree.Expression, trust, sourceCode, 0, new Set(), budget)]);
   return budget.spent ? [node] : nodes;
 }
 
-function hostNodes(parts: readonly Part[]): TSESTree.Node[] {
-  return hostPart(mergeText(parts)).flatMap((part) => ('nodes' in part ? part.nodes : []));
-}
+const hostNodes = (parts: readonly Part[]): TSESTree.Node[] => hostPart(mergeText(parts)).flatMap((part) => ('nodes' in part ? part.nodes : []));
 
 /** The parts that are not text before a `/`, `?` or `#` closes the authority. */
 function hostPart(parts: readonly Part[]): Part[] {
@@ -310,7 +308,8 @@ function hostPart(parts: readonly Part[]): Part[] {
     if (open.length === 0 ? prefixPinsOrigin(prefix) : /[/?#]/u.test(prefix.replace(/^(?:[^/?#:]*:\/*|[^/?#]*\/{2,}|\/)/u, ''))) {
       break;
     }
-    open.push(part);
+    const before: Part[] = [...(open.length === 0 ? [] : unknown()), { kind: 'text', value: prefix }];
+    open.push('choices' in part ? unknown(...part.choices!.flatMap((choice) => hostNodes([...before, ...choice])))[0]! : part);
     // Only the slashes and the first colon count from here on, so the rest shrinks to keep a long URL cheap.
     prefix = `${prefix}${part.kind === 'path' ? '/' : 'x'}`.replace(/:[^/?#]+/gu, ':x').replace(/[^/?#:]+/gu, 'x');
   }

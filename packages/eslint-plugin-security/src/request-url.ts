@@ -40,12 +40,11 @@ function parameterOf(variable: Variable | null) {
   }
   const fn = def.node as TSESTree.FunctionLike;
   const index = fn.params.findIndex(({ range }) => range[0] <= def.name.range[0] && range[1] >= def.name.range[1]);
-  const param = fn.params[index];
-  return { fn, index, name: fn.id ?? nameNode(fn), param, binding: param?.type === AST_NODE_TYPES.AssignmentPattern ? param.left : param };
+  return { fn, index, name: fn.id ?? nameNode(fn), param: fn.params[index] };
 }
 
 /** Whether request data reaches a value used at `sink`, and whether it reaches the part of a URL that picks the host. */
-export type RequestReach = Record<'reaches' | 'picksHost', (node: TSESTree.Node, sink: TSESTree.Node) => boolean>;
+export type RequestReach = Record<'reaches' | 'picksHost', (node: TSESTree.Node, sink: TSESTree.Node, before?: string) => boolean>;
 
 export function requestReach(trust: UrlTrust, sourceCode: Readonly<TSESLint.SourceCode>): RequestReach {
   // `https.get('https://...', (res) => ...)` sends a request and registers no route.
@@ -87,25 +86,28 @@ export function requestReach(trust: UrlTrust, sourceCode: Readonly<TSESLint.Sour
     return decorated || REQUEST_ONLY.test(key) || (REQUEST_FIELD.test(key) && (isRoute || isHandler(from.fn)));
   };
 
-  /** The calls of the file, as `name`, `receiver.name` or, on `this`, `<start of the class>.name`. */
+  /** The calls of the file, as `<start of the name>` of the function, `receiver.name` or, on `this`, `<start of the class>.name`. */
   const calls = new Map<string, TSESTree.CallExpression[]>();
   /** The names the file declares with a type, by that type. */
   const typed = new Map<string, Set<string>>();
-  /** True when a call in this file passes request data as this parameter, by itself and not in an object. */
+  /** Whether a call under a key passes request data at an index. Many classes may share one key. */
+  const passed = new Map<string, boolean>();
+  /** True when a call in this file passes request data as this parameter or what it is taken from, by itself and not in an object. */
   const isHanded = (variable: Variable): boolean => {
     const from = parameterOf(variable);
-    if (from === null || from.binding !== variable.defs[0]?.name) {
+    if (from === null) {
       return false;
     }
-    if (calls.size === 0) {
+    if (passed.size === 0) {
       walkSome(sourceCode.ast, sourceCode.visitorKeys, (node) => {
         if (node.type === AST_NODE_TYPES.CallExpression) {
           const callee = peel(node.callee);
           const receiver = callee.type === AST_NODE_TYPES.MemberExpression ? peel(callee.object) : null;
           const on = receiver?.type === AST_NODE_TYPES.ThisExpression ? classOfThis(node)?.range[0] : receiver && lastName(receiver);
-          const key = receiver === null ? lastName(callee) : `${on}.${lastName(callee)}`;
-          calls.set(key, calls.get(key) ?? []);
-          calls.get(key)!.push(node);
+          const named = callee.type === AST_NODE_TYPES.Identifier ? (variableOf(callee, sourceCode)?.defs ?? []) : [];
+          for (const key of receiver === null ? named.map((def) => String(def.name.range[0])) : [`${on}.${lastName(callee)}`]) {
+            calls.set(key, calls.get(key) ?? []).get(key)!.push(node);
+          }
         } else if (node.type === AST_NODE_TYPES.TSTypeReference && node.parent.type === AST_NODE_TYPES.TSTypeAnnotation) {
           const [holder, type] = [node.parent.parent, sourceCode.getText(node.typeName)];
           typed.set(type, (typed.get(type) ?? new Set()).add(lastName('key' in holder ? (holder.key as TSESTree.Node) : holder)));
@@ -115,12 +117,13 @@ export function requestReach(trust: UrlTrust, sourceCode: Readonly<TSESLint.Sour
     }
     const body = from.fn.parent?.parent;
     const receivers = body?.type === AST_NODE_TYPES.ClassBody ? [body.range[0], ...(typed.get(String(body.parent.id?.name)) ?? [])] : null;
-    const keys = receivers?.map((receiver) => `${receiver}.${lastName(from.name)}`) ?? [lastName(from.name)];
-    return keys.flatMap((key) => calls.get(key) ?? []).some((call) => {
-      const callee = peel(call.callee);
-      const called = receivers !== null || (callee.type === AST_NODE_TYPES.Identifier && variableOf(callee, sourceCode)?.defs.some((def) => def.name === from.name));
-      const argument = call.arguments[from.index];
-      return called === true && argument !== undefined && argument.type !== AST_NODE_TYPES.ObjectExpression && direct.picksHost(argument, argument);
+    const keys = receivers?.map((receiver) => `${receiver}.${lastName(from.name)}`) ?? [String(from.name.range[0])];
+    return keys.some((key) => {
+      const at = `${key}/${from.index}`;
+      // The parameter may be a whole URL, or stand in the middle of a host.
+      const passes = ({ arguments: { [from.index]: arg } }: TSESTree.CallExpression): boolean =>
+        arg !== undefined && arg.type !== AST_NODE_TYPES.ObjectExpression && ['', 'https://x'].some((before) => direct.picksHost(arg, arg, before));
+      return passed.set(at, passed.get(at) ?? calls.get(key)?.some(passes) === true).get(at)!;
     });
   };
 
@@ -139,16 +142,13 @@ export function requestReach(trust: UrlTrust, sourceCode: Readonly<TSESLint.Sour
       context: 'path',
       sanitizers: trust.sanitizerCallees,
       sourceVariables: {
-        has: (variable) => {
-          known.set(variable, known.get(variable) ?? isSource(variable));
-          return known.get(variable)!;
-        },
+        has: (variable) => known.set(variable, known.get(variable) ?? isSource(variable)).get(variable)!,
       },
     };
     const reaches = (node: TSESTree.Node | TSESTree.Node[], sink: TSESTree.Node): boolean =>
       requestSourceOf(node, sink, options, sourceCode) !== null;
-    const picksHost = (node: TSESTree.Node, sink: TSESTree.Node): boolean =>
-      reaches(node, sink) && reaches(hostExpressions(node, trust, sourceCode), sink);
+    const picksHost = (node: TSESTree.Node, sink: TSESTree.Node, before = ''): boolean =>
+      reaches(node, sink) && reaches(hostExpressions(node, before, trust, sourceCode), sink);
     return { reaches, picksHost };
   };
 
