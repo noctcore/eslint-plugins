@@ -97,6 +97,33 @@ ruleTester.run("no-direct-process-env", noDirectProcessEnvRule, {
       "const { DEV, MODE } = import.meta.env;",
       "let dev; ({ DEV: dev } = import.meta.env);",
     ].map((code) => ({ code, filename: component, options: viteOptions })),
+    // Operating system variables, and lines that keep the environment itself.
+    ...[
+      "const shell = process.env.SHELL || '/bin/sh';",
+      "const home = process.env['HOME'];",
+      "const data = process.env.LocalAppData;",
+      "const dir = process.env['ProgramFiles(x86)'];",
+      "const path = process.env.Path;",
+      "const cache = process.env.XDG_CACHE_HOME || fallback;",
+      "const { HOME, SHELL: shell } = process.env;",
+      "function cacheDir(env = process.env) { return env.XDG_CACHE_HOME || env['HOME']; }",
+      "const cacheDir = (env = process.env) => { const { LOCALAPPDATA } = env; return LOCALAPPDATA; };",
+      "function find(env) { return env.LOCALAPPDATA ?? env.ProgramFiles; } find(process.env);",
+      "export const find = (name, { APPDATA }) => APPDATA + name; find('a', process.env);",
+      "delete process.env.DISPLAY_BACKEND;",
+      "delete process.env[name];",
+      "process.env.APP_MODE = 'test';",
+      "process.env = saved;",
+      "if (process.env.APP_PORT === '') delete process.env.APP_PORT;",
+      "if (process.env.APP_BACKEND !== saved) { delete process.env.APP_BACKEND; }",
+      "if (process.env.APP_BACKEND !== saved) { if (saved === undefined) { delete process.env.APP_BACKEND; } else { process.env.APP_BACKEND = saved; } }",
+      "if (process.env.APP_PORT !== undefined && !process.env.APP_PORT) delete process.env['APP_PORT'];",
+    ].map((code) => ({ code, filename: component })),
+    // A plain `config.ts` is a config module.
+    { code: 'const port = process.env.PORT;', filename: '/repo/src/config.ts' },
+    { code: 'const port = process.env.PORT;', filename: 'config.mjs' },
+    // The list is an option; a trailing `*` matches a prefix.
+    { code: 'const v = process.env.CI_JOB;', filename: component, options: [{ systemVariables: ['CI_*'] }] },
   ],
   invalid: [
     // A repo-relative glob matches the absolute filename ESLint passes, read
@@ -221,6 +248,74 @@ ruleTester.run("no-direct-process-env", noDirectProcessEnvRule, {
           data: { configModule: "@acme/config", source: "import.meta.env" },
         },
       ],
+    },
+    // Everything else still reads configuration.
+    ...[
+      "const env = process.env; log(env.HOME);",
+      "log(process.env);",
+      "function getEnv() { return process.env; }",
+      "import { run } from './run'; run(process.env);",
+      "function find(env) { return env.HOME + env.API_URL; } find(process.env);",
+      "function find(env) { return spawn(env); } find(process.env);",
+      "function find(env) { env = other; return env.HOME; } find(process.env);",
+      "function find(a, env) { return env.HOME; } find(...args, process.env);",
+      "function find(env = process.env) { return env[name]; }",
+      "const { HOME, ...rest } = process.env;",
+      "const { HOME, API_URL } = process.env;",
+      "const v = process.env[name];",
+      "const node = process.env.NODE_ENV;",
+      "const v = process.env.shell;",
+      "function walk(dir) { walk(dir); return dir.HOME; } walk(process.env);",
+      "if (!process.env.APP_URL) process.env.APP_URL = 'value';",
+      "if (process.env.APP_A) { delete process.env.APP_B; }",
+      "if (process.env.APP_A) { use(process.env.APP_A); delete process.env.APP_A; }",
+      "if (process.env.APP_A) { later(() => { delete process.env.APP_A; }); }",
+      "if (check(process.env.APP_A)) delete process.env.APP_A;",
+      "if (process.env.APP_A) use(); else delete process.env.APP_A;",
+      "process.env.APP_A ||= 'value';",
+    ].map((code) => ({
+      code,
+      filename: component,
+      errors: [{ messageId: 'directProcessEnv' as const }],
+    })),
+    // Passing the option replaces the list, and `NODE_ENV` is never a system variable.
+    {
+      code: 'const s = process.env.SHELL;',
+      filename: component,
+      options: [{ systemVariables: [] }],
+      errors: [{ messageId: 'directProcessEnv' }],
+    },
+    {
+      code: 'const n = process.env.NODE_ENV;',
+      filename: component,
+      options: [{ systemVariables: ['NODE_ENV', 'NODE_*'] }],
+      errors: [{ messageId: 'directProcessEnv' }],
+    },
+    // A parameter that nothing names can still be read through `arguments`.
+    ...[
+      'function read(vars) { return arguments[0].SECRET; } read(process.env);',
+      'function read(vars = process.env) { return use(...arguments); }',
+      'function read(vars) { vars.HOME; return arguments[0].SECRET; } read(process.env);',
+      'const read = function read(vars) { vars.HOME; return () => arguments[0]; }; read(process.env);',
+      'function read({ HOME }) { return arguments[0].SECRET; } read(process.env);',
+      'function read({ HOME } = process.env) { return arguments[0].SECRET; }',
+      // The call reaches the value assigned later, not the declared body.
+      'function read(vars) { return vars.HOME; } read = other; read(process.env);',
+      // A destructuring assignment evaluates to the whole object.
+      'let HOME; const all = ({ HOME } = process.env); use(all.SECRET);',
+      'let HOME; use(({ HOME } = process.env));',
+    ].map((code) => ({ code, filename: component, errors: [{ messageId: 'directProcessEnv' as const }] })),
+    // A TypeScript `this` parameter takes no argument.
+    ...[
+      'function load(this: void, vars: Vars) { return vars.SECRET; } load(process.env);',
+      'const load = function (this: Db, vars: Vars) { return vars.SECRET; }; load(process.env);',
+    ].map((code) => ({ code, filename: '/repo/src/load.ts', errors: [{ messageId: 'directProcessEnv' as const }] })),
+    // `allowIn` still replaces the default list.
+    {
+      code: 'const port = process.env.PORT;',
+      filename: '/repo/src/config.ts',
+      options: [{ allowIn: ['**/env.ts'] }],
+      errors: [{ messageId: 'directProcessEnv' }],
     },
   ],
 });
