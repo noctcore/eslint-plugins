@@ -168,6 +168,10 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
     "async function load() { let res = await fetch('/a'); if (!res.ok) { const b = await res.json(); res = null; throw new Error(b.message); } return null; }",
     "async function load() { let res = await fetch('/a'); if (!res.ok) { res = await res.json(); throw new Error(res.message); } return null; }",
     "async function load() { const res = await fetch('/a'); if (!res.ok) { rows.map((res) => { res = 1; }); const b = await res.json(); throw new Error(b.message); } return null; }",
+    // Nothing assigns the response once the nested function exists, or the check is inside it.
+    "async function load() { let res = await fetch('/a'); if (!res.ok) { const report = async () => show(await res.json()); await report(); return; } }",
+    "async function load() { let res = await fetch('/a'); if (res.ok) return; const poll = async () => { if (!res.ok) { const b = await res.json(); throw new Error(b.message); } res = await fetch('/a'); }; await poll(); }",
+    "async function load() { let res = await fetch('/a'); res = await fetch('/b'); if (!res.ok) { await run(async () => { show(await res.json()); }); return; } }",
     // A check inside the loop is made again for every response the loop fetches.
     "async function load() { let res = await fetch('/a'); for (;;) { if (!res.ok) { const b = await res.json(); throw new Error(b.message); } res = await fetch('/a'); } }",
     "async function load() { for (const url of urls) { let res = await fetch(url); if (!res.ok) { const b = await res.json(); throw new Error(b.message); } res = null; } }",
@@ -202,6 +206,32 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
     },
     {
       code: "async function load() { let res = await fetch('/a'); if (!res.ok) { await again(); const b = await res.json(); use(b); return; } async function again() { res = await fetch('/a'); } }",
+      filename: FILE,
+      errors: [{ messageId: 'missingOkCheck' }],
+    },
+    // A function around the parse can run after a later assignment, or run again.
+    {
+      code: "async function load() { let res = await fetch('/a'); if (!res.ok) { const apply = async () => { use(await res.json()); }; if (res.status === 401) { res = await fetch('/a'); } await apply(); return; } }",
+      filename: FILE,
+      errors: [{ messageId: 'missingOkCheck' }],
+    },
+    {
+      code: "async function load() { let res = await fetch('/a'); if (!res.ok) { const apply = () => res.json().then(use); res = await fetch('/b'); await apply(); return; } }",
+      filename: FILE,
+      errors: [{ messageId: 'missingOkCheck' }],
+    },
+    {
+      code: "async function load() { let res = await fetch('/a'); if (res.ok) return; setInterval(async () => { use(await res.json()); res = await fetch('/a'); }, 100); return; }",
+      filename: FILE,
+      errors: [{ messageId: 'missingOkCheck' }],
+    },
+    {
+      code: "async function load() { let res = await fetch('/a'); if (res.ok) return; const poll = async () => { const b = await res.json(); if (b.ready) { use(b); return; } res = await fetch('/a'); await poll(); }; await poll(); return; }",
+      filename: FILE,
+      errors: [{ messageId: 'missingOkCheck' }],
+    },
+    {
+      code: "async function load() { let res = await fetch('/a'); if (!res.ok) { await retry(async () => { const b = await res.json(); if (!b.ready) { res = await fetch('/a'); throw new Error('again'); } use(b); }); return; } }",
       filename: FILE,
       errors: [{ messageId: 'missingOkCheck' }],
     },
