@@ -1,0 +1,13 @@
+---
+'@noctcore/eslint-plugin-security': minor
+---
+
+`no-user-controlled-fetch-url` reports only URLs that request data can be seen to reach; the new `strict` option reports the rest.
+
+Behaviour change: a URL that arrives as a function parameter, a call result, a class field or another value of unknown origin is no longer reported by default. The default reports data of the incoming request (Express, Node `http`, Koa, Hono, Nest, SvelteKit, Next, Lambda) that reaches the part of the URL that picks the host, followed through the variables of a function and one step into a function or method of the same file. Set `strict: true` to report everything the rule cannot prove fixed, as before: `'noctcore-security/no-user-controlled-fetch-url': ['error', { strict: true }]`.
+
+At both levels, a value fixed outside a request now counts as an origin once `/`, `?` or `#` closes it, or as the whole URL: an import or a `require`, `process.env`, `import.meta.env`, the page's own `location`, and a class field that only its declaration or the constructor fills. A field or a URL host that the file writes anywhere else is not trusted. A service worker that sends on the request it answers is not reported.
+
+Action needed: turn `strict` on in a library, a proxy or a server whose URLs come from its callers. The default does not see a URL whose request is in another file, and published SSRF bugs in libraries often look like that.
+
+Docs: /rules/security/no-user-controlled-fetch-url/

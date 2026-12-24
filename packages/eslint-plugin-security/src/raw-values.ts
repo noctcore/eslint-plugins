@@ -106,7 +106,7 @@ const REQUEST_NAMES: ReadonlySet<string> = new Set(['req', 'request', 'ctx']);
 const PARSED_FIELDS: ReadonlySet<string> = new Set(['query', 'body', 'cookies']);
 
 /** Peels type wrappers and the optional chain around a member read. */
-function peel(node: TSESTree.Node): TSESTree.Node {
+export function peel(node: TSESTree.Node): TSESTree.Node {
   const inner = peelTypeWrappers(node);
   return inner.type === AST_NODE_TYPES.ChainExpression ? peelTypeWrappers(inner.expression) : inner;
 }

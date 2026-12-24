@@ -1,7 +1,8 @@
 # `noctcore-security/no-user-controlled-fetch-url`
 
-> An HTTP request whose **origin** is not fixed at authoring time is a server-side request forgery
-> (SSRF) sink. Enabled in `recommended`.
+> An HTTP request whose **origin** an incoming request can pick is a server-side request forgery
+> (SSRF). With `strict`, every origin that is not fixed at authoring time is reported. Enabled in
+> `recommended`.
 
 <!-- begin generated rule header -->
 ✅ In `recommended` at `error` · 💭 Type information: not needed
@@ -11,18 +12,18 @@
 
 SSRF is control of the **host**, not the path. `fetch(`/api/todos/${id}`)` can only ever reach the
 current origin however hostile `id` is, so the rule does not demand a plain literal. What it demands
-is that the author wrote the origin, and closed it, before any runtime value appears.
+is that the author wrote the origin, and closed it, before any request data appears.
 
 ```ts bad reports=3
-// the whole URL is runtime
-await fetch(url);
+// the whole URL is request data
+await fetch(req.body.url);
 
-// runtime value in the host position
-await fetch(`https://${tenant}.example.com/api`);
+// request data in the host position
+await fetch(`https://${req.query.tenant}.example.com/api`);
 
 // the userinfo trick: `path = "@evil.com/x"` resolves to host evil.com,
 //   because everything before `@` in the authority is userinfo
-await fetch(`https://api.example.com${path}`);
+await fetch(`https://api.example.com${req.query.path}`);
 ```
 
 ```ts good
@@ -39,9 +40,110 @@ await fetch(TURNSTILE_VERIFY_URL, { method: 'POST', body });
 
 ## What it flags
 
+### Two levels
+
+**By default** the rule reports a target only when data of the incoming request visibly reaches the
+part that picks the host, in the same file.
+
+Request data is:
+
+- a member of `req` or `request`, and of the first parameter of a handler registered in this file,
+  whatever its name (`app.get('/', (incoming, res) => ...)`, `http.createServer(...)`);
+- the request fields of `ctx`, `context`, `c` or `event`: `ctx.query`, `ctx.request.body`,
+  `c.req.query('u')`, `event.queryStringParameters`;
+- a first parameter taken apart in the parameter list: `({ query, params }, res) => ...` of a
+  registered handler, `url` and `params` of a SvelteKit `load`, action or endpoint, and in any
+  function `searchParams` (Next), `nextUrl`, `queryStringParameters` and `pathParameters`;
+- a Nest parameter with `@Body()`, `@Query()`, `@Param()`, `@Headers()`, `@Cookies()` or `@Req()`.
+
+It is followed through the variables of a function, and one step into a function or a class method
+of the same file: a parameter counts when a call in this file passes request data in its place. A call
+that is given request data or the whole request (`targetOf(req)`) counts as request data itself,
+whatever it returns.
+
+Everything else is left to **`strict`**: a parameter whose caller is in another file, a value a
+helper gets on its own (from a database, a file), a class field, an options object that is filled key
+by key or passed on, a stream or a queue.
+
+Turn `strict` on for a library, a proxy, or any server code that takes URLs from its callers.
+Published SSRF bugs in libraries often have the first of those shapes, and only `strict` finds them.
+It reports every target the rule cannot prove fixed:
+
+```js
+'noctcore-security/no-user-controlled-fetch-url': ['error', { strict: true }],
+```
+
+```ts good
+// quiet by default: nothing here says who picks `url`
+export function fetchImage(url: string) {
+  return fetch(url);
+}
+```
+
+```ts bad options={"strict":true}
+export function fetchImage(url: string) {
+  return fetch(url);
+}
+```
+
+```ts bad
+// seen by default: this file passes request data into the parameter
+function fetchImage(url: string) {
+  return fetch(url);
+}
+app.get('/image', (req, res) => fetchImage(req.query.url));
+```
+
+### Configured values
+
+At both levels, a value that is fixed outside a request counts as an origin once `/`, `?` or `#`
+closes it, or as the whole URL: an import or a `require` and what is read off it, `process.env`,
+`import.meta.env`, and the origin fields of the page's own `location` (`origin`, `href`, `protocol`,
+`host`, `hostname`, `port`).
+
+A field of `this` counts only when the class gives it a value in its declaration or its constructor
+and nowhere else. It is not trusted when the file writes a member of that name anywhere else, has an
+accessor of that name, or writes to `this` under a name that cannot be read (`this[key] = value`,
+`Object.assign(this, options)`), nor outside a class.
+
+```ts good options={"strict":true}
+import { API_URL } from './config';
+
+await fetch(`${API_URL}/users/${id}`);
+await fetch(new URL('/health', API_URL));
+await fetch(`${process.env.API_URL}/users/${id}`);
+```
+
+```ts bad options={"strict":true}
+import { API_URL } from './config';
+
+// nothing closes the authority: `path = "@evil.com/x"`
+await fetch(`${API_URL}${path}`);
+```
+
+The rule does not look at the value itself: an environment variable that a tenant can change, or a
+field that a caller fills through the constructor, is trusted all the same.
+
+A `new URL(...)` on a configured base is not trusted when the file writes the `host`, `hostname`,
+`port`, `protocol` or `href` of any object but the page's `location`, or writes under a name that
+cannot be read (`target[key] = value`). The rule does not check what is written.
+
+```ts bad
+import { API_URL } from './config';
+
+const target = new URL('/v1/items', API_URL);
+target.hostname = `${req.query.region}.example.com`;
+fetch(target);
+```
+
+### The check
+
+What follows, up to Options, describes the check itself. By default its reports are limited to targets
+that request data reaches, as above.
+
 The URL argument is flattened into author-written text and runtime parts: template quasis, `+`
 operands, `new URL(input, base)`, `url.toString()` / `url.href`, and `const` bindings declared in the
-same file (followed transitively). `let`, parameters, imports and anything computed are runtime. Then:
+same file (followed transitively). `let`, parameters and anything computed are runtime. Then:
 
 | Shape | Verdict |
 | --- | --- |
@@ -52,6 +154,8 @@ same file (followed transitively). `let`, parameters, imports and anything compu
 | other scheme characters (`api`, `users`), then a runtime part | ok: `p` can only make a path or a scheme `fetch` refuses |
 | `scheme://host` or `//host` first, closed by `/`, `?` or `#` | ok |
 | `scheme://host` first, not closed | flag: userinfo trick |
+| a configured value first, then text containing `/`, `?` or `#`, or nothing | ok |
+| a configured value first, then a runtime part | flag: userinfo trick |
 | a `trustedOrigins` match first, then text containing `/`, `?`, `#`, or a sanitizer / trusted path | ok |
 | a `trustedOrigins` match first, then a runtime part | flag: userinfo trick |
 | a runtime part first | flag |
@@ -136,7 +240,7 @@ way. The defaults every later request starts from are checked like a config:
 `Object.assign(axios.defaults, config)`, on `axios` or an instance. A key computed at run time
 (`axios.defaults[key] = x`) is reported, since it may be `baseURL`.
 
-```ts bad reports=3
+```ts bad reports=3 options={"strict":true}
 export async function probe(target: string) {
   const outbound = { method: 'get', url: String(target), timeout: 5000 };
   await axios.request(outbound);
@@ -151,7 +255,7 @@ and `lookup` author-written. A string literal first argument is a fixed IPC path
 localhost. Every options object among the arguments is read, since `tls.connect(port, host, options)`
 lets `options.host` override the positional host.
 
-```ts bad reports=2
+```ts bad reports=2 options={"strict":true}
 // `new URL(...).hostname` of a runtime URL is still a runtime host
 net.connect(80, new URL(String(target)).hostname);
 // the options object overrides the positional host
@@ -169,6 +273,10 @@ undici's `new Client(origin)` and `new Pool(origin)` (imported from `undici`) by
 ## What it does not flag
 
 - Relative URLs (`/api/todos/${id}`): a runtime part can only move the path.
+- A service worker that sends on the request it answers, unchanged: `fetch(event.request)`, its
+  `clone()` or `url`, or `new Request(event.request, options)`, in a listener added with
+  `self.addEventListener('fetch', ...)` or `addEventListener('fetch', ...)`. It goes where the page
+  sent it.
 - An absolute URL whose authority is closed by `/`, `?` or `#` before the first runtime part
   (`https://api.example.com/users/${id}`, `https://api.example.com?q=${q}`).
 - A `const` bound to a literal URL, followed through templates, `+`, `new URL(relative, base)`,
@@ -334,6 +442,7 @@ them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `scr
 | --- | --- | --- | --- |
 | `fetchCallees` | `(string \| CalleeSpec)[]` | `fetch`, `axios`, `axios.{get,post,put,patch,delete,head,options,postForm,putForm,patchForm,request}`, `http.{get,request}`, `https.{get,request}` | Call shapes that issue a request. Setting this replaces the defaults. |
 | `socketCallees` | `string[]` | `net.connect`, `net.createConnection`, `tls.connect` | Calls that open a socket; their host, port and IPC path must be fixed. Setting this replaces the defaults. |
+| `strict` | `boolean` | `false` | Report every target the rule cannot prove fixed, also a parameter or a call result. See [Two levels](#two-levels). |
 | `trustedOrigins` | `string[]` | `[]` | Expressions (source text) that are a fixed-origin URL. `name()` matches any call to `name`. |
 | `sanitizers` | `string[]` | `[]` | Functions whose result is a safe same-origin path. |
 | `trustedPaths` | `string[]` | `[]` | Expressions (source text) that hold a safe same-origin path, e.g. an imported constant. |
@@ -364,24 +473,25 @@ The same `fetchCallees` list works for async-safety `require-fetch-timeout`, con
 
 ### `trustedOrigins`, `trustedPaths`, `sanitizers`
 
-A base URL that comes from config is runtime to a syntactic rule. Name it once:
+A base URL that a function returns is runtime to a syntactic rule. With `strict`, name it once:
 
 ```js
 'noctcore-security/no-user-controlled-fetch-url': ['error', {
+  strict: true,
   trustedOrigins: ['getApiBaseUrl()', 'process.env.API_URL'],
   trustedPaths: ['CSRF_TOKEN_PATH'],
   sanitizers: ['toSafePath'],
 }],
 ```
 
-```ts good options={"trustedOrigins":["getApiBaseUrl()","process.env.API_URL"],"trustedPaths":["CSRF_TOKEN_PATH"],"sanitizers":["toSafePath"]}
+```ts good options={"strict":true,"trustedOrigins":["getApiBaseUrl()","process.env.API_URL"],"trustedPaths":["CSRF_TOKEN_PATH"],"sanitizers":["toSafePath"]}
 // with the options above
 await fetch(`${getApiBaseUrl()}/todos/${id}`);
 await fetch(getApiBaseUrl() + CSRF_TOKEN_PATH); // imported constant, declared trusted
 await fetch(`${process.env.API_URL}${toSafePath(input)}`);
 ```
 
-```ts bad options={"trustedOrigins":["getApiBaseUrl()","process.env.API_URL"],"trustedPaths":["CSRF_TOKEN_PATH"],"sanitizers":["toSafePath"]}
+```ts bad options={"strict":true,"trustedOrigins":["getApiBaseUrl()","process.env.API_URL"],"trustedPaths":["CSRF_TOKEN_PATH"],"sanitizers":["toSafePath"]}
 // still flagged: nothing closes the authority after the trusted origin
 await fetch(`${getApiBaseUrl()}${input}`);
 ```
@@ -443,7 +553,7 @@ export default [
 ];
 ```
 
-```ts good options={"trustedSources":["config","argv.registry"]}
+```ts good options={"strict":true,"trustedSources":["config","argv.registry"]}
 // with the options above
 const config = await loadConfig();
 await fetch(new URL(`r/${name}.json`, config.registryUrl));
@@ -451,14 +561,14 @@ await fetch(`${argv.registry}/r/${name}.json`);
 https.get({ hostname: config.host, path: `/r/${name}` });
 ```
 
-```ts bad options={"trustedSources":["config","argv.registry"]} reports=2
+```ts bad options={"strict":true,"trustedSources":["config","argv.registry"]} reports=2
 // still flagged: the runtime path can be a whole URL with its own host
 await fetch(new URL(path, config.registryUrl));
 // still flagged: nothing closes the authority after the trusted source
 await fetch(`${config.registryUrl}${path}`);
 ```
 
-```ts bad options={"trustedSources":["config"]} reports=2
+```ts bad options={"strict":true,"trustedSources":["config"]} reports=2
 // still flagged: the name matches, but the binding holds request data
 function handler(req) {
   const config = req.body;
@@ -479,13 +589,13 @@ Integration tests often start a server on a random port and call it on loopback.
 (a number literal, `Number(x)`, `parseInt(x)`, `Number.parseInt(x)`, `Math.max`, `min`, `floor`,
 `trunc`, `round`, `abs` or `ceil`, unary `+` or `-`, or arithmetic other than `+`), then nothing or `/`, `?` or `#`:
 
-```ts good options={"allowLoopback":true}
+```ts good options={"strict":true,"allowLoopback":true}
 // with allowLoopback: true
 await fetch(`http://127.0.0.1:${Number(port)}/health`);
 await fetch(`http://localhost:${+port}/api/${id}`);
 ```
 
-```ts bad options={"allowLoopback":true} reports=3
+```ts bad options={"strict":true,"allowLoopback":true} reports=3
 // still flagged: the rule cannot see that `port` is a number, and `port = "1@evil.com"` moves the host
 await fetch(`http://localhost:${port}/health`);
 // still flagged: nothing closes the authority after the port

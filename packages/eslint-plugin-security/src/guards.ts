@@ -4298,12 +4298,6 @@ export function isAllowlistedMember(
   if (target === null || root === null || isImportBinding(root)) {
     return false;
   }
-  const changed = root.references.some((reference) =>
-    changesMember(reference, target.path, sourceCode),
-  );
-  if (changed) {
-    return false;
-  }
   const sameMember: Subject = (candidate) => {
     const path = memberPath(candidate);
     return (
@@ -4314,7 +4308,7 @@ export function isAllowlistedMember(
     );
   };
   const noRegex: RegexJudge = () => false;
-  return guardedBefore(
+  const guarded = guardedBefore(
     sink,
     (test, negated) =>
       negated
@@ -4323,6 +4317,7 @@ export function isAllowlistedMember(
     () => true,
     sourceCode,
   );
+  return guarded && !root.references.some((reference) => changesMember(reference, target.path, sourceCode));
 }
 
 // ---------------------------------------------------------------------------
