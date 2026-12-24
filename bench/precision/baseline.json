@@ -4,8 +4,8 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 2472,
-    "production": 2269,
+    "findings": 2618,
+    "production": 2406,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -27,10 +27,6 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "async-safety/forward-abort-signal": {
-          "findings": 2,
-          "production": 2
-        },
         "async-safety/require-fetch-timeout": {
           "findings": 14,
           "production": 11
@@ -111,6 +107,14 @@
         "observability/structured-log-arguments": {
           "findings": 3,
           "production": 3
+        },
+        "react/context-value-must-be-memoized": {
+          "findings": 6,
+          "production": 6
+        },
+        "react/no-unguarded-web-storage": {
+          "findings": 9,
+          "production": 0
         },
         "react/password-input-requires-autocomplete": {
           "findings": 6,
@@ -216,17 +220,25 @@
           "findings": 3,
           "production": 3
         },
+        "react/context-value-must-be-memoized": {
+          "findings": 2,
+          "production": 2
+        },
         "react/no-prop-drilling": {
-          "findings": 5,
-          "production": 5
+          "findings": 7,
+          "production": 7
+        },
+        "react/no-unguarded-web-storage": {
+          "findings": 7,
+          "production": 7
         },
         "react/password-input-requires-autocomplete": {
           "findings": 2,
           "production": 1
         },
         "react/props-must-be-visual": {
-          "findings": 16,
-          "production": 16
+          "findings": 27,
+          "production": 27
         },
         "react/require-effect-cancellation": {
           "findings": 5,
@@ -335,9 +347,21 @@
           "findings": 277,
           "production": 277
         },
+        "react/context-value-must-be-memoized": {
+          "findings": 1,
+          "production": 1
+        },
+        "react/no-unguarded-web-storage": {
+          "findings": 78,
+          "production": 78
+        },
         "react/password-input-requires-autocomplete": {
           "findings": 1,
           "production": 1
+        },
+        "react/props-must-be-visual": {
+          "findings": 5,
+          "production": 5
         },
         "security/no-shell-interpolation": {
           "findings": 10,
@@ -361,10 +385,6 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "async-safety/forward-abort-signal": {
-          "findings": 2,
-          "production": 1
-        },
         "async-safety/require-fetch-timeout": {
           "findings": 2,
           "production": 1
@@ -385,7 +405,15 @@
           "findings": 18,
           "production": 18
         },
+        "react/context-value-must-be-memoized": {
+          "findings": 1,
+          "production": 1
+        },
         "react/password-input-requires-autocomplete": {
+          "findings": 1,
+          "production": 1
+        },
+        "react/require-effect-cancellation": {
           "findings": 1,
           "production": 1
         },
@@ -410,10 +438,6 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "async-safety/forward-abort-signal": {
-          "findings": 4,
-          "production": 4
-        },
         "async-safety/require-fetch-timeout": {
           "findings": 6,
           "production": 6
@@ -454,13 +478,21 @@
           "findings": 38,
           "production": 37
         },
-        "react/no-prop-drilling": {
+        "react/context-value-must-be-memoized": {
           "findings": 2,
           "production": 2
         },
+        "react/no-prop-drilling": {
+          "findings": 4,
+          "production": 4
+        },
+        "react/props-must-be-visual": {
+          "findings": 3,
+          "production": 3
+        },
         "react/require-effect-cancellation": {
-          "findings": 2,
-          "production": 2
+          "findings": 3,
+          "production": 3
         },
         "security/no-user-controlled-fetch-url": {
           "findings": 7,
@@ -504,6 +536,10 @@
         "observability/structured-log-arguments": {
           "findings": 6,
           "production": 6
+        },
+        "react/no-unguarded-web-storage": {
+          "findings": 10,
+          "production": 10
         },
         "react/password-input-requires-autocomplete": {
           "findings": 1,
@@ -878,6 +914,14 @@
           "findings": 1,
           "production": 1
         },
+        "react/context-value-must-be-memoized": {
+          "findings": 4,
+          "production": 3
+        },
+        "react/no-unguarded-web-storage": {
+          "findings": 5,
+          "production": 5
+        },
         "react/require-effect-cancellation": {
           "findings": 2,
           "production": 2
@@ -905,10 +949,6 @@
       ],
       "crashes": [],
       "rules": {
-        "async-safety/forward-abort-signal": {
-          "findings": 1,
-          "production": 1
-        },
         "async-safety/require-fetch-timeout": {
           "findings": 7,
           "production": 2
@@ -952,6 +992,10 @@
         "observability/structured-log-arguments": {
           "findings": 8,
           "production": 6
+        },
+        "react/context-value-must-be-memoized": {
+          "findings": 5,
+          "production": 5
         },
         "react/no-prop-drilling": {
           "findings": 1,
@@ -1005,17 +1049,17 @@
   },
   "rules": {
     "async-safety/forward-abort-signal": {
-      "findings": 9,
-      "production": 8,
-      "perThousandLines": 0.006,
-      "productionPerThousandLines": 0.007,
-      "projects": 4,
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 9,
+      "falseAlarm": 0,
       "debatable": 0,
-      "decided": 9,
-      "precision": 0
+      "decided": 0,
+      "precision": null
     },
     "async-safety/no-concurrent-shared-mutation": {
       "findings": 0,
@@ -1537,6 +1581,19 @@
       "decided": 0,
       "precision": null
     },
+    "react/context-value-must-be-memoized": {
+      "findings": 21,
+      "production": 20,
+      "perThousandLines": 0.014,
+      "productionPerThousandLines": 0.018,
+      "projects": 7,
+      "crashes": 0,
+      "true": 8,
+      "falseAlarm": 13,
+      "debatable": 0,
+      "decided": 21,
+      "precision": 0.381
+    },
     "react/no-effect-derived-state": {
       "findings": 0,
       "production": 0,
@@ -1564,17 +1621,30 @@
       "precision": null
     },
     "react/no-prop-drilling": {
-      "findings": 8,
-      "production": 8,
-      "perThousandLines": 0.005,
-      "productionPerThousandLines": 0.007,
+      "findings": 12,
+      "production": 12,
+      "perThousandLines": 0.008,
+      "productionPerThousandLines": 0.011,
       "projects": 3,
       "crashes": 0,
       "true": 4,
-      "falseAlarm": 1,
+      "falseAlarm": 5,
       "debatable": 3,
-      "decided": 5,
-      "precision": 0.8
+      "decided": 9,
+      "precision": 0.4444
+    },
+    "react/no-unguarded-web-storage": {
+      "findings": 109,
+      "production": 100,
+      "perThousandLines": 0.073,
+      "productionPerThousandLines": 0.09,
+      "projects": 5,
+      "crashes": 0,
+      "true": 10,
+      "falseAlarm": 13,
+      "debatable": 2,
+      "decided": 23,
+      "precision": 0.4348
     },
     "react/password-input-requires-autocomplete": {
       "findings": 14,
@@ -1603,30 +1673,30 @@
       "precision": null
     },
     "react/props-must-be-visual": {
-      "findings": 16,
-      "production": 16,
-      "perThousandLines": 0.011,
-      "productionPerThousandLines": 0.014,
-      "projects": 1,
+      "findings": 35,
+      "production": 35,
+      "perThousandLines": 0.023,
+      "productionPerThousandLines": 0.031,
+      "projects": 3,
       "crashes": 0,
-      "true": 13,
-      "falseAlarm": 3,
+      "true": 3,
+      "falseAlarm": 10,
       "debatable": 0,
-      "decided": 16,
-      "precision": 0.8125
+      "decided": 13,
+      "precision": 0.2308
     },
     "react/require-effect-cancellation": {
-      "findings": 11,
-      "production": 11,
-      "perThousandLines": 0.007,
-      "productionPerThousandLines": 0.01,
-      "projects": 5,
+      "findings": 13,
+      "production": 13,
+      "perThousandLines": 0.009,
+      "productionPerThousandLines": 0.012,
+      "projects": 6,
       "crashes": 0,
       "true": 8,
-      "falseAlarm": 1,
+      "falseAlarm": 3,
       "debatable": 2,
-      "decided": 9,
-      "precision": 0.8889
+      "decided": 11,
+      "precision": 0.7273
     },
     "rsc/no-navigation-throw-in-try": {
       "findings": 0,
