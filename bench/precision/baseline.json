@@ -4,8 +4,8 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 2391,
-    "production": 2198,
+    "findings": 2388,
+    "production": 2196,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -211,10 +211,6 @@
         "react/require-effect-cancellation": {
           "findings": 5,
           "production": 5
-        },
-        "security/no-shell-interpolation": {
-          "findings": 1,
-          "production": 0
         },
         "security/no-timing-unsafe-compare": {
           "findings": 1,
@@ -615,10 +611,6 @@
         "observability/structured-log-arguments": {
           "findings": 144,
           "production": 144
-        },
-        "security/no-shell-interpolation": {
-          "findings": 2,
-          "production": 2
         },
         "security/no-user-controlled-fetch-url": {
           "findings": 168,
@@ -1528,17 +1520,17 @@
       "precision": null
     },
     "security/no-shell-interpolation": {
-      "findings": 14,
-      "production": 13,
-      "perThousandLines": 0.009,
-      "productionPerThousandLines": 0.012,
-      "projects": 4,
+      "findings": 11,
+      "production": 11,
+      "perThousandLines": 0.007,
+      "productionPerThousandLines": 0.01,
+      "projects": 2,
       "crashes": 0,
       "true": 5,
-      "falseAlarm": 4,
+      "falseAlarm": 1,
       "debatable": 5,
-      "decided": 9,
-      "precision": 0.5556
+      "decided": 6,
+      "precision": 0.8333
     },
     "security/no-timing-unsafe-compare": {
       "findings": 1,
