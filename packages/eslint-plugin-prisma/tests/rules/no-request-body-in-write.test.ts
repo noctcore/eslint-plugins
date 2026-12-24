@@ -42,6 +42,10 @@ ruleTester.run('no-request-body-in-write', noRequestBodyInWriteRule, {
       code: `prisma.user.create({ data: req.body });`,
       options: [{ sources: ['event.body'] }],
     },
+    // A mock server writes to an in-memory store, not to Prisma.
+    { code: `import { http } from 'msw'; const h = async ({ request, params }) => { const data = await request.json(); db.note.update({ where: { id: { equals: params.id } }, data }); };` },
+    { code: `import { setupServer } from 'msw/node'; const h = async ({ request, params }) => { const data = await request.json(); db.note.update({ where: { id: { equals: params.id } }, data }); };` },
+    { code: `import { factory } from '@mswjs/data'; const h = async ({ request, params }) => { const data = await request.json(); db.note.update({ where: { id: { equals: params.id } }, data }); };` },
   ],
   invalid: [
     // The canonical mass assignment.
@@ -168,6 +172,18 @@ ruleTester.run('no-request-body-in-write', noRequestBodyInWriteRule, {
     {
       code: `prisma.user.create({ data: await readBody(event) });`,
       options: [{ sources: ['readBody()'] }],
+      errors: [{ messageId: 'clientInputInWrite' }],
+    },
+    {
+      code: `async (req) => { const body = await req.json(); await db.user.update({ where: { id }, data: body }); };`,
+      errors: [{ messageId: 'clientInputInWrite' }],
+    },
+    {
+      code: `import { x } from 'msw-like'; async (req) => { const body = await req.json(); await db.user.update({ where: { id }, data: body }); };`,
+      errors: [{ messageId: 'clientInputInWrite' }],
+    },
+    {
+      code: `import { y } from '@mswjs/interceptors'; async (req) => { const body = await req.json(); await db.user.update({ where: { id }, data: body }); };`,
       errors: [{ messageId: 'clientInputInWrite' }],
     },
   ],
