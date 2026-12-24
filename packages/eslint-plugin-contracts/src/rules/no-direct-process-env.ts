@@ -8,6 +8,11 @@ import { AST_NODE_TYPES, type TSESTree } from "@typescript-eslint/utils";
 import type { JSONSchema4 } from "@typescript-eslint/utils/json-schema";
 
 import { createRule } from "../createRule";
+import {
+  DEFAULT_SYSTEM_VARIABLES,
+  envUses,
+  systemVariableMatcher,
+} from "../utils/env";
 
 const RULE_NAME = "no-direct-process-env";
 
@@ -18,6 +23,8 @@ export interface NoDirectProcessEnvOptions {
   readonly configModule?: string;
   /** Glob allowlist of files permitted to read the policed sources directly (bootstrap, config, tests). */
   readonly allowIn?: readonly string[];
+  /** Operating system variables, which may be read by name. Replaces the default list; `*` ends a prefix. */
+  readonly systemVariables?: readonly string[];
   /** Environment sources to police. Defaults to `['process.env']`. */
   readonly sources?: readonly EnvSource[];
   /** @deprecated Use `allowIn`. */
@@ -57,6 +64,7 @@ const VITE_BUILD_CONSTANTS: ReadonlySet<string> = new Set([
 // module it could read through.
 const DEFAULT_ALLOWED_FILES: readonly string[] = [
   "**/*.config.{ts,js,mjs,cjs,mts,cts}",
+  "**/config.{ts,js,mjs,cjs,mts,cts}",
   "**/*.{spec,test}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
   "**/scripts/**",
   "**/tools/**",
@@ -84,6 +92,13 @@ const optionSchema: JSONSchema4 = {
       items: { type: "string" },
       uniqueItems: true,
       description: allowInAliasDescription("allowedFiles"),
+    },
+    systemVariables: {
+      type: "array",
+      items: { type: "string", minLength: 1 },
+      uniqueItems: true,
+      description:
+        "Variables the operating system sets, which `process.env` may be read for. A trailing `*` matches a prefix; `NODE_ENV` never counts. Replaces the default list.",
     },
     sources: {
       type: "array",
@@ -181,6 +196,7 @@ export const noDirectProcessEnvRule = createRule<RuleOptions, MessageIds>({
   defaultOptions: [
     {
       configModule: DEFAULT_CONFIG_MODULE,
+      systemVariables: [...DEFAULT_SYSTEM_VARIABLES],
     },
   ],
   create(context, [options]) {
@@ -198,6 +214,12 @@ export const noDirectProcessEnvRule = createRule<RuleOptions, MessageIds>({
       return {};
     }
 
+    const uses = envUses(
+      systemVariableMatcher(options.systemVariables ?? DEFAULT_SYSTEM_VARIABLES),
+      (node) => envSourceOf(node) !== null,
+      context.sourceCode,
+    );
+
     return {
       /*
        * `process.env` and `import.meta.env` are themselves MemberExpressions, so
@@ -213,6 +235,12 @@ export const noDirectProcessEnvRule = createRule<RuleOptions, MessageIds>({
           return;
         }
         if (source === "import.meta.env" && readsOnlyViteBuildConstants(node)) {
+          return;
+        }
+        if (
+          uses.isUpkeep(node) ||
+          (source === "process.env" && uses.takesOnlySystemVariables(node))
+        ) {
           return;
         }
         context.report({
