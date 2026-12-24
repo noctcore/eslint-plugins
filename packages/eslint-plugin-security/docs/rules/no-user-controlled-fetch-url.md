@@ -54,23 +54,33 @@ part that picks the host, in the same file.
 
 Request data is:
 
-- a member of `req` or `request`, and of the first parameter of a handler registered in this file,
-  whatever its name (`app.get('/', (incoming, res) => ...)`, `http.createServer(...)`);
+- a member of `req` or `request`, and of the first parameter of a registered handler, whatever its
+  name: `app.get('/', (incoming, res) => ...)`;
 - the request fields of `ctx`, `context`, `c` or `event`: `ctx.query`, `ctx.request.body`,
   `c.req.query('u')`, `event.queryStringParameters`;
 - a first parameter taken apart in the parameter list: `({ query, params }, res) => ...` of a
-  registered handler, `url` and `params` of a SvelteKit `load`, action or endpoint, and in any
-  function `searchParams` (Next), `nextUrl`, `queryStringParameters` and `pathParameters`;
+  registered handler, `url` and `params` of a SvelteKit `load`, endpoint (`GET`, `POST`, ...) or
+  action in `export const actions = { ... }`, and in any function `searchParams` (Next), `nextUrl`,
+  `queryStringParameters` and `pathParameters`;
 - a Nest parameter with `@Body()`, `@Query()`, `@Param()`, `@Headers()`, `@Cookies()` or `@Req()`.
 
-It is followed through the variables of a function, and one step into a function or a class method
-of the same file: a parameter counts when a call in this file passes request data in its place. A call
-that is given request data or the whole request (`targetOf(req)`) counts as request data itself,
-whatever it returns.
+A handler is registered when this file passes it, itself or by its name, to `createServer(...)`,
+`app.use(...)`, `server.on('request', ...)`, or a route method whose first argument is a literal path
+(`app.get('/users', ...)`). A handler inside a wrapper (`asyncHandler(...)`), after a path held in a
+variable or an array, or in `router.route('/users').get(...)` is not registered in this sense: there a
+first parameter counts only by its name (`req`, `ctx.query`) or its type (`incoming: Request`).
 
-Everything else is left to **`strict`**: a parameter whose caller is in another file, a value a
-helper gets on its own (from a database, a file), a class field, an options object that is filled key
-by key or passed on, a stream or a queue.
+Request data is followed through the variables of a function (not one that is written more than 100
+times), and one step into a function or a class method of the same file: a parameter counts when a
+call passes request data in its place. The calls that are followed are a function called by its own
+name (`send(req.query.u)`), and a method called on `this` or on a variable, parameter or field that is
+declared with the class as its type (`mailer: Mailer`). A call that is given request data or the whole
+request (`targetOf(req)`) counts as request data itself, whatever it returns.
+
+Everything else is left to **`strict`**: a parameter whose caller is in another file, a static method, a
+method of an object literal or of a `new Mailer()` without a type, a value a helper gets on its own
+(from a database, a file), a class field, an options object that is filled key by key or passed on, a
+stream or a queue.
 
 Turn `strict` on for a library, a proxy, or any server code that takes URLs from its callers.
 Published SSRF bugs in libraries often have the first of those shapes, and only `strict` finds them.
@@ -109,9 +119,16 @@ closes it, or as the whole URL: an import or a `require` and what is read off it
 `host`, `hostname`, `port`).
 
 A field of `this` counts only when the class gives it a value in its declaration or its constructor
-and nowhere else. It is not trusted when the file writes a member of that name anywhere else, has an
-accessor of that name, or writes to `this` under a name that cannot be read (`this[key] = value`,
-`Object.assign(this, options)`), nor outside a class.
+and nowhere else. It is not trusted outside a class, nor when the file, in any place:
+
+- writes a member of that name, or has an accessor of that name;
+- writes a member whose name cannot be read, on any object (`headers[key] = value`,
+  `Object.assign(this, options)`);
+- writes the `host`, `hostname`, `port`, `protocol` or `href` of any object but the page's `location`
+  (`link.href = url`), since the field may hold a `URL`.
+
+A name taken out of `process.env` (`const { API_URL } = process.env`) is not trusted either: read
+`process.env.API_URL`.
 
 ```ts good options={"strict":true}
 import { API_URL } from './config';
