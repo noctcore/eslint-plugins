@@ -19,9 +19,9 @@ import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 import { isConfiguredValue, movesUrlHost } from './configured-values';
 import { PieceBudget } from './piece-budget';
 import { peel } from './raw-values';
-import { variableWrites } from './request-taint';
+import { MAX_WRITES, variableWrites } from './request-taint';
 import { readShadowedByWith, rootShadowedByWith, squash, withMayShadow } from './utils';
-import { conventionalCallee, flowStep, isGlobal as isGlobalNamed, isReachableElsewhere, mayAddThen, stringPieces } from './value-flow';
+import { conventionalCallee, flowStep, isGlobal as isGlobalNamed, isReachableElsewhere, isTypeWrapper, mayAddThen, stringPieces } from './value-flow';
 
 /**
  * One call shape that sends a request to (or redirects to) a URL.
@@ -846,16 +846,11 @@ const READING_METHODS: ReadonlyMap<string, ReadonlySet<string> | 'any'> = new Ma
  */
 function letsGo(start: TSESTree.Node, walk: SourceWalk, writeCounts: boolean): boolean {
   let chain: TSESTree.Node = start;
-  for (;;) {
-    const parent: TSESTree.Node | undefined = chain.parent;
-    if (
-      (parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === chain) ||
-      isTransparent(parent)
-    ) {
-      chain = parent!;
-    } else {
-      break;
-    }
+  while (
+    chain.parent !== undefined &&
+    ((chain.parent.type === AST_NODE_TYPES.MemberExpression && chain.parent.object === chain) || isTransparent(chain.parent))
+  ) {
+    chain = chain.parent;
   }
   const parent = chain.parent;
   if (parent === undefined) {
@@ -875,14 +870,8 @@ function letsGo(start: TSESTree.Node, walk: SourceWalk, writeCounts: boolean): b
   return valueLetsGo(chain, walk);
 }
 
-function isTransparent(node: TSESTree.Node | undefined): node is TSESTree.Node {
-  return (
-    node?.type === AST_NODE_TYPES.ChainExpression ||
-    node?.type === AST_NODE_TYPES.TSNonNullExpression ||
-    node?.type === AST_NODE_TYPES.TSAsExpression ||
-    node?.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-    node?.type === AST_NODE_TYPES.TSTypeAssertion
-  );
+function isTransparent(node: TSESTree.Node): boolean {
+  return node.type === AST_NODE_TYPES.ChainExpression || isTypeWrapper(node);
 }
 
 /** True when `node` is where a value is stored, not read. */
@@ -1286,11 +1275,15 @@ function resolveName(
   if (seen.has(def.node)) {
     return unknown();
   }
+  const { entries } = variableWrites(variable);
+  if (def.parent.kind !== 'const' && entries.length > MAX_WRITES) {
+    return unknown(node);
+  }
   seen.add(def.node);
   const parts =
     def.parent.kind === 'const' && def.node.init != null
       ? next(def.node.init)
-      : oneOf(...variableWrites(variable).entries.map((entry) => next(entry.node as TSESTree.Expression)));
+      : oneOf(...entries.map((entry) => next(entry.node as TSESTree.Expression)));
   seen.delete(def.node);
   return parts.flatMap((part) => (part.kind === 'unknown' && part.nodes.length === 0 ? unknown(node) : part));
 }

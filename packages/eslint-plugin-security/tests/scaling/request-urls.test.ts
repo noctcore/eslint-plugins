@@ -102,6 +102,14 @@ describe('the URL rules: many functions between requests and URLs', () => {
       code: `self.addEventListener('fetch', (event) => { ${numbers(count).map(() => 'fetch(event.request.clone());').join('\n')} });`,
       reports: 0,
     }),
+    'many writes and sinks of one variable': (count) => ({
+      code: `async function h(req, res) { let u; ${numbers(count).map((n) => `u = build(${n}); await fetch(u); res.redirect(u);`).join('\n')} }`,
+      reports: 0,
+    }),
+    'many classes with the same method, each called on its own instance': (count) => ({
+      code: numbers(count).map((n) => `class A${n} { run(u) { fetch(u); } } const s${n} = make(); s${n}.run(build(${n}));`).join('\n'),
+      reports: 0,
+    }),
     'many choices between configured addresses': (count) => ({
       code: `import { A, B } from './config'; ${numbers(count).map((n) => `function h${n}(x) { let u = x ? A : B; if (x) u = x.u; fetch(u); }`).join('\n')}`,
       reports: 0,

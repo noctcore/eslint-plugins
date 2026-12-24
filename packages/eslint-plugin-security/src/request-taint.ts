@@ -641,6 +641,8 @@ interface VariableWrites {
   readonly entries: readonly VariableWrite[];
 }
 
+/** A variable with more writes than this is not followed to a URL: every sink that reads it would walk them all again. */
+export const MAX_WRITES = 100;
 const VARIABLE_WRITES_CACHE = new WeakMap<Variable, VariableWrites>();
 
 /** The writes of a binding (see `VariableWrite`), scanned once per binding. */
@@ -776,7 +778,7 @@ function carriedByVariable(
   const elementWalk = walk.rebuilt ? walk : { ...walk, rebuilt: true };
   walk.seen.add(variable);
   try {
-    for (const entry of entries) {
+    for (const entry of walk.options.readsRequest !== undefined && entries.length > MAX_WRITES ? [] : entries) {
       if (entry.kind === 'write' && segmentChecked && isSegmentSanitizerCall(entry.node, walk)) {
         continue;
       }
