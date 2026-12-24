@@ -122,10 +122,11 @@ The quiet cases rest on two facts the rule cannot read from the runner config: t
 order, and each test file gets its own globals. With an order shuffled in the runner config, Vitest
 with `isolate` off, or another runner that shares globals between files, a fake clock can still leak.
 The same holds under Mocha, which runs a suite's own tests before its nested suites, also the ones
-written above them. Turn `requireRestore` on there. Tests that an imported suite declares are not seen, so a clock faked
-before such a suite runs is judged by this file's own tests. The same holds for tests declared
-through a runner renamed any other way than by `test.extend` or `it.extend`, such as an aliased
-import.
+written above them. Turn `requireRestore` on there.
+
+Tests that an imported suite declares are not seen, so a clock faked before such a suite runs is
+judged by this file's own tests. The same holds for tests declared through a runner renamed any other
+way than by `test.extend` or `it.extend`, such as an aliased import.
 
 ### Shared suites
 
