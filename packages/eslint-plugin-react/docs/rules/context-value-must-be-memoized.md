@@ -30,18 +30,19 @@ array literal (`value={[a, b]}`), or an arrow or function expression (`value={()
 - `<FooContext ...>` — a bare element whose name ends `Context` (the React 19 context-as-provider
   form),
 
-and only when the provider's subtree renders something passed in from outside, at any depth:
+and only when something passed in from outside can sit under the provider:
 
-- `{children}`, `{props.children}`, `{this.props.children}`, or another parameter or prop of the
-  component rendered as a child, also through a variable taken from one, or inside JSX that is held
-  in a variable, a `useMemo` or a local function and rendered under the provider;
-- a call of a render function from outside (`{children(api)}`, `{props.render()}`), and
-  `cloneElement` or `Children.map` over outside content;
-- a list made from `children`, which keeps the elements it was given:
-  `Children.toArray(children)`, and `map`, `filter`, `slice` and the like on it or on `children`;
-- a provider around each of those children, since the first argument of such a callback came from
-  outside;
-- anything spread onto a host element (`<div {...props} />`).
+- the component names `children` anywhere, as a parameter, a property (`props.children`) or an
+  attribute. How `children` travels is not followed, so a component that takes them and renders them
+  elsewhere, or that reads a data field of that name (`node.children`), is reported too;
+- another parameter or prop of the component is rendered as a child in the subtree, at any depth, also
+  through a variable taken from one, or inside JSX that is held in a variable, a `useMemo` or a local
+  function and rendered under the provider;
+- a render function from outside is called there (`{header(api)}`, `{props.render()}`), or
+  `cloneElement` over such a prop;
+- anything is spread onto a host element (`<div {...props} />`) or onto the provider itself.
+
+The component is the outermost function or class around the provider.
 
 ```tsx bad filename=src/tasks/TaskStream.tsx
 // fresh object every render, and the children would otherwise be skipped
@@ -82,7 +83,7 @@ function Toolbar({ size }: ToolbarProps) {
 }
 ```
 
-- A provider whose whole subtree is built in the same render: elements, calls such as
+- A provider in a component without `children` whose whole subtree is built in the same render: elements, calls such as
   `{this.renderBody()}`, and custom elements that only receive props, a props spread included
   (`<Field {...props} />`).
 - A list built from data with a callback, `items.map((item) => <li>{item.name}</li>)`, written in
@@ -102,16 +103,13 @@ would flag unrelated library providers.
 
 - One file cannot show whether an imported child is memoized. A `memo` component created under the
   provider would be skipped with a stable value, and is not reported.
-- Content that reaches the subtree another way, such as a router outlet component, or `children`
-  spread onto a custom component, is not seen.
-- Some content built here is not followed either: what a local function or a `useMemo` callback
-  returns without any JSX around it (`useMemo(() => children, [children])`), what a method returns
-  (`{this.renderBody()}`), what a local function takes as an argument (`{frame(children)}`), a
-  function declared below the JSX that calls it, `React.createElement('div', null, children)`, and
-  the `children` of a component written inside JSX (`component={({ children }) => ...}`).
-- A list is known to hold outside elements only when it is made from `children` (or `props.children`,
-  or `Children` over outside content). Elements that arrive in a list of data,
-  `tabs.map((tab) => <li>{tab.content}</li>)`, are not seen.
+- Content that reaches the subtree another way, such as a router outlet component, or a spread onto a
+  custom component (`<Field {...props} />`), is not seen.
+- A prop other than `children` is not followed through what a local function or a `useMemo` callback
+  returns without any JSX around it (`useMemo(() => header, [header])`), what a method returns
+  (`{this.renderBody()}`), what a local function takes as an argument (`{frame(header)}`), a function
+  declared below the JSX that calls it, `React.createElement('div', null, header)`, or a list of data
+  whose items hold elements (`tabs.map((tab) => <li>{tab.content}</li>)`).
 - One file cannot show how often the parents render either. A provider at the root of an app is
   reported although it may only render when the value really changes.
 

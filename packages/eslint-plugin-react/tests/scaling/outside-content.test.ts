@@ -22,22 +22,21 @@ const lint = (code: string): void => {
 // Every element asks whether what it renders came from outside, through the same variable.
 describe('providers over content that came from outside', () => {
   it('stays near-linear in providers, elements and writes of one variable', () => {
-    const file = (count: number): string => `function P({ children }) {
+    const file = (count: number): string => `function P({ header }) {
       let body = null;
       ${repeat(count, () => 'body = body || other;')}
-      body = children;
+      body = header;
       return <Ctx.Provider value={{ a: 1 }}>${repeat(count, () => '<div>{body}</div>')}</Ctx.Provider>;
     }`;
     expectLinearScaling(file(250), file(2000), lint);
   }, 60_000);
 
-  it('stays near-linear in callbacks over one list and writes of it', () => {
+  it('stays near-linear in uses of `children` and in providers of other components', () => {
     const file = (count: number): string => `function P({ children }) {
-      let rows = [];
-      ${repeat(count, () => 'rows = rows.concat(other);')}
-      rows = Children.toArray(children);
-      return <Ctx.Provider value={{ a: 1 }}>${repeat(count, () => '{rows.map((row) => <li>{row}</li>)}')}</Ctx.Provider>;
-    }`;
+      ${repeat(count, () => 'use(children);')}
+      return <Ctx.Provider value={{ a: 1 }}><Body /></Ctx.Provider>;
+    }
+    ${repeat(count, (i) => `function Q${i}({ size }) { return <Ctx.Provider value={{ size }}><Body /></Ctx.Provider>; }`)}`;
     expectLinearScaling(file(250), file(2000), lint);
   }, 60_000);
 });

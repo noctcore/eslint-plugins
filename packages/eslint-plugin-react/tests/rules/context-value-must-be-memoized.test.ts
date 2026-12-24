@@ -47,7 +47,10 @@ export function TaskDetail({ children }: Props) {
 }
 `;
 
-const provide = (subtree: string, params = '{ children, header, ...props }'): string =>
+const provide = (
+  subtree: string,
+  params = subtree.includes('children') ? '{ children, header, ...props }' : '{ header, ...props }',
+): string =>
   `function P(${params}) { return <Ctx.Provider value={{ a: 1 }}>${subtree}</Ctx.Provider>; }`;
 
 /** A provider in a class, whose content comes from `this.props`. */
@@ -63,7 +66,6 @@ const BUILT_HERE: readonly string[] = [
   provide('{items.map((item) => <li key={item}>{item}</li>)}', '{ items }'),
   provide('<Consumer>{(value) => <span>{value}</span>}</Consumer>'),
   provide('<Layout header={header} />'),
-  provide('{children ? <Spinner /> : null}'),
   classProvider('{this.renderBody()}'),
   // The argument of a list callback is not an input of the component.
   ...[
@@ -76,15 +78,13 @@ const BUILT_HERE: readonly string[] = [
   // A callback of a data list that renders the provider itself is not a component.
   'function P({ items }) { const rows = items.map((item) => <Row.Provider value={{ item }}><li>{item.name}</li></Row.Provider>); return <ul>{rows}</ul>; }',
   'function P({ items }) { return <ul>{items.map((item) => <Row.Provider value={{ item }}>{item.name}</Row.Provider>)}</ul>; }',
-  provide('<ul>{node.children.map((child) => <li key={child.id}>{child.name}</li>)}</ul>', '{ node }'),
   `function P() { const [data] = useState(); const body = <Body />; return <Ctx.Provider value={{ data }}>{body}{data}</Ctx.Provider>; }`,
 ];
 
 /** Something made elsewhere sits under the provider and could be skipped. */
 const FROM_OUTSIDE: readonly string[] = [
-  provide('{children}'),
-  provide('<ol>{Children.toArray(children).map((c) => <li>{c}</li>)}</ol>'),
-  provide('<ol>{Children.toArray(children).slice(0, 3)}</ol>'),
+  provide('{children}', '{ children }'),
+  provide('{header.title}'),
   provide('<main><Frame>{children}</Frame></main>'),
   provide('{props.children}', 'props'),
   provide('{header}<Body />'),
@@ -115,13 +115,25 @@ const PER_CHILD: readonly string[] = [
   'const steps = Children.toArray(children).filter(isValidElement); return <ol>{steps.map((child, i) => <Step.Provider value={{ i }}>{child}</Step.Provider>)}</ol>;',
 ].map((body) => `function Stepper({ children }) { ${body} }`);
 
-/** A list made from `children` keeps the elements it was given. */
-const CHILD_LISTS: readonly string[] = [
+/** `children` can reach the subtree in many ways, so a component that names it is reported whatever it does with it. */
+const NAMES_CHILDREN: readonly string[] = [
   'const rows = Children.toArray(children).map((c) => <li>{c}</li>);',
   'const rows = Children.toArray(children).filter(Boolean).map((c) => <li>{c}</li>);',
   'const rows = Children.toArray(children).filter(isValidElement);',
   'const all = Children.toArray(children); const rows = all.slice(1);',
   'const rows = children.map((c) => <li>{c}</li>);',
+  'const rows = (children ?? []).map((c) => <li>{c}</li>);',
+  'const rows = [...children].map((c) => <li>{c}</li>);',
+  'const list = Array.isArray(children) ? children : [children]; const rows = list.map((c) => <li>{c}</li>);',
+  'const rows = Children.toArray(children).find((c) => c.type === Trigger);',
+  'const rows = Children.toArray(children).at(-1);',
+  'const rows = []; Children.forEach(children, (c) => { rows.push(<li>{c}</li>); });',
+  'const rows = Children.toArray(children).reduce((all, c) => [...all, <li>{c}</li>], []);',
+  'const rows = useMemo(() => children, [children]);',
+  'const rows = React.createElement("div", null, children);',
+  'const frame = (inner) => <div>{inner}</div>; const rows = frame(children);',
+  // Also when it is not rendered under the provider.
+  'const rows = children ? <Spinner /> : null;',
 ].map((body) => `function P({ children }) { ${body} return <Ctx.Provider value={{ a: 1 }}><ul>{rows}</ul></Ctx.Provider>; }`);
 
 /** Outside content inside JSX that is built first and rendered under the provider. */
@@ -131,11 +143,41 @@ const HELD: readonly string[] = [
   'const body = useMemo(() => <Big>{children}</Big>, [children]);',
 ].map((body) => `function P({ children, title, wide }) { ${body} return <Ctx.Provider value={{ a: 1 }}>{body}</Ctx.Provider>; }`);
 
-const WRAPPER = provide('{children}');
+/** Any other prop is followed to the subtree, where `children` is matched by name. */
+const OTHER_PROPS: readonly string[] = [
+  provide('<main><Frame>{header}</Frame></main>'),
+  provide('{open ? header : null}'),
+  provide('{open && header}'),
+  provide('{fallback ?? header}'),
+  provide('{[<Body />, header]}'),
+  provide('{cloneElement(header, { id })}'),
+  provide('{typeof header === "function" ? header(api) : header}'),
+  provide('{props.header}', 'props'),
+  classProvider('{this.props.header}'),
+  `function P(props) { const { header } = props; return <Ctx.Provider value={{ a: 1 }}>{header}</Ctx.Provider>; }`,
+  `function P({ header }) { let body = null; if (open) body = header; return <Ctx.Provider value={{ a: 1 }}>{body}</Ctx.Provider>; }`,
+  `function P({ header }) { const body = <section>{header}</section>; return <Ctx.Provider value={{ a: 1 }}>{body}</Ctx.Provider>; }`,
+  `function P({ header }) { const body = useMemo(() => <Big>{header}</Big>, [header]); return <Ctx.Provider value={{ a: 1 }}>{body}</Ctx.Provider>; }`,
+  `function P({ header }) { function renderBody() { return <div>{header}</div>; } return <Ctx.Provider value={{ a: 1 }}>{renderBody()}</Ctx.Provider>; }`,
+  `const P = memo(({ header }) => <Ctx.Provider value={{ a: 1 }}>{header}</Ctx.Provider>);`,
+];
+
+/** Other spellings of the name, a data field among them. */
+const OTHER_SPELLINGS: readonly string[] = [
+  'function P({ children: kids }) { return <ol>{kids.map((c, i) => <Step.Provider value={{ i }}>{c}</Step.Provider>)}</ol>; }',
+  `function P(input) { const props = useDefaultProps(input); return <Ctx.Provider value={{ a: 1 }}>{props['children']}</Ctx.Provider>; }`,
+  'function P() { return <Table row={({ children }) => <Row.Provider value={{ a: 1 }}>{children}</Row.Provider>} />; }',
+  'class P extends Component { body() { return this.props.children; } render() { return <Ctx.Provider value={{ a: 1 }}>{this.body()}</Ctx.Provider>; } }',
+  provide('<ul>{node.children.map((child) => <li key={child.id}>{child.name}</li>)}</ul>', '{ node }'),
+];
+
+const WRAPPER = provide('{children}', '{ children }');
 
 ruleTester.run('context-value-must-be-memoized', contextValueMustBeMemoizedRule, {
   valid: [
     ...BUILT_HERE.map((code) => ({ code, filename: TSX })),
+    // Another component of the file names `children`.
+    { code: `${provide('<SaveButton />')} function Box({ children }) { return <div>{children}</div>; }`, filename: TSX },
     // Test files are skipped by default.
     { code: WRAPPER, filename: 'src/test/render.tsx' },
     { code: WRAPPER, filename: 'src/Theme.test.tsx' },
@@ -151,7 +193,7 @@ ruleTester.run('context-value-must-be-memoized', contextValueMustBeMemoizedRule,
     { code: `export function P({ children }) { return <ThemeContext.Provider value={store.snapshot()}>{children}</ThemeContext.Provider>; }`, filename: TSX },
   ],
   invalid: [
-    ...[...PER_CHILD, ...CHILD_LISTS].map((code) => ({ code, filename: TSX, errors: [{ messageId: 'inlineValue' as const }] })),
+    ...[...PER_CHILD, ...NAMES_CHILDREN, ...OTHER_PROPS, ...OTHER_SPELLINGS].map((code) => ({ code, filename: TSX, errors: [{ messageId: 'inlineValue' as const }] })),
     ...HELD.map((code) => ({ code, filename: TSX, errors: [{ messageId: 'inlineValue' as const }] })),
     ...FROM_OUTSIDE.map((code) => ({ code, filename: TSX, errors: [{ messageId: 'inlineValue' as const }] })),
     // The same wrapper in source code, and in a test file once the list is replaced.

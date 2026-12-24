@@ -6,8 +6,10 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
  * of the component (or `this.props`), or a value taken from one. Elements made
  * elsewhere keep their identity between renders, so React can skip them. The
  * component is a function around a provider: the parameter of any other function,
- * a local helper, is not an input of it. A list callback is never a component:
- * its first parameter comes from outside when the list it walks holds `children`.
+ * a local helper or a list callback, is not an input of it.
+ *
+ * `children` can reach the subtree in too many ways to follow (a list, a memo, a
+ * helper), so every element of a component that names it counts.
  *
  * The sites are read once the whole file has been seen, since a provider can
  * follow the JSX it renders. Each site marks the elements around it once, and each variable is resolved
@@ -15,25 +17,24 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
  */
 
 const ELEMENT_HELPERS = /(?:^|\.)(?:cloneElement|Children\.(?:map|only|toArray))$/u;
-const CHILDREN_LISTS = /(?:^|\.)Children\.(?:map|toArray)$/u;
-const CHILDREN_WALKS = /(?:^|\.)Children\.(?:map|forEach)$/u;
-const ARRAY_WALKS: ReadonlySet<string> = new Set(['map', 'flatMap']);
-const KEEPS_ELEMENTS: ReadonlySet<string> = new Set([
-  ...ARRAY_WALKS,
-  'filter',
-  'slice',
-  'concat',
-  'reverse',
-  'sort',
-  'toReversed',
-  'toSorted',
+
+const COMPONENT_TYPES: ReadonlySet<string> = new Set([
+  AST_NODE_TYPES.FunctionDeclaration,
+  AST_NODE_TYPES.FunctionExpression,
+  AST_NODE_TYPES.ArrowFunctionExpression,
+  AST_NODE_TYPES.ClassDeclaration,
+  AST_NODE_TYPES.ClassExpression,
 ]);
 
-/** The name of the method a call reads, when it is written as one. */
-function methodName(callee: TSESTree.Node): string {
-  return callee.type === AST_NODE_TYPES.MemberExpression && callee.property.type === AST_NODE_TYPES.Identifier
-    ? callee.property.name
-    : '';
+/** The outermost function or class around `node`. */
+function componentAround(node: TSESTree.Node): TSESTree.Node | undefined {
+  let outermost: TSESTree.Node | undefined;
+  let current: TSESTree.Node | null | undefined = node.parent;
+  while (current != null) {
+    if (COMPONENT_TYPES.has(current.type)) outermost = current;
+    current = current.parent;
+  }
+  return outermost;
 }
 
 export interface OutsideContent {
@@ -49,8 +50,8 @@ export function outsideContentChecker(
 ): OutsideContent {
   const marked = new Set<TSESTree.Node>();
   const variables = new Map<TSESLint.Scope.Variable, boolean>();
-  const lists = new Map<TSESLint.Scope.Variable, boolean>();
   const aroundProvider = new Set<TSESTree.Node>();
+  const aroundChildren = new Set<TSESTree.Node>();
   /** The collected sites, in source order. */
   const sites: (() => void)[] = [];
 
@@ -73,64 +74,12 @@ export function outsideContentChecker(
     return false;
   }
 
-  /** For a list callback, whether its list holds outside elements. `undefined` for any other function. */
-  function walked(fn: TSESTree.Node): (() => boolean) | undefined {
-    const call = fn.parent;
-    if (call?.type !== AST_NODE_TYPES.CallExpression) return undefined;
-    const [first, second] = call.arguments;
-    const callee = call.callee;
-    if (second === fn && CHILDREN_WALKS.test(calleePath(callee) ?? '')) return () => passes(first!);
-    return first === fn && ARRAY_WALKS.has(methodName(callee))
-      ? () => isElementList((callee as TSESTree.MemberExpression).object)
-      : undefined;
+  function isListCallback(fn: TSESTree.Node): boolean {
+    return fn.parent?.type === AST_NODE_TYPES.CallExpression && fn.parent.callee.type === AST_NODE_TYPES.MemberExpression;
   }
 
   function isComponentInput(fn: TSESTree.Node): boolean {
-    return walked(fn) === undefined && aroundProvider.has(fn) && !isWrittenInJsx(fn);
-  }
-
-  function isOutsideParameter(fn: TSESTree.Node, name: TSESTree.Node): boolean {
-    const list = walked(fn);
-    if (list === undefined) return isComponentInput(fn);
-    return (fn as TSESTree.FunctionExpression).params[0] === name && list();
-  }
-
-  /**
-   * True when `node` is a list of the elements that came from outside:
-   * `children`, or what `Children` or an array method made of it. A list of data
-   * that was passed in is not one.
-   */
-  function isElementList(node: TSESTree.Node): boolean {
-    const expression = unwrapTypeWrappers(node as TSESTree.Expression);
-    switch (expression.type) {
-      case AST_NODE_TYPES.Identifier: {
-        const variable = variableOf(expression, sourceCode);
-        if (variable === null) return false;
-        if (expression.name === 'children') return isOutsideVariable(variable);
-        let list = lists.get(variable);
-        if (list === undefined) {
-          lists.set(variable, false);
-          list = variable.references.some(
-            (ref) => ref.writeExpr != null && isElementList(ref.writeExpr as TSESTree.Node),
-          );
-          lists.set(variable, list);
-        }
-        return list;
-      }
-      case AST_NODE_TYPES.MemberExpression:
-        return methodName(expression) === 'children' && isPropsObject(expression.object);
-      case AST_NODE_TYPES.ChainExpression:
-        return isElementList(expression.expression);
-      case AST_NODE_TYPES.CallExpression: {
-        const callee = expression.callee;
-        if (CHILDREN_LISTS.test(calleePath(callee) ?? '')) {
-          return expression.arguments[0] !== undefined && passes(expression.arguments[0]);
-        }
-        return KEEPS_ELEMENTS.has(methodName(callee)) && isElementList((callee as TSESTree.MemberExpression).object);
-      }
-      default:
-        return false;
-    }
+    return aroundProvider.has(fn) && !isListCallback(fn) && !isWrittenInJsx(fn);
   }
 
   function isOutsideVariable(variable: TSESLint.Scope.Variable): boolean {
@@ -140,7 +89,7 @@ export function outsideContentChecker(
       const def = variable.defs[0];
       outside =
         def?.type === 'Parameter'
-          ? isOutsideParameter(def.node as TSESTree.Node, def.name)
+          ? isComponentInput(def.node as TSESTree.Node)
           : def?.type === 'FunctionName'
             ? // A local render function: the walk has marked it when it renders outside content.
               marked.has(def.node as TSESTree.Node)
@@ -195,10 +144,7 @@ export function outsideContentChecker(
           return expression.arguments[0] !== undefined && passes(expression.arguments[0]);
         }
         if (callee.type === AST_NODE_TYPES.Identifier) return passes(callee);
-        return (
-          callee.type === AST_NODE_TYPES.MemberExpression &&
-          (isPropsObject(callee.object) || isElementList(expression))
-        );
+        return callee.type === AST_NODE_TYPES.MemberExpression && isPropsObject(callee.object);
       }
       default:
         return false;
@@ -219,10 +165,14 @@ export function outsideContentChecker(
   const collectChild = (node: TSESTree.JSXExpressionContainer | TSESTree.JSXSpreadChild): void => {
     sites.push(() => checkChild(node));
   };
+  const collectChildren = (node: TSESTree.Node): void => mark(node, aroundChildren);
   let read = false;
 
   return {
     listeners: {
+      'Identifier[name="children"]': collectChildren,
+      'JSXIdentifier[name="children"]': collectChildren,
+      'Literal[value="children"]': collectChildren,
       JSXElement(node: TSESTree.JSXElement): void {
         if (isProvider(node.openingElement.name)) mark(node, aroundProvider);
       },
@@ -244,7 +194,8 @@ export function outsideContentChecker(
         read = true;
         for (const site of sites) site();
       }
-      return marked.has(element);
+      const component = componentAround(element);
+      return marked.has(element) || (component !== undefined && aroundChildren.has(component));
     },
   };
 }
