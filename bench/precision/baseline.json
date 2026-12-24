@@ -4,8 +4,8 @@
     "files": 18059,
     "lines": 2633760,
     "productionLines": 1807851,
-    "findings": 2632,
-    "production": 2188,
+    "findings": 2609,
+    "production": 2165,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -202,10 +202,6 @@
           "production": 1
         },
         "react/password-input-requires-autocomplete": {
-          "findings": 3,
-          "production": 3
-        },
-        "react/props-must-be-visual": {
           "findings": 3,
           "production": 3
         },
@@ -406,8 +402,8 @@
           "production": 1
         },
         "react/props-must-be-visual": {
-          "findings": 16,
-          "production": 16
+          "findings": 13,
+          "production": 13
         },
         "react/require-effect-cancellation": {
           "findings": 5,
@@ -774,12 +770,8 @@
           "production": 3
         },
         "prisma/prisma-write-in-transaction": {
-          "findings": 7,
-          "production": 7
-        },
-        "react/props-must-be-visual": {
-          "findings": 2,
-          "production": 2
+          "findings": 6,
+          "production": 6
         },
         "react/require-effect-cancellation": {
           "findings": 1,
@@ -1099,8 +1091,8 @@
           "production": 2
         },
         "prisma/prisma-write-in-transaction": {
-          "findings": 13,
-          "production": 13
+          "findings": 1,
+          "production": 1
         },
         "react/require-effect-cancellation": {
           "findings": 1,
@@ -1291,10 +1283,6 @@
         "react/no-prop-drilling": {
           "findings": 1,
           "production": 1
-        },
-        "react/props-must-be-visual": {
-          "findings": 2,
-          "production": 2
         },
         "security/no-timing-unsafe-compare": {
           "findings": 2,
@@ -1786,17 +1774,17 @@
       "precision": null
     },
     "prisma/prisma-write-in-transaction": {
-      "findings": 57,
-      "production": 57,
-      "perThousandLines": 0.022,
-      "productionPerThousandLines": 0.032,
+      "findings": 44,
+      "production": 44,
+      "perThousandLines": 0.017,
+      "productionPerThousandLines": 0.024,
       "projects": 6,
       "crashes": 0,
       "true": 7,
-      "falseAlarm": 15,
+      "falseAlarm": 8,
       "debatable": 0,
-      "decided": 22,
-      "precision": 0.3182
+      "decided": 15,
+      "precision": 0.4667
     },
     "query/effect-fired-mutation-must-bind-callbacks": {
       "findings": 0,
@@ -1890,17 +1878,17 @@
       "precision": null
     },
     "react/props-must-be-visual": {
-      "findings": 23,
-      "production": 23,
-      "perThousandLines": 0.009,
-      "productionPerThousandLines": 0.013,
-      "projects": 4,
+      "findings": 13,
+      "production": 13,
+      "perThousandLines": 0.005,
+      "productionPerThousandLines": 0.007,
+      "projects": 1,
       "crashes": 0,
       "true": 13,
-      "falseAlarm": 10,
+      "falseAlarm": 0,
       "debatable": 0,
-      "decided": 23,
-      "precision": 0.5652
+      "decided": 13,
+      "precision": 1
     },
     "react/require-effect-cancellation": {
       "findings": 23,
