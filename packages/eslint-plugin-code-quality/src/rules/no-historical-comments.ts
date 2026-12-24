@@ -7,7 +7,7 @@ const RULE_NAME = 'no-historical-comments';
 
 type MessageIds = 'historicalComment';
 
-/** True when a match in one sentence talks about the running program. */
+/** True when a match in one sentence talks about the program as it is. */
 type RuntimeTest = (match: RegExpExecArray) => boolean;
 
 interface HistoricalPattern {
@@ -51,6 +51,12 @@ function namesPosition(sentence: string): RuntimeTest {
     /^\s*(?:[.,;:!?)]|$)/u.test(sentence.slice(match.index + match[0].length));
 }
 
+/** "Deprecated, kept for backwards compatibility": the status of something that is still there. */
+function namesDeprecation(sentence: string): RuntimeTest {
+  const deprecated = /\bdeprecated\b/iu.test(sentence);
+  return () => deprecated;
+}
+
 /*
  * Patterns that frame code by a prior state or a past incident, instead of the
  * current invariant. Each entry is deliberately narrow: bare "now" / "legacy" /
@@ -75,7 +81,7 @@ const HISTORICAL_PATTERNS: readonly HistoricalPattern[] = [
     // A filter, a timer or a measurement stops applying while the program runs.
     runtimeIn: (_sentence, namesCodeChange) => () => !namesCodeChange,
   },
-  { pattern: /\bkept\s+for\s+(?:backwards|backward|legacy|compat)\b/giu },
+  { pattern: /\bkept\s+for\s+(?:backwards|backward|legacy|compat)\b/giu, runtimeIn: namesDeprecation },
   { pattern: /\b(?:was|were)\s+a\s+(?:footgun|bug)\b/giu },
   // "historical" alone is a domain word ("historical exchange rates"); only the adverb narrates.
   { pattern: /\bhistorically\b/giu },
