@@ -28,7 +28,7 @@
  *
  * `no-shell-interpolation` is omitted because it often cannot see where a value comes
  * from: on real projects close to half of the reports with a clear answer were
- * on commands no outside value reaches, such as build scripts and test helpers.
+ * on commands that were safe, such as test helpers and commands built from fixed names.
  * Enable it for code that starts programs with values from users, files or the
  * network, naming your own command runners if you have any, e.g.
  *   'noctcore-security/no-shell-interpolation': ['error', { extraCallees: ['runShell'] }]

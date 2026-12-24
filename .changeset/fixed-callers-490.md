@@ -4,7 +4,7 @@
 
 `no-shell-interpolation` leaves `recommended`: turn it on where code starts programs with values from outside.
 
-The rule often cannot see where a value comes from. On real projects close to half of its reports with a clear answer were on commands no outside value reaches, such as build scripts and test helpers. It did find real problems too, so keep it on for code that starts programs with values from users, files or the network.
+The rule often cannot see where a value comes from. On real projects close to half of its reports with a clear answer were on commands that were safe, such as test helpers and commands built from fixed names. It did find real problems too, so keep it on for code that starts programs with values from users, files or the network.
 
 It also no longer reports helpers called only with fixed text, or checked values quoted for a PowerShell cmdlet.
 

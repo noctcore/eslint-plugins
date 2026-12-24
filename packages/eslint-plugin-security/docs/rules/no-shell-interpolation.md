@@ -8,7 +8,7 @@
 
 `recommended` does not turn this rule on, so shell commands are not checked until you do. The rule
 often cannot see where a value comes from, and on real projects close to half of the reports with a clear
-answer were on commands no outside value reaches, such as build scripts and test helpers.
+answer were on commands that were safe, such as test helpers and commands built from fixed names.
 
 Turn it on for code that starts programs with values from users, files or the network, such as a
 server, a worker, or a command line tool that reads other people's files:

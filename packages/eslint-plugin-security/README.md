@@ -49,8 +49,8 @@ export default [
 Ten rules are exported but left out of `recommended`. Enable them, with your own options where a rule needs them.
 
 **`recommended` does not check shell commands.** `no-shell-interpolation` often cannot see where a value comes from, and on
-real projects close to half of the reports with a clear answer were on commands no outside value reaches, such as build
-scripts and test helpers. Turn it on for code that starts programs with values from users, files or the network:
+real projects close to half of the reports with a clear answer were on commands that were safe, such as test helpers
+and commands built from fixed names. Turn it on for code that starts programs with values from users, files or the network:
 `'noctcore-security/no-shell-interpolation': 'error'`.
 
 ```js
