@@ -23,7 +23,8 @@ const URL_FIELDS: readonly string[] = ['href', 'protocol', 'host', 'hostname', '
 const PAGE_OBJECTS: readonly string[] = ['window', 'document', 'self', 'globalThis'];
 /** Under such a name a field or an import may hold the request. */
 const REQUEST_NAME = /\b(?:req|request|ctx|context|event)\b/iu;
-const COPIES_INTO = /^(?:Object\.(?:assign|definePropert(?:y|ies))|Reflect\.(?:set|defineProperty))$/u;
+/** Calls that fill their first argument, whatever `Object` is called. `location.assign(url)` goes to a page. */
+const COPIES_INTO = /^(?!location\.).*\.(?:assign|definePropert(?:y|ies))$|^Reflect\.set$/u;
 
 /** The name a member is read, written or declared under, or null for one computed at run time. */
 export function nameOf(key: TSESTree.Node, computed = false): string | null {
@@ -34,6 +35,15 @@ export function nameOf(key: TSESTree.Node, computed = false): string | null {
     return key.quasis[0]?.value.cooked ?? null;
   }
   return key.type === AST_NODE_TYPES.PrivateIdentifier ? `#${key.name}` : key.type === AST_NODE_TYPES.Literal ? String(key.value) : null;
+}
+
+/** The last name of `a.b`, `b`, `b(...)` or `new b()`. */
+export function lastName(raw: TSESTree.Node): string {
+  const node = peel(raw);
+  if (node.type === AST_NODE_TYPES.CallExpression || node.type === AST_NODE_TYPES.NewExpression) {
+    return lastName(node.callee);
+  }
+  return (node.type === AST_NODE_TYPES.MemberExpression ? nameOf(node.property, node.computed) : nameOf(node)) ?? '';
 }
 
 /** The body of the class a `this` belongs to, or null outside a class. */
@@ -75,7 +85,9 @@ function fileWrites(sourceCode: SourceCode): ReadonlySet<string> {
       }
     } else if (node.type === AST_NODE_TYPES.CallExpression) {
       const [target] = node.arguments;
-      if (target !== undefined && target.type !== AST_NODE_TYPES.ObjectExpression && COPIES_INTO.test(sourceCode.getText(node.callee))) {
+      const callee = peel(node.callee);
+      const called = `${callee.type === AST_NODE_TYPES.MemberExpression ? lastName(callee.object) : ''}.${lastName(callee)}`;
+      if (target !== undefined && target.type !== AST_NODE_TYPES.ObjectExpression && COPIES_INTO.test(called)) {
         names.add(unnamed(target));
       }
     } else if (node.type === AST_NODE_TYPES.TSParameterProperty) {

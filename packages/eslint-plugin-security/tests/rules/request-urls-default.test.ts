@@ -52,12 +52,19 @@ const REPORTED: readonly string[] = [
   'router.post("/", async (ctx) => { U(ctx.query.u); });',
   'router.post("/", async (state) => { U(state.request.body.u); });',
   'app.get("/", (c) => { U(c.req.query("u")); });',
+  'http.createServer(({ url, headers }, res) => { U(url.slice(1)); });',
+  'server.on("request", (incoming, res) => { U(incoming.headers["x-u"]); });',
   'app.post("/", async (c) => { const body = await c.req.json(); U(body.u); });',
   'class C { async login({ request, response }) { const { u } = request.all(); U(u); } }',
   'export async function load({ url }) { U(url.searchParams.get("u")); }',
   'export async function load({ params }) { U(params.u); }',
   'export async function POST({ request }) { const form = await request.formData(); U(form.get("u")); }',
   'export const actions = { default: async ({ url, cookies }) => { U(url.searchParams.get("u")); } };',
+  'export const actions = { login: async ({ cookies, url }) => { U(url.searchParams.get("redirectTo")); } };',
+  'export const actions: Actions = { async login({ url }) { U(url.searchParams.get("redirectTo")); } };',
+  'export const actions = { login: (async ({ url }) => { U(url.searchParams.get("u")); }) as Action } satisfies Actions;',
+  'export const load = (async ({ url }) => { U(url.searchParams.get("u")); }) satisfies PageServerLoad;',
+  'export const HEAD = async ({ url }) => { U(url.searchParams.get("u")); };',
   'export default defineEventHandler((event) => { U(getQuery(event).u); });',
   'export default defineEventHandler((event) => { U(event.node.req.headers["x-u"]); });',
   'export default defineEventHandler(({ context }) => { U(context.params.u); });',
@@ -81,6 +88,10 @@ const REPORTED: readonly string[] = [
   'const pick = (req) => req.query.u; app.get("/", (req, res) => { U(pick(req)); });',
   'function pick(from) { return from.query.u; } app.get("/", (req, res) => { U(pick(req)); });',
   'class S { run(dto: Dto) { U(dto.u); } } class C { constructor(private readonly s: S) {} @Post() go(@Body() dto: Dto) { this.s.run(dto); } }',
+  // A parameter with a default value, and a method called on `this` or on a name declared with the class as its type.
+  'function send(target = "/") { U(target); } app.get("/", (req, res) => send(req.query.u));',
+  'class C { @Get() go(@Query("u") u: string) { this.send(u); } private send(u: string = "/") { U(u); } }',
+  'class S { run(u) { U(u); } } const s: S = new S(); app.get("/", (req, res) => s.run(req.query.u));',
   'function send(a: string): void; function send(a: any) { U(a); } app.get("/", (req, res) => send(req.query.u));',
   'function send(o) { U(o.target); } app.post("/", (req, res) => { send(req.body.u ? { target: req.body.u } : {}); });',
   'function pick(from) { return from.query.u; } const lib = { read: pick }; app.get("/", (req, res) => { U(lib.read(req)); });',
@@ -114,7 +125,6 @@ const REPORTED: readonly string[] = [
 /** Request data that takes a way the default does not follow: another call, a returned value, a field, a listener, an options object. */
 const NOT_FOLLOWED: readonly string[] = [
   'function send(o) { U(o.req.query.u); } app.get("/", (req, res) => send({ req }));',
-  'http.createServer(({ url, headers }, res) => { U(url.slice(1)); });',
   'router.route("/x").get(({ hostname }, res) => { U(`https://${hostname}/x`); });',
   'fastify.route({ method: "GET", url: "/x", handler: async ({ hostname }, reply) => { U(`https://${hostname}/x`); } });',
   'app.get("/", async ({ req: { query } }) => { U(query("u")); });',
@@ -153,6 +163,15 @@ const NOT_FOLLOWED: readonly string[] = [
   'const svc = { run(u) { U(u); } }; app.get("/", (req, res) => svc.run(req.query.u));',
   'const svc = { run: (u) => { U(u); } }; app.get("/", (req, res) => svc.run(req.query.u));',
   'class S { run(u) { U(u); } } app.get("/", (req, res) => new S().run(req.query.u));',
+  'class S { static run(u) { U(u); } } app.get("/", (req, res) => S.run(req.query.u));',
+  'class S { run(u) { U(u); } } const s = new S(); app.get("/", (req, res) => s.run(req.query.u));',
+  'class C { s = new S(); go(req) { this.s.run(req.query.u); } } class S { run(u) { U(u); } }',
+  'const actions = { open({ url }) { U(url); } };',
+  'app.get(PATH, (r, res) => { U(r.query.u); });',
+  'app.get(["/a", "/b"], (r, res) => { U(r.query.u); });',
+  'app.get("/a", asyncHandler(async (r, res) => { U(r.query.u); }));',
+  // Written more often than the rule follows.
+  `app.get("/", (req, res) => { let u = "/"; ${'u += req.query.u; '.repeat(101)} U(u); });`,
   'const api = { set(req) { this.u = req.query.u; }, run() { U(this.u); } };',
   'app.get("/", (req, res) => { const u = other.clone(); u.hostname = req.query.h; U(u.href); });',
 ];
@@ -167,6 +186,16 @@ const REFILLED: readonly string[] = [
   'class C { set(req) { this.opts = { base: req.query.u }; } run() { U(`${this.opts.base}/x`); } }',
   'class C { set(req) { const self = this; self.base = req.query.u; } run() { U(`${this.base}/x`); } }',
   'class C { set(req) { Object.assign(this, req.body); } run() { U(`${this.base}/x`); } }',
+  'class C { base = ""; set(o) { Object?.assign(this, o); } run() { U(`${this.base}/x`); } }',
+  'class C { base = ""; set(o) { Object["assign"](this, o); } run() { U(`${this.base}/x`); } }',
+  'class C { base = ""; set(o) { globalThis.Object.assign(this, o); } run() { U(`${this.base}/x`); } }',
+  'class C { base = ""; set(o) { (Object as any).assign(this, o); } run() { U(`${this.base}/x`); } }',
+  'class C { base = ""; set(o) { Object\n.assign(this, o); } run() { U(`${this.base}/x`); } }',
+  'class C { base = ""; set(o) { _.assign(this, o); } run() { U(`${this.base}/x`); } }',
+  'class C { base = ""; set(k, v) { Reflect["set"](this, k, v); } run() { U(`${this.base}/x`); } }',
+  // A write under an unknown name, or to a host field, anywhere in the file.
+  'class C { base = "https://a.example"; run(extra) { const headers = {}; for (const k in extra) headers[k] = extra[k]; U(`${this.base}/x`); } }',
+  'class C { base = "https://a.example"; run(a) { a.href = other(); U(`${this.base}/x`); } }',
   'class C { opts = {}; set(req) { Object.assign(this.opts, { base: req.query.u }); } run() { U(`${this.opts.base}/x`); } }',
   'class C { set(req) { ({ u: this.base } = req.query); } run() { U(`${this.base}/x`); } }',
   'class C { set(req) { [this.base, this.id] = req.body.pair; } run() { U(`${this.base}/x`); } }',
@@ -198,6 +227,7 @@ const UNKNOWN: readonly string[] = [
   'export function get(url) { return U(url); }',
   'export function get(id) { return U(buildUrl(id)); }',
   'export async function send(id) { const row = await load(id); U(row.url); }',
+  'export const get = (id) => { const { API_URL } = process.env; U(`${API_URL}/x`); };',
   'export function get(appUrl) { return U(`${appUrl}/x`); }',
   'function send(url) { U(url + suffix()); } send("https://a.example/");',
   'const send = (opts) => { U(opts.target); }; app.get("/", (req, res) => send({ id: req.query.id, target: targetOf(1) }));',
@@ -261,6 +291,10 @@ const CONFIGURED: readonly string[] = [
   'class S { base = "https://a.example"; run() { U(`${this.base}/x`); } } class C { go(req) { this.s = new S(req.query.id); this.s.run(); } }',
   'app.post("/", (req, res) => { process.env.MODE = req.body.mode; U(`${process.env.API_URL}/x`); });',
   'import { BASE } from "./config"; app.get("/", (req, res) => { U(`${BASE}/items/${req.params.id}`); });',
+  // Calls that write nothing in this file.
+  'class S { base = "https://a.example"; go(u) { window.location.assign(u); cache.set(u, 1); } run() { U(`${this.base}/x`); } }',
+  // A `const` keeps the value it was declared with, however often its path is written.
+  `import { BASE } from "./config"; export const get = (x) => { const u = new URL("/x", BASE); ${'u.search = x; '.repeat(101)} U(u); };`,
   // Filled through the constructor: trusted, whatever the caller passes.
   'class S { constructor(b) { this.base = b; } run() { U(`${this.base}/x`); } } export const h = (req, res) => new S(req.query.u).run();',
   'class S { constructor(private readonly base: string) {} run() { U(`${this.base}/x`); } } export const h = (req, res) => new S(req.query.u).run();',
@@ -316,6 +350,7 @@ ruleTester.run('no-user-controlled-fetch-url (request data)', noUserControlledFe
     // Not a service worker's own request: another event, another target, a URL inside the request.
     ...[
       'export const h = (event) => fetch(event.request);',
+      "self.addEventListener('fetch', (event) => { event = other(event.request.headers.get('u')); fetch(event.request); });",
       "self.addEventListener('message', (event) => { fetch(event.request); });",
       "client.addEventListener('fetch', (event) => { fetch(event.request); });",
       "self.addEventListener('fetch', (event) => { fetch(new URL(event.request.url).searchParams.get('u')); });",

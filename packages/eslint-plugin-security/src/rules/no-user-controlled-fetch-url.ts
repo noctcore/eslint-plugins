@@ -45,7 +45,7 @@ import {
 import { requestSourceOf, type TaintOptions } from '../request-taint';
 import { requestReach } from '../request-url';
 import { withMayShadow } from '../utils';
-import { callArguments, flowSteps, holdsAlongFlow, importedBinding, isGlobal, patternPath, peelTypeWrappers, withArguments } from '../value-flow';
+import { callArguments, flowSteps, holdsAlongFlow, importedBinding, isGlobal, neverReassigned, patternPath, peelTypeWrappers, withArguments } from '../value-flow';
 
 const RULE_NAME = 'no-user-controlled-fetch-url';
 
@@ -280,7 +280,10 @@ function requestInput(
 /** Unchanged, the request a page sends through its own service worker: `event.request`, a clone or its `url` in a `fetch` listener. */
 function isOwnPageRequest(raw: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
   const node = peel(flowSteps(raw, raw, sourceCode).at(-1)?.node ?? raw);
-  const definitionOf = (name: TSESTree.Node | null) => (name?.type === AST_NODE_TYPES.Identifier ? variableOf(name, sourceCode)?.defs[0] : undefined);
+  const definitionOf = (name: TSESTree.Node | null) => {
+    const variable = name?.type === AST_NODE_TYPES.Identifier ? variableOf(name, sourceCode) : null;
+    return variable !== null && neverReassigned(variable) ? variable.defs[0] : undefined;
+  };
   const taken = definitionOf(node);
   const member = node.type === AST_NODE_TYPES.CallExpression && node.arguments.length === 0 ? peel(node.callee) : node;
   let holder: TSESTree.Node | null = null;

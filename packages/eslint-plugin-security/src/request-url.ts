@@ -1,7 +1,7 @@
 import { isFunctionNode, variableOf, walkSome } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
-import { classOfThis, nameOf } from './configured-values';
+import { classOfThis, lastName, nameOf } from './configured-values';
 import { outermost, peel } from './raw-values';
 import { requestSourceOf, type TaintOptions } from './request-taint';
 import { hostExpressions, type UrlTrust } from './url-origin';
@@ -23,16 +23,13 @@ const REQUEST_FIELD =
 /** Names only a request has, so a parameter taken apart into one needs no known function around it (Next, Lambda). */
 const REQUEST_ONLY = /^(?:searchParams|nextUrl|(?:multiValueQ|q)ueryStringParameters|pathParameters)$/u;
 const INPUT_DECORATOR = /^(?:Body|Query|Param|Headers|Cookies|Req|Request)$/u;
-/** Functions SvelteKit calls with `{ url }` of the request. */
-const ROUTE_FUNCTION = /^(?:load|default|GET|POST|PUT|PATCH|DELETE)$/u;
+/** Functions SvelteKit calls with `{ url }` of the request, next to the `actions` a page exports. */
+const ROUTE_FUNCTION = /^(?:load|default|fallback|GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)$/u;
 
-/** The last name of `a.b`, `b`, `b(...)` or `new b()`. */
-function lastName(raw: TSESTree.Node): string {
-  const node = peel(raw);
-  if (node.type === AST_NODE_TYPES.CallExpression || node.type === AST_NODE_TYPES.NewExpression) {
-    return lastName(node.callee);
-  }
-  return (node.type === AST_NODE_TYPES.MemberExpression ? nameOf(node.property, node.computed) : nameOf(node)) ?? '';
+/** The name a function or an object is declared or stored under, or the node itself. */
+function nameNode(node: TSESTree.Node): TSESTree.Node {
+  const { parent } = outermost(node);
+  return parent?.type === AST_NODE_TYPES.VariableDeclarator ? parent.id : parent != null && 'key' in parent ? (parent.key as TSESTree.Node) : node;
 }
 
 /** The parameter a binding is (part of), with its function and the node that names the function. */
@@ -43,9 +40,8 @@ function parameterOf(variable: Variable | null) {
   }
   const fn = def.node as TSESTree.FunctionLike;
   const index = fn.params.findIndex(({ range }) => range[0] <= def.name.range[0] && range[1] >= def.name.range[1]);
-  const holder = fn.parent;
-  const name = fn.id ?? (holder?.type === AST_NODE_TYPES.VariableDeclarator ? holder.id : holder != null && 'key' in holder ? (holder.key as TSESTree.Node) : fn);
-  return { fn, index, name, param: fn.params[index] };
+  const param = fn.params[index];
+  return { fn, index, name: fn.id ?? nameNode(fn), param, binding: param?.type === AST_NODE_TYPES.AssignmentPattern ? param.left : param };
 }
 
 /** Whether request data reaches a value used at `sink`, and whether it reaches the part of a URL that picks the host. */
@@ -54,7 +50,7 @@ export type RequestReach = Record<'reaches' | 'picksHost', (node: TSESTree.Node,
 export function requestReach(trust: UrlTrust, sourceCode: Readonly<TSESLint.SourceCode>): RequestReach {
   // `https.get('https://...', (res) => ...)` sends a request and registers no route.
   const isHandler = (fn: TSESTree.FunctionLike): boolean =>
-    isFunctionNode(fn) && isRegisteredHandler(fn, sourceCode) && !/^https?\.|^[\w.]+\(\s*['"`]\w+:\/\//u.test(sourceCode.getText(fn.parent));
+    isFunctionNode(fn) && isRegisteredHandler(fn, sourceCode) && !/^https?\.(?:get|request)\b|^[\w.]+\(\s*['"`]\w+:\/\//u.test(sourceCode.getText(fn.parent));
 
   const holdsRequest = (node: TSESTree.Identifier, key: string | null | undefined): boolean => {
     const variable = variableOf(node, sourceCode);
@@ -79,51 +75,52 @@ export function requestReach(trust: UrlTrust, sourceCode: Readonly<TSESLint.Sour
       const init = def?.type === 'Variable' && def.node.init != null ? peel(def.node.init) : null;
       return init?.type === AST_NODE_TYPES.Identifier && holdsRequest(init, patternPath((def!.node as TSESTree.VariableDeclarator).id, def!.name as TSESTree.Identifier)?.[0]);
     }
+    const holder = from.name.parent?.parent;
+    const action = holder?.type === AST_NODE_TYPES.ObjectExpression && nameNode(holder);
+    const isRoute = ROUTE_FUNCTION.test(lastName(from.name)) || (action && lastName(action) === 'actions' && action.parent?.parent?.parent?.type === AST_NODE_TYPES.ExportNamedDeclaration);
     const decorated = decoratorsOf(from.param!).some(({ expression }) => {
       const callee = expression.type === AST_NODE_TYPES.CallExpression ? expression.callee : expression;
       const binding = callee.type === AST_NODE_TYPES.Identifier ? importedBinding(callee, sourceCode) : null;
       return INPUT_DECORATOR.test(binding?.imported ?? lastName(callee));
     });
     const key = (from.index === 0 && patternPath(from.param!, def!.name as TSESTree.Identifier)?.[0]) || '';
-    return decorated || REQUEST_ONLY.test(key) || (REQUEST_FIELD.test(key) && (ROUTE_FUNCTION.test(lastName(from.name)) || isHandler(from.fn)));
+    return decorated || REQUEST_ONLY.test(key) || (REQUEST_FIELD.test(key) && (isRoute || isHandler(from.fn)));
   };
 
-  /** The calls of the file by the name they call, `<start of the class>.<name>` for one on `this`. */
+  /** The calls of the file, as `name`, `receiver.name` or, on `this`, `<start of the class>.name`. */
   const calls = new Map<string, TSESTree.CallExpression[]>();
-  /** `Type.name` for each name the file declares with a type. */
-  const typed = new Set<string>();
+  /** The names the file declares with a type, by that type. */
+  const typed = new Map<string, Set<string>>();
   /** True when a call in this file passes request data as this parameter, by itself and not in an object. */
   const isHanded = (variable: Variable): boolean => {
     const from = parameterOf(variable);
-    if (from === null || from.param !== variable.defs[0]?.name) {
+    if (from === null || from.binding !== variable.defs[0]?.name) {
       return false;
     }
     if (calls.size === 0) {
       walkSome(sourceCode.ast, sourceCode.visitorKeys, (node) => {
         if (node.type === AST_NODE_TYPES.CallExpression) {
-          const own = node.callee.type === AST_NODE_TYPES.MemberExpression && node.callee.object.type === AST_NODE_TYPES.ThisExpression;
-          const key = own ? `${classOfThis(node)?.range[0]}.${lastName(node)}` : lastName(node);
+          const callee = peel(node.callee);
+          const receiver = callee.type === AST_NODE_TYPES.MemberExpression ? peel(callee.object) : null;
+          const on = receiver?.type === AST_NODE_TYPES.ThisExpression ? classOfThis(node)?.range[0] : receiver && lastName(receiver);
+          const key = receiver === null ? lastName(callee) : `${on}.${lastName(callee)}`;
           calls.set(key, calls.get(key) ?? []);
           calls.get(key)!.push(node);
         } else if (node.type === AST_NODE_TYPES.TSTypeReference && node.parent.type === AST_NODE_TYPES.TSTypeAnnotation) {
-          const holder = node.parent.parent;
-          typed.add(`${sourceCode.getText(node.typeName)}.${lastName('key' in holder ? (holder.key as TSESTree.Node) : holder)}`);
+          const [holder, type] = [node.parent.parent, sourceCode.getText(node.typeName)];
+          typed.set(type, (typed.get(type) ?? new Set()).add(lastName('key' in holder ? (holder.key as TSESTree.Node) : holder)));
         }
         return false;
       });
     }
-    const holder = from.fn.parent?.parent;
-    const body = holder?.type === AST_NODE_TYPES.ClassBody ? holder : null;
-    const name = lastName(from.name);
-    return (body === null ? [name] : [name, `${body.range[0]}.${name}`]).flatMap((key) => calls.get(key) ?? []).some((call) => {
+    const body = from.fn.parent?.parent;
+    const receivers = body?.type === AST_NODE_TYPES.ClassBody ? [body.range[0], ...(typed.get(String(body.parent.id?.name)) ?? [])] : null;
+    const keys = receivers?.map((receiver) => `${receiver}.${lastName(from.name)}`) ?? [lastName(from.name)];
+    return keys.flatMap((key) => calls.get(key) ?? []).some((call) => {
       const callee = peel(call.callee);
-      const receiver = callee.type === AST_NODE_TYPES.MemberExpression ? peel(callee.object) : null;
-      const called =
-        receiver === null
-          ? callee.type === AST_NODE_TYPES.Identifier && variableOf(callee, sourceCode)?.defs.some((def) => def.name === from.name) === true
-          : receiver.type === AST_NODE_TYPES.ThisExpression || typed.has(`${body?.parent.id?.name}.${lastName(receiver)}`);
+      const called = receivers !== null || (callee.type === AST_NODE_TYPES.Identifier && variableOf(callee, sourceCode)?.defs.some((def) => def.name === from.name));
       const argument = call.arguments[from.index];
-      return called && argument !== undefined && argument.type !== AST_NODE_TYPES.ObjectExpression && direct.picksHost(argument, argument);
+      return called === true && argument !== undefined && argument.type !== AST_NODE_TYPES.ObjectExpression && direct.picksHost(argument, argument);
     });
   };
 
@@ -143,9 +140,8 @@ export function requestReach(trust: UrlTrust, sourceCode: Readonly<TSESLint.Sour
       sanitizers: trust.sanitizerCallees,
       sourceVariables: {
         has: (variable) => {
-          const result = known.get(variable) ?? isSource(variable);
-          known.set(variable, result);
-          return result;
+          known.set(variable, known.get(variable) ?? isSource(variable));
+          return known.get(variable)!;
         },
       },
     };
