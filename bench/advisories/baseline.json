@@ -102,8 +102,8 @@
       "after": "TN"
     },
     "GHSA-6mwv-4mrm-5p3m#security/no-user-controlled-fetch-url": {
-      "before": "TP",
-      "after": "FP"
+      "before": "FN",
+      "after": "TN"
     },
     "GHSA-6qvv-pj99-48qm#security/no-user-controlled-redirect": {
       "before": "FN",
@@ -118,8 +118,8 @@
       "after": "TN"
     },
     "GHSA-798p-78g2-v556#security/no-user-controlled-fetch-url": {
-      "before": "TP",
-      "after": "FP"
+      "before": "FN",
+      "after": "TN"
     },
     "GHSA-79wm-x847-7cvg#security/no-shell-interpolation": {
       "before": "TP",
@@ -142,8 +142,8 @@
       "after": "TN"
     },
     "GHSA-83x6-42hr-jc76#security/no-user-controlled-fetch-url": {
-      "before": "TP",
-      "after": "FP"
+      "before": "FN",
+      "after": "TN"
     },
     "GHSA-8f24-v5vv-gm5j#security/no-user-controlled-redirect": {
       "before": "FN",
@@ -178,12 +178,12 @@
       "after": "TN"
     },
     "GHSA-cjq9-62q9-8jv4#security/no-user-controlled-fetch-url": {
-      "before": "TP",
+      "before": "FN",
       "after": "TN"
     },
     "GHSA-cmhj-wh2f-9cgx#security/no-user-controlled-fetch-url": {
-      "before": "TP",
-      "after": "FP"
+      "before": "FN",
+      "after": "TN"
     },
     "GHSA-cw2g-2vwq-88w6#security/require-path-containment": {
       "before": "FN",
@@ -299,7 +299,7 @@
     },
     "GHSA-q8hw-4fvp-9rwv#security/no-user-controlled-fetch-url": {
       "before": "TP",
-      "after": "FP"
+      "after": "TN"
     },
     "GHSA-r2q3-7m4h-63qg#security/no-unescaped-html-response": {
       "before": "FN",
@@ -493,6 +493,13 @@
       "before": "TP",
       "after": "FP"
     },
+    "GHSA-6mwv-4mrm-5p3m#security/no-user-controlled-fetch-url": {
+      "options": {
+        "strict": true
+      },
+      "before": "TP",
+      "after": "FP"
+    },
     "GHSA-75qf-886x-5xf2#security/require-path-containment": {
       "options": {
         "requestObjects": [
@@ -504,6 +511,13 @@
       },
       "before": "TP",
       "after": "TN"
+    },
+    "GHSA-798p-78g2-v556#security/no-user-controlled-fetch-url": {
+      "options": {
+        "strict": true
+      },
+      "before": "TP",
+      "after": "FP"
     },
     "GHSA-cw2g-2vwq-88w6#security/require-path-containment": {
       "options": {
@@ -546,17 +560,17 @@
       "template-engine": 6
     },
     "total": {
-      "tp": 22,
-      "fn": 15,
-      "fp": 10,
-      "tn": 27,
-      "detection": 0.5946,
-      "falseAlarm": 0.2703,
-      "j": 0.3243,
+      "tp": 20,
+      "fn": 17,
+      "fp": 7,
+      "tn": 30,
+      "detection": 0.5405,
+      "falseAlarm": 0.1892,
+      "j": 0.3513,
       "advisories": 83,
       "outOfScope": 46,
-      "outOfScopeDetected": 3,
-      "outOfScopeFalseAlarms": 2,
+      "outOfScopeDetected": 0,
+      "outOfScopeFalseAlarms": 0,
       "unavailable": 0
     },
     "cwes": {
@@ -617,17 +631,17 @@
         "unavailable": 0
       },
       "CWE-918": {
-        "tp": 4,
-        "fn": 1,
-        "fp": 3,
-        "tn": 2,
-        "detection": 0.8,
-        "falseAlarm": 0.6,
-        "j": 0.2,
+        "tp": 2,
+        "fn": 3,
+        "fp": 0,
+        "tn": 5,
+        "detection": 0.4,
+        "falseAlarm": 0,
+        "j": 0.4,
         "advisories": 15,
         "outOfScope": 10,
-        "outOfScopeDetected": 3,
-        "outOfScopeFalseAlarms": 2,
+        "outOfScopeDetected": 0,
+        "outOfScopeFalseAlarms": 0,
         "unavailable": 0
       }
     },
@@ -661,17 +675,17 @@
         "unavailable": 0
       },
       "security/no-user-controlled-fetch-url": {
-        "tp": 4,
-        "fn": 1,
-        "fp": 3,
-        "tn": 2,
-        "detection": 0.8,
-        "falseAlarm": 0.6,
-        "j": 0.2,
+        "tp": 2,
+        "fn": 3,
+        "fp": 0,
+        "tn": 5,
+        "detection": 0.4,
+        "falseAlarm": 0,
+        "j": 0.4,
         "advisories": 15,
         "outOfScope": 10,
-        "outOfScopeDetected": 3,
-        "outOfScopeFalseAlarms": 2,
+        "outOfScopeDetected": 0,
+        "outOfScopeFalseAlarms": 0,
         "unavailable": 0
       },
       "security/no-user-controlled-redirect": {

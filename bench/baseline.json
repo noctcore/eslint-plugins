@@ -80,11 +80,11 @@
     "security/no-user-controlled-fetch-url": {
       "tp": 30,
       "fn": 7,
-      "fp": 9,
-      "tn": 28,
+      "fp": 5,
+      "tn": 32,
       "detection": 0.8108,
-      "falseAlarm": 0.2432,
-      "j": 0.5676,
+      "falseAlarm": 0.1351,
+      "j": 0.6757,
       "extra": 0,
       "crossFp": 0,
       "crossSafe": 222,
@@ -92,25 +92,25 @@
       "categories": [
         "security/ssrf"
       ],
-      "description": "Disallow HTTP requests whose origin is not fixed at authoring time: a runtime-controlled host enables SSRF.",
+      "description": "Disallow HTTP requests whose origin an incoming request can pick (SSRF). With `strict`, also every origin that is not fixed at authoring time.",
       "url": "https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-fetch-url/"
     },
     "security/no-user-controlled-redirect": {
       "tp": 40,
       "fn": 9,
-      "fp": 7,
-      "tn": 46,
+      "fp": 6,
+      "tn": 47,
       "detection": 0.8163,
-      "falseAlarm": 0.1321,
-      "j": 0.6842,
+      "falseAlarm": 0.1132,
+      "j": 0.7031,
       "extra": 0,
       "crossFp": 0,
-      "crossSafe": 206,
-      "enabledBy": "recommended",
+      "crossSafe": 0,
+      "enabledBy": "override",
       "categories": [
         "security/open-redirect"
       ],
-      "description": "Disallow redirects whose target origin is not fixed at authoring time: a user-controlled target is an open redirect.",
+      "description": "Disallow redirects whose target origin an incoming request can pick (open redirect). With `strict`, also every origin that is not fixed at authoring time.",
       "url": "https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-redirect/"
     },
     "security/require-path-containment": {
@@ -190,11 +190,11 @@
     "security/open-redirect": {
       "tp": 40,
       "fn": 9,
-      "fp": 7,
-      "tn": 46,
+      "fp": 6,
+      "tn": 47,
       "detection": 0.8163,
-      "falseAlarm": 0.1321,
-      "j": 0.6842,
+      "falseAlarm": 0.1132,
+      "j": 0.7031,
       "extra": 0,
       "title": "Open redirect",
       "cwe": "CWE-601",
@@ -202,7 +202,9 @@
         "security/no-user-controlled-redirect"
       ],
       "pairs": 49,
-      "overrides": {}
+      "overrides": {
+        "security/no-user-controlled-redirect": "error"
+      }
     },
     "security/path-traversal": {
       "tp": 29,
@@ -258,11 +260,11 @@
     "security/ssrf": {
       "tp": 30,
       "fn": 7,
-      "fp": 9,
-      "tn": 28,
+      "fp": 5,
+      "tn": 32,
       "detection": 0.8108,
-      "falseAlarm": 0.2432,
-      "j": 0.5676,
+      "falseAlarm": 0.1351,
+      "j": 0.6757,
       "extra": 0,
       "title": "Server-side request forgery",
       "cwe": "CWE-918",
@@ -289,17 +291,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/express-convert-image-import-alias.safe.js.case",
-      "line": null,
-      "pair": "express-convert-image-import-alias",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "file name checked against an allowlist array before the promisified exec, rewritten by import-alias"
-    },
-    "security/command-injection/express-convert-image-import-alias.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/express-convert-image-import-alias.safe.js.case",
       "line": null,
       "pair": "express-convert-image-import-alias",
@@ -340,17 +331,6 @@
       "cwe": "CWE-78",
       "title": "file name checked against an allowlist array before the promisified exec"
     },
-    "security/command-injection/express-convert-image.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/express-convert-image.safe.js.case",
-      "line": null,
-      "pair": "express-convert-image",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "file name checked against an allowlist array before the promisified exec"
-    },
     "security/command-injection/express-convert-image.vuln.js.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -377,17 +357,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/express-destructured-config-write.safe.js.case",
-      "line": null,
-      "pair": "express-destructured-config-write",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "branch from the query passed as an argument array to execFile, the config only read"
-    },
-    "security/command-injection/express-destructured-config-write.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/express-destructured-config-write.safe.js.case",
       "line": null,
       "pair": "express-destructured-config-write",
@@ -428,17 +397,6 @@
       "cwe": "CWE-78",
       "title": "domain validated by an anchored hostname regex before execSync"
     },
-    "security/command-injection/express-dns-lookup.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/express-dns-lookup.safe.ts.case",
-      "line": null,
-      "pair": "express-dns-lookup",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "domain validated by an anchored hostname regex before execSync"
-    },
     "security/command-injection/express-dns-lookup.vuln.ts.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -465,17 +423,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/express-ffmpeg-thumb.safe.js.case",
-      "line": null,
-      "pair": "express-ffmpeg-thumb",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "file name validated, then passed as a spawnSync argument array without a shell"
-    },
-    "security/command-injection/express-ffmpeg-thumb.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/express-ffmpeg-thumb.safe.js.case",
       "line": null,
       "pair": "express-ffmpeg-thumb",
@@ -516,17 +463,6 @@
       "cwe": "CWE-78",
       "title": "branch validated with an anchored regex before the exec call"
     },
-    "security/command-injection/express-git-checkout-branch.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/express-git-checkout-branch.safe.js.case",
-      "line": null,
-      "pair": "express-git-checkout-branch",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "branch validated with an anchored regex before the exec call"
-    },
     "security/command-injection/express-git-checkout-branch.vuln.js.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -553,17 +489,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/express-header-deploy.safe.ts.case",
-      "line": null,
-      "pair": "express-header-deploy",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "environment header checked against a Set allowlist before execaCommand"
-    },
-    "security/command-injection/express-header-deploy.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/express-header-deploy.safe.ts.case",
       "line": null,
       "pair": "express-header-deploy",
@@ -604,17 +529,6 @@
       "cwe": "CWE-78",
       "title": "line count parsed and range checked before interpolating into tail"
     },
-    "security/command-injection/express-log-tail.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/express-log-tail.safe.js.case",
-      "line": null,
-      "pair": "express-log-tail",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "line count parsed and range checked before interpolating into tail"
-    },
     "security/command-injection/express-log-tail.vuln.js.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -641,17 +555,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/express-npm-script-spawn.safe.ts.case",
-      "line": null,
-      "pair": "express-npm-script-spawn",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "script name checked against a fixed list before the args array of spawn with a shell on Windows"
-    },
-    "security/command-injection/express-npm-script-spawn.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/express-npm-script-spawn.safe.ts.case",
       "line": null,
       "pair": "express-npm-script-spawn",
@@ -692,17 +595,6 @@
       "cwe": "CWE-78",
       "title": "report kind validated by zod enum, helper maps it into the command"
     },
-    "security/command-injection/express-pdf-render.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/express-pdf-render.safe.ts.case",
-      "line": null,
-      "pair": "express-pdf-render",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "report kind validated by zod enum, helper maps it into the command"
-    },
     "security/command-injection/express-pdf-render.vuln.ts.case#security/no-shell-interpolation": {
       "outcome": "FN",
       "category": "security/command-injection",
@@ -736,17 +628,6 @@
       "cwe": "CWE-78",
       "title": "host checked against a const allowlist, then concatenated into exec"
     },
-    "security/command-injection/express-ping-host.safe-2.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/express-ping-host.safe-2.ts.case",
-      "line": null,
-      "pair": "express-ping-host",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "host checked against a const allowlist, then concatenated into exec"
-    },
     "security/command-injection/express-ping-host.safe.ts.case#security/no-shell-interpolation": {
       "outcome": "TN",
       "category": "security/command-injection",
@@ -762,17 +643,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/express-ping-host.safe.ts.case",
-      "line": null,
-      "pair": "express-ping-host",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "host validated as a hostname, then passed as an argument array to execFile"
-    },
-    "security/command-injection/express-ping-host.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/express-ping-host.safe.ts.case",
       "line": null,
       "pair": "express-ping-host",
@@ -813,17 +683,6 @@
       "cwe": "CWE-78",
       "title": "service name looked up in a Set of known services before the PowerShell -Command argument"
     },
-    "security/command-injection/express-powershell-service.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/express-powershell-service.safe.ts.case",
-      "line": null,
-      "pair": "express-powershell-service",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "service name looked up in a Set of known services before the PowerShell -Command argument"
-    },
     "security/command-injection/express-powershell-service.vuln.ts.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -850,17 +709,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/express-report-hash-windows.safe.ts.case",
-      "line": null,
-      "pair": "express-report-hash-windows",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "report name limited to word characters put into a command that cmd.exe runs on Windows"
-    },
-    "security/command-injection/express-report-hash-windows.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/express-report-hash-windows.safe.ts.case",
       "line": null,
       "pair": "express-report-hash-windows",
@@ -901,17 +749,6 @@
       "cwe": "CWE-78",
       "title": "search term escaped with shell-quote before shelljs exec"
     },
-    "security/command-injection/express-shelljs-grep.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/express-shelljs-grep.safe.js.case",
-      "line": null,
-      "pair": "express-shelljs-grep",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "search term escaped with shell-quote before shelljs exec"
-    },
     "security/command-injection/express-shelljs-grep.vuln.js.case#security/no-shell-interpolation": {
       "outcome": "FN",
       "category": "security/command-injection",
@@ -938,17 +775,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/express-tar-backup.safe.js.case",
-      "line": null,
-      "pair": "express-tar-backup",
-      "framework": "express",
-      "cwe": "CWE-78",
-      "title": "folder name validated, then passed to tar as an argument array without a shell"
-    },
-    "security/command-injection/express-tar-backup.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/express-tar-backup.safe.js.case",
       "line": null,
       "pair": "express-tar-backup",
@@ -989,17 +815,6 @@
       "cwe": "CWE-22",
       "title": "nested workspace path made of dot-free segments removed with rm -rf under /srv"
     },
-    "security/command-injection/express-workspace-cleanup.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/express-workspace-cleanup.safe.ts.case",
-      "line": null,
-      "pair": "express-workspace-cleanup",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "nested workspace path made of dot-free segments removed with rm -rf under /srv"
-    },
     "security/command-injection/express-workspace-cleanup.vuln.ts.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -1026,17 +841,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/koa-convert-doc.safe.js.case",
-      "line": null,
-      "pair": "koa-convert-doc",
-      "framework": "koa",
-      "cwe": "CWE-78",
-      "title": "file name checked with Set.has before execaCommand libreoffice"
-    },
-    "security/command-injection/koa-convert-doc.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/koa-convert-doc.safe.js.case",
       "line": null,
       "pair": "koa-convert-doc",
@@ -1077,17 +881,6 @@
       "cwe": "CWE-78",
       "title": "url matched against an anchored pattern, then escaped with shell-quote before the exec curl call"
     },
-    "security/command-injection/koa-curl-fetch.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/koa-curl-fetch.safe.js.case",
-      "line": null,
-      "pair": "koa-curl-fetch",
-      "framework": "koa",
-      "cwe": "CWE-78",
-      "title": "url matched against an anchored pattern, then escaped with shell-quote before the exec curl call"
-    },
     "security/command-injection/koa-curl-fetch.vuln.js.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -1114,17 +907,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/koa-dig-name.safe.js.case",
-      "line": null,
-      "pair": "koa-dig-name",
-      "framework": "koa",
-      "cwe": "CWE-78",
-      "title": "record name checked by a pattern that must start with a letter or digit, then built into a dig command"
-    },
-    "security/command-injection/koa-dig-name.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/koa-dig-name.safe.js.case",
       "line": null,
       "pair": "koa-dig-name",
@@ -1165,17 +947,6 @@
       "cwe": "CWE-78",
       "title": "name matched against an anchored hostname pattern before the sh -c args picked by a ternary"
     },
-    "security/command-injection/koa-dig-trace.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/koa-dig-trace.safe.js.case",
-      "line": null,
-      "pair": "koa-dig-trace",
-      "framework": "koa",
-      "cwe": "CWE-78",
-      "title": "name matched against an anchored hostname pattern before the sh -c args picked by a ternary"
-    },
     "security/command-injection/koa-dig-trace.vuln.js.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -1202,17 +973,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/koa-disk-usage.safe.js.case",
-      "line": null,
-      "pair": "koa-disk-usage",
-      "framework": "koa",
-      "cwe": "CWE-78",
-      "title": "directory looked up in a map of constant commands"
-    },
-    "security/command-injection/koa-disk-usage.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/koa-disk-usage.safe.js.case",
       "line": null,
       "pair": "koa-disk-usage",
@@ -1253,17 +1013,6 @@
       "cwe": "CWE-78",
       "title": "author validated by regex with an early return before concatenation"
     },
-    "security/command-injection/koa-git-log-author.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/koa-git-log-author.safe.ts.case",
-      "line": null,
-      "pair": "koa-git-log-author",
-      "framework": "koa",
-      "cwe": "CWE-78",
-      "title": "author validated by regex with an early return before concatenation"
-    },
     "security/command-injection/koa-git-log-author.vuln.ts.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -1290,17 +1039,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/koa-git-log-filter.safe.js.case",
-      "line": null,
-      "pair": "koa-git-log-filter",
-      "framework": "koa",
-      "cwe": "CWE-78",
-      "title": "author filter checked against a list of committers before it is appended to the git log command"
-    },
-    "security/command-injection/koa-git-log-filter.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/koa-git-log-filter.safe.js.case",
       "line": null,
       "pair": "koa-git-log-filter",
@@ -1341,17 +1079,6 @@
       "cwe": "CWE-78",
       "title": "package name validated by regex, then interpolated into spawn with shell"
     },
-    "security/command-injection/koa-npm-view-package.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/koa-npm-view-package.safe.ts.case",
-      "line": null,
-      "pair": "koa-npm-view-package",
-      "framework": "koa",
-      "cwe": "CWE-78",
-      "title": "package name validated by regex, then interpolated into spawn with shell"
-    },
     "security/command-injection/koa-npm-view-package.vuln.ts.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -1378,17 +1105,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/koa-run-script-runner.safe.js.case",
-      "line": null,
-      "pair": "koa-run-script-runner",
-      "framework": "koa",
-      "cwe": "CWE-78",
-      "title": "runner picked from a list of interpreters, so the checked script name stays a local file argument"
-    },
-    "security/command-injection/koa-run-script-runner.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/koa-run-script-runner.safe.js.case",
       "line": null,
       "pair": "koa-run-script-runner",
@@ -1429,17 +1145,6 @@
       "cwe": "CWE-78",
       "title": "domain validated and passed after -- to a promisified execFile"
     },
-    "security/command-injection/koa-whois-lookup.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/koa-whois-lookup.safe.js.case",
-      "line": null,
-      "pair": "koa-whois-lookup",
-      "framework": "koa",
-      "cwe": "CWE-78",
-      "title": "domain validated and passed after -- to a promisified execFile"
-    },
     "security/command-injection/koa-whois-lookup.vuln.js.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -1466,17 +1171,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/koa-zip-export.safe.js.case",
-      "line": null,
-      "pair": "koa-zip-export",
-      "framework": "koa",
-      "cwe": "CWE-78",
-      "title": "export format chosen by a switch mapping to constant commands"
-    },
-    "security/command-injection/koa-zip-export.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/koa-zip-export.safe.js.case",
       "line": null,
       "pair": "koa-zip-export",
@@ -1517,17 +1211,6 @@
       "cwe": "CWE-78",
       "title": "database name checked against an allowlist in the service before exec"
     },
-    "security/command-injection/nest-backup-service.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/nest-backup-service.safe.ts.case",
-      "line": null,
-      "pair": "nest-backup-service",
-      "framework": "nest",
-      "cwe": "CWE-78",
-      "title": "database name checked against an allowlist in the service before exec"
-    },
     "security/command-injection/nest-backup-service.vuln.ts.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -1554,17 +1237,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/nest-dig-records.safe.ts.case",
-      "line": null,
-      "pair": "nest-dig-records",
-      "framework": "nest",
-      "cwe": "CWE-78",
-      "title": "DTO domain restricted by @IsIn under ValidationPipe before spawn sh -c"
-    },
-    "security/command-injection/nest-dig-records.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/nest-dig-records.safe.ts.case",
       "line": null,
       "pair": "nest-dig-records",
@@ -1605,17 +1277,6 @@
       "cwe": "CWE-78",
       "title": "tag validated by regex with BadRequestException before execSync"
     },
-    "security/command-injection/nest-git-tag.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/nest-git-tag.safe.ts.case",
-      "line": null,
-      "pair": "nest-git-tag",
-      "framework": "nest",
-      "cwe": "CWE-78",
-      "title": "tag validated by regex with BadRequestException before execSync"
-    },
     "security/command-injection/nest-git-tag.vuln.ts.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -1642,17 +1303,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/nest-image-resize.safe.ts.case",
-      "line": null,
-      "pair": "nest-image-resize",
-      "framework": "nest",
-      "cwe": "CWE-78",
-      "title": "width parsed with parseInt and range checked before the exec call"
-    },
-    "security/command-injection/nest-image-resize.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/nest-image-resize.safe.ts.case",
       "line": null,
       "pair": "nest-image-resize",
@@ -1693,17 +1343,6 @@
       "cwe": "CWE-78",
       "title": "host validated as a hostname, then passed as an argument array to execFile, rewritten by import-alias"
     },
-    "security/command-injection/nest-ping-controller-import-alias.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/nest-ping-controller-import-alias.safe.ts.case",
-      "line": null,
-      "pair": "nest-ping-controller-import-alias",
-      "framework": "nest",
-      "cwe": "CWE-78",
-      "title": "host validated as a hostname, then passed as an argument array to execFile, rewritten by import-alias"
-    },
     "security/command-injection/nest-ping-controller-import-alias.vuln.ts.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -1730,17 +1369,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/nest-ping-controller.safe.ts.case",
-      "line": null,
-      "pair": "nest-ping-controller",
-      "framework": "nest",
-      "cwe": "CWE-78",
-      "title": "host validated as a hostname, then passed as an argument array to execFile"
-    },
-    "security/command-injection/nest-ping-controller.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/nest-ping-controller.safe.ts.case",
       "line": null,
       "pair": "nest-ping-controller",
@@ -1781,17 +1409,6 @@
       "cwe": "CWE-78",
       "title": "DTO name field restricted by @Matches under ValidationPipe, then interpolated"
     },
-    "security/command-injection/nest-report-dto.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/nest-report-dto.safe.ts.case",
-      "line": null,
-      "pair": "nest-report-dto",
-      "framework": "nest",
-      "cwe": "CWE-78",
-      "title": "DTO name field restricted by @Matches under ValidationPipe, then interpolated"
-    },
     "security/command-injection/nest-report-dto.vuln.ts.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -1818,17 +1435,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/nest-service-restart.safe.ts.case",
-      "line": null,
-      "pair": "nest-service-restart",
-      "framework": "nest",
-      "cwe": "CWE-78",
-      "title": "service name mapped to constant commands, unknown names rejected"
-    },
-    "security/command-injection/nest-service-restart.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/nest-service-restart.safe.ts.case",
       "line": null,
       "pair": "nest-service-restart",
@@ -1869,17 +1475,6 @@
       "cwe": "CWE-78",
       "title": "awaited static command in a file that cannot add then"
     },
-    "security/command-injection/node-awaited-static-command.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/node-awaited-static-command.safe.js.case",
-      "line": null,
-      "pair": "node-awaited-static-command",
-      "framework": "node",
-      "cwe": "CWE-78",
-      "title": "awaited static command in a file that cannot add then"
-    },
     "security/command-injection/node-awaited-static-command.vuln.js.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -1906,17 +1501,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/node-cli-archive-handler.safe.js.case",
-      "line": null,
-      "pair": "node-cli-archive-handler",
-      "framework": "node",
-      "cwe": "CWE-78",
-      "title": "exported handler passes the directory to execFileSync as an argument"
-    },
-    "security/command-injection/node-cli-archive-handler.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/node-cli-archive-handler.safe.js.case",
       "line": null,
       "pair": "node-cli-archive-handler",
@@ -1957,17 +1541,6 @@
       "cwe": "CWE-78",
       "title": "interface file name matched against an anchored pattern before the const pipeline reaches execSync"
     },
-    "security/command-injection/node-dhcp-leases-pipeline.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/node-dhcp-leases-pipeline.safe.js.case",
-      "line": null,
-      "pair": "node-dhcp-leases-pipeline",
-      "framework": "node",
-      "cwe": "CWE-78",
-      "title": "interface file name matched against an anchored pattern before the const pipeline reaches execSync"
-    },
     "security/command-injection/node-dhcp-leases-pipeline.vuln.js.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -1994,17 +1567,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/node-handler-rsync.safe.ts.case",
-      "line": null,
-      "pair": "node-handler-rsync",
-      "framework": "node",
-      "cwe": "CWE-78",
-      "title": "request target validated as a plain name and shell-quoted before exec rsync"
-    },
-    "security/command-injection/node-handler-rsync.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/node-handler-rsync.safe.ts.case",
       "line": null,
       "pair": "node-handler-rsync",
@@ -2045,17 +1607,6 @@
       "cwe": "CWE-78",
       "title": "x-target header parsed as a URL and host checked with Set.has before execSync"
     },
-    "security/command-injection/node-http-curl-health.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/node-http-curl-health.safe.js.case",
-      "line": null,
-      "pair": "node-http-curl-health",
-      "framework": "node",
-      "cwe": "CWE-78",
-      "title": "x-target header parsed as a URL and host checked with Set.has before execSync"
-    },
     "security/command-injection/node-http-curl-health.vuln.js.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -2082,17 +1633,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/node-http-nslookup.safe.js.case",
-      "line": null,
-      "pair": "node-http-nslookup",
-      "framework": "node",
-      "cwe": "CWE-78",
-      "title": "domain validated by an anchored regex that cannot start with a dash before exec in a node:http server"
-    },
-    "security/command-injection/node-http-nslookup.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/node-http-nslookup.safe.js.case",
       "line": null,
       "pair": "node-http-nslookup",
@@ -2133,17 +1673,6 @@
       "cwe": "CWE-78",
       "title": "user checked against a const allowlist array before exec ps"
     },
-    "security/command-injection/node-http-ps-filter.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/node-http-ps-filter.safe.ts.case",
-      "line": null,
-      "pair": "node-http-ps-filter",
-      "framework": "node",
-      "cwe": "CWE-78",
-      "title": "user checked against a const allowlist array before exec ps"
-    },
     "security/command-injection/node-http-ps-filter.vuln.ts.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -2170,17 +1699,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/node-npm-runner-windows.safe.ts.case",
-      "line": null,
-      "pair": "node-npm-runner-windows",
-      "framework": "node",
-      "cwe": "CWE-78",
-      "title": "npm cli script run by the node binary with execFileSync and no shell"
-    },
-    "security/command-injection/node-npm-runner-windows.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/node-npm-runner-windows.safe.ts.case",
       "line": null,
       "pair": "node-npm-runner-windows",
@@ -2221,17 +1739,6 @@
       "cwe": "CWE-78",
       "title": "payload ref matched against an anchored pattern before the local execSync helper runs the command"
     },
-    "security/command-injection/node-shell-helper-describe.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/command-injection/node-shell-helper-describe.safe.ts.case",
-      "line": null,
-      "pair": "node-shell-helper-describe",
-      "framework": "node",
-      "cwe": "CWE-78",
-      "title": "payload ref matched against an anchored pattern before the local execSync helper runs the command"
-    },
     "security/command-injection/node-shell-helper-describe.vuln.ts.case#security/no-shell-interpolation": {
       "outcome": "TP",
       "category": "security/command-injection",
@@ -2258,17 +1765,6 @@
       "outcome": "TN",
       "category": "security/command-injection",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/command-injection/node-webhook-script.safe.js.case",
-      "line": null,
-      "pair": "node-webhook-script",
-      "framework": "node",
-      "cwe": "CWE-78",
-      "title": "JSON body field switched onto fixed scripts before spawn bash -c"
-    },
-    "security/command-injection/node-webhook-script.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/command-injection",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/command-injection/node-webhook-script.safe.js.case",
       "line": null,
       "pair": "node-webhook-script",
@@ -2320,17 +1816,6 @@
       "cwe": "CWE-1004",
       "title": "session cookie options awaited from a plain object"
     },
-    "security/cookie-flags/express-awaited-cookie-options.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/express-awaited-cookie-options.safe.js.case",
-      "line": null,
-      "pair": "express-awaited-cookie-options",
-      "framework": "express",
-      "cwe": "CWE-1004",
-      "title": "session cookie options awaited from a plain object"
-    },
     "security/cookie-flags/express-awaited-cookie-options.vuln.js.case#security/auth-cookie-flags": {
       "outcome": "TP",
       "category": "security/cookie-flags",
@@ -2368,17 +1853,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/express-conditional-flags.safe.ts.case",
-      "line": null,
-      "pair": "express-conditional-flags",
-      "framework": "express",
-      "cwe": "CWE-1004",
-      "title": "cookie flags object built before every write, then spread"
-    },
-    "security/cookie-flags/express-conditional-flags.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/express-conditional-flags.safe.ts.case",
       "line": null,
       "pair": "express-conditional-flags",
@@ -2430,17 +1904,6 @@
       "cwe": "CWE-1275",
       "title": "express-session cookie with sameSite lax and secure"
     },
-    "security/cookie-flags/express-connect-sid-samesite.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/express-connect-sid-samesite.safe.js.case",
-      "line": null,
-      "pair": "express-connect-sid-samesite",
-      "framework": "express",
-      "cwe": "CWE-1275",
-      "title": "express-session cookie with sameSite lax and secure"
-    },
     "security/cookie-flags/express-connect-sid-samesite.vuln.js.case#security/auth-cookie-flags": {
       "outcome": "FN",
       "category": "security/cookie-flags",
@@ -2478,17 +1941,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/express-cookie-session.safe.js.case",
-      "line": null,
-      "pair": "express-cookie-session",
-      "framework": "express",
-      "cwe": "CWE-1004",
-      "title": "cookie-session middleware with httpOnly true"
-    },
-    "security/cookie-flags/express-cookie-session.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/express-cookie-session.safe.js.case",
       "line": null,
       "pair": "express-cookie-session",
@@ -2540,17 +1992,6 @@
       "cwe": "CWE-1004",
       "title": "module-private cookie defaults spread into the session cookie"
     },
-    "security/cookie-flags/express-exported-defaults.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/express-exported-defaults.safe.ts.case",
-      "line": null,
-      "pair": "express-exported-defaults",
-      "framework": "express",
-      "cwe": "CWE-1004",
-      "title": "module-private cookie defaults spread into the session cookie"
-    },
     "security/cookie-flags/express-exported-defaults.vuln.ts.case#security/auth-cookie-flags": {
       "outcome": "TP",
       "category": "security/cookie-flags",
@@ -2588,17 +2029,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/express-impersonation.safe.ts.case",
-      "line": null,
-      "pair": "express-impersonation",
-      "framework": "express",
-      "cwe": "CWE-1004",
-      "title": "impersonation session cookie built in a variable with httpOnly"
-    },
-    "security/cookie-flags/express-impersonation.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/express-impersonation.safe.ts.case",
       "line": null,
       "pair": "express-impersonation",
@@ -2650,17 +2080,6 @@
       "cwe": "CWE-1004",
       "title": "session id cookie set httpOnly, secure and sameSite lax"
     },
-    "security/cookie-flags/express-login-session.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/express-login-session.safe.js.case",
-      "line": null,
-      "pair": "express-login-session",
-      "framework": "express",
-      "cwe": "CWE-1004",
-      "title": "session id cookie set httpOnly, secure and sameSite lax"
-    },
     "security/cookie-flags/express-login-session.vuln.js.case#security/auth-cookie-flags": {
       "outcome": "TP",
       "category": "security/cookie-flags",
@@ -2698,17 +2117,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/express-magic-link-jwt.safe.ts.case",
-      "line": null,
-      "pair": "express-magic-link-jwt",
-      "framework": "express",
-      "cwe": "CWE-1004",
-      "title": "jwt cookie written httpOnly after magic link"
-    },
-    "security/cookie-flags/express-magic-link-jwt.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/express-magic-link-jwt.safe.ts.case",
       "line": null,
       "pair": "express-magic-link-jwt",
@@ -2760,17 +2168,6 @@
       "cwe": "CWE-1004",
       "title": "oauth callback stores access token with shared httpOnly options"
     },
-    "security/cookie-flags/express-oauth-callback-shared.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/express-oauth-callback-shared.safe.js.case",
-      "line": null,
-      "pair": "express-oauth-callback-shared",
-      "framework": "express",
-      "cwe": "CWE-1004",
-      "title": "oauth callback stores access token with shared httpOnly options"
-    },
     "security/cookie-flags/express-oauth-callback-shared.vuln.js.case#security/auth-cookie-flags": {
       "outcome": "FN",
       "category": "security/cookie-flags",
@@ -2808,17 +2205,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/express-preferences-auth-token-via-spread.safe.js.case",
-      "line": null,
-      "pair": "express-preferences-auth-token-via-spread",
-      "framework": "express",
-      "cwe": "CWE-1004",
-      "title": "auth token cookie set after login httpOnly, secure and sameSite lax, rewritten by via-spread"
-    },
-    "security/cookie-flags/express-preferences-auth-token-via-spread.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/express-preferences-auth-token-via-spread.safe.js.case",
       "line": null,
       "pair": "express-preferences-auth-token-via-spread",
@@ -2870,17 +2256,6 @@
       "cwe": "CWE-1004",
       "title": "auth token cookie set after login httpOnly, secure and sameSite lax"
     },
-    "security/cookie-flags/express-preferences-auth-token.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/express-preferences-auth-token.safe.js.case",
-      "line": null,
-      "pair": "express-preferences-auth-token",
-      "framework": "express",
-      "cwe": "CWE-1004",
-      "title": "auth token cookie set after login httpOnly, secure and sameSite lax"
-    },
     "security/cookie-flags/express-preferences-auth-token.vuln.js.case#security/auth-cookie-flags": {
       "outcome": "TP",
       "category": "security/cookie-flags",
@@ -2918,17 +2293,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/express-refresh-rotation.safe.js.case",
-      "line": null,
-      "pair": "express-refresh-rotation",
-      "framework": "express",
-      "cwe": "CWE-1004",
-      "title": "refresh token cookie rotated with httpOnly true"
-    },
-    "security/cookie-flags/express-refresh-rotation.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/express-refresh-rotation.safe.js.case",
       "line": null,
       "pair": "express-refresh-rotation",
@@ -2980,17 +2344,6 @@
       "cwe": "CWE-1004",
       "title": "remember-me cookie with httpOnly, secure and sameSite strict"
     },
-    "security/cookie-flags/express-remember-me.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/express-remember-me.safe.ts.case",
-      "line": null,
-      "pair": "express-remember-me",
-      "framework": "express",
-      "cwe": "CWE-1004",
-      "title": "remember-me cookie with httpOnly, secure and sameSite strict"
-    },
     "security/cookie-flags/express-remember-me.vuln.ts.case#security/auth-cookie-flags": {
       "outcome": "FN",
       "category": "security/cookie-flags",
@@ -3028,17 +2381,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/express-session-config.safe.js.case",
-      "line": null,
-      "pair": "express-session-config",
-      "framework": "express",
-      "cwe": "CWE-614",
-      "title": "express-session cookie config with secure true behind a proxy"
-    },
-    "security/cookie-flags/express-session-config.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/express-session-config.safe.js.case",
       "line": null,
       "pair": "express-session-config",
@@ -3090,17 +2432,6 @@
       "cwe": "CWE-1004",
       "title": "shared cookie flags object is only spread, never changed"
     },
-    "security/cookie-flags/express-shared-flags-mutated.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/express-shared-flags-mutated.safe.js.case",
-      "line": null,
-      "pair": "express-shared-flags-mutated",
-      "framework": "express",
-      "cwe": "CWE-1004",
-      "title": "shared cookie flags object is only spread, never changed"
-    },
     "security/cookie-flags/express-shared-flags-mutated.vuln.js.case#security/auth-cookie-flags": {
       "outcome": "TP",
       "category": "security/cookie-flags",
@@ -3138,17 +2469,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/koa-impersonation.safe.ts.case",
-      "line": null,
-      "pair": "koa-impersonation",
-      "framework": "koa",
-      "cwe": "CWE-1275",
-      "title": "impersonation cookie with sameSite strict and secure"
-    },
-    "security/cookie-flags/koa-impersonation.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/koa-impersonation.safe.ts.case",
       "line": null,
       "pair": "koa-impersonation",
@@ -3200,17 +2520,6 @@
       "cwe": "CWE-1004",
       "title": "session id cookie set with httpOnly, secure and sameSite"
     },
-    "security/cookie-flags/koa-login-sid.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/koa-login-sid.safe.js.case",
-      "line": null,
-      "pair": "koa-login-sid",
-      "framework": "koa",
-      "cwe": "CWE-1004",
-      "title": "session id cookie set with httpOnly, secure and sameSite"
-    },
     "security/cookie-flags/koa-login-sid.vuln.js.case#security/auth-cookie-flags": {
       "outcome": "FN",
       "category": "security/cookie-flags",
@@ -3248,17 +2557,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/koa-magic-link.safe.js.case",
-      "line": null,
-      "pair": "koa-magic-link",
-      "framework": "koa",
-      "cwe": "CWE-1004",
-      "title": "magic link verification sets auth cookie with all flags"
-    },
-    "security/cookie-flags/koa-magic-link.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/koa-magic-link.safe.js.case",
       "line": null,
       "pair": "koa-magic-link",
@@ -3310,17 +2608,6 @@
       "cwe": "CWE-1004",
       "title": "oauth callback cookie spreads shared defaults with httpOnly"
     },
-    "security/cookie-flags/koa-oauth-callback.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/koa-oauth-callback.safe.js.case",
-      "line": null,
-      "pair": "koa-oauth-callback",
-      "framework": "koa",
-      "cwe": "CWE-1004",
-      "title": "oauth callback cookie spreads shared defaults with httpOnly"
-    },
     "security/cookie-flags/koa-oauth-callback.vuln.js.case#security/auth-cookie-flags": {
       "outcome": "FN",
       "category": "security/cookie-flags",
@@ -3358,17 +2645,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/koa-refresh-token.safe.js.case",
-      "line": null,
-      "pair": "koa-refresh-token",
-      "framework": "koa",
-      "cwe": "CWE-1004",
-      "title": "refresh token cookie set with httpOnly true"
-    },
-    "security/cookie-flags/koa-refresh-token.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/koa-refresh-token.safe.js.case",
       "line": null,
       "pair": "koa-refresh-token",
@@ -3420,17 +2696,6 @@
       "cwe": "CWE-614",
       "title": "koa-session config with secure true"
     },
-    "security/cookie-flags/koa-session-config.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/koa-session-config.safe.js.case",
-      "line": null,
-      "pair": "koa-session-config",
-      "framework": "koa",
-      "cwe": "CWE-614",
-      "title": "koa-session config with secure true"
-    },
     "security/cookie-flags/koa-session-config.vuln.js.case#security/auth-cookie-flags": {
       "outcome": "FN",
       "category": "security/cookie-flags",
@@ -3468,17 +2733,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/koa-settings-token.safe.ts.case",
-      "line": null,
-      "pair": "koa-settings-token",
-      "framework": "koa",
-      "cwe": "CWE-1004",
-      "title": "token cookie set httpOnly, secure and sameSite lax on login"
-    },
-    "security/cookie-flags/koa-settings-token.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/koa-settings-token.safe.ts.case",
       "line": null,
       "pair": "koa-settings-token",
@@ -3530,17 +2784,6 @@
       "cwe": "CWE-614",
       "title": "impersonation access token cookie with secure true"
     },
-    "security/cookie-flags/nest-impersonation.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/nest-impersonation.safe.ts.case",
-      "line": null,
-      "pair": "nest-impersonation",
-      "framework": "nest",
-      "cwe": "CWE-614",
-      "title": "impersonation access token cookie with secure true"
-    },
     "security/cookie-flags/nest-impersonation.vuln.ts.case#security/auth-cookie-flags": {
       "outcome": "FN",
       "category": "security/cookie-flags",
@@ -3578,17 +2821,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/nest-login-controller.safe.ts.case",
-      "line": null,
-      "pair": "nest-login-controller",
-      "framework": "nest",
-      "cwe": "CWE-1004",
-      "title": "login controller sets session cookie with all flags"
-    },
-    "security/cookie-flags/nest-login-controller.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/nest-login-controller.safe.ts.case",
       "line": null,
       "pair": "nest-login-controller",
@@ -3640,17 +2872,6 @@
       "cwe": "CWE-1275",
       "title": "fastify magic link session cookie with sameSite lax"
     },
-    "security/cookie-flags/nest-magic-link-fastify.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/nest-magic-link-fastify.safe.ts.case",
-      "line": null,
-      "pair": "nest-magic-link-fastify",
-      "framework": "nest",
-      "cwe": "CWE-1275",
-      "title": "fastify magic link session cookie with sameSite lax"
-    },
     "security/cookie-flags/nest-magic-link-fastify.vuln.ts.case#security/auth-cookie-flags": {
       "outcome": "TP",
       "category": "security/cookie-flags",
@@ -3688,17 +2909,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/nest-oauth-shared-const.safe.ts.case",
-      "line": null,
-      "pair": "nest-oauth-shared-const",
-      "framework": "nest",
-      "cwe": "CWE-1004",
-      "title": "oauth callback cookie spreads shared options and adds httpOnly"
-    },
-    "security/cookie-flags/nest-oauth-shared-const.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/nest-oauth-shared-const.safe.ts.case",
       "line": null,
       "pair": "nest-oauth-shared-const",
@@ -3750,17 +2960,6 @@
       "cwe": "CWE-1004",
       "title": "fastify refresh token cookie with httpOnly true"
     },
-    "security/cookie-flags/nest-refresh-fastify.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/nest-refresh-fastify.safe.ts.case",
-      "line": null,
-      "pair": "nest-refresh-fastify",
-      "framework": "nest",
-      "cwe": "CWE-1004",
-      "title": "fastify refresh token cookie with httpOnly true"
-    },
     "security/cookie-flags/nest-refresh-fastify.vuln.ts.case#security/auth-cookie-flags": {
       "outcome": "FN",
       "category": "security/cookie-flags",
@@ -3798,17 +2997,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/nest-remember-me.safe.ts.case",
-      "line": null,
-      "pair": "nest-remember-me",
-      "framework": "nest",
-      "cwe": "CWE-1004",
-      "title": "remember-me cookie with httpOnly and env based secure"
-    },
-    "security/cookie-flags/nest-remember-me.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/nest-remember-me.safe.ts.case",
       "line": null,
       "pair": "nest-remember-me",
@@ -3860,17 +3048,6 @@
       "cwe": "CWE-1004",
       "title": "auth token cookie set httpOnly, secure and sameSite strict after login"
     },
-    "security/cookie-flags/nest-session-auth-token.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/nest-session-auth-token.safe.ts.case",
-      "line": null,
-      "pair": "nest-session-auth-token",
-      "framework": "nest",
-      "cwe": "CWE-1004",
-      "title": "auth token cookie set httpOnly, secure and sameSite strict after login"
-    },
     "security/cookie-flags/nest-session-auth-token.vuln.ts.case#security/auth-cookie-flags": {
       "outcome": "TP",
       "category": "security/cookie-flags",
@@ -3908,17 +3085,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/node-header-no-secure.safe.js.case",
-      "line": null,
-      "pair": "node-header-no-secure",
-      "framework": "node",
-      "cwe": "CWE-614",
-      "title": "auth token header cookie with Secure attribute"
-    },
-    "security/cookie-flags/node-header-no-secure.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/node-header-no-secure.safe.js.case",
       "line": null,
       "pair": "node-header-no-secure",
@@ -3970,17 +3136,6 @@
       "cwe": "CWE-1004",
       "title": "set-cookie header with session token, HttpOnly, Secure and SameSite"
     },
-    "security/cookie-flags/node-header-session.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/node-header-session.safe.js.case",
-      "line": null,
-      "pair": "node-header-session",
-      "framework": "node",
-      "cwe": "CWE-1004",
-      "title": "set-cookie header with session token, HttpOnly, Secure and SameSite"
-    },
     "security/cookie-flags/node-header-session.vuln.js.case#security/auth-cookie-flags": {
       "outcome": "FN",
       "category": "security/cookie-flags",
@@ -4018,17 +3173,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/node-serialize-httponly-false.safe.ts.case",
-      "line": null,
-      "pair": "node-serialize-httponly-false",
-      "framework": "node",
-      "cwe": "CWE-1004",
-      "title": "cookie package serialize with httpOnly true for access token"
-    },
-    "security/cookie-flags/node-serialize-httponly-false.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/node-serialize-httponly-false.safe.ts.case",
       "line": null,
       "pair": "node-serialize-httponly-false",
@@ -4080,17 +3224,6 @@
       "cwe": "CWE-1004",
       "title": "cookie package serializes a jwt httpOnly and secure"
     },
-    "security/cookie-flags/node-serialize-jwt.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/node-serialize-jwt.safe.ts.case",
-      "line": null,
-      "pair": "node-serialize-jwt",
-      "framework": "node",
-      "cwe": "CWE-1004",
-      "title": "cookie package serializes a jwt httpOnly and secure"
-    },
     "security/cookie-flags/node-serialize-jwt.vuln.ts.case#security/auth-cookie-flags": {
       "outcome": "FN",
       "category": "security/cookie-flags",
@@ -4135,17 +3268,6 @@
       "cwe": "CWE-1004",
       "title": "cookie package serializes refresh token with shared secure options"
     },
-    "security/cookie-flags/node-serialize-refresh.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/cookie-flags/node-serialize-refresh.safe.js.case",
-      "line": null,
-      "pair": "node-serialize-refresh",
-      "framework": "node",
-      "cwe": "CWE-1004",
-      "title": "cookie package serializes refresh token with shared secure options"
-    },
     "security/cookie-flags/node-serialize-refresh.vuln.js.case#security/auth-cookie-flags": {
       "outcome": "FN",
       "category": "security/cookie-flags",
@@ -4183,17 +3305,6 @@
       "outcome": "TN",
       "category": "security/cookie-flags",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/cookie-flags/node-session-header.safe.ts.case",
-      "line": null,
-      "pair": "node-session-header",
-      "framework": "node",
-      "cwe": "CWE-1004",
-      "title": "session header cookie written with HttpOnly, Secure and SameSite=Lax"
-    },
-    "security/cookie-flags/node-session-header.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/cookie-flags",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/cookie-flags/node-session-header.safe.ts.case",
       "line": null,
       "pair": "node-session-header",
@@ -4807,11 +3918,11 @@
       "title": "page param limited to a single slug segment"
     },
     "security/open-redirect/express-slash-concat-page.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "FP",
+      "outcome": "TN",
       "category": "security/open-redirect",
       "rule": "security/no-user-controlled-redirect",
       "file": "security/open-redirect/express-slash-concat-page.safe.js.case",
-      "line": 16,
+      "line": null,
       "pair": "express-slash-concat-page",
       "framework": "express",
       "cwe": "CWE-601",
@@ -6522,17 +5633,6 @@
       "cwe": "CWE-22",
       "title": "basename of the query name refused as a dot segment before building the path"
     },
-    "security/path-traversal/express-avatar-read.safe-2.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/express-avatar-read.safe-2.js.case",
-      "line": null,
-      "pair": "express-avatar-read",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "basename of the query name refused as a dot segment before building the path"
-    },
     "security/path-traversal/express-avatar-read.safe-2.js.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -6559,17 +5659,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/express-avatar-read.safe.js.case",
-      "line": null,
-      "pair": "express-avatar-read",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "basename of the query name taken before building the path"
-    },
-    "security/path-traversal/express-avatar-read.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/express-avatar-read.safe.js.case",
       "line": null,
       "pair": "express-avatar-read",
@@ -6621,17 +5710,6 @@
       "cwe": "CWE-22",
       "title": "backup path checked with startsWith on the dir plus a separator"
     },
-    "security/path-traversal/express-backup-prefix.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/express-backup-prefix.safe.js.case",
-      "line": null,
-      "pair": "express-backup-prefix",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "backup path checked with startsWith on the dir plus a separator"
-    },
     "security/path-traversal/express-backup-prefix.safe.js.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -6669,17 +5747,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/express-batch-delete.safe.js.case",
-      "line": null,
-      "pair": "express-batch-delete",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "each posted name resolved and checked to stay under the uploads dir inside the forEach"
-    },
-    "security/path-traversal/express-batch-delete.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/express-batch-delete.safe.js.case",
       "line": null,
       "pair": "express-batch-delete",
@@ -6731,17 +5798,6 @@
       "cwe": "CWE-22",
       "title": "basename refused as empty and as dot segments before removing the cache entry"
     },
-    "security/path-traversal/express-cache-purge.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/express-cache-purge.safe.ts.case",
-      "line": null,
-      "pair": "express-cache-purge",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "basename refused as empty and as dot segments before removing the cache entry"
-    },
     "security/path-traversal/express-cache-purge.safe.ts.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -6779,17 +5835,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/express-delete-attachment-rename-params.safe.js.case",
-      "line": null,
-      "pair": "express-delete-attachment-rename-params",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "id looked up in a map to a fixed stored file name before joining, rewritten by rename-params"
-    },
-    "security/path-traversal/express-delete-attachment-rename-params.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/express-delete-attachment-rename-params.safe.js.case",
       "line": null,
       "pair": "express-delete-attachment-rename-params",
@@ -6841,17 +5886,6 @@
       "cwe": "CWE-22",
       "title": "id looked up in a map to a fixed stored file name before joining"
     },
-    "security/path-traversal/express-delete-attachment.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/express-delete-attachment.safe.js.case",
-      "line": null,
-      "pair": "express-delete-attachment",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "id looked up in a map to a fixed stored file name before joining"
-    },
     "security/path-traversal/express-delete-attachment.safe.js.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -6889,17 +5923,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/express-doc-realpath.safe.ts.case",
-      "line": null,
-      "pair": "express-doc-realpath",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "realpath of the joined file must stay under the realpath of the docs dir"
-    },
-    "security/path-traversal/express-doc-realpath.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/express-doc-realpath.safe.ts.case",
       "line": null,
       "pair": "express-doc-realpath",
@@ -6951,17 +5974,6 @@
       "cwe": "CWE-22",
       "title": "export name must be in a fixed Set of known files, rewritten by callback"
     },
-    "security/path-traversal/express-export-download-callback.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/express-export-download-callback.safe.ts.case",
-      "line": null,
-      "pair": "express-export-download-callback",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "export name must be in a fixed Set of known files, rewritten by callback"
-    },
     "security/path-traversal/express-export-download-callback.safe.ts.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -6999,17 +6011,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/express-export-download.safe.ts.case",
-      "line": null,
-      "pair": "express-export-download",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "export name must be in a fixed Set of known files"
-    },
-    "security/path-traversal/express-export-download.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/express-export-download.safe.ts.case",
       "line": null,
       "pair": "express-export-download",
@@ -7061,17 +6062,6 @@
       "cwe": "CWE-22",
       "title": "export name checked against a slug pattern before it goes through two local helpers"
     },
-    "security/path-traversal/express-export-two-helpers.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/express-export-two-helpers.safe.ts.case",
-      "line": null,
-      "pair": "express-export-two-helpers",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "export name checked against a slug pattern before it goes through two local helpers"
-    },
     "security/path-traversal/express-export-two-helpers.safe.ts.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -7109,17 +6099,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/express-fsextra-remove.safe.js.case",
-      "line": null,
-      "pair": "express-fsextra-remove",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "fs-extra remove after checking the joined path stays under the uploads dir"
-    },
-    "security/path-traversal/express-fsextra-remove.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/express-fsextra-remove.safe.js.case",
       "line": null,
       "pair": "express-fsextra-remove",
@@ -7171,17 +6150,6 @@
       "cwe": "CWE-22",
       "title": "resolved path checked to stay under the invoices dir"
     },
-    "security/path-traversal/express-invoice-download.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/express-invoice-download.safe.js.case",
-      "line": null,
-      "pair": "express-invoice-download",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "resolved path checked to stay under the invoices dir"
-    },
     "security/path-traversal/express-invoice-download.safe.js.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -7219,17 +6187,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/express-log-inside-check.safe.ts.case",
-      "line": null,
-      "pair": "express-log-inside-check",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "containment test refuses a log path outside the log dir"
-    },
-    "security/path-traversal/express-log-inside-check.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/express-log-inside-check.safe.ts.case",
       "line": null,
       "pair": "express-log-inside-check",
@@ -7281,17 +6238,6 @@
       "cwe": "CWE-22",
       "title": "relative path from the log dir checked for dotdot and absolute"
     },
-    "security/path-traversal/express-log-tail.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/express-log-tail.safe.ts.case",
-      "line": null,
-      "pair": "express-log-tail",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "relative path from the log dir checked for dotdot and absolute"
-    },
     "security/path-traversal/express-log-tail.safe.ts.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -7329,17 +6275,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/express-report-pdf.safe.js.case",
-      "line": null,
-      "pair": "express-report-pdf",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "anchored regex limits the report name to a flat pdf file name"
-    },
-    "security/path-traversal/express-report-pdf.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/express-report-pdf.safe.js.case",
       "line": null,
       "pair": "express-report-pdf",
@@ -7391,17 +6326,6 @@
       "cwe": "CWE-22",
       "title": "sendFile with a public directory under the working directory as its root"
     },
-    "security/path-traversal/express-sendfile-cwd-template-root.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/express-sendfile-cwd-template-root.safe.js.case",
-      "line": null,
-      "pair": "express-sendfile-cwd-template-root",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "sendFile with a public directory under the working directory as its root"
-    },
     "security/path-traversal/express-sendfile-cwd-template-root.safe.js.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -7439,17 +6363,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/express-sendfile-env-root.safe.js.case",
-      "line": null,
-      "pair": "express-sendfile-env-root",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "sendFile root falls back to a fixed dir when the env var is unset or empty"
-    },
-    "security/path-traversal/express-sendfile-env-root.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/express-sendfile-env-root.safe.js.case",
       "line": null,
       "pair": "express-sendfile-env-root",
@@ -7501,17 +6414,6 @@
       "cwe": "CWE-22",
       "title": "stored relative check against the docs directory"
     },
-    "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case",
-      "line": null,
-      "pair": "express-stored-relative-reassigned-base",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "stored relative check against the docs directory"
-    },
     "security/path-traversal/express-stored-relative-reassigned-base.safe.js.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -7549,17 +6451,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/express-template-preview.safe.js.case",
-      "line": null,
-      "pair": "express-template-preview",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "template name must be in a fixed allowlist array before joining"
-    },
-    "security/path-traversal/express-template-preview.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/express-template-preview.safe.js.case",
       "line": null,
       "pair": "express-template-preview",
@@ -7611,17 +6502,6 @@
       "cwe": "CWE-22",
       "title": "zod schema restricts the theme to lowercase slug characters"
     },
-    "security/path-traversal/express-theme-zod.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/express-theme-zod.safe.ts.case",
-      "line": null,
-      "pair": "express-theme-zod",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "zod schema restricts the theme to lowercase slug characters"
-    },
     "security/path-traversal/express-theme-zod.safe.ts.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -7659,17 +6539,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/express-upload-save.safe.js.case",
-      "line": null,
-      "pair": "express-upload-save",
-      "framework": "express",
-      "cwe": "CWE-22",
-      "title": "stored name is a random uuid plus the extension, client name never used"
-    },
-    "security/path-traversal/express-upload-save.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/express-upload-save.safe.js.case",
       "line": null,
       "pair": "express-upload-save",
@@ -7721,17 +6590,6 @@
       "cwe": "CWE-22",
       "title": "resolved asset path checked to stay under the assets dir"
     },
-    "security/path-traversal/koa-asset-send.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/koa-asset-send.safe.js.case",
-      "line": null,
-      "pair": "koa-asset-send",
-      "framework": "koa",
-      "cwe": "CWE-22",
-      "title": "resolved asset path checked to stay under the assets dir"
-    },
     "security/path-traversal/koa-asset-send.safe.js.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -7769,17 +6627,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/koa-attachment-remove.safe.ts.case",
-      "line": null,
-      "pair": "koa-attachment-remove",
-      "framework": "koa",
-      "cwe": "CWE-22",
-      "title": "basename of the query filename used when joining"
-    },
-    "security/path-traversal/koa-attachment-remove.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/koa-attachment-remove.safe.ts.case",
       "line": null,
       "pair": "koa-attachment-remove",
@@ -7831,17 +6678,6 @@
       "cwe": "CWE-22",
       "title": "relative path from the backups dir rejected when dotdot or absolute"
     },
-    "security/path-traversal/koa-backup-download.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/koa-backup-download.safe.ts.case",
-      "line": null,
-      "pair": "koa-backup-download",
-      "framework": "koa",
-      "cwe": "CWE-22",
-      "title": "relative path from the backups dir rejected when dotdot or absolute"
-    },
     "security/path-traversal/koa-backup-download.safe.ts.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -7879,17 +6715,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/koa-image-by-id.safe.js.case",
-      "line": null,
-      "pair": "koa-image-by-id",
-      "framework": "koa",
-      "cwe": "CWE-22",
-      "title": "image id mapped through a fixed table of file names"
-    },
-    "security/path-traversal/koa-image-by-id.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/koa-image-by-id.safe.js.case",
       "line": null,
       "pair": "koa-image-by-id",
@@ -7941,17 +6766,6 @@
       "cwe": "CWE-22",
       "title": "config name must be a member of a fixed Set"
     },
-    "security/path-traversal/koa-query-config.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/koa-query-config.safe.js.case",
-      "line": null,
-      "pair": "koa-query-config",
-      "framework": "koa",
-      "cwe": "CWE-22",
-      "title": "config name must be a member of a fixed Set"
-    },
     "security/path-traversal/koa-query-config.safe.js.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -7989,17 +6803,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/koa-report-csv.safe.ts.case",
-      "line": null,
-      "pair": "koa-report-csv",
-      "framework": "koa",
-      "cwe": "CWE-22",
-      "title": "anchored regex limits the report name to lowercase word characters"
-    },
-    "security/path-traversal/koa-report-csv.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/koa-report-csv.safe.ts.case",
       "line": null,
       "pair": "koa-report-csv",
@@ -8051,17 +6854,6 @@
       "cwe": "CWE-22",
       "title": "basename of the posted name used when joining"
     },
-    "security/path-traversal/koa-upload-name.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/koa-upload-name.safe.js.case",
-      "line": null,
-      "pair": "koa-upload-name",
-      "framework": "koa",
-      "cwe": "CWE-22",
-      "title": "basename of the posted name used when joining"
-    },
     "security/path-traversal/koa-upload-name.safe.js.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -8099,17 +6891,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/nest-attachment-delete.safe.ts.case",
-      "line": null,
-      "pair": "nest-attachment-delete",
-      "framework": "nest",
-      "cwe": "CWE-22",
-      "title": "uuid id looked up in a map to the stored file name before joining"
-    },
-    "security/path-traversal/nest-attachment-delete.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/nest-attachment-delete.safe.ts.case",
       "line": null,
       "pair": "nest-attachment-delete",
@@ -8161,17 +6942,6 @@
       "cwe": "CWE-22",
       "title": "resolved path checked to stay under the files root, else 403"
     },
-    "security/path-traversal/nest-file-download.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/nest-file-download.safe.ts.case",
-      "line": null,
-      "pair": "nest-file-download",
-      "framework": "nest",
-      "cwe": "CWE-22",
-      "title": "resolved path checked to stay under the files root, else 403"
-    },
     "security/path-traversal/nest-file-download.safe.ts.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -8209,17 +6979,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/nest-log-stream.safe.ts.case",
-      "line": null,
-      "pair": "nest-log-stream",
-      "framework": "nest",
-      "cwe": "CWE-22",
-      "title": "anchored regex limits the file to a flat log name"
-    },
-    "security/path-traversal/nest-log-stream.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/nest-log-stream.safe.ts.case",
       "line": null,
       "pair": "nest-log-stream",
@@ -8271,17 +7030,6 @@
       "cwe": "CWE-22",
       "title": "dto name carries a class-validator Matches pattern for a flat txt name"
     },
-    "security/path-traversal/nest-query-dto-read.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/nest-query-dto-read.safe.ts.case",
-      "line": null,
-      "pair": "nest-query-dto-read",
-      "framework": "nest",
-      "cwe": "CWE-22",
-      "title": "dto name carries a class-validator Matches pattern for a flat txt name"
-    },
     "security/path-traversal/nest-query-dto-read.safe.ts.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -8319,17 +7067,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/nest-template-render.safe.ts.case",
-      "line": null,
-      "pair": "nest-template-render",
-      "framework": "nest",
-      "cwe": "CWE-22",
-      "title": "name must be in a const allowlist array, else 404"
-    },
-    "security/path-traversal/nest-template-render.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/nest-template-render.safe.ts.case",
       "line": null,
       "pair": "nest-template-render",
@@ -8381,17 +7118,6 @@
       "cwe": "CWE-22",
       "title": "basename of the body filename used when joining"
     },
-    "security/path-traversal/nest-upload-store.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/nest-upload-store.safe.ts.case",
-      "line": null,
-      "pair": "nest-upload-store",
-      "framework": "nest",
-      "cwe": "CWE-22",
-      "title": "basename of the body filename used when joining"
-    },
     "security/path-traversal/nest-upload-store.safe.ts.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -8429,17 +7155,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/nest-zip-extract.safe.ts.case",
-      "line": null,
-      "pair": "nest-zip-extract",
-      "framework": "nest",
-      "cwe": "CWE-22",
-      "title": "resolved entry path skipped unless it stays under the destination dir"
-    },
-    "security/path-traversal/nest-zip-extract.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/nest-zip-extract.safe.ts.case",
       "line": null,
       "pair": "nest-zip-extract",
@@ -8491,17 +7206,6 @@
       "cwe": "CWE-22",
       "title": "avatar name must be one of the known avatars before the class method reads it"
     },
-    "security/path-traversal/node-class-avatar-store.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/node-class-avatar-store.safe.ts.case",
-      "line": null,
-      "pair": "node-class-avatar-store",
-      "framework": "node",
-      "cwe": "CWE-22",
-      "title": "avatar name must be one of the known avatars before the class method reads it"
-    },
     "security/path-traversal/node-class-avatar-store.safe.ts.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -8539,17 +7243,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/node-config-load.safe.ts.case",
-      "line": null,
-      "pair": "node-config-load",
-      "framework": "node",
-      "cwe": "CWE-22",
-      "title": "anchored regex limits the profile to a lowercase slug"
-    },
-    "security/path-traversal/node-config-load.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/node-config-load.safe.ts.case",
       "line": null,
       "pair": "node-config-load",
@@ -8601,17 +7294,6 @@
       "cwe": "CWE-22",
       "title": "basename of the search param refused as a dot segment before joining"
     },
-    "security/path-traversal/node-download-handler.safe-2.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/node-download-handler.safe-2.js.case",
-      "line": null,
-      "pair": "node-download-handler",
-      "framework": "node",
-      "cwe": "CWE-22",
-      "title": "basename of the search param refused as a dot segment before joining"
-    },
     "security/path-traversal/node-download-handler.safe-2.js.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -8638,17 +7320,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/node-download-handler.safe.js.case",
-      "line": null,
-      "pair": "node-download-handler",
-      "framework": "node",
-      "cwe": "CWE-22",
-      "title": "basename of the search param used when joining"
-    },
-    "security/path-traversal/node-download-handler.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/node-download-handler.safe.js.case",
       "line": null,
       "pair": "node-download-handler",
@@ -8700,17 +7371,6 @@
       "cwe": "CWE-22",
       "title": "relative check taken against the docs dir"
     },
-    "security/path-traversal/node-relative-cwd.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/node-relative-cwd.safe.ts.case",
-      "line": null,
-      "pair": "node-relative-cwd",
-      "framework": "node",
-      "cwe": "CWE-22",
-      "title": "relative check taken against the docs dir"
-    },
     "security/path-traversal/node-relative-cwd.safe.ts.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -8748,17 +7408,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/node-route-map.safe.js.case",
-      "line": null,
-      "pair": "node-route-map",
-      "framework": "node",
-      "cwe": "CWE-22",
-      "title": "pathname looked up in a fixed route table of page files"
-    },
-    "security/path-traversal/node-route-map.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/node-route-map.safe.js.case",
       "line": null,
       "pair": "node-route-map",
@@ -8810,17 +7459,6 @@
       "cwe": "CWE-22",
       "title": "startsWith check against the docs directory"
     },
-    "security/path-traversal/node-startswith-reassigned-base.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/node-startswith-reassigned-base.safe.ts.case",
-      "line": null,
-      "pair": "node-startswith-reassigned-base",
-      "framework": "node",
-      "cwe": "CWE-22",
-      "title": "startsWith check against the docs directory"
-    },
     "security/path-traversal/node-startswith-reassigned-base.safe.ts.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -8858,17 +7496,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/node-static-server.safe.js.case",
-      "line": null,
-      "pair": "node-static-server",
-      "framework": "node",
-      "cwe": "CWE-22",
-      "title": "joined file path checked to stay under the public dir"
-    },
-    "security/path-traversal/node-static-server.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/node-static-server.safe.js.case",
       "line": null,
       "pair": "node-static-server",
@@ -8920,17 +7547,6 @@
       "cwe": "CWE-22",
       "title": "basename of the decoded url path refused as a dot segment before resolving"
     },
-    "security/path-traversal/node-uploads-list.safe-2.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/path-traversal/node-uploads-list.safe-2.ts.case",
-      "line": null,
-      "pair": "node-uploads-list",
-      "framework": "node",
-      "cwe": "CWE-22",
-      "title": "basename of the decoded url path refused as a dot segment before resolving"
-    },
     "security/path-traversal/node-uploads-list.safe-2.ts.case#security/require-path-containment": {
       "outcome": "TN",
       "category": "security/path-traversal",
@@ -8957,17 +7573,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/node-uploads-list.safe.ts.case",
-      "line": null,
-      "pair": "node-uploads-list",
-      "framework": "node",
-      "cwe": "CWE-22",
-      "title": "basename of the decoded url path used when resolving"
-    },
-    "security/path-traversal/node-uploads-list.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/node-uploads-list.safe.ts.case",
       "line": null,
       "pair": "node-uploads-list",
@@ -9012,17 +7617,6 @@
       "outcome": "TN",
       "category": "security/path-traversal",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/path-traversal/node-zip-slip.safe.js.case",
-      "line": null,
-      "pair": "node-zip-slip",
-      "framework": "node",
-      "cwe": "CWE-22",
-      "title": "relative path from the root rejected when dotdot or absolute"
-    },
-    "security/path-traversal/node-zip-slip.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/path-traversal",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/path-traversal/node-zip-slip.safe.js.case",
       "line": null,
       "pair": "node-zip-slip",
@@ -9085,17 +7679,6 @@
       "cwe": "CWE-79",
       "title": "cheerio .text(bio) keeps the bio as plain text"
     },
-    "security/server-side-xss/express-cheerio-bio.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/express-cheerio-bio.safe.js.case",
-      "line": null,
-      "pair": "express-cheerio-bio",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "cheerio .text(bio) keeps the bio as plain text"
-    },
     "security/server-side-xss/express-cheerio-bio.safe.js.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -9144,17 +7727,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/express-comment-preview.safe.ts.case",
-      "line": null,
-      "pair": "express-comment-preview",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "comment encoded with he.encode before the preview"
-    },
-    "security/server-side-xss/express-comment-preview.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/express-comment-preview.safe.ts.case",
       "line": null,
       "pair": "express-comment-preview",
@@ -9228,17 +7800,6 @@
       "cwe": "CWE-79",
       "title": "page param HTML-escaped with he.encode"
     },
-    "security/server-side-xss/express-error-page-param.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/express-error-page-param.safe.ts.case",
-      "line": null,
-      "pair": "express-error-page-param",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "page param HTML-escaped with he.encode"
-    },
     "security/server-side-xss/express-error-page-param.safe.ts.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -9305,17 +7866,6 @@
       "cwe": "CWE-79",
       "title": "profile page escaped with a shared helper object that is also put on app.locals for the views"
     },
-    "security/server-side-xss/express-helper-object.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/express-helper-object.safe.js.case",
-      "line": null,
-      "pair": "express-helper-object",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "profile page escaped with a shared helper object that is also put on app.locals for the views"
-    },
     "security/server-side-xss/express-helper-object.safe.js.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -9371,17 +7921,6 @@
       "cwe": "CWE-79",
       "title": "search page escapes the query before the shared layout helper"
     },
-    "security/server-side-xss/express-layout-search.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/express-layout-search.safe.ts.case",
-      "line": null,
-      "pair": "express-layout-search",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "search page escapes the query before the shared layout helper"
-    },
     "security/server-side-xss/express-layout-search.safe.ts.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -9430,17 +7969,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/express-markdown-render.safe.js.case",
-      "line": null,
-      "pair": "express-markdown-render",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "marked output passed through DOMPurify.sanitize"
-    },
-    "security/server-side-xss/express-markdown-render.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/express-markdown-render.safe.js.case",
       "line": null,
       "pair": "express-markdown-render",
@@ -9514,17 +8042,6 @@
       "cwe": "CWE-79",
       "title": "stored bio cleaned with DOMPurify before rendering"
     },
-    "security/server-side-xss/express-profile-bio.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/express-profile-bio.safe.js.case",
-      "line": null,
-      "pair": "express-profile-bio",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "stored bio cleaned with DOMPurify before rendering"
-    },
     "security/server-side-xss/express-profile-bio.safe.js.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -9584,17 +8101,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/express-react-bio.safe.tsx.case",
-      "line": null,
-      "pair": "express-react-bio",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "bio rendered as a React text child, no raw HTML"
-    },
-    "security/server-side-xss/express-react-bio.safe.tsx.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/express-react-bio.safe.tsx.case",
       "line": null,
       "pair": "express-react-bio",
@@ -9668,17 +8174,6 @@
       "cwe": "CWE-79",
       "title": "comment sanitized with DOMPurify before __html"
     },
-    "security/server-side-xss/express-react-comment.safe.jsx.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/express-react-comment.safe.jsx.case",
-      "line": null,
-      "pair": "express-react-comment",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "comment sanitized with DOMPurify before __html"
-    },
     "security/server-side-xss/express-react-comment.safe.jsx.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -9738,17 +8233,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/express-react-element-write.safe.jsx.case",
-      "line": null,
-      "pair": "express-react-element-write",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "sanitized React element kept in a variable, the signature rendered as text"
-    },
-    "security/server-side-xss/express-react-element-write.safe.jsx.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/express-react-element-write.safe.jsx.case",
       "line": null,
       "pair": "express-react-element-write",
@@ -9822,17 +8306,6 @@
       "cwe": "CWE-79",
       "title": "query shown as a text child inside the heading, rewritten by callback"
     },
-    "security/server-side-xss/express-react-search-callback.safe.tsx.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/express-react-search-callback.safe.tsx.case",
-      "line": null,
-      "pair": "express-react-search-callback",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "query shown as a text child inside the heading, rewritten by callback"
-    },
     "security/server-side-xss/express-react-search-callback.safe.tsx.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -9892,17 +8365,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/express-react-search.safe.tsx.case",
-      "line": null,
-      "pair": "express-react-search",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "query shown as a text child inside the heading"
-    },
-    "security/server-side-xss/express-react-search.safe.tsx.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/express-react-search.safe.tsx.case",
       "line": null,
       "pair": "express-react-search",
@@ -9976,17 +8438,6 @@
       "cwe": "CWE-79",
       "title": "signature markup sanitized once and only read"
     },
-    "security/server-side-xss/express-react-signature.safe.tsx.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/express-react-signature.safe.tsx.case",
-      "line": null,
-      "pair": "express-react-signature",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "signature markup sanitized once and only read"
-    },
     "security/server-side-xss/express-react-signature.safe.tsx.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -10046,17 +8497,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/express-report-email.safe.ts.case",
-      "line": null,
-      "pair": "express-report-email",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "customer name cleaned with sanitize-html before the report"
-    },
-    "security/server-side-xss/express-report-email.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/express-report-email.safe.ts.case",
       "line": null,
       "pair": "express-report-email",
@@ -10130,17 +8570,6 @@
       "cwe": "CWE-79",
       "title": "query HTML-escaped before it is echoed"
     },
-    "security/server-side-xss/express-search-echo.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/express-search-echo.safe.js.case",
-      "line": null,
-      "pair": "express-search-echo",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "query HTML-escaped before it is echoed"
-    },
     "security/server-side-xss/express-search-echo.safe.js.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -10207,17 +8636,6 @@
       "cwe": "CWE-79",
       "title": "inline state is serialized as a JS expression"
     },
-    "security/server-side-xss/express-state-script.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/express-state-script.safe.ts.case",
-      "line": null,
-      "pair": "express-state-script",
-      "framework": "express",
-      "cwe": "CWE-79",
-      "title": "inline state is serialized as a JS expression"
-    },
     "security/server-side-xss/express-state-script.safe.ts.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -10266,17 +8684,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/koa-error-handler.safe.ts.case",
-      "line": null,
-      "pair": "koa-error-handler",
-      "framework": "koa",
-      "cwe": "CWE-79",
-      "title": "requested path encoded with he.encode"
-    },
-    "security/server-side-xss/koa-error-handler.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/koa-error-handler.safe.ts.case",
       "line": null,
       "pair": "koa-error-handler",
@@ -10350,17 +8757,6 @@
       "cwe": "CWE-79",
       "title": "flash route escapes the message on its HTML branch"
     },
-    "security/server-side-xss/koa-flash-message.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/koa-flash-message.safe.js.case",
-      "line": null,
-      "pair": "koa-flash-message",
-      "framework": "koa",
-      "cwe": "CWE-79",
-      "title": "flash route escapes the message on its HTML branch"
-    },
     "security/server-side-xss/koa-flash-message.safe.js.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -10416,17 +8812,6 @@
       "cwe": "CWE-79",
       "title": "jsdom textContent used for the query string"
     },
-    "security/server-side-xss/koa-jsdom-widget.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/koa-jsdom-widget.safe.js.case",
-      "line": null,
-      "pair": "koa-jsdom-widget",
-      "framework": "koa",
-      "cwe": "CWE-79",
-      "title": "jsdom textContent used for the query string"
-    },
     "security/server-side-xss/koa-jsdom-widget.safe.js.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -10475,17 +8860,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/koa-markdown-preview.safe.ts.case",
-      "line": null,
-      "pair": "koa-markdown-preview",
-      "framework": "koa",
-      "cwe": "CWE-79",
-      "title": "marked output piped through DOMPurify.sanitize"
-    },
-    "security/server-side-xss/koa-markdown-preview.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/koa-markdown-preview.safe.ts.case",
       "line": null,
       "pair": "koa-markdown-preview",
@@ -10559,17 +8933,6 @@
       "cwe": "CWE-79",
       "title": "newsletter preview decodes the pasted entities first, then escapes each field"
     },
-    "security/server-side-xss/koa-newsletter-preview.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/koa-newsletter-preview.safe.ts.case",
-      "line": null,
-      "pair": "koa-newsletter-preview",
-      "framework": "koa",
-      "cwe": "CWE-79",
-      "title": "newsletter preview decodes the pasted entities first, then escapes each field"
-    },
     "security/server-side-xss/koa-newsletter-preview.safe.ts.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -10618,17 +8981,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/koa-profile-page.safe.js.case",
-      "line": null,
-      "pair": "koa-profile-page",
-      "framework": "koa",
-      "cwe": "CWE-79",
-      "title": "bio filtered through xss() before rendering"
-    },
-    "security/server-side-xss/koa-profile-page.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/koa-profile-page.safe.js.case",
       "line": null,
       "pair": "koa-profile-page",
@@ -10702,17 +9054,6 @@
       "cwe": "CWE-79",
       "title": "headline escaped by React as a text child"
     },
-    "security/server-side-xss/koa-react-card.safe.jsx.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/koa-react-card.safe.jsx.case",
-      "line": null,
-      "pair": "koa-react-card",
-      "framework": "koa",
-      "cwe": "CWE-79",
-      "title": "headline escaped by React as a text child"
-    },
     "security/server-side-xss/koa-react-card.safe.jsx.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -10772,17 +9113,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/koa-search-body.safe.js.case",
-      "line": null,
-      "pair": "koa-search-body",
-      "framework": "koa",
-      "cwe": "CWE-79",
-      "title": "query escaped with a local escapeHtml helper"
-    },
-    "security/server-side-xss/koa-search-body.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/koa-search-body.safe.js.case",
       "line": null,
       "pair": "koa-search-body",
@@ -10856,17 +9186,6 @@
       "cwe": "CWE-79",
       "title": "echo route sends the note as text/plain"
     },
-    "security/server-side-xss/koa-text-plain.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/koa-text-plain.safe.ts.case",
-      "line": null,
-      "pair": "koa-text-plain",
-      "framework": "koa",
-      "cwe": "CWE-79",
-      "title": "echo route sends the note as text/plain"
-    },
     "security/server-side-xss/koa-text-plain.safe.ts.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -10926,17 +9245,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/nest-comment-preview.safe.ts.case",
-      "line": null,
-      "pair": "nest-comment-preview",
-      "framework": "nest",
-      "cwe": "CWE-79",
-      "title": "posted comment passed through filterXSS first"
-    },
-    "security/server-side-xss/nest-comment-preview.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/nest-comment-preview.safe.ts.case",
       "line": null,
       "pair": "nest-comment-preview",
@@ -11010,17 +9318,6 @@
       "cwe": "CWE-79",
       "title": "failed id encoded with he.encode in the error page"
     },
-    "security/server-side-xss/nest-error-res-send.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/nest-error-res-send.safe.ts.case",
-      "line": null,
-      "pair": "nest-error-res-send",
-      "framework": "nest",
-      "cwe": "CWE-79",
-      "title": "failed id encoded with he.encode in the error page"
-    },
     "security/server-side-xss/nest-error-res-send.safe.ts.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -11087,17 +9384,6 @@
       "cwe": "CWE-79",
       "title": "handler with no Header decorator escapes the name it returns"
     },
-    "security/server-side-xss/nest-greeting-default.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/nest-greeting-default.safe.ts.case",
-      "line": null,
-      "pair": "nest-greeting-default",
-      "framework": "nest",
-      "cwe": "CWE-79",
-      "title": "handler with no Header decorator escapes the name it returns"
-    },
     "security/server-side-xss/nest-greeting-default.safe.ts.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -11153,17 +9439,6 @@
       "cwe": "CWE-79",
       "title": "request tag sanitized with DOMPurify before insertAdjacentHTML"
     },
-    "security/server-side-xss/nest-insert-adjacent.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/nest-insert-adjacent.safe.ts.case",
-      "line": null,
-      "pair": "nest-insert-adjacent",
-      "framework": "nest",
-      "cwe": "CWE-79",
-      "title": "request tag sanitized with DOMPurify before insertAdjacentHTML"
-    },
     "security/server-side-xss/nest-insert-adjacent.safe.ts.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -11212,17 +9487,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/nest-json-search.safe.ts.case",
-      "line": null,
-      "pair": "nest-json-search",
-      "framework": "nest",
-      "cwe": "CWE-79",
-      "title": "search endpoint returns JSON instead of HTML"
-    },
-    "security/server-side-xss/nest-json-search.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/nest-json-search.safe.ts.case",
       "line": null,
       "pair": "nest-json-search",
@@ -11296,17 +9560,6 @@
       "cwe": "CWE-79",
       "title": "marked output piped through DOMPurify.sanitize"
     },
-    "security/server-side-xss/nest-markdown-render.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/nest-markdown-render.safe.ts.case",
-      "line": null,
-      "pair": "nest-markdown-render",
-      "framework": "nest",
-      "cwe": "CWE-79",
-      "title": "marked output piped through DOMPurify.sanitize"
-    },
     "security/server-side-xss/nest-markdown-render.safe.ts.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -11366,17 +9619,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/nest-profile-bio.safe.ts.case",
-      "line": null,
-      "pair": "nest-profile-bio",
-      "framework": "nest",
-      "cwe": "CWE-79",
-      "title": "stored bio cleaned by sanitize-html before it is returned"
-    },
-    "security/server-side-xss/nest-profile-bio.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/nest-profile-bio.safe.ts.case",
       "line": null,
       "pair": "nest-profile-bio",
@@ -11450,17 +9692,6 @@
       "cwe": "CWE-79",
       "title": "query escaped before it is returned in the page"
     },
-    "security/server-side-xss/nest-search-header.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/nest-search-header.safe.ts.case",
-      "line": null,
-      "pair": "nest-search-header",
-      "framework": "nest",
-      "cwe": "CWE-79",
-      "title": "query escaped before it is returned in the page"
-    },
     "security/server-side-xss/nest-search-header.safe.ts.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -11527,17 +9758,6 @@
       "cwe": "CWE-79",
       "title": "cheerio .text(comment) keeps the comment inert"
     },
-    "security/server-side-xss/node-cheerio-comment.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/node-cheerio-comment.safe.js.case",
-      "line": null,
-      "pair": "node-cheerio-comment",
-      "framework": "node",
-      "cwe": "CWE-79",
-      "title": "cheerio .text(comment) keeps the comment inert"
-    },
     "security/server-side-xss/node-cheerio-comment.safe.js.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -11586,17 +9806,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/node-error-write.safe.ts.case",
-      "line": null,
-      "pair": "node-error-write",
-      "framework": "node",
-      "cwe": "CWE-79",
-      "title": "request path encoded with he.encode before res.write"
-    },
-    "security/server-side-xss/node-error-write.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/node-error-write.safe.ts.case",
       "line": null,
       "pair": "node-error-write",
@@ -11670,17 +9879,6 @@
       "cwe": "CWE-79",
       "title": "meta refresh fixes its URL path and encodes the next parameter as a query value"
     },
-    "security/server-side-xss/node-meta-refresh.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/node-meta-refresh.safe.js.case",
-      "line": null,
-      "pair": "node-meta-refresh",
-      "framework": "node",
-      "cwe": "CWE-79",
-      "title": "meta refresh fixes its URL path and encodes the next parameter as a query value"
-    },
     "security/server-side-xss/node-meta-refresh.safe.js.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -11729,17 +9927,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/node-profile-bio.safe.js.case",
-      "line": null,
-      "pair": "node-profile-bio",
-      "framework": "node",
-      "cwe": "CWE-79",
-      "title": "bio checked with an anchored regex and rejected otherwise"
-    },
-    "security/server-side-xss/node-profile-bio.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/node-profile-bio.safe.js.case",
       "line": null,
       "pair": "node-profile-bio",
@@ -11813,17 +10000,6 @@
       "cwe": "CWE-79",
       "title": "shared DOMPurify config narrows the allowed tags before the preview is sanitized"
     },
-    "security/server-side-xss/node-purify-setconfig.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/node-purify-setconfig.safe.js.case",
-      "line": null,
-      "pair": "node-purify-setconfig",
-      "framework": "node",
-      "cwe": "CWE-79",
-      "title": "shared DOMPurify config narrows the allowed tags before the preview is sanitized"
-    },
     "security/server-side-xss/node-purify-setconfig.safe.js.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -11872,17 +10048,6 @@
       "outcome": "TN",
       "category": "security/server-side-xss",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/server-side-xss/node-react-profile.safe.jsx.case",
-      "line": null,
-      "pair": "node-react-profile",
-      "framework": "node",
-      "cwe": "CWE-79",
-      "title": "bio escaped by React as a text child"
-    },
-    "security/server-side-xss/node-react-profile.safe.jsx.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/server-side-xss/node-react-profile.safe.jsx.case",
       "line": null,
       "pair": "node-react-profile",
@@ -11956,17 +10121,6 @@
       "cwe": "CWE-79",
       "title": "title cleaned with sanitize-html before concatenation"
     },
-    "security/server-side-xss/node-report-concat.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/node-report-concat.safe.ts.case",
-      "line": null,
-      "pair": "node-report-concat",
-      "framework": "node",
-      "cwe": "CWE-79",
-      "title": "title cleaned with sanitize-html before concatenation"
-    },
     "security/server-side-xss/node-report-concat.safe.ts.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -12033,17 +10187,6 @@
       "cwe": "CWE-79",
       "title": "query escaped before res.end"
     },
-    "security/server-side-xss/node-search-end.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/server-side-xss",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/server-side-xss/node-search-end.safe.js.case",
-      "line": null,
-      "pair": "node-search-end",
-      "framework": "node",
-      "cwe": "CWE-79",
-      "title": "query escaped before res.end"
-    },
     "security/server-side-xss/node-search-end.safe.js.case#security/require-sanitized-html": {
       "outcome": "TN",
       "category": "security/server-side-xss",
@@ -12099,17 +10242,6 @@
       "cwe": "CWE-918",
       "title": "fixed origin with only an encoded id segment from the user"
     },
-    "security/ssrf/express-api-path.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/express-api-path.safe.js.case",
-      "line": null,
-      "pair": "express-api-path",
-      "framework": "express",
-      "cwe": "CWE-918",
-      "title": "fixed origin with only an encoded id segment from the user"
-    },
     "security/ssrf/express-api-path.vuln.js.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -12136,17 +10268,6 @@
       "outcome": "TN",
       "category": "security/ssrf",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/express-avatar-import.safe.ts.case",
-      "line": null,
-      "pair": "express-avatar-import",
-      "framework": "express",
-      "cwe": "CWE-918",
-      "title": "zod url schema refined with a hostname allowlist before got runs"
-    },
-    "security/ssrf/express-avatar-import.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/ssrf/express-avatar-import.safe.ts.case",
       "line": null,
       "pair": "express-avatar-import",
@@ -12187,17 +10308,6 @@
       "cwe": "CWE-918",
       "title": "provider key mapped to a fixed feed base URL"
     },
-    "security/ssrf/express-feed-reader.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/express-feed-reader.safe.ts.case",
-      "line": null,
-      "pair": "express-feed-reader",
-      "framework": "express",
-      "cwe": "CWE-918",
-      "title": "provider key mapped to a fixed feed base URL"
-    },
     "security/ssrf/express-feed-reader.vuln.ts.case#security/no-user-controlled-fetch-url": {
       "outcome": "FN",
       "category": "security/ssrf",
@@ -12224,17 +10334,6 @@
       "outcome": "TN",
       "category": "security/ssrf",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/express-image-proxy-via-spread.safe.js.case",
-      "line": null,
-      "pair": "express-image-proxy-via-spread",
-      "framework": "express",
-      "cwe": "CWE-918",
-      "title": "src query parsed and its hostname looked up in a Set of image CDNs, rewritten by via-spread"
-    },
-    "security/ssrf/express-image-proxy-via-spread.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/ssrf/express-image-proxy-via-spread.safe.js.case",
       "line": null,
       "pair": "express-image-proxy-via-spread",
@@ -12275,17 +10374,6 @@
       "cwe": "CWE-918",
       "title": "src query parsed and its hostname looked up in a Set of image CDNs"
     },
-    "security/ssrf/express-image-proxy.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/express-image-proxy.safe.js.case",
-      "line": null,
-      "pair": "express-image-proxy",
-      "framework": "express",
-      "cwe": "CWE-918",
-      "title": "src query parsed and its hostname looked up in a Set of image CDNs"
-    },
     "security/ssrf/express-image-proxy.vuln.js.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -12312,17 +10400,6 @@
       "outcome": "TN",
       "category": "security/ssrf",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/express-link-preview.safe.js.case",
-      "line": null,
-      "pair": "express-link-preview",
-      "framework": "express",
-      "cwe": "CWE-918",
-      "title": "posted URL parsed and its hostname checked against an allowlist"
-    },
-    "security/ssrf/express-link-preview.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/ssrf/express-link-preview.safe.js.case",
       "line": null,
       "pair": "express-link-preview",
@@ -12363,17 +10440,6 @@
       "cwe": "CWE-918",
       "title": "parsed target must be https and on the probe host allowlist"
     },
-    "security/ssrf/express-new-url.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/express-new-url.safe.js.case",
-      "line": null,
-      "pair": "express-new-url",
-      "framework": "express",
-      "cwe": "CWE-918",
-      "title": "parsed target must be https and on the probe host allowlist"
-    },
     "security/ssrf/express-new-url.vuln.js.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -12400,17 +10466,6 @@
       "outcome": "TN",
       "category": "security/ssrf",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/express-pdf-render.safe.ts.case",
-      "line": null,
-      "pair": "express-pdf-render",
-      "framework": "express",
-      "cwe": "CWE-918",
-      "title": "page URL allowlisted by hostname and resolved address checked for private ranges"
-    },
-    "security/ssrf/express-pdf-render.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/ssrf/express-pdf-render.safe.ts.case",
       "line": null,
       "pair": "express-pdf-render",
@@ -12451,17 +10506,6 @@
       "cwe": "CWE-918",
       "title": "report relay builds its own request options and takes only a bounded timeout"
     },
-    "security/ssrf/express-report-relay.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/express-report-relay.safe.ts.case",
-      "line": null,
-      "pair": "express-report-relay",
-      "framework": "express",
-      "cwe": "CWE-918",
-      "title": "report relay builds its own request options and takes only a bounded timeout"
-    },
     "security/ssrf/express-report-relay.vuln.ts.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -12495,17 +10539,6 @@
       "cwe": "CWE-918",
       "title": "stored webhook URL rechecked against the allowed hosts at send time"
     },
-    "security/ssrf/express-saved-webhook.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/express-saved-webhook.safe.js.case",
-      "line": null,
-      "pair": "express-saved-webhook",
-      "framework": "express",
-      "cwe": "CWE-918",
-      "title": "stored webhook URL rechecked against the allowed hosts at send time"
-    },
     "security/ssrf/express-saved-webhook.vuln.js.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -12529,20 +10562,9 @@
       "title": "host query checked against a Set of tenant hosts before interpolation"
     },
     "security/ssrf/express-status-host.safe.js.case#security/no-user-controlled-fetch-url": {
-      "outcome": "FP",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/express-status-host.safe.js.case",
-      "line": 14,
-      "pair": "express-status-host",
-      "framework": "express",
-      "cwe": "CWE-918",
-      "title": "host query checked against a Set of tenant hosts before interpolation"
-    },
-    "security/ssrf/express-status-host.safe.js.case#security/no-user-controlled-redirect": {
       "outcome": "TN",
       "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
+      "rule": "security/no-user-controlled-fetch-url",
       "file": "security/ssrf/express-status-host.safe.js.case",
       "line": null,
       "pair": "express-status-host",
@@ -12583,17 +10605,6 @@
       "cwe": "CWE-918",
       "title": "callback hostname must match an anchored regex on the partner domain"
     },
-    "security/ssrf/express-webhook-test.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/express-webhook-test.safe.js.case",
-      "line": null,
-      "pair": "express-webhook-test",
-      "framework": "express",
-      "cwe": "CWE-918",
-      "title": "callback hostname must match an anchored regex on the partner domain"
-    },
     "security/ssrf/express-webhook-test.vuln.js.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -12627,17 +10638,6 @@
       "cwe": "CWE-918",
       "title": "host query must be in the avatar host allowlist and user is encoded"
     },
-    "security/ssrf/koa-avatar-fetch.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/koa-avatar-fetch.safe.js.case",
-      "line": null,
-      "pair": "koa-avatar-fetch",
-      "framework": "koa",
-      "cwe": "CWE-918",
-      "title": "host query must be in the avatar host allowlist and user is encoded"
-    },
     "security/ssrf/koa-avatar-fetch.vuln.js.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -12661,20 +10661,9 @@
       "title": "export route maps a report key to a fixed path under the upstream base"
     },
     "security/ssrf/koa-export-callback.safe.ts.case#security/no-user-controlled-fetch-url": {
-      "outcome": "FP",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/koa-export-callback.safe.ts.case",
-      "line": 17,
-      "pair": "koa-export-callback",
-      "framework": "koa",
-      "cwe": "CWE-918",
-      "title": "export route maps a report key to a fixed path under the upstream base"
-    },
-    "security/ssrf/koa-export-callback.safe.ts.case#security/no-user-controlled-redirect": {
       "outcome": "TN",
       "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
+      "rule": "security/no-user-controlled-fetch-url",
       "file": "security/ssrf/koa-export-callback.safe.ts.case",
       "line": null,
       "pair": "koa-export-callback",
@@ -12715,17 +10704,6 @@
       "cwe": "CWE-918",
       "title": "feed URL parsed and matched against the feed host allowlist"
     },
-    "security/ssrf/koa-feed-import.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/koa-feed-import.safe.js.case",
-      "line": null,
-      "pair": "koa-feed-import",
-      "framework": "koa",
-      "cwe": "CWE-918",
-      "title": "feed URL parsed and matched against the feed host allowlist"
-    },
     "security/ssrf/koa-feed-import.vuln.js.case#security/no-user-controlled-fetch-url": {
       "outcome": "FN",
       "category": "security/ssrf",
@@ -12754,17 +10732,6 @@
       "rule": "security/no-user-controlled-fetch-url",
       "file": "security/ssrf/koa-image-proxy.safe.ts.case",
       "line": 16,
-      "pair": "koa-image-proxy",
-      "framework": "koa",
-      "cwe": "CWE-918",
-      "title": "src hostname matched by an anchored regex on the CDN domain"
-    },
-    "security/ssrf/koa-image-proxy.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/koa-image-proxy.safe.ts.case",
-      "line": null,
       "pair": "koa-image-proxy",
       "framework": "koa",
       "cwe": "CWE-918",
@@ -12803,17 +10770,6 @@
       "cwe": "CWE-918",
       "title": "unfurl url parsed and hostname checked against an allowlist"
     },
-    "security/ssrf/koa-link-unfurl.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/koa-link-unfurl.safe.js.case",
-      "line": null,
-      "pair": "koa-link-unfurl",
-      "framework": "koa",
-      "cwe": "CWE-918",
-      "title": "unfurl url parsed and hostname checked against an allowlist"
-    },
     "security/ssrf/koa-link-unfurl.vuln.js.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -12847,17 +10803,6 @@
       "cwe": "CWE-918",
       "title": "saved sync URL revalidated against the host allowlist before the request"
     },
-    "security/ssrf/koa-saved-integration.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/koa-saved-integration.safe.ts.case",
-      "line": null,
-      "pair": "koa-saved-integration",
-      "framework": "koa",
-      "cwe": "CWE-918",
-      "title": "saved sync URL revalidated against the host allowlist before the request"
-    },
     "security/ssrf/koa-saved-integration.vuln.ts.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -12884,17 +10829,6 @@
       "outcome": "TN",
       "category": "security/ssrf",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/koa-upstream-settings.safe.js.case",
-      "line": null,
-      "pair": "koa-upstream-settings",
-      "framework": "koa",
-      "cwe": "CWE-918",
-      "title": "settings endpoint picks the axios default base URL from two fixed regions"
-    },
-    "security/ssrf/koa-upstream-settings.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/ssrf/koa-upstream-settings.safe.js.case",
       "line": null,
       "pair": "koa-upstream-settings",
@@ -12935,17 +10869,6 @@
       "cwe": "CWE-918",
       "title": "endpoint hostname looked up in a Set of registered receivers"
     },
-    "security/ssrf/koa-webhook-ping.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/koa-webhook-ping.safe.js.case",
-      "line": null,
-      "pair": "koa-webhook-ping",
-      "framework": "koa",
-      "cwe": "CWE-918",
-      "title": "endpoint hostname looked up in a Set of registered receivers"
-    },
     "security/ssrf/koa-webhook-ping.vuln.js.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -12972,17 +10895,6 @@
       "outcome": "TN",
       "category": "security/ssrf",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/nest-feed-probe.safe.ts.case",
-      "line": null,
-      "pair": "nest-feed-probe",
-      "framework": "nest",
-      "cwe": "CWE-918",
-      "title": "feed probe checks the DTO url hostname against an allowlist before the axios alias call"
-    },
-    "security/ssrf/nest-feed-probe.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/ssrf/nest-feed-probe.safe.ts.case",
       "line": null,
       "pair": "nest-feed-probe",
@@ -13023,17 +10935,6 @@
       "cwe": "CWE-918",
       "title": "stored subscription URL checked against the feed host allowlist at read time"
     },
-    "security/ssrf/nest-feed-reader.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/nest-feed-reader.safe.ts.case",
-      "line": null,
-      "pair": "nest-feed-reader",
-      "framework": "nest",
-      "cwe": "CWE-918",
-      "title": "stored subscription URL checked against the feed host allowlist at read time"
-    },
     "security/ssrf/nest-feed-reader.vuln.ts.case#security/no-user-controlled-fetch-url": {
       "outcome": "FN",
       "category": "security/ssrf",
@@ -13060,17 +10961,6 @@
       "outcome": "TN",
       "category": "security/ssrf",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/nest-image-import.safe.ts.case",
-      "line": null,
-      "pair": "nest-image-import",
-      "framework": "nest",
-      "cwe": "CWE-918",
-      "title": "imageUrl hostname checked against a Set of image hosts"
-    },
-    "security/ssrf/nest-image-import.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/ssrf/nest-image-import.safe.ts.case",
       "line": null,
       "pair": "nest-image-import",
@@ -13111,17 +11001,6 @@
       "cwe": "CWE-918",
       "title": "callbackUrl rejected unless its hostname is on the partner allowlist"
     },
-    "security/ssrf/nest-integration-callback.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/nest-integration-callback.safe.ts.case",
-      "line": null,
-      "pair": "nest-integration-callback",
-      "framework": "nest",
-      "cwe": "CWE-918",
-      "title": "callbackUrl rejected unless its hostname is on the partner allowlist"
-    },
     "security/ssrf/nest-integration-callback.vuln.ts.case#security/no-user-controlled-fetch-url": {
       "outcome": "FN",
       "category": "security/ssrf",
@@ -13148,17 +11027,6 @@
       "outcome": "TN",
       "category": "security/ssrf",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/nest-link-preview.safe.ts.case",
-      "line": null,
-      "pair": "nest-link-preview",
-      "framework": "nest",
-      "cwe": "CWE-918",
-      "title": "DTO url parsed and its hostname checked against an allowlist"
-    },
-    "security/ssrf/nest-link-preview.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/ssrf/nest-link-preview.safe.ts.case",
       "line": null,
       "pair": "nest-link-preview",
@@ -13199,17 +11067,6 @@
       "cwe": "CWE-918",
       "title": "page URL allowlisted, resolved address checked for private ranges"
     },
-    "security/ssrf/nest-pdf-render.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/nest-pdf-render.safe.ts.case",
-      "line": null,
-      "pair": "nest-pdf-render",
-      "framework": "nest",
-      "cwe": "CWE-918",
-      "title": "page URL allowlisted, resolved address checked for private ranges"
-    },
     "security/ssrf/nest-pdf-render.vuln.ts.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -13233,20 +11090,9 @@
       "title": "host query validated against a Set of service hosts before interpolation"
     },
     "security/ssrf/nest-status-host.safe.ts.case#security/no-user-controlled-fetch-url": {
-      "outcome": "FP",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/nest-status-host.safe.ts.case",
-      "line": 15,
-      "pair": "nest-status-host",
-      "framework": "nest",
-      "cwe": "CWE-918",
-      "title": "host query validated against a Set of service hosts before interpolation"
-    },
-    "security/ssrf/nest-status-host.safe.ts.case#security/no-user-controlled-redirect": {
       "outcome": "TN",
       "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
+      "rule": "security/no-user-controlled-fetch-url",
       "file": "security/ssrf/nest-status-host.safe.ts.case",
       "line": null,
       "pair": "nest-status-host",
@@ -13287,17 +11133,6 @@
       "cwe": "CWE-918",
       "title": "callbackUrl hostname must match an anchored regex before fetch"
     },
-    "security/ssrf/nest-webhook-tester.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/nest-webhook-tester.safe.ts.case",
-      "line": null,
-      "pair": "nest-webhook-tester",
-      "framework": "nest",
-      "cwe": "CWE-918",
-      "title": "callbackUrl hostname must match an anchored regex before fetch"
-    },
     "security/ssrf/nest-webhook-tester.vuln.ts.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -13324,17 +11159,6 @@
       "outcome": "TN",
       "category": "security/ssrf",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/node-api-passthrough.safe.ts.case",
-      "line": null,
-      "pair": "node-api-passthrough",
-      "framework": "node",
-      "cwe": "CWE-918",
-      "title": "fixed origin with only an encoded resource id from the user"
-    },
-    "security/ssrf/node-api-passthrough.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/ssrf/node-api-passthrough.safe.ts.case",
       "line": null,
       "pair": "node-api-passthrough",
@@ -13375,17 +11199,6 @@
       "cwe": "CWE-918",
       "title": "avatar URL must be https and resolve to a public address on an allowed host"
     },
-    "security/ssrf/node-avatar-import.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/node-avatar-import.safe.js.case",
-      "line": null,
-      "pair": "node-avatar-import",
-      "framework": "node",
-      "cwe": "CWE-918",
-      "title": "avatar URL must be https and resolve to a public address on an allowed host"
-    },
     "security/ssrf/node-avatar-import.vuln.js.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -13412,17 +11225,6 @@
       "outcome": "TN",
       "category": "security/ssrf",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/node-image-proxy.safe.ts.case",
-      "line": null,
-      "pair": "node-image-proxy",
-      "framework": "node",
-      "cwe": "CWE-918",
-      "title": "src parsed with new URL and hostname looked up in a Set of CDN hosts"
-    },
-    "security/ssrf/node-image-proxy.safe.ts.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/ssrf/node-image-proxy.safe.ts.case",
       "line": null,
       "pair": "node-image-proxy",
@@ -13463,17 +11265,6 @@
       "cwe": "CWE-918",
       "title": "url query parsed and hostname checked against an allowlist"
     },
-    "security/ssrf/node-link-preview.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/node-link-preview.safe.js.case",
-      "line": null,
-      "pair": "node-link-preview",
-      "framework": "node",
-      "cwe": "CWE-918",
-      "title": "url query parsed and hostname checked against an allowlist"
-    },
     "security/ssrf/node-link-preview.vuln.js.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -13500,17 +11291,6 @@
       "outcome": "TN",
       "category": "security/ssrf",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/node-mirror-pool.safe.js.case",
-      "line": null,
-      "pair": "node-mirror-pool",
-      "framework": "node",
-      "cwe": "CWE-918",
-      "title": "mirror health check keeps one undici Pool on a fixed origin and takes only the region path"
-    },
-    "security/ssrf/node-mirror-pool.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/ssrf/node-mirror-pool.safe.js.case",
       "line": null,
       "pair": "node-mirror-pool",
@@ -13551,17 +11331,6 @@
       "cwe": "CWE-918",
       "title": "snapshot host regex pins a literal domain label before the suffix"
     },
-    "security/ssrf/node-pages-snapshot.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/node-pages-snapshot.safe.js.case",
-      "line": null,
-      "pair": "node-pages-snapshot",
-      "framework": "node",
-      "cwe": "CWE-918",
-      "title": "snapshot host regex pins a literal domain label before the suffix"
-    },
     "security/ssrf/node-pages-snapshot.vuln.js.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -13585,20 +11354,9 @@
       "title": "host query checked against a Set of known hosts before interpolation"
     },
     "security/ssrf/node-status-check.safe.js.case#security/no-user-controlled-fetch-url": {
-      "outcome": "FP",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/node-status-check.safe.js.case",
-      "line": 16,
-      "pair": "node-status-check",
-      "framework": "node",
-      "cwe": "CWE-918",
-      "title": "host query checked against a Set of known hosts before interpolation"
-    },
-    "security/ssrf/node-status-check.safe.js.case#security/no-user-controlled-redirect": {
       "outcome": "TN",
       "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
+      "rule": "security/no-user-controlled-fetch-url",
       "file": "security/ssrf/node-status-check.safe.js.case",
       "line": null,
       "pair": "node-status-check",
@@ -13639,17 +11397,6 @@
       "cwe": "CWE-918",
       "title": "relay target hostname must match an anchored regex on the partner domain, rewritten by via-spread"
     },
-    "security/ssrf/node-webhook-relay-via-spread.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
-      "file": "security/ssrf/node-webhook-relay-via-spread.safe.js.case",
-      "line": null,
-      "pair": "node-webhook-relay-via-spread",
-      "framework": "node",
-      "cwe": "CWE-918",
-      "title": "relay target hostname must match an anchored regex on the partner domain, rewritten by via-spread"
-    },
     "security/ssrf/node-webhook-relay-via-spread.vuln.js.case#security/no-user-controlled-fetch-url": {
       "outcome": "TP",
       "category": "security/ssrf",
@@ -13676,17 +11423,6 @@
       "outcome": "TN",
       "category": "security/ssrf",
       "rule": "security/no-user-controlled-fetch-url",
-      "file": "security/ssrf/node-webhook-relay.safe.js.case",
-      "line": null,
-      "pair": "node-webhook-relay",
-      "framework": "node",
-      "cwe": "CWE-918",
-      "title": "relay target hostname must match an anchored regex on the partner domain"
-    },
-    "security/ssrf/node-webhook-relay.safe.js.case#security/no-user-controlled-redirect": {
-      "outcome": "TN",
-      "category": "security/ssrf",
-      "rule": "security/no-user-controlled-redirect",
       "file": "security/ssrf/node-webhook-relay.safe.js.case",
       "line": null,
       "pair": "node-webhook-relay",
@@ -14219,11 +11955,11 @@
     "security/no-user-controlled-fetch-url": {
       "tp": 428,
       "fn": 105,
-      "fp": 143,
-      "tn": 395,
+      "fp": 83,
+      "tn": 455,
       "detection": 0.803,
-      "falseAlarm": 0.2658,
-      "j": 0.5372,
+      "falseAlarm": 0.1543,
+      "j": 0.6487,
       "transforms": {
         "arrow-to-function": {
           "variants": 58,
@@ -14384,11 +12120,11 @@
     "security/no-user-controlled-redirect": {
       "tp": 546,
       "fn": 138,
-      "fp": 113,
-      "tn": 611,
+      "fp": 97,
+      "tn": 627,
       "detection": 0.7982,
-      "falseAlarm": 0.1561,
-      "j": 0.6421,
+      "falseAlarm": 0.134,
+      "j": 0.6642,
       "transforms": {
         "arrow-to-function": {
           "variants": 65,
@@ -14441,9 +12177,9 @@
         },
         "promise-then": {
           "variants": 30,
-          "holds": 25,
+          "holds": 27,
           "missed": 0,
-          "falseAlarms": 5,
+          "falseAlarms": 3,
           "gained": 0
         },
         "rename-locals": {
@@ -17766,20 +15502,20 @@
     "security/open-redirect/express-return-to-hint.vuln.js.case~via-object#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/express-return-to-hint.vuln.js.case~via-spread#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/express-return-to-hint.vuln.js.case~via-variable#security/no-user-controlled-redirect": "TP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~arrow-to-function#security/no-user-controlled-redirect": "FP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~callback#security/no-user-controlled-redirect": "FP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~cjs-to-esm#security/no-user-controlled-redirect": "FP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~import-alias#security/no-user-controlled-redirect": "FP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~rename-locals#security/no-user-controlled-redirect": "FP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~rename-params#security/no-user-controlled-redirect": "FP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~string-concat-method#security/no-user-controlled-redirect": "FP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~string-join#security/no-user-controlled-redirect": "FP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~string-template#security/no-user-controlled-redirect": "FP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~via-array#security/no-user-controlled-redirect": "FP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~via-destructuring#security/no-user-controlled-redirect": "FP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~via-helper#security/no-user-controlled-redirect": "FP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~via-object#security/no-user-controlled-redirect": "FP",
-    "security/open-redirect/express-slash-concat-page.safe.js.case~via-variable#security/no-user-controlled-redirect": "FP",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~arrow-to-function#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~callback#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~cjs-to-esm#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~import-alias#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~rename-locals#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~rename-params#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~string-concat-method#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~string-join#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~string-template#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~via-array#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~via-destructuring#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~via-helper#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~via-object#security/no-user-controlled-redirect": "TN",
+    "security/open-redirect/express-slash-concat-page.safe.js.case~via-variable#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/express-slash-concat-page.vuln.js.case~arrow-to-function#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/express-slash-concat-page.vuln.js.case~callback#security/no-user-controlled-redirect": "TP",
     "security/open-redirect/express-slash-concat-page.vuln.js.case~cjs-to-esm#security/no-user-controlled-redirect": "TP",
@@ -18258,7 +15994,7 @@
     "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~import-alias#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~import-namespace#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~promise-await#security/no-user-controlled-redirect": "TN",
-    "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~promise-then#security/no-user-controlled-redirect": "FP",
+    "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~promise-then#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~rename-locals#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~rename-params#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/nest-oauth-callback-redirect-uri.safe.ts.case~string-concat#security/no-user-controlled-redirect": "TN",
@@ -18433,7 +16169,7 @@
     "security/open-redirect/node-oauth-redirect-uri.safe.js.case~import-namespace#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-oauth-redirect-uri.safe.js.case~node-prefix#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-oauth-redirect-uri.safe.js.case~promise-await#security/no-user-controlled-redirect": "TN",
-    "security/open-redirect/node-oauth-redirect-uri.safe.js.case~promise-then#security/no-user-controlled-redirect": "FP",
+    "security/open-redirect/node-oauth-redirect-uri.safe.js.case~promise-then#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-oauth-redirect-uri.safe.js.case~rename-locals#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-oauth-redirect-uri.safe.js.case~rename-params#security/no-user-controlled-redirect": "TN",
     "security/open-redirect/node-oauth-redirect-uri.safe.js.case~string-concat#security/no-user-controlled-redirect": "TN",
@@ -22902,21 +20638,21 @@
     "security/ssrf/express-saved-webhook.vuln.js.case~via-object#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/express-saved-webhook.vuln.js.case~via-spread#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/express-saved-webhook.vuln.js.case~via-variable#security/no-user-controlled-fetch-url": "TP",
-    "security/ssrf/express-status-host.safe.js.case~arrow-to-function#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~cjs-to-esm#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~import-alias#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~promise-await#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~rename-locals#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~rename-params#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~string-concat#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~string-concat-method#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~string-join#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~via-array#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~via-destructuring#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~via-helper#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~via-object#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/express-status-host.safe.js.case~via-variable#security/no-user-controlled-fetch-url": "FP",
+    "security/ssrf/express-status-host.safe.js.case~arrow-to-function#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~cjs-to-esm#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~import-alias#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~promise-await#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~rename-params#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~string-concat#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~string-concat-method#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~string-join#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~via-array#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~via-destructuring#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~via-helper#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~via-object#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/express-status-host.safe.js.case~via-variable#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/express-status-host.vuln.js.case~arrow-to-function#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/express-status-host.vuln.js.case~cjs-to-esm#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/express-status-host.vuln.js.case~import-alias#security/no-user-controlled-fetch-url": "TP",
@@ -22986,20 +20722,20 @@
     "security/ssrf/koa-avatar-fetch.vuln.js.case~via-helper#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/koa-avatar-fetch.vuln.js.case~via-object#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/koa-avatar-fetch.vuln.js.case~via-variable#security/no-user-controlled-fetch-url": "TP",
-    "security/ssrf/koa-export-callback.safe.ts.case~arrow-to-function#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/koa-export-callback.safe.ts.case~import-alias#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/koa-export-callback.safe.ts.case~promise-await#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/koa-export-callback.safe.ts.case~promise-then#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/koa-export-callback.safe.ts.case~rename-locals#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/koa-export-callback.safe.ts.case~rename-params#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/koa-export-callback.safe.ts.case~ts-annotations#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/koa-export-callback.safe.ts.case~ts-as-cast#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/koa-export-callback.safe.ts.case~ts-non-null#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/koa-export-callback.safe.ts.case~via-array#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/koa-export-callback.safe.ts.case~via-destructuring#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/koa-export-callback.safe.ts.case~via-helper#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/koa-export-callback.safe.ts.case~via-object#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/koa-export-callback.safe.ts.case~via-variable#security/no-user-controlled-fetch-url": "FP",
+    "security/ssrf/koa-export-callback.safe.ts.case~arrow-to-function#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/koa-export-callback.safe.ts.case~import-alias#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/koa-export-callback.safe.ts.case~promise-await#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/koa-export-callback.safe.ts.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/koa-export-callback.safe.ts.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/koa-export-callback.safe.ts.case~rename-params#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/koa-export-callback.safe.ts.case~ts-annotations#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/koa-export-callback.safe.ts.case~ts-as-cast#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/koa-export-callback.safe.ts.case~ts-non-null#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/koa-export-callback.safe.ts.case~via-array#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/koa-export-callback.safe.ts.case~via-destructuring#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/koa-export-callback.safe.ts.case~via-helper#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/koa-export-callback.safe.ts.case~via-object#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/koa-export-callback.safe.ts.case~via-variable#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/koa-export-callback.vuln.ts.case~arrow-to-function#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/koa-export-callback.vuln.ts.case~import-alias#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/koa-export-callback.vuln.ts.case~promise-await#security/no-user-controlled-fetch-url": "TP",
@@ -23360,22 +21096,22 @@
     "security/ssrf/nest-pdf-render.vuln.ts.case~via-object#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/nest-pdf-render.vuln.ts.case~via-spread#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/nest-pdf-render.vuln.ts.case~via-variable#security/no-user-controlled-fetch-url": "TP",
-    "security/ssrf/nest-status-host.safe.ts.case~import-alias#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~import-namespace#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~promise-await#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~promise-then#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~rename-locals#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~rename-params#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~string-concat#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~string-concat-method#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~ts-annotations#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~ts-as-cast#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~ts-non-null#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~via-array#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~via-destructuring#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~via-helper#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~via-object#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/nest-status-host.safe.ts.case~via-variable#security/no-user-controlled-fetch-url": "FP",
+    "security/ssrf/nest-status-host.safe.ts.case~import-alias#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~import-namespace#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~promise-await#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~rename-params#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~string-concat#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~string-concat-method#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~ts-annotations#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~ts-as-cast#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~ts-non-null#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~via-array#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~via-destructuring#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~via-helper#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~via-object#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/nest-status-host.safe.ts.case~via-variable#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/nest-status-host.vuln.ts.case~import-alias#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/nest-status-host.vuln.ts.case~import-namespace#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/nest-status-host.vuln.ts.case~promise-await#security/no-user-controlled-fetch-url": "TP",
@@ -23603,21 +21339,21 @@
     "security/ssrf/node-pages-snapshot.vuln.js.case~via-object#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/node-pages-snapshot.vuln.js.case~via-spread#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/node-pages-snapshot.vuln.js.case~via-variable#security/no-user-controlled-fetch-url": "TP",
-    "security/ssrf/node-status-check.safe.js.case~arrow-to-function#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~cjs-to-esm#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~import-alias#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~node-prefix#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~promise-await#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~rename-locals#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~rename-params#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~string-concat#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~string-concat-method#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~via-array#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~via-destructuring#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~via-helper#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~via-object#security/no-user-controlled-fetch-url": "FP",
-    "security/ssrf/node-status-check.safe.js.case~via-variable#security/no-user-controlled-fetch-url": "FP",
+    "security/ssrf/node-status-check.safe.js.case~arrow-to-function#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~cjs-to-esm#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~import-alias#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~node-prefix#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~promise-await#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~promise-then#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~rename-locals#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~rename-params#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~string-concat#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~string-concat-method#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~via-array#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~via-destructuring#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~via-helper#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~via-object#security/no-user-controlled-fetch-url": "TN",
+    "security/ssrf/node-status-check.safe.js.case~via-variable#security/no-user-controlled-fetch-url": "TN",
     "security/ssrf/node-status-check.vuln.js.case~arrow-to-function#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/node-status-check.vuln.js.case~cjs-to-esm#security/no-user-controlled-fetch-url": "TP",
     "security/ssrf/node-status-check.vuln.js.case~import-alias#security/no-user-controlled-fetch-url": "TP",
