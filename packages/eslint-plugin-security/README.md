@@ -46,7 +46,7 @@ export default [
 
 ## Opt-in rules
 
-Ten rules are exported but left out of `recommended`. Enable them, with your own options where a rule needs them:
+Eleven rules are exported but left out of `recommended`. Enable them, with your own options where a rule needs them:
 
 ```js
 // eslint.config.js
@@ -66,6 +66,8 @@ export default [
       'noctcore-security/no-insecure-random-in-security-context': ['error', { allowIn: ['**/fixtures/**', 'scripts/seed.ts'] }],
       // Opt-in only because a rule entering `recommended` is a major in 1.x; name your own escaper if the defaults miss it.
       'noctcore-security/no-unescaped-html-response': ['error', { sanitizers: ['escapeHtml', 'utils.escapeHtml'] }],
+      // Most reports on real projects are false alarms; enable on a server, with `strict` in a library or a proxy.
+      'noctcore-security/no-user-controlled-fetch-url': 'error',
       // Most reports on real projects are false alarms; enable where redirects are worth a review, and name your own helpers.
       'noctcore-security/no-user-controlled-redirect': ['error', { sanitizers: ['sanitizeReturnTo'] }],
       // Opt-in only because a rule entering `recommended` is a major in 1.x; leave it off if middleware (helmet) sets nosniff app-wide.
@@ -97,7 +99,7 @@ export default [
 | [`no-shell-interpolation`](https://noctcore.github.io/eslint-plugins/rules/security/no-shell-interpolation/) | A dynamically-interpolated command string must not flow into a shell runner (`exec`/`execSync`, or `spawn`/`execFile` with a `shell` option that is not `false`), including through `promisify(exec)`. Pass the program and arguments separately. | ✅ |  |  |  |  |
 | [`no-timing-unsafe-compare`](https://noctcore.github.io/eslint-plugins/rules/security/no-timing-unsafe-compare/) | An HMAC digest or signature must not be compared with `===` / `!==` / `==` / `!=` or `Buffer#equals`; use `crypto.timingSafeEqual`. | ✅ |  |  |  |  |
 | [`no-unescaped-html-response`](https://noctcore.github.io/eslint-plugins/rules/security/no-unescaped-html-response/) | HTML built from a runtime value and sent as a response (`res.send`, `ctx.body`, `new Response`, ...), or bound to a raw template variable (`\| safe`, `<%-`), must escape or sanitize the value for where it lands: unescaped, it is server-side XSS. | 🔘 |  |  |  |  |
-| [`no-user-controlled-fetch-url`](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-fetch-url/) | Disallow HTTP requests whose origin an incoming request can pick (SSRF). With `strict`, also every origin that is not fixed at authoring time. | ✅ |  |  |  |  |
+| [`no-user-controlled-fetch-url`](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-fetch-url/) | Disallow HTTP requests whose origin an incoming request can pick (SSRF). With `strict`, also every origin that is not fixed at authoring time. | 🔘 |  |  |  |  |
 | [`no-user-controlled-redirect`](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-redirect/) | Disallow redirects whose target origin an incoming request can pick (open redirect). With `strict`, also every origin that is not fixed at authoring time. | 🔘 |  |  |  |  |
 | [`presigned-post-requires-policy`](https://noctcore.github.io/eslint-plugins/rules/security/presigned-post-requires-policy/) | A `createPresignedPost` call must pin the upload size and Content-Type in literal `Conditions`. | ✅ |  |  |  |  |
 | [`require-nosniff-with-dynamic-content-type`](https://noctcore.github.io/eslint-plugins/rules/security/require-nosniff-with-dynamic-content-type/) | A response whose `Content-Type` comes from runtime data must also send `X-Content-Type-Options: nosniff`, or a browser may sniff the body as HTML. | 🔘 |  |  |  |  |

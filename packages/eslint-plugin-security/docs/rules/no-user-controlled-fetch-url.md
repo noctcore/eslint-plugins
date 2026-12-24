@@ -1,12 +1,19 @@
 # `noctcore-security/no-user-controlled-fetch-url`
 
 > An HTTP request whose **origin** an incoming request can pick is a server-side request forgery
-> (SSRF). With `strict`, every origin that is not fixed at authoring time is reported. Enabled in
-> `recommended`.
+> (SSRF). With `strict`, every origin that is not fixed at authoring time is reported. Opt-in.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+🔘 Opt-in: not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
+
+It is not in `recommended` because most of its reports on real open-source projects were false
+alarms: a service worker that hands the page's own request through helpers, or a stored URL that the
+request only looked up. Turn it on in code that runs on a server:
+
+```js
+'noctcore-security/no-user-controlled-fetch-url': 'error',
+```
 
 ## Why
 
@@ -276,7 +283,8 @@ undici's `new Client(origin)` and `new Pool(origin)` (imported from `undici`) by
 - A service worker that sends on the request it answers, unchanged: `fetch(event.request)`, its
   `clone()` or `url`, or `new Request(event.request, options)`, in a listener added with
   `self.addEventListener('fetch', ...)` or `addEventListener('fetch', ...)`. It goes where the page
-  sent it.
+  sent it. A listener that hands the event or the request to a helper is not followed, and a request
+  that the helper sends on can be reported.
 - An absolute URL whose authority is closed by `/`, `?` or `#` before the first runtime part
   (`https://api.example.com/users/${id}`, `https://api.example.com?q=${q}`).
 - A `const` bound to a literal URL, followed through templates, `+`, `new URL(relative, base)`,
