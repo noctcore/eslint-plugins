@@ -659,7 +659,8 @@ the result is put in a variable first, the value counts as unchecked.
 
 A value that fills the single quotes after a parameter of a PowerShell cmdlet cannot be read as an
 option, so its regex may admit a leading `-` there. It must not admit a typographic single quote
-(U+2018, U+2019, U+201A or U+201B), which PowerShell also reads as the end of the text:
+(U+2018, U+2019, U+201A or U+201B), which PowerShell also reads as the end of the text. A regex that
+admits one is reported there even when it refuses a leading `-`:
 
 ```ts good
 import { execFile } from 'node:child_process';
