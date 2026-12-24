@@ -31,6 +31,10 @@
  * `no-vacuous-expect` is in `strict` (`./strict.ts`), not here: the syntax does not show whether a
  * presence or `typeof` check is the outcome a test is about.
  *
+ * `no-conditional-expect` is in `strict`, not here: a `catch` can be checked by an earlier assertion
+ * or by the caller of a helper, which the rule does not see. `no-real-network-in-unit-tests` is there
+ * too: a test file does not show a server that another file starts for it.
+ *
  * `no-process-exit` is in `strict`, not here: one file does not show who calls a function that
  * exits. `no-narration-comments` is there too: its words do not show whether a step comment adds
  * a fact the code does not.
@@ -44,8 +48,6 @@ export const recommended = {
   'noctcore-code-quality/no-elided-code-comments': 'error',
   'noctcore-code-quality/no-focused-tests': 'error',
   'noctcore-code-quality/skipped-tests-need-tracking': 'error',
-  'noctcore-code-quality/no-conditional-expect': 'error',
   'noctcore-code-quality/no-swallowed-assertion': 'error',
   'noctcore-code-quality/fake-timers-must-be-restored': 'error',
-  'noctcore-code-quality/no-real-network-in-unit-tests': 'error',
 } as const;

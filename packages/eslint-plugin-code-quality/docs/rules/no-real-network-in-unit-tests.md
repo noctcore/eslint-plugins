@@ -3,10 +3,13 @@
 > Unit tests must not perform real network I/O.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+☑️ In `strict` at `error`, not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
 
 ## Why
+
+It is in `strict`, not in `recommended`: a test file does not show a server that another file starts
+for it, so a request to such a server is reported.
 
 A unit test that calls `fetch` or `axios` for real depends on a server, a port, DNS and the network
 being up. It is slow, flaky and order-dependent, and it hides the fact that the code under test has

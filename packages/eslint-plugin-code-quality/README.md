@@ -47,8 +47,8 @@ export default [
 ### Test files only
 
 `configs.tests` holds the test-discipline rules of `recommended` (`no-focused-tests`,
-`skipped-tests-need-tracking`, `no-conditional-expect`,
-`no-swallowed-assertion`, `fake-timers-must-be-restored`, `no-real-network-in-unit-tests`) with
+`skipped-tests-need-tracking`, `no-swallowed-assertion`,
+`fake-timers-must-be-restored`) with
 `files` already set to `**/*.{test,spec}.*` and `**/__tests__/**` in every JS and TS extension, so
 the test rules need no hand-written globs. Spread it where you turn the test rules on one by one
 today; it changes nothing for a config that already spreads `recommended`, which runs the same rules
@@ -64,7 +64,8 @@ export default [
 ## Strict preset
 
 `configs.strict` is `recommended` plus the house rules: `no-bare-date-now`,
-`no-narration-comments`, `no-process-exit`, `no-vacuous-expect`, `prefer-early-return`. A house
+`no-conditional-expect`, `no-narration-comments`, `no-process-exit`,
+`no-real-network-in-unit-tests`, `no-vacuous-expect`, `prefer-early-return`. A house
 rule holds in a codebase that follows the same convention and reports widely in one that does not,
 so it is one spread away instead of on by default.
 
@@ -73,7 +74,9 @@ clock seam (`nowMs()` / `now()`) that a codebase without one does not have. `no-
 here because a presence or `typeof` check is sometimes the outcome a test is about, and the syntax
 does not show which. `no-process-exit` is here because one file does not show who calls a function
 that exits, and `no-narration-comments` because its words do not show whether a step comment adds a
-fact.
+fact. `no-conditional-expect` is here because a `catch` can be checked by an earlier assertion or by
+the caller of a helper, which the rule does not see, and `no-real-network-in-unit-tests` because a
+test file does not show a server that another file starts for it.
 
 ```js
 // eslint.config.js
@@ -162,7 +165,7 @@ export default [
 | [`fake-timers-must-be-restored`](https://noctcore.github.io/eslint-plugins/rules/code-quality/fake-timers-must-be-restored/) | Require `useRealTimers()` where a later test could inherit a fake clock from `useFakeTimers()`. | ✅ |  |  |  |  |
 | [`interface-prefix-i`](https://noctcore.github.io/eslint-plugins/rules/code-quality/interface-prefix-i/) | Interface names must be prefixed with `I` followed by an uppercase letter. Module/global augmentations are exempt. | 🔘 |  |  |  |  |
 | [`no-bare-date-now`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-bare-date-now/) | Disallow bare `Date.now()` / `new Date()` in business logic. Read wall-clock time through a shared `clock` util (`nowMs()` / `now()`) so time is mockable. | ☑️ |  |  |  |  |
-| [`no-conditional-expect`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-conditional-expect/) | Disallow `expect()` inside a `catch` that may not run (branches and loops by option): a skipped assertion lets a broken test pass. | ✅ |  |  |  |  |
+| [`no-conditional-expect`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-conditional-expect/) | Disallow `expect()` inside a `catch` that may not run (branches and loops by option): a skipped assertion lets a broken test pass. | ☑️ |  |  |  |  |
 | [`no-double-assertion`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-double-assertion/) | Disallow `x as unknown as T` (and `as any as T`, `as never as T`, `<T><unknown>x`) outside test code: the double assertion switches type checking off for that value. | 🔘 |  |  |  |  |
 | [`no-dynamic-import-of-static-specifier`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-dynamic-import-of-static-specifier/) | Disallow `import('x')` in a file that also imports or re-exports `x` statically: the static import already puts the module in the chunk, so the dynamic import splits nothing. | 🔘 |  |  |  |  |
 | [`no-elided-code-comments`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-elided-code-comments/) | Disallow comments that stand in for elided code ('// ... existing code ...', '// rest of the function unchanged', '// your code here'). They are what an agent leaves when it rewrites a file from an abbreviated draft, and the code they replaced has usually been deleted. | ✅ |  |  |  |  |
@@ -173,7 +176,7 @@ export default [
 | [`no-pr-reference-comments`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-pr-reference-comments/) | Disallow PR/issue references in comments. They belong in commit messages and PR descriptions, where they do not rot when the repo moves, the issue tracker migrates, or the numbering changes. | ✅ |  |  |  |  |
 | [`no-process-exit`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-process-exit/) | Disallow `process.exit()` outside bootstrap/shutdown paths and standalone CLIs. Application and service code must throw or reject so the lifecycle can shut down gracefully. | ☑️ |  |  |  |  |
 | [`no-real-clock-in-unit-tests`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-real-clock-in-unit-tests/) | Unit tests must not read the real clock (`Date.now()`, `new Date()`) unless the file fakes it; an offset from now (`Date.now() + 60_000`) is allowed. | 🔘 |  |  |  |  |
-| [`no-real-network-in-unit-tests`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-real-network-in-unit-tests/) | Unit tests must not perform real network I/O: mock the HTTP client, or move the test to an integration suite. | ✅ |  |  |  |  |
+| [`no-real-network-in-unit-tests`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-real-network-in-unit-tests/) | Unit tests must not perform real network I/O: mock the HTTP client, or move the test to an integration suite. | ☑️ |  |  |  |  |
 | [`no-sleep-in-unit-tests`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-sleep-in-unit-tests/) | Unit tests must not sleep on the real clock (`new Promise((r) => setTimeout(r, n))`, `timers/promises`): fake the timers or wait for the condition. | 🔘 |  |  |  |  |
 | [`no-swallowed-assertion`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-swallowed-assertion/) | Disallow assertions inside a `try` whose `catch` neither rethrows nor asserts, and `.catch()` handlers that swallow an `expect(...).rejects`/`.resolves` failure: the assertion fails, the error is dropped, and the test passes. | ✅ |  |  |  |  |
 | [`no-template-trim-empty-ternary`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-template-trim-empty-ternary/) | Disallow inline `<template>.trim() === '' ? fallback : <template>.trim()` patterns. Extract to a named utility so the expression is built once and is unit-testable in one place. | 🔘 |  |  |  |  |

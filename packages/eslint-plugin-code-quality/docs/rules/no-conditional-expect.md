@@ -3,10 +3,13 @@
 > An `expect()` that may not run lets a broken test pass.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+☑️ In `strict` at `error`, not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
 
 ## Why
+
+It is in `strict`, not in `recommended`: a `catch` can be checked by an earlier assertion or by the
+caller of a helper, which the rule does not see.
 
 An assertion that only runs sometimes lets a test pass with nothing asserted. The classic case is
 `try { await f(); } catch (e) { expect(e)... }`: if `f` stops throwing, the `catch` never runs and
