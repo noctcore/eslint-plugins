@@ -105,6 +105,9 @@ logger.info(Object.assign({ password: '' }, user));
 logger.info({ ...user, password: '***' });
 ```
 
+Only a spread and `Object.assign` are recognised. A default that another merge function
+(`merge({ password: '' }, user)`) or a later computed key writes over is not reported.
+
 This also quiets a real credential that is typed into the log call itself. A computed key
 (`{ [token]: 'x' }`), a template with an expression and a nested object are still read.
 
@@ -116,11 +119,13 @@ console.error(`bad key, got ${secret.length} characters`);
 logger.debug(`expires at ${session.accessToken.expires_at}`);
 ```
 
-A property name ending in `in` counts here only after an expiry word (`expiresIn`, `expires_in`), so
-that a name such as `secret.linkedIn` is still reported:
+A property name ending in `in` counts here only after an expiry word (`expiresIn`, `expires_in`), and
+one starting with `did` does not count, so that names such as `secret.linkedIn` and
+`secret.didPrivateKey` are still reported:
 
-```ts bad reports=1
+```ts bad reports=2
 logger.info(config.secret.linkedIn);
+logger.info(config.secret.didPrivateKey);
 ```
 
 The length of a secret is therefore not reported, although it can say something about the secret.

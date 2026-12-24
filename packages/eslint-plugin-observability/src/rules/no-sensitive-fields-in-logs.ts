@@ -137,9 +137,13 @@ function readsMetadata(node: TSESTree.Node): boolean {
   if (name === 'length' || name === 'size') {
     return true;
   }
-  // A property read goes quiet with everything inside it, so a bare `in` is not enough.
+  // A property read goes quiet with everything inside it, so a bare `in` is not enough, and
+  // `did` can be a decentralised identifier (`didPrivateKey`).
   const segs = plainSegments(name);
-  if (segs[segs.length - 1] === 'in' && !EXPIRY_WORDS.has(segs[segs.length - 2] ?? '')) {
+  if (
+    segs[0] === 'did' ||
+    (segs[segs.length - 1] === 'in' && !EXPIRY_WORDS.has(segs[segs.length - 2] ?? ''))
+  ) {
     return false;
   }
   return isMetadataName(name);

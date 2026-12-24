@@ -163,6 +163,7 @@ ruleTester.run('no-sensitive-fields-in-logs', noSensitiveFieldsInLogsRule, {
       `logger.info(Object.assign(entry, { password: '' }, user));`,
       // `in` without an expiry word is part of a name.
       `logger.info(config.secret.linkedIn);`,
+      `logger.info(config.secret.didPrivateKey);`,
       'logger.debug(`using ${user.accessToken.linkedIn}`);',
       `logger.debug({ key: settings.apiKey.linked_in });`,
       `logger.info(session.token.linkedIn.value);`,

@@ -67,6 +67,7 @@ export default [
       'noctcore-observability/no-sensitive-fields-in-logs': 'error',
       'noctcore-observability/structured-log-arguments': ['error', {
         loggers: ['logger', 'log'],
+        // replaces the default list, which also has log, trace, fatal and verbose
         methods: ['info', 'warn', 'error', 'debug'],
       }],
       'noctcore-observability/audit-pii-declared': ['error', {
@@ -124,9 +125,9 @@ single-word pattern matches a segment, a multi-word pattern matches the compacte
 of a single-word pattern (`s`, `es` after s, x, z, ch or sh, and `ies`). Pass the same `denyNames`
 and `matchPlurals` the lint rule gets and the matcher agrees with its name test. The rule also
 exempts names that read as a flag, count, timestamp or record id (`hasPassword`, `tokenCount`,
-`tokenId`), object keys over a fixed value that no later spread writes over (`{ password: 'x' }`), the object a length or other
-metadata is read from (`secret.length`) and anything in `allowNames`; the matcher does not, so a
-runtime redactor built on it redacts a superset of what the rule reports.
+`tokenId`), object keys over a fixed value that no later spread writes over (`{ password: 'x' }`),
+the object a length or other metadata is read from (`secret.length`) and anything in `allowNames`;
+the matcher does not, so a runtime redactor built on it redacts a superset of what the rule reports.
 
 Reuse `makeNameMatcher`, not `nameSegments` alone. The matcher also compares a pattern with the
 plain segments of a name (split on camelCase and separators, never inside an acronym run) and
