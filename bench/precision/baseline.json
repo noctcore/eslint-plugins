@@ -4,8 +4,8 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 2388,
-    "production": 2196,
+    "findings": 1678,
+    "production": 1521,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -59,10 +59,6 @@
           "findings": 5,
           "production": 1
         },
-        "observability/structured-log-arguments": {
-          "findings": 26,
-          "production": 8
-        },
         "security/no-user-controlled-fetch-url": {
           "findings": 16,
           "production": 13
@@ -91,10 +87,6 @@
         "contracts/no-direct-process-env": {
           "findings": 21,
           "production": 16
-        },
-        "observability/structured-log-arguments": {
-          "findings": 3,
-          "production": 3
         },
         "react/password-input-requires-autocomplete": {
           "findings": 6,
@@ -184,14 +176,6 @@
           "findings": 3,
           "production": 3
         },
-        "observability/no-sensitive-fields-in-logs": {
-          "findings": 2,
-          "production": 2
-        },
-        "observability/structured-log-arguments": {
-          "findings": 98,
-          "production": 97
-        },
         "prisma/prisma-write-in-transaction": {
           "findings": 3,
           "production": 3
@@ -211,6 +195,10 @@
         "react/require-effect-cancellation": {
           "findings": 5,
           "production": 5
+        },
+        "security/no-shell-interpolation": {
+          "findings": 1,
+          "production": 0
         },
         "security/no-timing-unsafe-compare": {
           "findings": 1,
@@ -250,14 +238,6 @@
           "production": 12
         },
         "observability/no-error-detail-loss": {
-          "findings": 2,
-          "production": 2
-        },
-        "observability/no-sensitive-fields-in-logs": {
-          "findings": 2,
-          "production": 2
-        },
-        "observability/structured-log-arguments": {
           "findings": 2,
           "production": 2
         }
@@ -303,10 +283,6 @@
           "findings": 1,
           "production": 1
         },
-        "observability/structured-log-arguments": {
-          "findings": 277,
-          "production": 277
-        },
         "react/password-input-requires-autocomplete": {
           "findings": 1,
           "production": 1
@@ -348,10 +324,6 @@
         "contracts/no-direct-process-env": {
           "findings": 25,
           "production": 25
-        },
-        "observability/structured-log-arguments": {
-          "findings": 18,
-          "production": 18
         },
         "react/password-input-requires-autocomplete": {
           "findings": 1,
@@ -406,10 +378,6 @@
           "findings": 11,
           "production": 11
         },
-        "observability/structured-log-arguments": {
-          "findings": 38,
-          "production": 37
-        },
         "react/no-prop-drilling": {
           "findings": 2,
           "production": 2
@@ -457,10 +425,6 @@
           "findings": 3,
           "production": 3
         },
-        "observability/structured-log-arguments": {
-          "findings": 6,
-          "production": 6
-        },
         "react/password-input-requires-autocomplete": {
           "findings": 1,
           "production": 1
@@ -487,12 +451,7 @@
       "skipped": {},
       "parseFailures": [],
       "crashes": [],
-      "rules": {
-        "observability/structured-log-arguments": {
-          "findings": 1,
-          "production": 1
-        }
-      }
+      "rules": {}
     },
     "hoppscotch/hoppscotch": {
       "commit": "f690151d3f262c97305f87ddf141c6c39699b21e",
@@ -517,10 +476,6 @@
           "findings": 1,
           "production": 1
         },
-        "observability/structured-log-arguments": {
-          "findings": 23,
-          "production": 23
-        },
         "prisma/prisma-write-in-transaction": {
           "findings": 2,
           "production": 2
@@ -539,12 +494,7 @@
       "skipped": {},
       "parseFailures": [],
       "crashes": [],
-      "rules": {
-        "observability/structured-log-arguments": {
-          "findings": 1,
-          "production": 1
-        }
-      }
+      "rules": {}
     },
     "logto-io/logto": {
       "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
@@ -604,13 +554,9 @@
           "findings": 26,
           "production": 26
         },
-        "observability/no-sensitive-fields-in-logs": {
+        "security/no-shell-interpolation": {
           "findings": 2,
           "production": 2
-        },
-        "observability/structured-log-arguments": {
-          "findings": 144,
-          "production": 144
         },
         "security/no-user-controlled-fetch-url": {
           "findings": 168,
@@ -634,10 +580,6 @@
         "contracts/no-direct-process-env": {
           "findings": 29,
           "production": 29
-        },
-        "observability/structured-log-arguments": {
-          "findings": 6,
-          "production": 1
         },
         "security/no-user-controlled-redirect": {
           "findings": 1,
@@ -700,14 +642,6 @@
         "observability/no-error-detail-loss": {
           "findings": 4,
           "production": 4
-        },
-        "observability/no-sensitive-fields-in-logs": {
-          "findings": 7,
-          "production": 7
-        },
-        "observability/structured-log-arguments": {
-          "findings": 34,
-          "production": 34
         },
         "security/no-user-controlled-fetch-url": {
           "findings": 5,
@@ -848,14 +782,6 @@
         "observability/no-error-detail-loss": {
           "findings": 4,
           "production": 4
-        },
-        "observability/no-sensitive-fields-in-logs": {
-          "findings": 15,
-          "production": 6
-        },
-        "observability/structured-log-arguments": {
-          "findings": 8,
-          "production": 6
         },
         "react/no-prop-drilling": {
           "findings": 1,
@@ -1285,32 +1211,6 @@
       "decided": 26,
       "precision": 1
     },
-    "observability/no-sensitive-fields-in-logs": {
-      "findings": 28,
-      "production": 19,
-      "perThousandLines": 0.019,
-      "productionPerThousandLines": 0.017,
-      "projects": 5,
-      "crashes": 0,
-      "true": 8,
-      "falseAlarm": 20,
-      "debatable": 0,
-      "decided": 28,
-      "precision": 0.2857
-    },
-    "observability/structured-log-arguments": {
-      "findings": 685,
-      "production": 658,
-      "perThousandLines": 0.459,
-      "productionPerThousandLines": 0.591,
-      "projects": 15,
-      "crashes": 0,
-      "true": 17,
-      "falseAlarm": 8,
-      "debatable": 5,
-      "decided": 25,
-      "precision": 0.68
-    },
     "prisma/no-audit-write-in-transaction": {
       "findings": 0,
       "production": 0,
@@ -1520,17 +1420,17 @@
       "precision": null
     },
     "security/no-shell-interpolation": {
-      "findings": 11,
-      "production": 11,
-      "perThousandLines": 0.007,
-      "productionPerThousandLines": 0.01,
-      "projects": 2,
+      "findings": 14,
+      "production": 13,
+      "perThousandLines": 0.009,
+      "productionPerThousandLines": 0.012,
+      "projects": 4,
       "crashes": 0,
       "true": 5,
-      "falseAlarm": 1,
+      "falseAlarm": 4,
       "debatable": 5,
-      "decided": 6,
-      "precision": 0.8333
+      "decided": 9,
+      "precision": 0.5556
     },
     "security/no-timing-unsafe-compare": {
       "findings": 1,

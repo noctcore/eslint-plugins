@@ -3,8 +3,15 @@
 > Pass dynamic values in a structured context object, not interpolated into the log message string.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+🔘 Opt-in: not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
+
+It is opt-in because whether your logger takes a context object is a fact about your project that the
+rule cannot see. Turn it on when it does:
+
+```js
+'noctcore-observability/structured-log-arguments': 'error',
+```
 
 ## Why
 
@@ -65,6 +72,9 @@ scripts alone.
 | `loggers` | `string[]` | `['console', 'logger', 'log']` | Logger object names to scan. |
 | `methods` | `string[]` | `['info', 'warn', 'error', 'debug', 'log', 'trace', 'fatal', 'verbose']` | Method names that make a call on a logger a log call. |
 
+`loggers` replaces the default list, so name every logger you want checked. Leaving `console` out
+keeps plain console messages quiet:
+
 ```js
 'noctcore-observability/structured-log-arguments': ['error', {
   loggers: ['logger', 'log', 'pino'],
@@ -74,5 +84,8 @@ scripts alone.
 
 ## When not to use it
 
-If your logging layer only accepts a single formatted string (no structured-context argument), this
-rule cannot be satisfied — turn it off for that codebase.
+A logger that takes only a formatted string (no structured-context argument) cannot satisfy this rule,
+and the rule cannot detect that: it picks a logger by its name and never reads what the logger
+accepts. Leave the rule off for such a codebase, or leave that logger's name out of `loggers`. The
+same goes for `console` warnings written as advice to a developer, which the rule reads as log
+lines.

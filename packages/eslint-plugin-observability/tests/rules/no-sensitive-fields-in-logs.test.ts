@@ -94,9 +94,81 @@ ruleTester.run('no-sensitive-fields-in-logs', noSensitiveFieldsInLogsRule, {
       filename: TS,
       options: [{ matchPlurals: true }],
     },
-    // Pre-existing reports are kept: a plural acronym is one segment, never `ss`, `ns`.
+    // A key over a fixed value writes only what the source already says.
+    { code: `logger.info({ user: 'ada', password: 'not-a-real-password' }, 'login');`, filename: TS },
+    { code: `logger.info({ headers: { 'authorization': 'Bearer x' } });`, filename: TS },
+    { code: 'logger.info({ token: `fixed`, secret: null });', filename: TS },
+    // Only a length, a size or other metadata is read from the match.
+    { code: 'console.error(`bad key, got ${secret.length} characters`);', filename: TS },
+    { code: `logger.info(user.password.length, token.size);`, filename: TS },
+    { code: 'logger.debug(`expires at ${session.accessToken.expires_at}`);', filename: TS },
+    { code: `logger.info(new Date(this.accessToken?.expires_at * 1000));`, filename: TS },
+    { code: `logger.info(token!.length, secretRow.tokenId);`, filename: TS },
+    // The id of a token or API key record.
+    { code: `logger.info('removed token %s', tokenId);`, filename: TS },
+    { code: `logger.info(model?.tokenId, apiKeyId, APIKeyID, api_key_id);`, filename: TS },
+    // The exemptions come before the denylist, so `denyNames` does not undo them.
+    {
+      code: `logger.info(tokenId, apiKeyId);`,
+      filename: TS,
+      options: [{ denyNames: ['tokenId', 'apiKeyId'] }],
+    },
+    // A fixed value that no later spread or source can write over is still fixed.
+    { code: `logger.info({ ...user, password: '***' });`, filename: TS },
+    { code: `logger.info({ headers: { ...req.headers, authorization: '[redacted]' } });`, filename: TS },
+    { code: `logger.info(Object.assign({}, user, { password: '***' }));`, filename: TS },
+    // An expiry countdown is metadata, whichever way it is written.
+    { code: `logger.info(session.accessToken.expiresIn, session.accessToken.expires_in);`, filename: TS },
+    // Metadata read from what a call returns, or called on, is still a read.
+    { code: `logger.info(token.expiresAt.toISOString(), decode(token).length);`, filename: TS },
   ],
   invalid: [
+    ...[
+      'logger.info(`session ${res.sessionToken}`);',
+      'logger.info(`session ${request.sessionToken}`);',
+      `logger.verbose('%s', sessionToken);`,
+      `console.log('pending', token);`,
+      `logger.info({ password: input });`,
+      'logger.info({ password: `p-${input}` });',
+      `logger.info({ [token]: 'x' });`,
+      `logger.info({ secret: { value: input } });`,
+      `logger.info(secretId);`,
+      `logger.info(cookieId);`,
+      `logger.info(passwordId);`,
+      `logger.info({ tokenKey });`,
+      `logger.info(token.value);`,
+      `logger.info(token.id);`,
+      `logger.info(token['length']);`,
+      `logger.info(rows.size, token);`,
+    ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'sensitiveField' as const }] })),
+    // A method call writes what the method returns, whatever the method is named.
+    ...[
+      'logger.info(token.charAt(0));',
+      'logger.info(secret.charCodeAt(i));',
+      'logger.info(token.codePointAt(0));',
+      `logger.info(secret.getIn(['db', 'value']));`,
+      'logger.info(token?.charAt(0));',
+      'logger.info(token.charAt!(0));',
+      'logger.info((token.charAt as Reader)(0));',
+      'logger.info(token.isExpired());',
+      'logger.info(secret.size());',
+    ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'sensitiveField' as const }] })),
+    // A later spread or source wins over the mask, so the runtime value is logged.
+    ...[
+      `logger.info({ password: '***', ...user });`,
+      `logger.info({ password: '', ...req.body }, 'signup');`,
+      `logger.info({ headers: { authorization: '[redacted]', ...req.headers } });`,
+      `logger.info({ headers: { authorization: '[redacted]' }, ...req });`,
+      `logger.info(Object.assign({ password: '' }, user));`,
+      `logger.info(Object.assign(entry, { password: '' }, user));`,
+      // `in` without an expiry word is part of a name.
+      `logger.info(config.secret.linkedIn);`,
+      `logger.info(config.secret.didPrivateKey);`,
+      'logger.debug(`using ${user.accessToken.linkedIn}`);',
+      `logger.debug({ key: settings.apiKey.linked_in });`,
+      `logger.info(session.token.linkedIn.value);`,
+    ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'sensitiveField' as const }] })),
+    // Pre-existing reports are kept: a plural acronym is one segment, never `ss`, `ns`.
     ...[
       ['clientNIPs', { denyNames: ['nips'] }],
       ['userSSNs', { denyNames: ['ssns'] }],
