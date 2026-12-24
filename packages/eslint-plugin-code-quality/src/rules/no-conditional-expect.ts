@@ -13,6 +13,8 @@ import { runnerName } from '../utils/ast';
 const RULE_NAME = 'no-conditional-expect';
 
 export interface NoConditionalExpectOptions {
+  /** Treat an `expect` in an `if`, `switch` case, ternary or `&&` / `||` / `??` as conditional. */
+  readonly checkBranches?: boolean;
   /** Treat an `expect` inside a loop body as conditional (the loop may run zero times). */
   readonly checkLoops?: boolean;
 }
@@ -29,12 +31,19 @@ type MessageIds = 'conditionalExpect';
  */
 const DEFAULT_CHECK_LOOPS = false;
 
+/*
+ * Off by default. Most branches in a test cannot skip a check: they narrow a type
+ * whose condition was just asserted, assert on both arms or filter a table on
+ * purpose, and telling those apart from a real gap takes the test data. A `catch`
+ * is different: it runs only when something throws.
+ */
+const DEFAULT_CHECK_BRANCHES = false;
+
 const BRANCH_TYPES = new Set<AST_NODE_TYPES>([
   AST_NODE_TYPES.IfStatement,
   AST_NODE_TYPES.SwitchCase,
   AST_NODE_TYPES.ConditionalExpression,
   AST_NODE_TYPES.LogicalExpression,
-  AST_NODE_TYPES.CatchClause,
 ]);
 
 const LOOP_TYPES = new Set<AST_NODE_TYPES>([
@@ -55,6 +64,7 @@ const optionSchema: JSONSchema4 = {
   type: 'object',
   additionalProperties: false,
   properties: {
+    checkBranches: { type: 'boolean' },
     checkLoops: { type: 'boolean' },
   },
 };
@@ -137,22 +147,27 @@ export const noConditionalExpectRule = createRule<RuleOptions, MessageIds>({
     type: 'problem',
     docs: {
       description:
-        'Disallow `expect()` inside a branch, `catch` or loop that may not run: a skipped assertion lets a broken test pass.',
+        'Disallow `expect()` inside a `catch` that may not run (branches and loops by option): a skipped assertion lets a broken test pass.',
     },
     schema: [optionSchema],
     messages: {
       conditionalExpect:
-        'This `expect()` sits inside a branch that may not run, so the test can pass without asserting anything. Assert unconditionally, or add `expect.assertions(n)` to the test.',
+        'This `expect()` sits inside a `catch`, branch or loop that may not run, so the test can pass without asserting anything. Assert unconditionally, or add `expect.assertions(n)` to the test.',
     },
   },
-  defaultOptions: [{ checkLoops: DEFAULT_CHECK_LOOPS }],
+  defaultOptions: [{ checkBranches: DEFAULT_CHECK_BRANCHES, checkLoops: DEFAULT_CHECK_LOOPS }],
   create(context, [options]) {
+    const checkBranches = options.checkBranches ?? DEFAULT_CHECK_BRANCHES;
     const checkLoops = options.checkLoops ?? DEFAULT_CHECK_LOOPS;
     const pending = new Map<FunctionNode | null, TSESTree.CallExpression[]>();
     const guarded = new Set<FunctionNode | null>();
 
     function isConditional(type: AST_NODE_TYPES): boolean {
-      return BRANCH_TYPES.has(type) || (checkLoops && LOOP_TYPES.has(type));
+      return (
+        type === AST_NODE_TYPES.CatchClause ||
+        (checkBranches && BRANCH_TYPES.has(type)) ||
+        (checkLoops && LOOP_TYPES.has(type))
+      );
     }
 
     /**
