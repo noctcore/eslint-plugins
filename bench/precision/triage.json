@@ -136,6 +136,111 @@
       ]
     },
     {
+      "key": "007bf3d9ab7271b7",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "async-safety/no-leaky-race-timeout",
+      "path": "worker/src/features/evaluation/codeBased/localCodeEvalDispatcher.test.ts",
+      "line": 267,
+      "verdict": "true",
+      "reason": "The dispatcher is expected to time out at 100 ms and win, so the 1000 ms guard timer stays pending after the race. Its handle is discarded and never cleared.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "0b880987ace196a6",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "async-safety/no-leaky-race-timeout",
+      "path": "apps/supervisor/src/services/dequeueDrain.test.ts",
+      "line": 74,
+      "verdict": "true",
+      "reason": "When the checked promise settles first, the 50 ms timer in isSettled stays pending and has no handle to clear. The leak is short, but it is the documented one.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "0e273f73d62256cc",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "async-safety/no-leaky-race-timeout",
+      "path": "worker/src/features/health/index.ts",
+      "line": 193,
+      "verdict": "true",
+      "reason": "The timer handle is discarded, so each health check whose redis.ping() answers first leaves a 2 second timer pending. Nothing clears it.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "1602ceae91e5ef66",
+      "project": "actualbudget/actual",
+      "commit": "0b6656b02af50e52f31e2c7aae8e30463fb23368",
+      "rule": "async-safety/no-leaky-race-timeout",
+      "path": "packages/desktop-electron/index.ts",
+      "line": 500,
+      "verdict": "true",
+      "reason": "When the sync server starts first, the 20 second timer stays scheduled with no handle to clear. The syncServerStarted check only makes the late callback a no-op.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "29a4936cd79ac76c",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "async-safety/no-leaky-race-timeout",
+      "path": "packages/insomnia/src/network/concurrency.renderer.ts",
+      "line": 61,
+      "verdict": "true",
+      "reason": "Every script run starts a timer of 30 seconds by default and drops its handle. When runScript wins the race, the timer stays pending for the rest of that time.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "2a4aa941b45842c9",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "async-safety/no-leaky-race-timeout",
+      "path": "apps/webapp/app/services/realtime/replayCursorStore.server.ts",
+      "line": 125,
+      "verdict": "true",
+      "reason": "When client.quit() finishes first, the 500 ms timer is still scheduled and its handle was dropped. The wait is short, but the timer outlives the race during shutdown.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "c4a22d56df0f6cad",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "async-safety/no-leaky-race-timeout",
+      "path": "worker/src/__tests__/auditLogRelay.test.ts",
+      "line": 156,
+      "verdict": "true",
+      "reason": "Once both batches have claimed rows, bothBatchesClaimed wins and each insert call leaves a 5 second timer pending. The handles are discarded, so nothing can clear them.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "01a80524e3dbd28f",
       "project": "calcom/cal.diy",
       "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
@@ -166,6 +271,21 @@
       ]
     },
     {
+      "key": "06169af37c1f247e",
+      "project": "actualbudget/actual",
+      "commit": "0b6656b02af50e52f31e2c7aae8e30463fb23368",
+      "rule": "async-safety/require-fetch-timeout",
+      "path": "packages/loot-core/src/platform/server/fs/fs.legacy.ts",
+      "line": 301,
+      "verdict": "true",
+      "reason": "fetchFile passes only a url, and startup awaits every download through Promise.all. One stalled file response keeps filesystem setup pending, with no signal or timer.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "0a6396b499b7e2a3",
       "project": "ferdium/ferdium-app",
       "commit": "2abc3f06f186930f5b99df9c9e3fbe58208062b7",
@@ -174,6 +294,21 @@
       "line": 26,
       "verdict": "true",
       "reason": "The LibreTranslate request is awaited without a signal; the catch returns an error text only on rejection, so a stalled server leaves the translation pending.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "0a84b4d6a5378382",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "async-safety/require-fetch-timeout",
+      "path": "web/src/features/auth/EnterpriseSsoRequiredPage.tsx",
+      "line": 94,
+      "verdict": "true",
+      "reason": "The check-sso POST has no signal and nothing races it. If the server never answers, the submit handler stays pending and the form keeps its loading state.",
       "reviewer": "agent",
       "judged": [
         "true",
@@ -196,6 +331,21 @@
       ]
     },
     {
+      "key": "1131268b7af124b7",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "async-safety/require-fetch-timeout",
+      "path": "apps/webapp/app/services/loops.server.ts",
+      "line": 51,
+      "verdict": "true",
+      "reason": "The options const holds only method, headers and body, so this server call to the Loops API has no time limit. The catch logs failures but cannot notice a stalled request.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "1294248ab8e2f447",
       "project": "parse-community/parse-server",
       "commit": "cc2b6620940c0b3ea9d0e736504328a41d6ee60e",
@@ -204,6 +354,21 @@
       "line": 86,
       "verdict": "true",
       "reason": "The token exchange with Microsoft is awaited on the server during login with no signal, so a stalled endpoint keeps the login request open.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "12edfc8443de9aeb",
+      "project": "actualbudget/actual",
+      "commit": "0b6656b02af50e52f31e2c7aae8e30463fb23368",
+      "rule": "async-safety/require-fetch-timeout",
+      "path": "packages/desktop-client/src/util/versions.ts",
+      "line": 63,
+      "verdict": "true",
+      "reason": "The GitHub release lookup passes only a URL. The catch returns 'unknown' on errors, but a response that never arrives leaves getLatestVersion pending with no fallback.",
       "reviewer": "agent",
       "judged": [
         "true",
@@ -226,6 +391,36 @@
       ]
     },
     {
+      "key": "192667a4332f882b",
+      "project": "actualbudget/actual",
+      "commit": "0b6656b02af50e52f31e2c7aae8e30463fb23368",
+      "rule": "async-safety/require-fetch-timeout",
+      "path": "packages/sync-server/src/app-cors-proxy.ts",
+      "line": 217,
+      "verdict": "true",
+      "reason": "The proxy handler awaits an upstream request with only method and headers. A host that accepts but does not respond holds the client's request open, with no signal or timer in the handler.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "1b35d4782196808f",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "async-safety/require-fetch-timeout",
+      "path": "web/src/features/auth/SignUpPage.tsx",
+      "line": 560,
+      "verdict": "true",
+      "reason": "The signup-verify POST is awaited without a signal or any timer around it. A server that never responds leaves the submit pending and no form error is shown.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "1bb1011e6c402f9a",
       "project": "TryGhost/Ghost",
       "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
@@ -234,6 +429,36 @@
       "line": 33,
       "verdict": "true",
       "reason": "The PUT has no signal, and the message handler awaits it before posting a reply, so a stalled request means the parent page never gets a result or an error.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "1bd62ebf8c5c909d",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "async-safety/require-fetch-timeout",
+      "path": "web/src/features/auth/SignInPage.tsx",
+      "line": 819,
+      "verdict": "true",
+      "reason": "handleContinue sets a loading state and then awaits the check-sso POST without a signal. A stalled response never reaches the error handling, so the sign-in step stays stuck.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "1bf638d1ab764cd6",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "async-safety/require-fetch-timeout",
+      "path": "apps/webapp/app/hooks/useDashboardEditor.ts",
+      "line": 294,
+      "verdict": "true",
+      "reason": "The layout POST has no signal, and the app's window.fetch wrapper adds no timeout. A stalled request keeps isSyncingRef true, so later dashboard edits in the queue are never sent.",
       "reviewer": "agent",
       "judged": [
         "true",
@@ -279,6 +504,21 @@
       "line": 54,
       "verdict": "true",
       "reason": "The IANA request has no signal and the running flag is reset only after it settles, so a hang keeps the flag set and later calls stay on offline data.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "238ff76e8caa743a",
+      "project": "wepublish/wepublish",
+      "commit": "09b43fd75cf0b447f3c91d1882dbee89334b2ab9",
+      "rule": "async-safety/require-fetch-timeout",
+      "path": "libs/session/api/src/lib/wepublish-identity.service.ts",
+      "line": 37,
+      "verdict": "true",
+      "reason": "The token exchange with the login provider has only method, headers and body. Login awaits it, so a provider that stalls holds the request, and the catch only handles real failures.",
       "reviewer": "agent",
       "judged": [
         "true",
@@ -1983,6 +2223,126 @@
       ]
     },
     {
+      "key": "38530f977e65026d",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "code-quality/no-focused-tests",
+      "path": "worker/src/features/topics/processTopicsExecution.ts",
+      "line": 794,
+      "verdict": "false-alarm",
+      "reason": "fit is a local function in production worker code that runs the numeric topic clustering. It is not a test runner, so no test is focused.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "43bce5bb3f39dfcc",
+      "project": "activepieces/activepieces",
+      "commit": "09f35d7a47fdf82dcfc6932ae9aefb1717ffe869",
+      "rule": "code-quality/no-focused-tests",
+      "path": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts",
+      "line": 42,
+      "verdict": "false-alarm",
+      "reason": "fit is a helper function declared in this test file that wraps fitEnrichedResponse. It is called to get a result, so no test is focused.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "68957ad07ab8774b",
+      "project": "activepieces/activepieces",
+      "commit": "09f35d7a47fdf82dcfc6932ae9aefb1717ffe869",
+      "rule": "code-quality/no-focused-tests",
+      "path": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts",
+      "line": 67,
+      "verdict": "false-alarm",
+      "reason": "fit is a helper function declared in this test file that wraps fitEnrichedResponse. It is called to get a result, so no test is focused.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "7439dc97db8563c8",
+      "project": "activepieces/activepieces",
+      "commit": "09f35d7a47fdf82dcfc6932ae9aefb1717ffe869",
+      "rule": "code-quality/no-focused-tests",
+      "path": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts",
+      "line": 36,
+      "verdict": "false-alarm",
+      "reason": "fit is a helper function declared in this test file that wraps fitEnrichedResponse. It is called to get a result, so no test is focused.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "8d058253a877dfd2",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "code-quality/no-focused-tests",
+      "path": "worker/src/features/topics/processTopicsExecution.test.ts",
+      "line": 2657,
+      "verdict": "false-alarm",
+      "reason": "fit is a local variable holding the saved mock implementation of the numeric clustering step. Calling it runs that mock and focuses no test.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "a0f403077cc17db8",
+      "project": "activepieces/activepieces",
+      "commit": "09f35d7a47fdf82dcfc6932ae9aefb1717ffe869",
+      "rule": "code-quality/no-focused-tests",
+      "path": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts",
+      "line": 61,
+      "verdict": "false-alarm",
+      "reason": "fit is a helper function declared in this test file that wraps fitEnrichedResponse. It is called to get a result, so no test is focused.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "b490651db652b7fd",
+      "project": "activepieces/activepieces",
+      "commit": "09f35d7a47fdf82dcfc6932ae9aefb1717ffe869",
+      "rule": "code-quality/no-focused-tests",
+      "path": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts",
+      "line": 50,
+      "verdict": "false-alarm",
+      "reason": "fit is a helper function declared in this test file that wraps fitEnrichedResponse. It is called to get a result, so no test is focused.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "b994807bf9f88a82",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "code-quality/no-focused-tests",
+      "path": "worker/src/features/topics/processTopicsExecution.ts",
+      "line": 753,
+      "verdict": "false-alarm",
+      "reason": "fit is a local function in production worker code that runs the numeric topic clustering. It is not a test runner, so no test is focused.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "11f1fe86ffbce027",
       "project": "desktop/desktop",
       "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
@@ -3243,6 +3603,21 @@
       ]
     },
     {
+      "key": "019fd54351b22a01",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "code-quality/no-pr-reference-comments",
+      "path": "packages/insomnia/src/plugins/index.ts",
+      "line": 60,
+      "verdict": "true",
+      "reason": "The comment says a stub throws until later work lands and names it only as PR 10/11. That is a step in a PR series, which goes stale once merged and means nothing to a reader of the code.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "01cd374901e403b3",
       "project": "desktop/desktop",
       "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
@@ -3255,6 +3630,21 @@
       "judged": [
         "true",
         "true"
+      ]
+    },
+    {
+      "key": "01cfbd80e405fc65",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "code-quality/no-pr-reference-comments",
+      "path": "apps/webapp/app/utils/deferredLoaderData.server.ts",
+      "line": 3,
+      "verdict": "false-alarm",
+      "reason": "React #418 and #423 are React's published hydration error codes, not issue or PR numbers. They name the exact failure the function avoids, so there is no repo history reference here.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
       ]
     },
     {
@@ -3296,6 +3686,36 @@
       "line": 68,
       "verdict": "debatable",
       "reason": "The link credits an upstream color library issue comment for darkenAbsolute, not this repo's history; it depends on whether upstream issue links are allowed in code.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "debatable"
+      ]
+    },
+    {
+      "key": "0369e36dab0f0285",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "code-quality/no-pr-reference-comments",
+      "path": "packages/insomnia/src/main/templating-worker-database-inventory.ts",
+      "line": 398,
+      "verdict": "true",
+      "reason": "The comment already explains why the handler has no caller-controlled target, then adds a bare (#10295). That number is a repo history reference that belongs in the commit message.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "03944ba71d8ac2c5",
+      "project": "actualbudget/actual",
+      "commit": "0b6656b02af50e52f31e2c7aae8e30463fb23368",
+      "rule": "code-quality/no-pr-reference-comments",
+      "path": "packages/loot-core/src/platform/server/sqlite/engine.sqljs.legacy.ts",
+      "line": 231,
+      "verdict": "debatable",
+      "reason": "The URL points to an upstream sql.js issue about the missing deterministic flag, not to this repo's history. It depends on whether the project allows upstream issue links as evidence for a limitation.",
       "reviewer": "agent",
       "judged": [
         "debatable",
@@ -3566,6 +3986,21 @@
       "line": 49,
       "verdict": "debatable",
       "reason": "The link names the upstream class-transformer limit that the interceptor works around, not this repo's history; it depends on whether upstream issue links are allowed.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "debatable"
+      ]
+    },
+    {
+      "key": "0d65b6f8c7f6ea10",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "code-quality/no-pr-reference-comments",
+      "path": "packages/insomnia-inso/src/db/models/environment.ts",
+      "line": 1,
+      "verdict": "debatable",
+      "reason": "The URL points to an upstream enquirer PR about the incomplete types behind the ts-expect-error. It depends on whether the project allows upstream links as evidence for a suppression.",
       "reviewer": "agent",
       "judged": [
         "debatable",
@@ -5949,6 +6384,21 @@
       ]
     },
     {
+      "key": "2431fb2daaa7bc49",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "code-quality/skipped-tests-need-tracking",
+      "path": "worker/src/__tests__/llmConnections.test.ts",
+      "line": 725,
+      "verdict": "true",
+      "reason": "The Azure suite is switched off until CI gets a valid key. The comment gives the cause, but no issue or owner, so nobody is assigned to turn it back on.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "29b99be349c2613c",
       "project": "verdaccio/verdaccio",
       "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
@@ -5976,6 +6426,22 @@
       "judged": [
         "true",
         "true"
+      ]
+    },
+    {
+      "key": "3b31fe27cea288a2",
+      "project": "actualbudget/actual",
+      "commit": "0b6656b02af50e52f31e2c7aae8e30463fb23368",
+      "rule": "code-quality/skipped-tests-need-tracking",
+      "path": "packages/loot-core/src/server/sync/sync.property.test.ts",
+      "line": 337,
+      "verdict": "false-alarm",
+      "reason": "This is a debugging template: its comment says to paste in a counterexample found by the property test, and it holds one sample message. No real check is switched off, so there is no debt to track.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "false-alarm",
+        "false-alarm"
       ]
     },
     {
@@ -6009,6 +6475,36 @@
       ]
     },
     {
+      "key": "8961d72c8379255b",
+      "project": "actualbudget/actual",
+      "commit": "0b6656b02af50e52f31e2c7aae8e30463fb23368",
+      "rule": "code-quality/skipped-tests-need-tracking",
+      "path": "packages/desktop-client/src/components/transactions/TransactionsTable.test.tsx",
+      "line": 1178,
+      "verdict": "true",
+      "reason": "A real test of invalid dropdown values is skipped with only a bare TODO to fix it. No cause, owner or issue is given, which is the untracked debt the docs describe.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "93bdccdcb6c6afe8",
+      "project": "actualbudget/actual",
+      "commit": "0b6656b02af50e52f31e2c7aae8e30463fb23368",
+      "rule": "code-quality/skipped-tests-need-tracking",
+      "path": "packages/loot-core/src/server/sync/sync.property.test.ts",
+      "line": 314,
+      "verdict": "true",
+      "reason": "The main property test for sync convergence is skipped with no comment on why, no owner and no issue, so the lost coverage is untracked.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "a7172c30440c0059",
       "project": "calcom/cal.diy",
       "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
@@ -6017,6 +6513,51 @@
       "line": 153,
       "verdict": "true",
       "reason": "The destination calendar update test is skipped with no comment, owner or issue link, so nothing records why it is off.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "b7550badcc86c7c1",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "code-quality/skipped-tests-need-tracking",
+      "path": "packages/insomnia-inso/src/commands/lint-specification.test.ts",
+      "line": 46,
+      "verdict": "true",
+      "reason": "The custom ruleset lint test is skipped under a bare TODO to fix it. Nothing says what is broken, who owns it or where it is tracked.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "c363985cb7499cd8",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "code-quality/skipped-tests-need-tracking",
+      "path": "packages/insomnia/src/common/utils/vault.test.ts",
+      "line": 73,
+      "verdict": "true",
+      "reason": "A real decrypt test is off because jsdom cannot mock safeStorage. The comment in the body explains the cause, but names no owner or issue for moving it to a node environment.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "d8a46e89b6c94a7e",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "code-quality/skipped-tests-need-tracking",
+      "path": "packages/insomnia/src/common/utils/vault.test.ts",
+      "line": 83,
+      "verdict": "true",
+      "reason": "The JSON web key decrypt test is off for the jsdom limit explained in its body. It would pass under node, yet no owner or issue tracks making that change.",
       "reviewer": "agent",
       "judged": [
         "true",
@@ -8576,6 +9117,36 @@
       ]
     },
     {
+      "key": "077feff56f979831",
+      "project": "medusajs/medusa",
+      "commit": "3d67b96e0491b29b73305696031ef396fc066db3",
+      "rule": "contracts/no-error-stringify",
+      "path": "packages/medusa/src/commands/utils/dev-server/reloaders/subscribers.ts",
+      "line": 98,
+      "verdict": "true",
+      "reason": "The caught error is interpolated whole into the log text, so the line reads \"Error: message\" and carries no stack or cause. The later rethrow does not repair this log entry.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "0b3044559e573953",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/no-error-stringify",
+      "path": "worker/src/backgroundMigrations/backfillBillingCycleAnchors.ts",
+      "line": 71,
+      "verdict": "true",
+      "reason": "The caught database error is interpolated into invalidReason, which is stored as the failure text with the class name glued on. The separate log keeps the object, but this string does not.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "0b54850b7df4dea1",
       "project": "calcom/cal.diy",
       "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
@@ -8621,6 +9192,51 @@
       ]
     },
     {
+      "key": "1859ab08c95ade4f",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "contracts/no-error-stringify",
+      "path": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.update.tsx",
+      "line": 493,
+      "verdict": "false-alarm",
+      "reason": "This is the else branch of an instanceof Error check that already returns err.message. Only a non-Error value reaches the template, which matches the guarded idiom the docs recommend.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "1922436883bb3619",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "contracts/no-error-stringify",
+      "path": "packages/insomnia/src/routes/ai.generate-commit-messages.tsx",
+      "line": 59,
+      "verdict": "false-alarm",
+      "reason": "error is not an Error here. It is a string field returned by generateCommitsFromDiff, typed as string and filled with message text by the main process, so interpolating it loses nothing.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "1c766d9c0193eca9",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "contracts/no-error-stringify",
+      "path": "packages/insomnia/src/main/git-service.ts",
+      "line": 2894,
+      "verdict": "false-alarm",
+      "reason": "toString() runs only when the instanceof Error check fails; real errors use err.message. This is the guarded idiom from the docs with toString() in place of String().",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "2c4a87178ca0513a",
       "project": "calcom/cal.diy",
       "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
@@ -8629,6 +9245,21 @@
       "line": 11,
       "verdict": "true",
       "reason": "The boundary error is coerced for the message prop, so the page prints the class name glued to the text, although the error object is also passed separately.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "352288e09b42b658",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/no-error-stringify",
+      "path": "worker/src/features/evaluation/observationEval/observationEvalProcessor.ts",
+      "line": 469,
+      "verdict": "true",
+      "reason": "The caught storage error is flattened into the EvalFailureError message. The class name is glued to the text, and no cause is passed, so the original stack and fields are lost.",
       "reviewer": "agent",
       "judged": [
         "true",
@@ -8648,6 +9279,21 @@
       "judged": [
         "true",
         "true"
+      ]
+    },
+    {
+      "key": "3610501b629783af",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "contracts/no-error-stringify",
+      "path": "packages/insomnia/src/main/git-service.ts",
+      "line": 2883,
+      "verdict": "false-alarm",
+      "reason": "toString() runs only when the instanceof Error check fails; real errors use error.message. This is the guarded idiom from the docs with toString() in place of String().",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
       ]
     },
     {
@@ -8674,6 +9320,36 @@
       "line": 594,
       "verdict": "true",
       "reason": "The manifest request error is coerced into task.error, and later log calls reuse only that string, so the stack and cause are lost.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "3eceb2e8ab3227a5",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "contracts/no-error-stringify",
+      "path": "packages/insomnia/src/plugins/context/network.ts",
+      "line": 128,
+      "verdict": "true",
+      "reason": "The JSON.parse error is interpolated into a new Error without a cause, so the message has \"SyntaxError:\" glued in the middle and the original error object is dropped.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "3f575437ee46d59d",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/no-error-stringify",
+      "path": "worker/src/features/evaluation/observationEval/observationEvalProcessor.ts",
+      "line": 330,
+      "verdict": "true",
+      "reason": "The caught parse or schema error is interpolated into a new error message with its class name, and no cause is passed, so the original error object and its details are dropped.",
       "reviewer": "agent",
       "judged": [
         "true",
@@ -8771,6 +9447,21 @@
       ]
     },
     {
+      "key": "65addeed2dcc4a84",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/no-error-stringify",
+      "path": "worker/src/features/evaluation/observationEval/observationEvalProcessor.ts",
+      "line": 321,
+      "verdict": "true",
+      "reason": "The caught download error is interpolated whole into the EvalFailureError message with no cause, losing its stack and fields. The branch just above uses e.message instead.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "6a9056ca87215202",
       "project": "parse-community/parse-server",
       "commit": "cc2b6620940c0b3ea9d0e736504328a41d6ee60e",
@@ -8828,6 +9519,21 @@
       "judged": [
         "false-alarm",
         "false-alarm"
+      ]
+    },
+    {
+      "key": "74c432cfc2407be0",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/no-error-stringify",
+      "path": "worker/src/features/blobstorage/exportWindow.ts",
+      "line": 85,
+      "verdict": "true",
+      "reason": "The caught query error is interpolated into a new Error without a cause, so callers get \"Error:\" glued into the message and no original stack. Only the log line above keeps the object.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
       ]
     },
     {
@@ -10000,6 +10706,21 @@
       ]
     },
     {
+      "key": "09876e692c3068a7",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/schema-enum-field-consistency",
+      "path": "web/src/features/public-api/types/unstable-topics.ts",
+      "line": 80,
+      "verdict": "false-alarm",
+      "reason": "This is the status of a topic map. The only status enum in the file belongs to a refresh run of one facet (pending, running, completed), so the shared key names two different things.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "10bc71951c21f762",
       "project": "calcom/cal.diy",
       "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
@@ -10015,6 +10736,51 @@
       ]
     },
     {
+      "key": "38c57f87ade7c1f0",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/schema-enum-field-consistency",
+      "path": "web/src/features/public-api/types/observations.ts",
+      "line": 376,
+      "verdict": "true",
+      "reason": "APIObservationV2 returns the observation type as a plain string, while the v1 output and both query schemas in this file use the ObservationType enum for the same field.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "3aee6affe7413292",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/schema-enum-field-consistency",
+      "path": "web/src/features/public-api/types/evaluation/publicEvalsContract.ts",
+      "line": 328,
+      "verdict": "false-alarm",
+      "reason": "The legacy mapping fills source from the stored selectedColumnId, a column id. The enum lists the source names of the new mapping format, so the two schemas hold different kinds of values.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "450214fda0ccca8f",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/schema-enum-field-consistency",
+      "path": "web/src/features/public-api/types/llm-connections.ts",
+      "line": 21,
+      "verdict": "true",
+      "reason": "The connection response types adapter as a plain string, while the upsert request in this file takes it from the PUBLIC_LLM_ADAPTERS enum. It is the same field, widened for API consumers.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "4d8f8729b3c20b6b",
       "project": "TryGhost/Ghost",
       "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
@@ -10023,6 +10789,126 @@
       "line": 24,
       "verdict": "false-alarm",
       "reason": "This is the free-text display name of a tier; the enum on line 12 names a requirement kind (shipping or phone), so the two keys mean different things.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "7c5e2db36e30c9a7",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/schema-enum-field-consistency",
+      "path": "web/src/features/public-api/types/unstable-dashboard-widgets.ts",
+      "line": 108,
+      "verdict": "false-alarm",
+      "reason": "This is the invalid: true branch of the response union, which returns stored widgets that fail validation. view must accept any string there, and the valid branch keeps the enum.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "8b20abc186b5a63f",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/schema-enum-field-consistency",
+      "path": "web/src/features/public-api/types/blob-storage-integrations.ts",
+      "line": 239,
+      "verdict": "true",
+      "reason": "The response base types exportFrequency as a plain string, while the request schema lists four allowed values. The same stored field is written and returned, so the output type is widened.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "a352ff2b6794f45f",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/schema-enum-field-consistency",
+      "path": "web/src/features/public-api/types/structuredPublicApiErrorSchema.ts",
+      "line": 29,
+      "verdict": "false-alarm",
+      "reason": "This code belongs to a single validation issue taken from a ZodError. The enum lists the API's own top level error codes, a separate set of values that only shares the key name.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "a40e7e3317e72b70",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/schema-enum-field-consistency",
+      "path": "web/src/features/public-api/types/unstable-dashboard-widgets.ts",
+      "line": 109,
+      "verdict": "false-alarm",
+      "reason": "This is the invalid: true branch of the response union, which returns stored widgets that fail validation. chartType must accept any string there, and the valid branch keeps the enum.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "b06112680642d61b",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/schema-enum-field-consistency",
+      "path": "web/src/features/public-api/types/models.ts",
+      "line": 53,
+      "verdict": "true",
+      "reason": "The model response types tokenizerId as a nullable string, while the create request in this file allows only openai or claude. It is the same model field, widened in the output.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "b5f222ffde9a100c",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/schema-enum-field-consistency",
+      "path": "web/src/features/public-api/types/evaluation/publicEvalsContract.ts",
+      "line": 349,
+      "verdict": "false-alarm",
+      "reason": "This type is the kind of a stored filter condition. The type enum in this file is PublicEvaluatorType, the kind of evaluator, so the two fields are unrelated.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "c605274557aaafd9",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "contracts/schema-enum-field-consistency",
+      "path": "web/src/features/public-api/types/unstable-topics.ts",
+      "line": 141,
+      "verdict": "false-alarm",
+      "reason": "This query parameter filters topic maps by map status. The only status enum in the file describes a facet refresh run, a different object with its own states.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "fa38f550187bcb96",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "contracts/schema-enum-field-consistency",
+      "path": "apps/webapp/app/services/betterstack/betterstack.server.ts",
+      "line": 26,
+      "verdict": "false-alarm",
+      "reason": "This is the state of a status report, which the code compares with resolved. The enum is the state of the whole status page and has no such value, so reusing it here would be wrong.",
       "reviewer": "agent",
       "judged": [
         "false-alarm",
@@ -10060,6 +10946,36 @@
       ]
     },
     {
+      "key": "2b292d880d8cefd6",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "electron/webpreferences-locked",
+      "path": "packages/insomnia/src/main/window-utils.ts",
+      "line": 140,
+      "verdict": "true",
+      "reason": "The hidden script window gets full Node. It loads a local file but runs user-written request scripts, so the docs exception for apps running only their own bundled code does not apply.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "31ed4b3b39f3b2ea",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "electron/webpreferences-locked",
+      "path": "packages/insomnia/src/main/plugin-window.ts",
+      "line": 189,
+      "verdict": "true",
+      "reason": "The hidden plugin window gets full Node. It loads a local file but its job is to run plugin code, so the docs exception for apps running only their own bundled code does not apply.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "35f622ca816ddee6",
       "project": "desktop/desktop",
       "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
@@ -10072,6 +10988,36 @@
       "judged": [
         "true",
         "debatable",
+        "true"
+      ]
+    },
+    {
+      "key": "8d7ae3519e60a2ca",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "electron/webpreferences-locked",
+      "path": "packages/insomnia/src/main/plugin-window.ts",
+      "line": 188,
+      "verdict": "true",
+      "reason": "Isolation is off in the hidden plugin window, so plugin code shares one world with the preload. The window is not limited to the app's own bundled code, so the docs exception does not apply.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "a2b6d958dd1d2f89",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "electron/webpreferences-locked",
+      "path": "packages/insomnia/src/main/window-utils.ts",
+      "line": 242,
+      "verdict": "true",
+      "reason": "The main window enables the webview tag, which is off by default. MAIN_WINDOW_SECURITY, spread after it, sets only the Node and context isolation flags, so webviewTag stays on.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
         "true"
       ]
     },
@@ -10099,6 +11045,21 @@
       "line": 283,
       "verdict": "true",
       "reason": "Context isolation is switched off for the main window, which also has Node enabled and hosts remote services in webviews, so the documented isolation boundary is missing.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "c5d1c2748bc0e1ab",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "electron/webpreferences-locked",
+      "path": "packages/insomnia/src/main/window-utils.ts",
+      "line": 139,
+      "verdict": "true",
+      "reason": "Isolation is off in the hidden script window, so user-written request scripts run in the same world as the preload. The docs exception for apps running only their own code does not apply.",
       "reviewer": "agent",
       "judged": [
         "true",
@@ -10167,6 +11128,36 @@
       ]
     },
     {
+      "key": "26413fcc633b27d1",
+      "project": "activepieces/activepieces",
+      "commit": "09f35d7a47fdf82dcfc6932ae9aefb1717ffe869",
+      "rule": "nestjs/schedule-states-time-zone",
+      "path": "packages/server/api/src/app/workers/job-queue/job-queue.ts",
+      "line": 36,
+      "verdict": "false-alarm",
+      "reason": "The spec is a conditional: the interval branch uses every and needs no zone, and the cron branch passes tz from scheduleOptions.timezone. The zone is stated wherever a pattern is used.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "5f1ce0ce770ee965",
+      "project": "wepublish/wepublish",
+      "commit": "09b43fd75cf0b447f3c91d1882dbee89334b2ab9",
+      "rule": "nestjs/schedule-states-time-zone",
+      "path": "libs/membership/api/src/lib/periodic-job/periodic-job.executor.ts",
+      "line": 116,
+      "verdict": "true",
+      "reason": "The nightly job defaults to 03:00 and its options hold only name and disabled, so the hour follows the process zone. Other code falls back to Europe/Zurich when TZ is unset, but this cron does not.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "8587740ec28f07da",
       "project": "hoppscotch/hoppscotch",
       "commit": "f690151d3f262c97305f87ddf141c6c39699b21e",
@@ -10180,6 +11171,21 @@
         "true",
         "debatable",
         "true"
+      ]
+    },
+    {
+      "key": "174ed5135d4847d8",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "nestjs/worker-must-listen-failed",
+      "path": "worker/src/__tests__/workerManager.test.ts",
+      "line": 223,
+      "verdict": "false-alarm",
+      "reason": "The test's processor always throws on purpose, and the test polls getFailedCount and reads the failed set itself, so the failures are expected and observed; no job failure goes unnoticed.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
       ]
     },
     {
@@ -10243,6 +11249,21 @@
       ]
     },
     {
+      "key": "0f0b482a5add8675",
+      "project": "actualbudget/actual",
+      "commit": "0b6656b02af50e52f31e2c7aae8e30463fb23368",
+      "rule": "observability/no-error-detail-loss",
+      "path": "packages/desktop-electron/certificates.ts",
+      "line": 28,
+      "verdict": "true",
+      "reason": "The only record of the failed certificate load is String(error) in console.warn; the error is then swallowed, so its stack and any cause are lost.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "1095f8b201005236",
       "project": "louislam/uptime-kuma",
       "commit": "b689c38f897586a93880792cc7e9b39c587a5e11",
@@ -10258,6 +11279,21 @@
       ]
     },
     {
+      "key": "1148e3ad01f70daf",
+      "project": "saleor/saleor-dashboard",
+      "commit": "8c99bf172c21abf86785fa2b9e5829d0deef21ba",
+      "rule": "observability/no-error-detail-loss",
+      "path": "src/utils/handlers/multiFileUploadHandler.ts",
+      "line": 37,
+      "verdict": "true",
+      "reason": "The exception from any upload callback is only interpolated into console.error, and onError gets just the index and files, so the stack and cause are lost.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "1167798bb20a84d1",
       "project": "excalidraw/excalidraw",
       "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
@@ -10266,6 +11302,21 @@
       "line": 242,
       "verdict": "true",
       "reason": "The try covers a dynamic import, Mermaid parsing, element conversion and insertion, yet only err.message is logged, so the failing step cannot be told from a stack.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "11ea131973d6dbf5",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "observability/no-error-detail-loss",
+      "path": "worker/src/features/entityChange/promptVersionProcessor.ts",
+      "line": 112,
+      "verdict": "true",
+      "reason": "The trigger error is interpolated into the logger.error text and then swallowed so the loop continues; several awaited calls could have failed and no stack is kept.",
       "reviewer": "agent",
       "judged": [
         "true",
@@ -10426,6 +11477,36 @@
       ]
     },
     {
+      "key": "4320ed955b8e69f8",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "observability/no-error-detail-loss",
+      "path": "packages/insomnia/src/plugins/context/response.ts",
+      "line": 67,
+      "verdict": "true",
+      "reason": "console.warn gets only err.message from the failed statSync and the function returns a fallback, so the stack showing which caller hit it is not kept anywhere.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "4948dd11a3554c97",
+      "project": "medusajs/medusa",
+      "commit": "3d67b96e0491b29b73305696031ef396fc066db3",
+      "rule": "observability/no-error-detail-loss",
+      "path": "packages/medusa/src/commands/utils/license-check.ts",
+      "line": 53,
+      "verdict": "true",
+      "reason": "A failed fetch is logged only as interpolated text and then dropped; fetch puts the real network reason in cause, which this text does not include.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "49940338a80f8d4a",
       "project": "excalidraw/excalidraw",
       "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
@@ -10513,6 +11594,96 @@
       "reviewer": "agent",
       "judged": [
         "debatable",
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "661bedff2d077402",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "observability/no-error-detail-loss",
+      "path": "packages/insomnia/src/main/electron-storage.ts",
+      "line": 211,
+      "verdict": "true",
+      "reason": "The write error is interpolated into console.error and swallowed after the buffered value was removed, so the stack is lost and nothing else records it.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "69680c32a1a71f93",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "observability/no-error-detail-loss",
+      "path": "packages/insomnia/src/main/mock-generation-process.mjs",
+      "line": 52,
+      "verdict": "true",
+      "reason": "Only error.message is put in the text that is logged and posted to the parent process, so the stack and cause of a failure inside the AI plugin are lost in both places.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "74eb076ffafcd80a",
+      "project": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "rule": "observability/no-error-detail-loss",
+      "path": "packages/insomnia-inso/src/commands/lint-specification.ts",
+      "line": 127,
+      "verdict": "true",
+      "reason": "Only error.message is logged for a multi-step ruleset load, then a plain invalid result is returned, so the CLI's outer handler never sees the error, its stack or its cause.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "76cbfc6683935aea",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "observability/no-error-detail-loss",
+      "path": "apps/webapp/app/services/staffAccess.server.ts",
+      "line": 165,
+      "verdict": "true",
+      "reason": "The structured log field holds String(error), not the error, and the function returns null, so the stack and cause of the failed grant lookup are lost.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "8430a6212a3edc88",
+      "project": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "rule": "observability/no-error-detail-loss",
+      "path": "worker/src/backgroundMigrations/patchLLMToolAndLLLMSchemaAuditLogs.ts",
+      "line": 65,
+      "verdict": "true",
+      "reason": "The parse error is interpolated into logger.warn and swallowed. The audit log id and message remain, but the stack is dropped and not recorded elsewhere.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "87fd4d333f6434a5",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "observability/no-error-detail-loss",
+      "path": "apps/webapp/app/services/staffAccess.server.ts",
+      "line": 175,
+      "verdict": "true",
+      "reason": "The structured log field holds String(error), not the error, and the function returns an empty list, so the stack and cause of the failed token lookup are lost.",
+      "reviewer": "agent",
+      "judged": [
         "true",
         "true"
       ]
@@ -15445,6 +16616,36 @@
       ]
     },
     {
+      "key": "7a88ab317d725ac2",
+      "project": "activepieces/activepieces",
+      "commit": "09f35d7a47fdf82dcfc6932ae9aefb1717ffe869",
+      "rule": "react/password-input-requires-autocomplete",
+      "path": "packages/web/src/features/authentication/components/sign-in-form.tsx",
+      "line": 244,
+      "verdict": "true",
+      "reason": "Sign-in password input. It spreads only the react-hook-form field, which carries no autoComplete, and sets none itself, so this form does not declare the current-password purpose.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "8af3fbb96c0af347",
+      "project": "activepieces/activepieces",
+      "commit": "09f35d7a47fdf82dcfc6932ae9aefb1717ffe869",
+      "rule": "react/password-input-requires-autocomplete",
+      "path": "packages/web/src/features/authentication/components/sign-up-form.tsx",
+      "line": 332,
+      "verdict": "true",
+      "reason": "Sign-up password input. It spreads only the react-hook-form field and sets no autoComplete, so this form does not mark it as a new password.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "92c8185b9bfdaad2",
       "project": "alan2207/bulletproof-react",
       "commit": "9506629ed003a561c6627735480cce4994244bb4",
@@ -15468,6 +16669,36 @@
       "line": 158,
       "verdict": "true",
       "reason": "A plain input asks for the account password before two-factor setup and has no autoComplete, so the current-password purpose is not declared.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "99c7246856393538",
+      "project": "saleor/saleor-dashboard",
+      "commit": "8c99bf172c21abf86785fa2b9e5829d0deef21ba",
+      "rule": "react/password-input-requires-autocomplete",
+      "path": "src/auth/components/AuthField/AuthField.tsx",
+      "line": 70,
+      "verdict": "false-alarm",
+      "reason": "AuthField spreads the caller's inputProps onto this input, and the login and new-password pages both pass autoComplete with current-password or new-password, so the purpose does reach the DOM.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "99d5d85a150c0e6f",
+      "project": "activepieces/activepieces",
+      "commit": "09f35d7a47fdf82dcfc6932ae9aefb1717ffe869",
+      "rule": "react/password-input-requires-autocomplete",
+      "path": "packages/web/src/features/authentication/components/change-password.tsx",
+      "line": 104,
+      "verdict": "true",
+      "reason": "New password input in the reset form. It spreads only the react-hook-form field and sets no autoComplete, so this form does not declare the new-password purpose.",
       "reviewer": "agent",
       "judged": [
         "true",
@@ -16776,6 +18007,21 @@
       ]
     },
     {
+      "key": "4a4177c347b4b873",
+      "project": "wepublish/wepublish",
+      "commit": "09b43fd75cf0b447f3c91d1882dbee89334b2ab9",
+      "rule": "security/no-timing-unsafe-compare",
+      "path": "libs/mail/api/src/lib/mail-provider/mailchimp-mail-provider.ts",
+      "line": 265,
+      "verdict": "true",
+      "reason": "The computed HMAC-SHA1 webhook signature is compared with the signature from the request header using ===, which is not constant time.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "7234265e94330496",
       "project": "calcom/cal.diy",
       "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
@@ -16784,6 +18030,21 @@
       "line": 46,
       "verdict": "true",
       "reason": "The signature header sent by the caller is compared with the computed HMAC digest using !==, which stops at the first difference instead of taking constant time.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "7bcd01e5891d2841",
+      "project": "wepublish/wepublish",
+      "commit": "09b43fd75cf0b447f3c91d1882dbee89334b2ab9",
+      "rule": "security/no-timing-unsafe-compare",
+      "path": "libs/mail/api/src/lib/mail-provider/mailgun-mail-provider.ts",
+      "line": 193,
+      "verdict": "true",
+      "reason": "The computed HMAC-SHA256 digest is compared with the signature taken from the webhook body using ===, which is not constant time.",
       "reviewer": "agent",
       "judged": [
         "true",
