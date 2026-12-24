@@ -33,7 +33,7 @@ array literal (`value={[a, b]}`), or an arrow or function expression (`value={()
 and only when something passed in from outside can sit under the provider:
 
 - the component names `children` anywhere, as a parameter, a property (`props.children`) or an
-  attribute. How `children` travels is not followed, so a component that takes them and renders them
+  attribute, or uses `React.Children` on any prop (`Children.toArray(actions)`). How `children` travels is not followed, so a component that takes them and renders them
   elsewhere, or that reads a data field of that name (`node.children`), is reported too;
 - another parameter or prop of the component is rendered as a child in the subtree, at any depth, also
   through a variable taken from one, or inside JSX that is held in a variable, a `useMemo` or a local
@@ -83,7 +83,7 @@ function Toolbar({ size }: ToolbarProps) {
 }
 ```
 
-- A provider in a component without `children` whose whole subtree is built in the same render: elements, calls such as
+- A provider in a component without `children` or `React.Children` whose whole subtree is built in the same render: elements, calls such as
   `{this.renderBody()}`, and custom elements that only receive props, a props spread included
   (`<Field {...props} />`).
 - A list built from data with a callback, `items.map((item) => <li>{item.name}</li>)`, written in

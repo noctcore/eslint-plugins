@@ -9,14 +9,15 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
  * a local helper or a list callback, is not an input of it.
  *
  * `children` can reach the subtree in too many ways to follow (a list, a memo, a
- * helper), so every element of a component that names it counts.
+ * helper), so every element of a component that names it counts. So does one that
+ * uses `React.Children`, which only walks elements that came from outside.
  *
  * The sites are read once the whole file has been seen, since a provider can
  * follow the JSX it renders. Each site marks the elements around it once, and each variable is resolved
  * once, so the whole file stays linear.
  */
 
-const ELEMENT_HELPERS = /(?:^|\.)(?:cloneElement|Children\.(?:map|only|toArray))$/u;
+const CLONE_ELEMENT = /(?:^|\.)cloneElement$/u;
 
 const COMPONENT_TYPES: ReadonlySet<string> = new Set([
   AST_NODE_TYPES.FunctionDeclaration,
@@ -140,7 +141,7 @@ export function outsideContentChecker(
         return passes(expression.argument);
       case AST_NODE_TYPES.CallExpression: {
         const callee = expression.callee;
-        if (ELEMENT_HELPERS.test(calleePath(callee) ?? '')) {
+        if (CLONE_ELEMENT.test(calleePath(callee) ?? '')) {
           return expression.arguments[0] !== undefined && passes(expression.arguments[0]);
         }
         if (callee.type === AST_NODE_TYPES.Identifier) return passes(callee);
@@ -170,9 +171,10 @@ export function outsideContentChecker(
 
   return {
     listeners: {
-      'Identifier[name="children"]': collectChildren,
+      'Identifier[name=/^[cC]hildren$/]': collectChildren,
       'JSXIdentifier[name="children"]': collectChildren,
       'Literal[value="children"]': collectChildren,
+      'TemplateElement[value.cooked="children"]': collectChildren,
       JSXElement(node: TSESTree.JSXElement): void {
         if (isProvider(node.openingElement.name)) mark(node, aroundProvider);
       },

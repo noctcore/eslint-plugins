@@ -168,6 +168,12 @@ const OTHER_SPELLINGS: readonly string[] = [
   `function P(input) { const props = useDefaultProps(input); return <Ctx.Provider value={{ a: 1 }}>{props['children']}</Ctx.Provider>; }`,
   'function P() { return <Table row={({ children }) => <Row.Provider value={{ a: 1 }}>{children}</Row.Provider>} />; }',
   'class P extends Component { body() { return this.props.children; } render() { return <Ctx.Provider value={{ a: 1 }}>{this.body()}</Ctx.Provider>; } }',
+  'function P(props) { const rows = [].concat(props[`children`]); return <Ctx.Provider value={{ a: 1 }}>{rows}</Ctx.Provider>; }',
+  // `React.Children` walks elements that came from outside, whatever the prop is called.
+  provide('<ul>{Children.toArray(actions).map((action, i) => <li key={i}>{action}</li>)}</ul>', '{ actions }'),
+  'function P({ actions }) { const all = React.Children.toArray(actions); return <Ctx.Provider value={{ a: 1 }}>{all.slice(1)}</Ctx.Provider>; }',
+  'function P({ steps }) { return <ol>{Children.map(steps, (c, i) => <Step.Provider value={{ i }}>{c}</Step.Provider>)}</ol>; }',
+  'function P({ actions }) { const rows = []; Children.forEach(actions, (c) => { rows.push(<li>{c}</li>); }); return <Ctx.Provider value={{ a: 1 }}>{rows}</Ctx.Provider>; }',
   provide('<ul>{node.children.map((child) => <li key={child.id}>{child.name}</li>)}</ul>', '{ node }'),
 ];
 
