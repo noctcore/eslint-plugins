@@ -1,4 +1,4 @@
-import { unwrapTypeWrappers } from '@noctcore/eslint-utils';
+import { unwrapTypeWrappers, variableOf } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { createRule } from '../createRule';
@@ -30,8 +30,8 @@ const BUILTIN_ERRORS: readonly string[] = [
   'URIError',
 ];
 
-/** Constructors of the language: they take the caught error through `cause` or the list only. */
-const LANGUAGE_ERRORS: ReadonlySet<string> = new Set([...BUILTIN_ERRORS, 'AggregateError']);
+/** Constructors of the language and the platform: they take the caught error through `cause` or the list only. */
+const LANGUAGE_ERRORS: ReadonlySet<string> = new Set([...BUILTIN_ERRORS, 'AggregateError', 'DOMException']);
 
 /*
  * Inside a `catch (err)` block, re-throwing a NEW error without `{ cause: err }`
@@ -80,6 +80,15 @@ function constructorSimpleName(node: TSESTree.NewExpression): string | null {
   return null;
 }
 
+/** `new WebAssembly.RuntimeError()`: built in, though a project may use the bare name for its own class. */
+function isWebAssembly({ callee }: TSESTree.NewExpression): boolean {
+  return (
+    callee.type === AST_NODE_TYPES.MemberExpression &&
+    callee.object.type === AST_NODE_TYPES.Identifier &&
+    callee.object.name === 'WebAssembly'
+  );
+}
+
 /** True for a constructor name that reads as an error type. */
 function isErrorLikeName(name: string): boolean {
   return /(?:Error|Exception)$/.test(name);
@@ -122,10 +131,16 @@ function handsOnCaughtError(
   ctor: string,
   binding: string,
   ownClass: boolean,
+  sourceCode: Readonly<TSESLint.SourceCode>,
 ): boolean {
   const isCaught = (value: TSESTree.Node | null): boolean => {
     const bare = value ? unwrapTypeWrappers(value) : null;
-    return bare?.type === AST_NODE_TYPES.Identifier && bare.name === binding;
+    // A parameter or local of the same name shadows the binding, and is another value.
+    return (
+      bare?.type === AST_NODE_TYPES.Identifier &&
+      bare.name === binding &&
+      variableOf(bare, sourceCode)?.defs[0]?.type === 'CatchClause'
+    );
   };
   if (ctor === 'AggregateError') {
     const errors = node.arguments[0];
@@ -238,8 +253,8 @@ export const requireErrorCauseRule = createRule<RuleOptions, MessageIds>({
         if (ctor === null || !isErrorLikeName(ctor)) {
           return;
         }
-        const ownClass = !LANGUAGE_ERRORS.has(ctor) && !autofixConstructors.has(ctor);
-        if (alreadyHasCause(arg) || handsOnCaughtError(arg, ctor, binding, ownClass)) {
+        const ownClass = !LANGUAGE_ERRORS.has(ctor) && !autofixConstructors.has(ctor) && !isWebAssembly(arg);
+        if (alreadyHasCause(arg) || handsOnCaughtError(arg, ctor, binding, ownClass, context.sourceCode)) {
           return;
         }
         const fix = buildFix(arg, binding);

@@ -56,6 +56,9 @@ ruleTester.run('require-error-cause', requireErrorCauseRule, {
       "try { work(); } catch (err) { throw new ConflictError(err); }",
       "try { work(); } catch (err) { throw new ConflictException('E_SAVE', err); }",
     ].map((code) => ({ code, filename: FILE })),
+    // A project may name its own class like a `WebAssembly` one.
+    'try { work(); } catch (err) { throw new RuntimeError(err); }',
+    'try { work(); } catch (err) { run(() => { throw new StorageError(err); }); }',
   ],
   invalid: [
     // One message arg: append a new options object.
@@ -172,6 +175,25 @@ ruleTester.run('require-error-cause', requireErrorCauseRule, {
       options: [{ autofixConstructors: ['StorageError'] }],
       errors: [{ messageId: 'missingCause' }],
       output: 'try { work(); } catch (err) { throw new StorageError({ err, cause: err }); }',
+    },
+    // Built into the platform: they turn the first argument into text and ignore other keys.
+    ...[
+      'new DOMException(err)',
+      "new DOMException(err, 'AbortError')",
+      "new DOMException('x', { error: err })",
+      'new WebAssembly.CompileError(err)',
+      'new WebAssembly.LinkError(err)',
+      'new WebAssembly.RuntimeError(err)',
+    ].map((thrown) => ({
+      code: `try { work(); } catch (err) { throw ${thrown}; }`,
+      filename: FILE,
+      errors: [{ messageId: 'missingCause' as const, suggestions: 1 }],
+    })),
+    // A parameter that shadows the binding is not the caught error.
+    {
+      code: 'try { work(); } catch (err) { run((err) => { throw new StorageError(err); }); }',
+      filename: FILE,
+      errors: [{ messageId: 'missingCause', suggestions: 1 }],
     },
   ],
 });

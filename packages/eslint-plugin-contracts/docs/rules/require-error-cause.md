@@ -88,9 +88,10 @@ try { work(); } catch (err) { throw new AggregateError([err], 'save failed'); }
 ```
 
 The rule cannot see into a constructor of yours. One that drops the value or turns it into text loses
-the chain without a report; list it in `autofixConstructors` to require `cause` again. `Error` and the
-other built-ins read only `cause`, so `new Error(err)` still reports, and so does anything made from the
-error, such as `err.message` or `` `${err}` ``.
+the chain without a report; list it in `autofixConstructors` to require `cause` again. `Error`, the
+other built-in errors, `DOMException` and the `WebAssembly` errors read only `cause`, so
+`new Error(err)` still reports, and so does anything made from the error, such as `err.message` or
+`` `${err}` ``. A parameter or variable that reuses the name of the caught error is another value.
 
 ```ts bad reports=2
 try { work(); } catch (err) { throw new Error(String(err)); }
