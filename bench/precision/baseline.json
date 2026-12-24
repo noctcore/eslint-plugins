@@ -4,8 +4,8 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 3048,
-    "production": 2816,
+    "findings": 2999,
+    "production": 2785,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -111,10 +111,6 @@
         "observability/structured-log-arguments": {
           "findings": 3,
           "production": 3
-        },
-        "prisma/no-request-body-in-write": {
-          "findings": 6,
-          "production": 0
         },
         "react/context-value-must-be-memoized": {
           "findings": 6,
@@ -237,8 +233,8 @@
           "production": 97
         },
         "prisma/prisma-write-in-transaction": {
-          "findings": 6,
-          "production": 5
+          "findings": 3,
+          "production": 3
         },
         "react/context-value-must-be-memoized": {
           "findings": 2,
@@ -657,13 +653,9 @@
           "findings": 23,
           "production": 23
         },
-        "prisma/no-raw-sql-outside-allowlist": {
-          "findings": 12,
-          "production": 8
-        },
         "prisma/prisma-write-in-transaction": {
-          "findings": 5,
-          "production": 5
+          "findings": 2,
+          "production": 2
         },
         "security/no-user-controlled-redirect": {
           "findings": 1,
@@ -962,13 +954,9 @@
           "findings": 1,
           "production": 1
         },
-        "prisma/no-raw-sql-outside-allowlist": {
-          "findings": 16,
-          "production": 9
-        },
         "prisma/prisma-write-in-transaction": {
-          "findings": 10,
-          "production": 10
+          "findings": 1,
+          "production": 1
         },
         "react/context-value-must-be-memoized": {
           "findings": 4,
@@ -1571,31 +1559,18 @@
       "decided": 0,
       "precision": null
     },
-    "prisma/no-raw-sql-outside-allowlist": {
-      "findings": 28,
-      "production": 17,
-      "perThousandLines": 0.019,
-      "productionPerThousandLines": 0.015,
-      "projects": 2,
-      "crashes": 0,
-      "true": 1,
-      "falseAlarm": 15,
-      "debatable": 12,
-      "decided": 16,
-      "precision": 0.0625
-    },
     "prisma/no-request-body-in-write": {
-      "findings": 6,
+      "findings": 0,
       "production": 0,
-      "perThousandLines": 0.004,
+      "perThousandLines": 0,
       "productionPerThousandLines": 0,
-      "projects": 1,
+      "projects": 0,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 6,
+      "falseAlarm": 0,
       "debatable": 0,
-      "decided": 6,
-      "precision": 0
+      "decided": 0,
+      "precision": null
     },
     "prisma/no-unscoped-prisma-outside-allowlist": {
       "findings": 0,
@@ -1624,17 +1599,17 @@
       "precision": null
     },
     "prisma/prisma-write-in-transaction": {
-      "findings": 21,
-      "production": 20,
-      "perThousandLines": 0.014,
-      "productionPerThousandLines": 0.018,
+      "findings": 6,
+      "production": 6,
+      "perThousandLines": 0.004,
+      "productionPerThousandLines": 0.005,
       "projects": 3,
       "crashes": 0,
       "true": 5,
-      "falseAlarm": 16,
+      "falseAlarm": 1,
       "debatable": 0,
-      "decided": 21,
-      "precision": 0.2381
+      "decided": 6,
+      "precision": 0.8333
     },
     "query/effect-fired-mutation-must-bind-callbacks": {
       "findings": 0,

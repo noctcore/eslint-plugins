@@ -353,14 +353,6 @@
       "378a429f46e50494": "apps/nextjs-pages/mock-server.ts:26",
       "989e9a91ffb8dd83": "apps/react-vite/mock-server.ts:27"
     },
-    "prisma/no-request-body-in-write": {
-      "74237059a1d078d8": "apps/nextjs-app/src/testing/mocks/handlers/discussions.ts:207",
-      "8ca9f567ad1f4251": "apps/nextjs-app/src/testing/mocks/handlers/users.ts:63",
-      "c28fc38157584bde": "apps/nextjs-pages/src/testing/mocks/handlers/discussions.ts:207",
-      "455fb80a7732f357": "apps/nextjs-pages/src/testing/mocks/handlers/users.ts:63",
-      "d967657189a39493": "apps/react-vite/src/testing/mocks/handlers/discussions.ts:180",
-      "0b4ed16d0ef49414": "apps/react-vite/src/testing/mocks/handlers/users.ts:63"
-    },
     "react/context-value-must-be-memoized": {
       "e17cdbcbfb0acdd7": "apps/nextjs-app/src/components/ui/form/form.tsx:43",
       "bf2addac28b1ca34": "apps/nextjs-app/src/components/ui/form/form.tsx:87",
@@ -858,12 +850,9 @@
       "e9cd92e715100ef1": "apps/web/modules/form-builder/components/FormBuilderField.tsx:121"
     },
     "prisma/prisma-write-in-transaction": {
-      "6d5cbf57f87b15bb": "apps/api/v2/src/modules/selected-calendars/selected-calendars.repository.ts:42",
-      "05a241b0df4d6a54": "apps/api/v2/test/fixtures/repository/membership.repository.fixture.ts:37",
       "af196fa92473cd8c": "apps/web/app/api/cron/changeTimeZone/route.ts:48",
       "327936a77e06f165": "apps/web/app/api/cron/changeTimeZone/route.ts:143",
-      "5fc233b53f29b3ef": "apps/web/app/api/webhook/app-credential/route.ts:90",
-      "a4d9e590055aaee7": "apps/web/lib/pages/auth/verify-email.ts:106"
+      "918083adcb4ab3e7": "apps/web/lib/pages/auth/verify-email.ts:127"
     },
     "react/context-value-must-be-memoized": {
       "9ba5e08494048678": "apps/web/app/(use-page-wrapper)/(main-nav)/event-types/EventTypesWrapper.tsx:36",
@@ -2146,26 +2135,9 @@
       "d3ebf83c4d2f9965": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts:562",
       "66401c67f9d51866": "packages/hoppscotch-backend/src/utils.ts:78"
     },
-    "prisma/no-raw-sql-outside-allowlist": {
-      "53234cb85b31520e": "packages/hoppscotch-backend/src/prisma/prisma.service.ts:158",
-      "26ca0bc428dcdccd": "packages/hoppscotch-backend/src/prisma/prisma.service.ts:170",
-      "9d713069469e52c4": "packages/hoppscotch-backend/src/prisma/prisma.service.ts:184",
-      "2711cad82fbdf30d": "packages/hoppscotch-backend/src/prisma/prisma.service.ts:196",
-      "347d303db885847d": "packages/hoppscotch-backend/src/team-collection/team-collection.service.spec.ts:708",
-      "e849a535a99a0c3f": "packages/hoppscotch-backend/src/team-collection/team-collection.service.spec.ts:729",
-      "6583f3d1bf6d91b6": "packages/hoppscotch-backend/src/team-collection/team-collection.service.spec.ts:750",
-      "a974bda8657fd292": "packages/hoppscotch-backend/src/team-collection/team-collection.service.spec.ts:770",
-      "9dbc95fa93f6dd9a": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts:1218",
-      "41e242e303a2feb7": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts:1256",
-      "3e19371cda62fd6f": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts:1299",
-      "e733231a6dfb0b00": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts:1389"
-    },
     "prisma/prisma-write-in-transaction": {
-      "0e697d4ba296542c": "packages/hoppscotch-backend/src/infra-config/helper.ts:535",
       "e6a1faad3ef7a304": "packages/hoppscotch-backend/src/infra-config/infra-config.service.ts:678",
-      "f8e5fe111508e6fb": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts:666",
-      "c3a7e982e2ccd3fb": "packages/hoppscotch-backend/src/team/team.service.ts:120",
-      "cb5df9ac05cf793b": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts:449"
+      "c3a7e982e2ccd3fb": "packages/hoppscotch-backend/src/team/team.service.ts:120"
     },
     "security/no-user-controlled-redirect": {
       "82426c0bf845f5e3": "packages/hoppscotch-backend/src/auth/helper.ts:81"
@@ -3263,35 +3235,8 @@
     "contracts/require-error-cause": {
       "15637bb2e8cc87bc": "packages/api-client/src/http.ts:192"
     },
-    "prisma/no-raw-sql-outside-allowlist": {
-      "294210dd3eae96a4": "src/lib/prisma.test.ts:153",
-      "278ca70e5f52b54a": "src/lib/prisma.test.ts:208",
-      "d35661d12fcadf67": "src/lib/prisma.ts:758",
-      "8886a3aad446210d": "src/lib/prisma.ts:761",
-      "24ad84539a56491e": "src/queries/prisma/website.test.ts:209",
-      "9bcdfbea2b0d6e0a": "src/queries/prisma/website.test.ts:210",
-      "2f7f1b7aab3b7693": "src/queries/prisma/website.test.ts:215",
-      "d5b08d752b724bb1": "src/queries/prisma/website.test.ts:257",
-      "b8d4caddd7a4bf6c": "src/queries/prisma/website.test.ts:258",
-      "fe8c69e864b694db": "src/queries/prisma/website.ts:58",
-      "ef1a40b3861913b2": "src/queries/prisma/website.ts:61",
-      "26f6e3f8391e11d1": "src/queries/sql/sessions/tryClaimAnonymousSession.ts:34",
-      "e5ca14784c450c82": "src/queries/sql/sessions/tryClaimAnonymousSession.ts:39",
-      "1b49662afc3f957a": "src/queries/sql/sessions/tryClaimAnonymousSession.ts:45",
-      "7f34c0ebc95d2828": "src/queries/sql/sessions/tryClaimAnonymousSession.ts:57",
-      "305b93e968979671": "src/queries/sql/sessions/tryClaimAnonymousSession.ts:80"
-    },
     "prisma/prisma-write-in-transaction": {
-      "64a958cf03ccb270": "src/app/api/2fa/disable/route.ts:118",
-      "2b830fb5aa5fd6b2": "src/app/api/2fa/setup/confirm/route.ts:80",
-      "60e562e6f3ecf222": "src/app/api/admin/users/[userId]/2fa/route.ts:79",
-      "333014d89dc0040a": "src/lib/two-factor/rate-limit.ts:38",
-      "8800fd40211d0d44": "src/lib/two-factor/replay-prevention.ts:13",
-      "560ee22c2bbe4f42": "src/queries/prisma/session.ts:61",
-      "f9c312d9f44a4588": "src/queries/prisma/website.ts:25",
-      "87e4740c4bb8dca7": "src/queries/prisma/website.ts:241",
-      "1b380fcdfd190cbf": "src/queries/prisma/website.ts:304",
-      "e2f28626ddc4e44f": "src/queries/sql/errors/store.ts:54"
+      "8800fd40211d0d44": "src/lib/two-factor/replay-prevention.ts:13"
     },
     "react/context-value-must-be-memoized": {
       "c5a22be82796fdbb": "src/app/(main)/boards/BoardProvider.tsx:150",

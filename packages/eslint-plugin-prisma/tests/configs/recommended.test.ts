@@ -17,6 +17,7 @@ const OMITTED_FROM_PRESETS: readonly string[] = [
   'mutation-entry-must-reach-audit',
   'no-external-io-in-transaction',
   'no-query-in-iteration',
+  'no-raw-sql-outside-allowlist',
   'prisma-contains-requires-escaped-input',
   'read-before-lock-in-transaction',
   'restrict-model-writes',
