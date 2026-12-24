@@ -92,7 +92,8 @@ example), spreading the preset alongside it is enough.
 `recommended` holds the rules that need no project knowledge. architecture, code-quality, contracts
 and react also export `configs.strict`: `recommended` plus the house rules (naming schemes, folder
 shape, size caps), which hold in a codebase that follows the same conventions and report widely in
-one that does not. Spread `strict` in place of `recommended` to take them.
+one that does not. react's `strict` also holds rules whose reports depend on facts outside the file.
+Spread `strict` in place of `recommended` to take them.
 
 ## Where to start
 

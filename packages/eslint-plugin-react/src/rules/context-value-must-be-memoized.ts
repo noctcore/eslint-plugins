@@ -1,10 +1,41 @@
+import { fileMatchesAnyGlob } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
+import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
+import { outsideContentChecker } from '../outsideContent';
 
 const RULE_NAME = 'context-value-must-be-memoized';
 
+export interface ContextValueMustBeMemoizedOptions {
+  readonly allowIn?: readonly string[];
+}
+
+type RuleOptions = [ContextValueMustBeMemoizedOptions];
 type MessageIds = 'inlineValue';
+
+const DEFAULT_ALLOW_IN: readonly string[] = [
+  '**/*.test.*',
+  '**/*.spec.*',
+  '**/__tests__/**',
+  '**/test/**',
+  '**/tests/**',
+  '**/e2e/**',
+];
+
+const optionSchema: JSONSchema4 = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    allowIn: {
+      type: 'array',
+      items: { type: 'string' },
+      uniqueItems: true,
+      description:
+        'File-path globs where an inline value is allowed. Replaces the default list of test globs.',
+    },
+  },
+};
 
 /*
  * The provider-value memo guard. A context Provider whose `value` is an inline
@@ -15,6 +46,13 @@ type MessageIds = 'inlineValue';
  * flags the inline shapes that always allocate: an object, an array, and an
  * arrow or function expression. A call is left alone, since it may return a
  * stable reference.
+ *
+ * The fresh value only adds renders when the subtree holds elements that were
+ * created somewhere else and so would be skipped: elements built in this render
+ * are new anyway. So the provider is reported only when its subtree renders
+ * something passed in from outside (`{children}`, another prop as a child,
+ * anything spread onto a host element). Test files are skipped by default: a
+ * wrapper renders once.
  *
  * A "context provider" is matched structurally, without type information:
  *  - `<Foo.Provider ...>` / `<FooContext.Provider ...>` — a JSX member element
@@ -49,23 +87,32 @@ function isContextProviderName(name: TSESTree.JSXTagNameExpression): boolean {
   return false;
 }
 
-export const contextValueMustBeMemoizedRule = createRule<[], MessageIds>({
+export const contextValueMustBeMemoizedRule = createRule<RuleOptions, MessageIds>({
   name: RULE_NAME,
   meta: {
     type: 'problem',
     docs: {
       description:
-        'A context Provider `value` must not be an inline object, array or function: a fresh reference each render re-renders every consumer. Memoize it with `useMemo` / `useCallback` and pass the stable reference.',
+        'A context Provider that renders content passed in from outside must not take an inline object, array or function as `value`: a fresh reference each render re-renders every consumer. Memoize it with `useMemo` / `useCallback` and pass the stable reference.',
     },
-    schema: [],
+    schema: [optionSchema],
     messages: {
       inlineValue:
         'A context Provider `value` is an inline object, array or function, so it is a fresh reference each render and re-renders every consumer. Memoize it with `useMemo` / `useCallback` (or hold it in a `useRef`) and pass the stable reference.',
     },
   },
-  defaultOptions: [],
-  create(context) {
+  defaultOptions: [{ allowIn: [...DEFAULT_ALLOW_IN] }],
+  create(context, [options]) {
+    if (fileMatchesAnyGlob(context.filename, options.allowIn ?? DEFAULT_ALLOW_IN, context.cwd)) {
+      return {};
+    }
+
+    /** Fresh values, with the provider element each one belongs to. */
+    const candidates: { element: TSESTree.Node; value: TSESTree.Node }[] = [];
+    const content = outsideContentChecker(context.sourceCode, isContextProviderName);
+
     return {
+      ...content.listeners,
       JSXOpeningElement(node: TSESTree.JSXOpeningElement): void {
         if (!isContextProviderName(node.name)) {
           return;
@@ -80,10 +127,14 @@ export const contextValueMustBeMemoizedRule = createRule<[], MessageIds>({
           ) {
             continue;
           }
-          context.report({
-            node: attr.value.expression,
-            messageId: 'inlineValue',
-          });
+          candidates.push({ element: node.parent, value: attr.value.expression });
+        }
+      },
+      'Program:exit'(): void {
+        for (const { element, value } of candidates) {
+          if (content.renders(element)) {
+            context.report({ node: value, messageId: 'inlineValue' });
+          }
         }
       },
     };

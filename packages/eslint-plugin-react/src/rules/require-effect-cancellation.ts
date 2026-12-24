@@ -2,6 +2,7 @@ import { forEachDescendant, walkSome, type VisitorKeys } from '@noctcore/eslint-
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 
 import { createRule } from '../createRule';
+import { isTokenGuarded } from '../tokenGuards';
 import { stateSetterSource } from '../utils';
 
 const RULE_NAME = 'require-effect-cancellation';
@@ -18,7 +19,9 @@ type MessageIds = 'missingCancellation';
  * `useEffect` / `useLayoutEffect` callback, followed by a `setState`/`dispatch`
  * — and ONLY when the effect has no cancellation guard: no `AbortController`, no
  * `cancelled`/`isMounted`-style flag, no cleanup `return` that sets a flag or
- * cancels. A cleanup that only clears a timer or removes a listener is not one. It is intentionally
+ * cancels. A cleanup that only clears a timer or removes a listener is not one. A token that drops
+ * a stale result counts too (`../tokenGuards.ts`). An effect with `[]` is reported like any other:
+ * the component can still unmount before the promise settles. It is intentionally
  * conservative (any recognisable guard silences it) so a real finding is almost
  * always genuine. Not autofixed.
  */
@@ -251,7 +254,7 @@ export const requireEffectCancellationRule = createRule<[], MessageIds>({
           }
         }
 
-        if (!offender || isGuarded(effectFn, nodes, keys)) {
+        if (!offender || isGuarded(effectFn, nodes, keys) || isTokenGuarded(effectFn, nodes, context.sourceCode)) {
           return;
         }
 

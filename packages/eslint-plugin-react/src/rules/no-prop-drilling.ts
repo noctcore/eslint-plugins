@@ -24,7 +24,11 @@ type MessageIds = 'forwardedBundle';
  *    "component props contract" convention);
  *  - a prop qualifies only when EVERY read is the `name={name}` form (any local
  *    use, rename (`foo={bar}`), spread, or `key` forward disqualifies);
- *  - only forwards to a component-typed child (uppercase JSX name).
+ *  - a prop counts for a child only when every read goes to that child name: a
+ *    prop two different children need is state they share, not part of a relay.
+ *    The same name in two branches is one child;
+ *  - only forwards to a component-typed child (uppercase JSX name), and not to a
+ *    `*Provider`, whose props configure the context the subtree reads.
  *
  * This rule is layout-independent: it inspects the code, never the file path.
  */
@@ -161,14 +165,15 @@ export const noPropDrillingRule = createRule<RuleOptions, MessageIds>({
         if (targets.some((target) => target === null)) {
           continue;
         }
-        for (const target of new Set(targets as TSESTree.JSXOpeningElement[])) {
-          const childName = (target.name as TSESTree.JSXIdentifier).name;
-          const bundle = bundles.get(childName) ?? { props: [], node: target };
-          if (!bundle.props.includes(variable.name)) {
-            bundle.props.push(variable.name);
-          }
-          bundles.set(childName, bundle);
+        const children = targets as TSESTree.JSXOpeningElement[];
+        const names = new Set(children.map((target) => (target.name as TSESTree.JSXIdentifier).name));
+        const [childName] = names;
+        if (names.size !== 1 || childName === undefined || childName.endsWith('Provider')) {
+          continue;
         }
+        const bundle = bundles.get(childName) ?? { props: [], node: children[0]! };
+        bundle.props.push(variable.name);
+        bundles.set(childName, bundle);
       }
 
       for (const [childName, bundle] of bundles) {
