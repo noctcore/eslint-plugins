@@ -7,17 +7,17 @@ import { buildRecord, type Location, type PrecisionRecord } from '../src/precisi
 import { verdictsByKey } from '../src/precision/changes';
 import { readIndex } from '../src/precision/fetch';
 import { lintFiles, lintProject, materialize, type FilesResult, type ProjectResult } from '../src/precision/lint';
-import { canSample, checkCoverage, dealFiles, findingsOfResults, knownFindings, lintTasks, MAX_PROCESSES, processesFor, renderProblems, renderRuleCheck, type FileTask, type RuleCheckRun } from '../src/precision/rule-check';
+import { canSample, checkCoverage, dealFiles, findingsOfResults, knownFindings, lintTasks, MAX_PROCESSES, processesFor, renderProblems, renderRuleCheck, type CheckCoverage, type CoverageInput, type FileTask, type RuleCheckRun } from '../src/precision/rule-check';
 import { loadSelectedRules, precisionRules, RuleSelectionError } from '../src/precision/rules';
 import { cached, DEMO, entry, location, pluginOf, projectNamed, reportIdentifiers, scratch } from './precision-helpers';
 import { SHA } from './tar-fixture';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..');
 
-function recordOf(found: readonly Location[], rules = ['demo/x'], commit = SHA, unparsed: readonly string[] = []): PrecisionRecord {
+function recordOf(found: readonly Location[], rules = ['demo/x'], commit = SHA, unparsed: readonly string[] = [], files = 1): PrecisionRecord {
   const project = projectNamed('owner/demo', commit);
   const result: ProjectResult = {
-    repo: DEMO.repo, commit, files: 1, lines: 1, productionLines: 1, skipped: {}, parseFailures: unparsed.map((path) => ({ path, message: 'm' })), crashes: [], findings: found.map((l) => ({ ...l, message: 'm' })),
+    repo: DEMO.repo, commit, files, lines: 1, productionLines: 1, skipped: {}, parseFailures: unparsed.map((path) => ({ path, message: 'm' })), crashes: [], findings: found.map((l) => ({ ...l, message: 'm' })),
   };
   return buildRecord({ projects: [project], results: [result], rules, notMeasured: [], triage: [], committed: null });
 }
@@ -123,20 +123,41 @@ describe('what a check really linted', () => {
     return [lintProject(DEMO, root, scratch(), RULES) as ProjectResult];
   };
   const recorded = (path: string, commit = SHA): PrecisionRecord => recordOf([], [], commit, [path]);
+  const coverage = (results: readonly FilesResult[], record: PrecisionRecord | null, overrides: Partial<CoverageInput> = {}): CheckCoverage =>
+    checkCoverage({ results, chosen: [{ project: DEMO, paths: ['src/a.ts'] }], full: false, before: [], record, ...overrides });
 
   it('counts only the files that parse, and fails on one the record does not list', async () => {
     const results = await lint({ 'src/a.ts': 'one;\n', 'src/bad.ts': 'const = = ;\n' });
     const failed = { linted: 1, knownUnparsed: 0, problems: [expect.stringMatching(/^parse failure: owner\/demo\/src\/bad\.ts: 1: /u)] };
-    expect(checkCoverage(results, [DEMO], recorded('src/other.ts'))).toEqual(failed);
-    expect(checkCoverage(results, [DEMO], recorded('src/bad.ts', 'b'.repeat(40)))).toEqual(failed);
-    expect(checkCoverage(results, [DEMO], null)).toEqual(failed);
-    expect(checkCoverage(results, [DEMO], recorded('src/bad.ts'))).toEqual({ linted: 1, knownUnparsed: 1, problems: [] });
+    expect(coverage(results, recorded('src/other.ts'))).toEqual(failed);
+    expect(coverage(results, recorded('src/bad.ts', 'b'.repeat(40)))).toEqual(failed);
+    expect(coverage(results, null)).toEqual(failed);
+    expect(coverage(results, recorded('src/bad.ts'))).toEqual({ linted: 1, knownUnparsed: 1, problems: [] });
   });
 
   it('fails when no file was linted, even when each failure is known', async () => {
     const results = await lint({ 'src/bad.ts': 'const = = ;\n' });
-    expect(checkCoverage(results, [DEMO], recorded('src/bad.ts'))).toEqual({ linted: 0, knownUnparsed: 1, problems: ['no file was linted'] });
-    expect(checkCoverage([], [DEMO], null).problems).toEqual(['no file was linted']);
+    expect(coverage(results, recorded('src/bad.ts'))).toEqual({ linted: 0, knownUnparsed: 1, problems: ['no file was linted'] });
+    expect(coverage([], null).problems).toEqual(['no file was linted']);
+  });
+
+  it('fails when a file with a known finding is not among the files of the project', async () => {
+    const results = await lint({ 'src/a.ts': 'one;\n' });
+    const gone = [location(1, DEMO.repo, 'src/gone.ts'), location(2, DEMO.repo, 'src/gone.ts')];
+    const problems = ['not linted: owner/demo/src/gone.ts has a known finding, but is not among the files of the project'];
+    for (const full of [false, true]) {
+      expect(coverage(results, recordOf(gone), { before: [location(3), ...gone], full }).problems).toEqual(problems);
+      expect(coverage(results, recordOf([location(3)]), { before: [location(3)], full }).problems).toEqual([]);
+    }
+  });
+
+  it('fails when a check of every file has fewer than the record says, at the same commit', async () => {
+    const results = await lint({ 'src/a.ts': 'one;\n' });
+    const twoFiles = (commit = SHA): PrecisionRecord => recordOf([], [], commit, [], 2);
+    expect(coverage(results, twoFiles(), { full: true }).problems).toEqual(['fewer files linted: owner/demo had 2, now 1, at the same commit']);
+    expect(coverage(results, twoFiles(), { full: false }).problems).toEqual([]);
+    expect(coverage(results, twoFiles('b'.repeat(40)), { full: true }).problems).toEqual([]);
+    expect(coverage(results, null, { full: true }).problems).toEqual([]);
   });
 
   it('names the problems, and cuts a long list', () => {
@@ -146,7 +167,7 @@ describe('what a check really linted', () => {
 
   it('fails on a rule that threw', () => {
     const crashed: FilesResult = { repo: DEMO.repo, files: 1, lines: 1, productionLines: 1, parseFailures: [], findings: [], crashes: [{ rule: 'demo/x', path: 'src/a.ts', message: 'boom' }] };
-    expect(checkCoverage([crashed], [DEMO], null).problems).toEqual(['crash: demo/x threw on owner/demo/src/a.ts: boom']);
+    expect(coverage([crashed], null).problems).toEqual(['crash: demo/x threw on owner/demo/src/a.ts: boom']);
   });
 });
 

@@ -74,6 +74,11 @@ export function newParseFailures(results: readonly FilesResult[], known: (result
   });
 }
 
+/** Says that a project has fewer files to lint than it had at the same commit; empty when it has not. */
+export function fewerFilesLines(repo: string, before: number, now: number): string[] {
+  return now < before ? [`fewer files linted: ${repo} had ${before}, now ${now}, at the same commit`] : [];
+}
+
 /** What a run linted less of than the record says it should have. */
 function coverageBlockers({ results, committed, current }: ComparisonInput): string[] {
   const recorded = committed?.baseline.projects ?? {};
@@ -84,7 +89,7 @@ function coverageBlockers({ results, committed, current }: ComparisonInput): str
     .map((repo) => `project dropped: ${repo}`);
   const shrunk = results.flatMap((r) => {
     const before = recorded[r.repo];
-    return before !== undefined && before.commit === r.commit && r.files < before.files ? [`fewer files linted: ${r.repo} had ${before.files}, now ${r.files}, at the same commit`] : [];
+    return before !== undefined && before.commit === r.commit ? fewerFilesLines(r.repo, before.files, r.files) : [];
   });
   return [...crashLines(results), ...unparsed, ...dropped, ...shrunk];
 }

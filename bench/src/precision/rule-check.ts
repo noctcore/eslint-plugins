@@ -11,7 +11,7 @@ import { locations, type Location, type PrecisionRecord, type ProjectBaseline } 
 import { judgedCounts, ruleChange, tally, withVerdict, type RuleChange, type Verdicts } from './changes';
 import { lintFiles, type FilesResult } from './lint';
 import type { PrecisionProject } from './manifest';
-import { crashLines, newParseFailures } from './ratchet';
+import { crashLines, fewerFilesLines, newParseFailures } from './ratchet';
 import type { PrecisionRules } from './rules';
 import { sampleRule } from './sample';
 import { needsIssue, PRECISION_FLOOR, type TriageEntry, type VerdictCounts } from './triage';
@@ -106,9 +106,39 @@ export interface CheckCoverage {
   readonly problems: readonly string[];
 }
 
-/** What the check really linted. A file that does not parse has no findings, which looks like a rule that went quiet. */
-export function checkCoverage(results: readonly FilesResult[], projects: readonly PrecisionProject[], record: PrecisionRecord | null): CheckCoverage {
-  const commits = new Map(projects.map((p) => [p.repo, p.commit]));
+/** A project and which of its files a check lints. */
+export interface ProjectFiles {
+  readonly project: PrecisionProject;
+  readonly paths: readonly string[];
+}
+
+export interface CoverageInput {
+  readonly results: readonly FilesResult[];
+  readonly chosen: readonly ProjectFiles[];
+  /** Whether every file was chosen, not only the ones with a known finding. */
+  readonly full: boolean;
+  /** The findings the check compares with ({@link KnownFindings.before}). */
+  readonly before: readonly Location[];
+  readonly record: PrecisionRecord | null;
+}
+
+/** Files the check should have linted, but that are not among the ones the project has in the cache. */
+function unlistedFiles({ chosen, full, before, record }: CoverageInput): string[] {
+  return chosen.flatMap(({ project: { repo, commit }, paths }) => {
+    const listed = new Set(paths);
+    const missing = new Set(before.filter((l) => l.project === repo && !listed.has(l.path)).map((l) => l.path));
+    const recorded = record?.baseline.projects[repo];
+    return [
+      ...[...missing].map((path) => `not linted: ${repo}/${path} has a known finding, but is not among the files of the project`),
+      ...(full && recorded?.commit === commit ? fewerFilesLines(repo, recorded.files, paths.length) : []),
+    ];
+  });
+}
+
+/** What the check really linted. A file that is left out or does not parse has no findings, which looks like a rule that went quiet. */
+export function checkCoverage(input: CoverageInput): CheckCoverage {
+  const { results, chosen, record } = input;
+  const commits = new Map(chosen.map(({ project }) => [project.repo, project.commit]));
   const unparsed = newParseFailures(results, ({ repo }) => {
     const recorded = record?.baseline.projects[repo];
     return recorded?.commit === commits.get(repo) ? (recorded?.parseFailures ?? []) : [];
@@ -118,7 +148,7 @@ export function checkCoverage(results: readonly FilesResult[], projects: readonl
   return {
     linted,
     knownUnparsed: failures - unparsed.length,
-    problems: [...(linted === 0 ? ['no file was linted'] : []), ...crashLines(results), ...unparsed],
+    problems: [...(linted === 0 ? ['no file was linted'] : []), ...unlistedFiles(input), ...crashLines(results), ...unparsed],
   };
 }
 

@@ -371,9 +371,10 @@ stayed, went quiet or are new, by verdict, and the precision.
 - It compares with the committed record. A rule the record does not hold is compared with its judged findings.
 - It writes no record. All it found is in `out/precision/rule.json`, and after `--all` without options
   `sample --rule` takes what is still to be judged from there, for a rule that is in no preset yet.
-- It exits 1 when a rule threw, a file does not parse that the record does not list as such at this commit, no file was
-  linted at all, or a project could not be fetched. It never exits 1 for what a rule reports. Files that do not parse are
-  not in the number it says it linted.
+- It exits 1 when a rule threw, a file does not parse that the record does not list as such at this commit, a file with a
+  finding it compares with is not among the project's files, `--all` finds fewer files in a project than the record counts
+  at this commit, no file was linted at all, or a project could not be fetched. It never exits 1 for what a rule
+  reports. Files that do not parse are not in the number it says it linted.
 
 **The projects** (`precision/manifest.json`) are pinned by commit: `repo`, `commit`, `license`, `ecosystems`, the
 `paths` to lint, optionally `exclude`, and a `note`. No code is stored here. A licence must be on the allowlist in

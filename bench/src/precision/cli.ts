@@ -36,14 +36,14 @@ import { BUN_IMAGE, CONTAINER_REPO, hostUser, offlineContainerArgs, runDocker } 
 import { benchRuleId } from '../score';
 import { buildRecord, locations, serialize, type Location, type PrecisionBaseline, type PrecisionRecord, type RecordedFindings } from './baseline';
 import { changedRules, verdictsByKey } from './changes';
-import { fetchedFile, fetchProjects, readIndex, type ProjectFailure } from './fetch';
+import { fetchedFile, fetchProjects, readIndex, type ProjectFailure, type ProjectIndex } from './fetch';
 import { pathClass, printable, sourceLines } from './files';
 import { lintProject, materialize, type FilesResult, type ProjectResult } from './lint';
 import { PrecisionManifestError, readPrecisionManifest, type PrecisionProject } from './manifest';
 import { comparePrecision, judgePrecision } from './ratchet';
 import { renderPrecisionMarkdown } from './report';
 import {
-  canSample, checkCoverage, dealFiles, findingsOfResults, knownFindings, lintTasks, processesFor, renderProblems, renderRuleCheck, type FileTask, type RuleCheckRun,
+  canSample, checkCoverage, dealFiles, findingsOfResults, knownFindings, lintTasks, processesFor, renderProblems, renderRuleCheck, type FileTask, type ProjectFiles, type RuleCheckRun,
 } from './rule-check';
 import { loadPrecisionRules, loadSelectedRules, RuleSelectionError, type PrecisionRules, type RuleSelection } from './rules';
 import { excerpt, projectAsRecorded, sampleRule } from './sample';
@@ -279,8 +279,22 @@ function lintElsewhere(part: RulePart, folder: string, name: number): Promise<Fi
   });
 }
 
+/** {@link ProjectFiles} with the index they were chosen from. */
+interface CachedFiles extends ProjectFiles {
+  readonly index: ProjectIndex;
+}
+
+/** The files of each cached project a check lints: the wanted ones (`<repo>/<path>`), or all of them. */
+function chooseFiles(projects: readonly PrecisionProject[], wanted: ReadonlySet<string> | null): CachedFiles[] {
+  return projects.map((project) => {
+    const index = readIndex(CACHE, project);
+    if (index === null) throw new Error(`${project.repo} is not in the cache`);
+    return { project, index, paths: wanted === null ? index.sources : index.sources.filter((path) => wanted.has(`${project.repo}/${path}`)) };
+  });
+}
+
 /** Unpacks the projects into a temporary folder outside the repository, lints them, and removes it again. */
-async function lintHere(projects: readonly PrecisionProject[], wanted: ReadonlySet<string> | null, selection: RuleSelection, rules: PrecisionRules): Promise<FilesResult[]> {
+async function lintHere(chosen: readonly CachedFiles[], selection: RuleSelection, rules: PrecisionRules): Promise<FilesResult[]> {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'noctcore-rule-check-')));
   const clean = (): void => rmSync(scratch, { recursive: true, force: true });
   const interrupted = (): void => {
@@ -290,12 +304,7 @@ async function lintHere(projects: readonly PrecisionProject[], wanted: ReadonlyS
   };
   process.once('SIGINT', interrupted);
   try {
-    const tasks = projects.map((project): FileTask => {
-      const index = readIndex(CACHE, project);
-      if (index === null) throw new Error(`${project.repo} is not in the cache`);
-      const paths = wanted === null ? index.sources : index.sources.filter((path) => wanted.has(`${project.repo}/${path}`));
-      return { repo: project.repo, cwd: materialize(project, CACHE, scratch, index), paths };
-    });
+    const tasks = chosen.map(({ project, index, paths }): FileTask => ({ repo: project.repo, cwd: materialize(project, CACHE, scratch, index), paths }));
     const files = tasks.reduce((total, task) => total + task.paths.length, 0);
     const parts = dealFiles(tasks, processesFor(files, availableParallelism()));
     if (parts.length === 1) return lintTasks(parts[0] ?? [], rules);
@@ -344,8 +353,9 @@ async function checkRules(flags: Flags): Promise<number> {
     console.error('A project that is not there would look like one where the rules went quiet; run the check again.');
     return 1;
   }
-  const results = await lintHere(projects, wanted, selection, rules);
-  const { linted, knownUnparsed, problems } = checkCoverage(results, projects, record);
+  const chosen = chooseFiles(projects, wanted);
+  const results = await lintHere(chosen, selection, rules);
+  const { linted, knownUnparsed, problems } = checkCoverage({ results, chosen, full, before: known.before, record });
   const run: RuleCheckRun = {
     rules: names,
     options,
