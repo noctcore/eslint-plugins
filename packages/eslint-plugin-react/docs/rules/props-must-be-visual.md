@@ -30,7 +30,8 @@ A name alone says little, so the declared type is read too:
   `apiKeyIds`) is the id of a record, not the secret, so it stays quiet.
 - An **identity** name (`userId`, `userIds`, `currentUser...`, `sessionId`), and any pattern of your
   own, reports on every type that can carry the value, a named type or an object included
-  (`currentUser: User`).
+  (`currentUser: User`). A pattern of your own that matches a secret name, such as `^credentials$`,
+  brings back the reports on its named and object types.
 
 ```ts bad reports=2
 // identity / credential props

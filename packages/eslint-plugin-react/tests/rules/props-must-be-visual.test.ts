@@ -116,6 +116,13 @@ ruleTester.run('props-must-be-visual', propsMustBeVisualRule, {
       options: [{ denyPropNames: ['ssn'] }],
       errors: [{ messageId: 'nonVisualProp', data: { prop: 'ssn' } }],
     },
+    // A custom pattern brings back the named types a built-in secret name leaves alone.
+    {
+      code: `interface FormProps { credentials: Credentials; clientSecret: { value: string }; apiKeys: string[]; }`,
+      filename: FILE,
+      options: [{ denyPropNames: ['^credentials$', '^clientSecret$', '^apiKeys$'] }],
+      errors: [{ messageId: 'nonVisualProp' }, { messageId: 'nonVisualProp' }, { messageId: 'nonVisualProp' }],
+    },
     // A custom pattern that names a record id still reports it.
     {
       code: `interface FormProps { apiKeyId: string; }`,

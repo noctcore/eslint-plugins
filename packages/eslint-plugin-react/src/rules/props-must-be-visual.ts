@@ -135,7 +135,7 @@ function cannotCarry(type: TSESTree.TypeNode): boolean {
 /** `credentialId`, `apiKeyID`, `credential_ids`; case matters, so `Paid` is a word. */
 const RECORD_ID_RE = /(?:Id|ID|_id)s?$/;
 
-/** A name that only the secret patterns deny, as opposed to an identity name. */
+/** A name that only the built-in secret patterns deny, as opposed to an identity name. */
 function isSecretName(name: string): boolean {
   return (
     SECRET_PATTERNS.some((pattern) => pattern.test(name)) && !IDENTITY_PATTERNS.some((pattern) => pattern.test(name))
@@ -143,11 +143,11 @@ function isSecretName(name: string): boolean {
 }
 
 /** Whether the declared type of a denied member leaves the name standing. */
-function typeCanCarry(name: string, type: TSESTree.TypeNode | undefined): boolean {
+function typeCanCarry(secret: boolean, type: TSESTree.TypeNode | undefined): boolean {
   if (type === undefined) return true;
   const members = typeMembers(type);
   if (members.length === 0) return true;
-  return isSecretName(name)
+  return secret
     ? members.every((member) => SECRET_CARRIERS.has(member.type))
     : !members.every(cannotCarry);
 }
@@ -176,16 +176,19 @@ export const propsMustBeVisualRule = createRule<RuleOptions, MessageIds>({
       return patterns.some((pattern) => pattern.test(name));
     }
 
-    /** The id of a secret's record, unless a pattern of the user's own names it. */
-    function isRecordId(name: string): boolean {
-      return RECORD_ID_RE.test(name) && isSecretName(name) && !custom.some((pattern) => pattern.test(name));
+    /** A built-in secret name. A pattern of the user's own that matches it is read like an identity name. */
+    function isBuiltInSecret(name: string): boolean {
+      return isSecretName(name) && !custom.some((pattern) => pattern.test(name));
     }
 
     function checkMembers(members: readonly TSESTree.TypeElement[]): void {
       for (const member of members) {
         const name = propertyName(member);
         const type = (member as TSESTree.TSPropertySignature).typeAnnotation?.typeAnnotation;
-        if (name !== null && isDenied(name) && !isRecordId(name) && typeCanCarry(name, type)) {
+        if (name === null || !isDenied(name)) continue;
+        const secret = isBuiltInSecret(name);
+        // `credentialId` is the id of a record, not the secret in it.
+        if (!(secret && RECORD_ID_RE.test(name)) && typeCanCarry(secret, type)) {
           context.report({ node: member, messageId: 'nonVisualProp', data: { prop: name } });
         }
       }
