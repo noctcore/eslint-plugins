@@ -37,10 +37,11 @@ describe('forward-abort-signal: signal checks stay linear', () => {
     expectLinearScaling(file(500), file(4000), run);
   }, 60_000);
 
+  // `last` is never read, so the function reports after every other property was settled.
   it('scales near-linearly when an object parameter has many signal properties', () => {
     const file = (count: number): SourceCode =>
       parsed(
-        `async function run(o: { ${repeat(count, (i) => `s${i}: AbortSignal;`)} }) {\n${repeat(count, (i) => `o.s${i}.throwIfAborted();`)}\nawait work();\n${repeat(count, (i) => `o.s${i}.throwIfAborted();`)}\nawait fetch('x');\n}`,
+        `async function run(o: { ${repeat(count, (i) => `s${i}: AbortSignal;`)} last: AbortSignal; }) {\n${repeat(count, (i) => `o.s${i}.throwIfAborted();`)}\nawait work();\n${repeat(count, (i) => `o.s${i}.throwIfAborted();`)}\n}`,
       );
     expectLinearScaling(file(250), file(2000), run);
   }, 60_000);
