@@ -51,14 +51,33 @@ it('loads the profile', async () => {
 - a global the file stubs (`vi.stubGlobal('fetch', ...)`, `jest.spyOn(globalThis, 'fetch')`,
   `globalThis.fetch = vi.fn()`);
 - a client whose module the file mocks (`vi.mock('axios')`, `jest.mock('node-fetch')`);
+- `fetch` and every HTTP client in a file that imports from a `mockServerModules` entry or a subpath
+  of one (`msw`, `msw/node`, `msw/browser`): the mock server answers or blocks the request. A type-only
+  import does not count, also when written `import { type HttpHandler } from 'msw'`;
 - a method that only shares a name (`repository.fetch(1)`, `store.get('k')`);
 - files that are not unit tests, or whose path contains an `integrationMarkers` entry.
 
+```ts good filename=src/api/client.test.ts
+import { http, HttpResponse } from 'msw';
+import { server } from './server';
+
+it('reads the mocked profile', async () => {
+  server.use(http.get('http://localhost:3000/me', () => HttpResponse.json({ id: 1 })));
+  await fetch('http://localhost:3000/me');
+});
+```
+
 ### Limitations
 
-The rule sees calls in the test file only, not network calls made by the code under test. A request
-intercepted by a setup-file mock server (for example MSW) is still reported when the test file itself
-calls `fetch`; add that file's suffix to `integrationMarkers` or disable the rule for it.
+The rule sees calls in the test file only, not network calls made by the code under test.
+
+An MSW import is taken as proof for the whole file. MSW can still let a request it has no handler for
+through to the network, depending on its `onUnhandledRequest` setting, which the rule does not read;
+set it to `'error'`.
+
+A mock server that only a setup file starts is not seen: `fetch` in a test file that does not import
+from `msw` is still reported. Add that file's suffix to `integrationMarkers` or disable the rule
+for it.
 
 ## Options
 
@@ -68,6 +87,7 @@ calls `fetch`; add that file's suffix to `integrationMarkers` or disable the rul
 | `integrationMarkers` | `string[]` | `.integration.test.`, `.integration.spec.`, `.e2e.test.`, `.e2e.spec.`, `.e2e-spec.`, `/integration/`, `/e2e/` | A test file whose path, relative to the ESLint working directory, contains one of these is skipped. |
 | `networkCallees` | `string[]` | `["fetch"]` | Global functions that perform network I/O. |
 | `httpClients` | `string[]` | `["axios"]` | HTTP clients whose direct call or request methods perform network I/O. |
+| `mockServerModules` | `string[]` | `["msw"]` | A file that imports one of these, or a subpath of one, is skipped. `[]` turns that off. |
 
 ```js
 'noctcore-code-quality/no-real-network-in-unit-tests': ['error', {

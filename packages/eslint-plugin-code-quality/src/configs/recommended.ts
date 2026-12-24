@@ -28,8 +28,11 @@
  * in Playwright specs: elsewhere `page.url()` can be a Puppeteer page or a CMS
  * record, where no retrying matcher exists. Enable it for the spec files.
  *
+ * `no-vacuous-expect` is in `strict` (`./strict.ts`), not here: the syntax does not show whether a
+ * presence or `typeof` check is the outcome a test is about.
+ *
  * `prefer-early-return` (style) and `no-bare-date-now` (asks for a project
- * clock seam) are in `strict` (`./strict.ts`), not here.
+ * clock seam) are in `strict` too.
  */
 export const recommended = {
   'noctcore-code-quality/no-process-exit': 'error',
@@ -39,7 +42,6 @@ export const recommended = {
   'noctcore-code-quality/no-elided-code-comments': 'error',
   'noctcore-code-quality/no-focused-tests': 'error',
   'noctcore-code-quality/skipped-tests-need-tracking': 'error',
-  'noctcore-code-quality/no-vacuous-expect': 'error',
   'noctcore-code-quality/no-conditional-expect': 'error',
   'noctcore-code-quality/no-swallowed-assertion': 'error',
   'noctcore-code-quality/fake-timers-must-be-restored': 'error',
