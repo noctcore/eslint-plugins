@@ -124,7 +124,10 @@ export function comparePrecision(input: ComparisonInput): PrecisionComparison {
   });
 
   const lostTrue = lost.filter((l) => verdicts.get(l.key) === 'true').map((l) => `true finding lost: ${place(l)}`);
-  const returned = committed === null ? [] : gained.filter((l) => verdicts.get(l.key) === 'false-alarm').map((l) => `false alarm returned: ${place(l)}`);
+  // A rule that joins `recommended` is judged first, so its false alarms are new to the record, not back; the floor weighs them.
+  const returned = gained
+    .filter((l) => committed?.baseline.rules[l.rule] !== undefined && verdicts.get(l.key) === 'false-alarm')
+    .map((l) => `false alarm returned: ${place(l)}`);
   // Only where the same rule ran on the same code before: a new project, a moved commit or a rule
   // that has just joined `recommended` brings findings without anything having changed its mind.
   const comparable = gained.filter(

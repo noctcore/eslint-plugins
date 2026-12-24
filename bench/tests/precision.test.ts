@@ -364,6 +364,11 @@ describe('the ratchet', () => {
     const joined = many.map((l) => ({ ...l, rule: 'demo/new' }));
     const judged = [entry(joined[0] as Location, ['true', 'true'])];
     expect(compare(before, { ...now([...base, ...joined]), rules: ['demo/new', 'demo/x'], triage: judged }).blockers).toEqual([]);
+    // A false alarm judged before the rule joined has not come back; the floor decides about it.
+    const judge = (alarms: number): TriageEntry[] => joined.map((l, i) => (i < alarms ? entry(l, ['false-alarm', 'false-alarm']) : entry(l, ['true', 'true'])));
+    const join = (alarms: number): readonly string[] => compare(before, { ...now([...base, ...joined]), rules: ['demo/new', 'demo/x'], triage: judge(alarms) }).blockers;
+    expect(join(1)).toEqual([]);
+    expect(join(3)).toEqual([expect.stringContaining('demo/new is in `recommended` with a precision of 50%')]);
     // One without a finding has nothing to judge.
     expect(compare(before, { ...now(base), rules: ['demo/new', 'demo/x'] }).blockers).toEqual([]);
     expect(compare(null, now(many)).blockers).toEqual([]);
