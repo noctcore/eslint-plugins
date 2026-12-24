@@ -3,7 +3,7 @@
 > A `localStorage` / `sessionStorage` access must sit inside a `try` with a `catch`, because the access itself can throw. 💡
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💡 Offers editor suggestions · 💭 Type information: not needed
+☑️ In `strict` at `error`, not in `recommended` · 💡 Offers editor suggestions · 💭 Type information: not needed
 <!-- end generated rule header -->
 
 ## Why
@@ -17,10 +17,16 @@ The code compiles, the tests pass under jsdom, and the exception lands in a rend
 handler for a slice of real users. Wrapped in `try`, a storage failure degrades to a default. Bare,
 it is a blank screen.
 
+It is in `strict`, not in `recommended`: whether storage can throw depends on where the code runs,
+and the files often do not say. Renderer code of an Electron app can read like web code, so on real
+projects too many reports were about calls that cannot throw. Turn it on with
+`'noctcore-react/no-unguarded-web-storage': 'error'`.
+
 ### Severity
 
-Ships as `error` in the `recommended` preset. Every report is a call that throws for a real class of
-users, and the guard that silences it is the fix, not a workaround.
+Ships as `error` in the `strict` preset. In a web app a report is a call that can throw for some users,
+and the guard that silences it is the fix, not a workaround. Code that only runs where storage cannot
+fail is described under [Electron](#electron) and [When not to use it](#when-not-to-use-it).
 
 ## What it flags
 
@@ -188,6 +194,42 @@ statement in `try { ... } catch { ... }` when the statement is a plain expressio
 sitting directly in a block. A `const x = localStorage.getItem(...)` gets no suggestion, since a `try`
 around the declaration would scope `x` to it.
 
+### Electron
+
+In an Electron window the user cannot switch storage off, so a read or a `removeItem` does not throw.
+A write can still run out of quota. In Electron code the rule therefore reports only writes:
+`setItem(...)`, and a member that is written to, as in `localStorage.theme = 'dark'`,
+`localStorage.visits++` or a destructuring target.
+
+A file counts as Electron code when either is true:
+
+- it loads `electron` or a subpath of it at the top level, with `import`, `require` or
+  `await import(...)`;
+- the nearest `package.json` above it lists `electron` in any dependency field. The search stops at
+  the workspace root: the nearest folder with a lockfile, `pnpm-workspace.yaml` or `.git`.
+
+```tsx bad reports=1
+// Electron renderer code: the write can still hit the quota
+import { ipcRenderer } from 'electron';
+
+export function remember(folder: string): void {
+  const previous = localStorage.getItem('last-folder');
+  localStorage.setItem('last-folder', folder);
+  ipcRenderer.send('folder-changed', previous);
+}
+```
+
+Two limits follow from reading only the file and one manifest:
+
+- A package of an Electron app whose own `package.json` does not list `electron` (the version is
+  declared at the root) is read as web code, unless the file loads `electron`. A root manifest does
+  not speak for a package below it, because the root of a monorepo also lists what only one
+  workspace uses. Exempt such folders with `allowIn` (see [Options](#options)).
+- Code that Electron runs inside somebody else's page, such as a preload or an injected script, can
+  find storage blocked, and is still treated as Electron code.
+
+Set `detectElectron: false` to report every access, or `allowIn` to exempt paths.
+
 ## What it does not flag
 
 - An access inside a `try` with a `catch` at any nesting depth, including inside a callback that
@@ -223,20 +265,27 @@ the statement after it.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `allowIn` | `string[]` (globs) | `["**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/tests/**", "**/e2e/**"]` | File-path globs where a bare storage access is allowed. Replaces the default list. |
+| `allowIn` | `string[]` (globs) | `["**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/tests/**", "**/e2e/**", "**/testing/mocks/**", "**/__mocks__/**"]` | File-path globs where a bare storage access is allowed. Replaces the default list. |
+| `detectElectron` | `boolean` | `true` | Report only writes in Electron code (see [Electron](#electron)). |
 
-The default exempts tests, where storage runs under jsdom and cannot throw. Setting the option
-replaces the list, so include the test globs again if you add to it.
+The default exempts tests and mock folders, where storage runs under jsdom and cannot throw. Mock code
+that also ships to a browser, such as a demo build, is not checked: replace the list to check it.
+Setting the option replaces the list, so include the default globs again if you add to it.
 
 ```js
 'noctcore-react/no-unguarded-web-storage': ['error', {
-  allowIn: ['**/*.test.*', '**/*.spec.*', '**/__tests__/**', '**/electron/**'],
+  allowIn: [
+    '**/*.test.*', '**/*.spec.*', '**/__tests__/**',
+    '**/extension/**',
+    // The renderer of an Electron app whose own package.json does not list `electron`.
+    'apps/desktop/src/renderer/**',
+  ],
 }]
 ```
 
 ## When not to use it
 
-In a runtime where storage cannot be disabled, such as an Electron renderer, a Capacitor shell or a
-browser extension page, `getItem` will not throw. `setItem` still throws on quota, so the rule is
-still worth running, but if that risk is accepted, exempt those paths with `allowIn` rather than
-turning the rule off for the whole project.
+In another runtime where storage cannot be disabled, such as a Capacitor shell or a browser extension
+page, `getItem` will not throw, and the rule does not recognise it. `setItem` still throws on quota,
+so the rule is still worth running, but if that risk is accepted, exempt those paths with `allowIn`
+rather than turning the rule off for the whole project.

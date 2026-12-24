@@ -46,7 +46,9 @@ export default [
 
 ## Strict preset
 
-`configs.strict` is `recommended` plus the house rules: `component-props-naming`, `max-hook-return-surface`, `max-hooks-per-file`, `max-props-per-component`, `max-state-per-hook`, `no-jsx-computation`, `no-state-in-component-body`. A house rule holds in a codebase
+`configs.strict` is `recommended` plus `context-value-must-be-memoized` (one file cannot show how often a
+provider renders), `no-unguarded-web-storage` (one file often cannot show whether storage can throw where
+it runs) and the house rules: `component-props-naming`, `max-hook-return-surface`, `max-hooks-per-file`, `max-props-per-component`, `max-state-per-hook`, `no-jsx-computation`, `no-state-in-component-body`. A house rule holds in a codebase
 that follows the same convention and reports widely in one that does not, so it is one spread away
 instead of on by default.
 
@@ -127,7 +129,7 @@ export default [
 | Rule | Description | Preset | ⚙️ | 🔧 | 💡 | 💭 |
 | --- | --- | :-: | :-: | :-: | :-: | :-: |
 | [`component-props-naming`](https://noctcore.github.io/eslint-plugins/rules/react/component-props-naming/) | A function component's first-param props type must be named `<Component>Props`. Autofixes by renaming the in-file type declaration and its references when that is safe. | ☑️ |  | 🔧 |  |  |
-| [`context-value-must-be-memoized`](https://noctcore.github.io/eslint-plugins/rules/react/context-value-must-be-memoized/) | A context Provider `value` must not be an inline object, array or function: a fresh reference each render re-renders every consumer. Memoize it with `useMemo` / `useCallback` and pass the stable reference. | ✅ |  |  |  |  |
+| [`context-value-must-be-memoized`](https://noctcore.github.io/eslint-plugins/rules/react/context-value-must-be-memoized/) | A context Provider that renders content passed in from outside must not take an inline object, array or function as `value`: a fresh reference each render re-renders every consumer. Memoize it with `useMemo` / `useCallback` and pass the stable reference. | ☑️ |  |  |  |  |
 | [`empty-state-requires-error-gate`](https://noctcore.github.io/eslint-plugins/rules/react/empty-state-requires-error-gate/) | Require an `isEmpty` (or `'empty'` status) derived from `isLoading` or `isPending` to be gated on a negated error flag, a success flag or a data check (or to test for the error first in a status chain), so a failed first load cannot render as an empty list. | 🔘 |  |  |  |  |
 | [`enforce-context-consumption`](https://noctcore.github.io/eslint-plugins/rules/react/enforce-context-consumption/) | A prop whose value a registered scoped context already supplies must be read from the context, not declared or destructured as a prop again. | 🔘 | ⚙️ |  |  |  |
 | [`max-hook-return-surface`](https://noctcore.github.io/eslint-plugins/rules/react/max-hook-return-surface/) | An exported `use*` hook in a hook file may return object literals (top-level or nested one level) of at most `max` (default 20) members. Wider returns are god-controllers in the making. | ☑️ |  |  |  |  |
@@ -141,7 +143,7 @@ export default [
 | [`no-native-date-input`](https://noctcore.github.io/eslint-plugins/rules/react/no-native-date-input/) | Disallow native date inputs (`type="date"` and friends): Chromium formats them in the browser UI language and ignores `lang`, so the date order can contradict the page. | 🔘 |  |  |  |  |
 | [`no-prop-drilling`](https://noctcore.github.io/eslint-plugins/rules/react/no-prop-drilling/) | A bundle of `maxForwarded`+ (default 4) props each forwarded unchanged (`name={name}`) from the `*Props` param to the same child component is prop drilling. Compose instead. | ✅ |  |  |  |  |
 | [`no-state-in-component-body`](https://noctcore.github.io/eslint-plugins/rules/react/no-state-in-component-body/) | State/effect/query hooks must live in the colocated hook file (`<Name>.hooks.ts`), not in the component `.tsx` body. The component is a thin shell. | ☑️ |  |  |  |  |
-| [`no-unguarded-web-storage`](https://noctcore.github.io/eslint-plugins/rules/react/no-unguarded-web-storage/) | A `localStorage` / `sessionStorage` access must sit inside a `try` with a `catch`: the access itself throws when storage is disabled, partitioned or full. | ✅ |  |  | 💡 |  |
+| [`no-unguarded-web-storage`](https://noctcore.github.io/eslint-plugins/rules/react/no-unguarded-web-storage/) | A `localStorage` / `sessionStorage` access must sit inside a `try` with a `catch`: the access itself throws when storage is disabled, partitioned or full. | ☑️ |  |  | 💡 |  |
 | [`password-input-requires-autocomplete`](https://noctcore.github.io/eslint-plugins/rules/react/password-input-requires-autocomplete/) | A password field must carry an explicit `autoComplete` purpose, so a password manager can fill the current password and save a new one. | ✅ |  |  |  |  |
 | [`prefer-lazy-state-init`](https://noctcore.github.io/eslint-plugins/rules/react/prefer-lazy-state-init/) | A `useState` initializer that is an expensive call (default `JSON.parse` / `localStorage.getItem` / `sessionStorage.getItem`, or a configured builder) must be wrapped in a function so it runs once on mount, not every render. | ✅ |  | 🔧 |  |  |
 | [`props-must-be-visual`](https://noctcore.github.io/eslint-plugins/rules/react/props-must-be-visual/) | Component props must be visual. Auth/business-identity and credential prop names (`userId`, `currentUser`, `*token*`, `*jwt*`, `*secret*`, `apiKey`, ...) are disallowed. A live `password` input is a legitimate visual concern and is intentionally allowed. | ✅ |  |  |  |  |

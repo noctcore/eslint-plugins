@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { findVariable } from '@noctcore/eslint-utils';
+import { createFileCache, findRepoRoot, findVariable } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 /*
@@ -74,4 +74,34 @@ export function stateSetterSource(
     return null;
   }
   return def.node.init;
+}
+
+const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const;
+
+/** The dependency names a `package.json` declares, or null when it is not valid JSON. */
+const manifests = createFileCache((text): ReadonlySet<string> | null => {
+  try {
+    const manifest = JSON.parse(text) as Record<string, unknown>;
+    return new Set(DEPENDENCY_FIELDS.flatMap((field) => Object.keys((manifest[field] as object | undefined) ?? {})));
+  } catch {
+    return null;
+  }
+});
+
+/**
+ * True when the `package.json` nearest to the file declares `name` as a
+ * dependency of any kind. A manifest higher up does not speak for a package
+ * below it: the root of a monorepo also lists what only one workspace uses. The
+ * walk stops at the workspace root.
+ */
+export function nearestPackageDeclares(filename: string, cwd: string, name: string): boolean {
+  let dir = path.dirname(path.resolve(cwd, filename));
+  const root = findRepoRoot(dir);
+  for (;;) {
+    const declared = manifests.get(path.join(dir, 'package.json'));
+    if (declared !== undefined) return declared?.has(name) === true;
+    const parent = path.dirname(dir);
+    if (dir === root || parent === dir) return false;
+    dir = parent;
+  }
 }
