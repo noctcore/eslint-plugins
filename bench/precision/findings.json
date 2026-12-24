@@ -566,9 +566,6 @@
       "97ec5dcbd48f1208": "apps/web/modules/bookings/hooks/useSkipConfirmStep.ts:34",
       "3989e27ffde756f8": "apps/web/modules/notifications/components/WebPushContext.tsx:44"
     },
-    "security/no-shell-interpolation": {
-      "da101b4129bc92a7": "apps/api/v2/scripts/docker-start.ts:5"
-    },
     "security/no-timing-unsafe-compare": {
       "7234265e94330496": "apps/web/app/api/sync/helpscout/route.ts:46"
     },
@@ -1305,10 +1302,6 @@
       "06163db96e858752": "server/socket-handlers/cloudflared-socket-handler.js:93",
       "394ec405a69bc5e3": "server/socket-handlers/general-socket-handler.js:52",
       "b31fe566aab05b9a": "server/socket-handlers/general-socket-handler.js:156"
-    },
-    "security/no-shell-interpolation": {
-      "5cbc2903b310f6bf": "server/monitor-types/real-browser-monitor-type.js:162",
-      "2fa9432737743f10": "server/monitor-types/system-service.js:88"
     },
     "security/no-user-controlled-fetch-url": {
       "1ea68272b4223dfe": "server/docker.js:87",
