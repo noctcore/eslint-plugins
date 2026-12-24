@@ -371,10 +371,13 @@ ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
       `async function f() { await $transaction(prisma, 'name', async (tx) => { await tx.a.create({ data }); await prisma.b.create({ data }); }); }`,
       // Only the first parameter of the callback is the client.
       `async function f() { await runInTransaction(async (ctx, prismaTx) => { await prismaTx.a.create({ data }); await prismaTx.b.create({ data }); }); }`,
-      // Anything after the write in the `try` may fail, and then the `catch` adds to it.
       // A destructuring pattern runs after the write, and its default may throw.
       `async function f() { try { const { id = fail() } = await prisma.a.create({ data }); } catch { await prisma.b.create({ data }); } }`,
       `async function f() { try { const { owner: { id } } = await prisma.a.create({ data }); } catch { await prisma.b.create({ data }); } }`,
+      // Disposal runs after the last statement of the block, and may throw.
+      `async function f() { try { using lock = acquire(); await prisma.a.create({ data }); } catch { await prisma.b.create({ data }); } }`,
+      `async function f() { try { await using lock = acquire(); return await prisma.a.create({ data }); } catch { await prisma.b.create({ data }); } }`,
+      // Anything after the write in the `try` may fail, and then the `catch` adds to it.
       `async function f() { try { await prisma.a.create({ data }); await send(); } catch { await prisma.b.create({ data }); } }`,
       `async function f() { try { await prisma.a.create({ data }); log(); } catch { await prisma.b.create({ data }); } }`,
       `async function f() { try { await prisma.a.create({ data }).then(send); } catch { await prisma.b.create({ data }); } }`,

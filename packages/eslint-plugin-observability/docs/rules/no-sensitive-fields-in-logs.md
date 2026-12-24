@@ -105,8 +105,8 @@ logger.info(Object.assign({ password: '' }, user));
 logger.info({ ...user, password: '***' });
 ```
 
-Only a spread and `Object.assign` are recognised. A default that another merge function
-(`merge({ password: '' }, user)`) or a later computed key writes over is not reported.
+Only a spread and a call written exactly as `Object.assign(...)` are recognised. A default that another
+merge function (`merge({ password: '' }, user)`) or a later computed key writes over is not reported.
 
 This also quiets a real credential that is typed into the log call itself. A computed key
 (`{ [token]: 'x' }`), a template with an expression and a nested object are still read.
