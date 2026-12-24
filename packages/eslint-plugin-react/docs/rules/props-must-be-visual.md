@@ -20,7 +20,15 @@ Members of any `*Props` interface or object type-literal alias whose name matche
 entry. Entries are matched as **case-insensitive regular expressions**, so the defaults mix anchored
 names (`^userId$`) and end-anchored suffixes (`token$` matches `resetToken`, not a design `tokens`
 list or a `tokenCount`; `secret$` matches `clientSecret`, not `showSecretField`). The rule keys off the `*Props`
-naming convention and is layout-independent.
+naming convention and is layout-independent, apart from the plain modules below.
+
+A default name has to end where a word of the member name ends, or its plural: `currentUser` matches
+`currentUserEmail` and `currentUsers`, not `currentUsername`, and `credential` matches
+`credentialsJson`, not `credentialed`. A pattern of your own is matched as written.
+
+Word ends are read from capitals, digits and underscores. A name written all in lowercase, such as
+`apikeyvalue` or `currentuserid`, is therefore quiet where the default stops inside it: add a pattern
+of your own for such names.
 
 A name alone says little, so the declared type is read too:
 
@@ -34,7 +42,7 @@ A name alone says little, so the declared type is read too:
   brings back the reports on its named and object types. A pattern spelled exactly like a default one
   (`credential`, `secret$`) keeps the built-in reading, so write yours differently.
 
-```ts bad reports=2
+```tsx bad reports=2
 // identity / credential props
 interface LoginFormProps {
   userId: string;
@@ -42,7 +50,7 @@ interface LoginFormProps {
 }
 ```
 
-```ts good
+```tsx good
 // visual props (and a live password input is allowed)
 interface LoginFormProps {
   label: string;
@@ -52,7 +60,7 @@ interface LoginFormProps {
 
 ## What it does not flag
 
-```ts good
+```tsx good
 // none of these types is the value the name suggests
 interface SettingsProps {
   useCredentialStore: boolean;
@@ -64,6 +72,15 @@ interface SettingsProps {
 }
 ```
 
+- A `.ts`, `.mts` or `.cts` file that takes nothing from a React package and names no `React.` or
+  `JSX.` type. A React package is one with the word `react` or `preact` in its name, taken through
+  `import`, `export ... from`, `import()` or `require`. Such a file cannot hold JSX and nothing ties
+  it to React, so a `...Props` type there is the arguments of something else, such as a server query
+  or a factory. A types file for components that imports nothing of React goes quiet too: name it
+  `.tsx` to keep it checked.
+- A captcha result: `captchaToken`, `recaptchaToken`, `turnstileToken` and `hcaptchaToken`, in any
+  case. The browser makes it to send it once, so it is not a stored credential. Any other `...Token`
+  still reports.
 - A member typed as a `boolean`, a function, a React node, element or component type (matched by
   name, such as `React.ReactNode`, `JSX.Element` or `ComponentType`), another `*Props` type, or an
   indexed access such as `LayoutProps['menu']`. A callback stays quiet even when it passes the value
@@ -83,6 +100,24 @@ interface SettingsProps {
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `denyPropNames` | `string[]` | `['^userId$', '^userIds$', '^currentUser', '^sessionId$', 'token$', 'jwt', 'secret$', 'apiKey', 'credential']` | Case-insensitive regex patterns for disallowed prop names. |
+
+Your list replaces the default one, so repeat the defaults you want to keep. This keeps all of them
+and adds two, which also reports `currentUsername` and `captchaToken`:
+
+```js
+'noctcore-react/props-must-be-visual': [
+  'error',
+  {
+    denyPropNames: [
+      '^userId$', '^userIds$', '^currentUser', '^sessionId$',
+      'token$', 'jwt', 'secret$', 'apiKey', 'credential',
+      '^currentUsern', '^captchaToken$',
+    ],
+  },
+]
+```
+
+No pattern brings back a `.ts` file that takes nothing from React: it is not checked at all.
 
 A malformed pattern raises an actionable config error naming the bad entry, rather than an opaque
 `SyntaxError` that aborts the whole lint run.

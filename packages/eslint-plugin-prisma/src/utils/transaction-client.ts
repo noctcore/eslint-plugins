@@ -21,8 +21,10 @@ export interface TransactionClients {
   opensTransaction(call: TSESTree.CallExpression): boolean;
   /**
    * The identifier is a parameter that holds a transaction client: typed
-   * `Prisma.TransactionClient`, or the parameter of a local helper that every
-   * call in the file passes one to.
+   * `Prisma.TransactionClient`, the first parameter of the callback of a call
+   * named like a transaction, or the parameter of a local helper that every call
+   * in the file passes a transaction client to. A name alone, `tx` included,
+   * says nothing about which client a caller passes.
    */
   isClientParameter(identifier: TSESTree.Identifier): boolean;
 }
@@ -41,6 +43,9 @@ function isTypedClient(name: TSESTree.Node): boolean {
     type.typeName.right.name === 'TransactionClient'
   );
 }
+
+/** `$transaction(prisma, 'name', callback)`, `runInTransaction(callback)`. */
+const TRANSACTION_NAME_RE = /transaction$/i;
 
 const EXPORTS: ReadonlySet<string> = new Set([
   AST_NODE_TYPES.ExportNamedDeclaration,
@@ -134,7 +139,7 @@ export function createTransactionClients(
       fn.params[0] === def.name &&
       call?.type === AST_NODE_TYPES.CallExpression &&
       call.arguments.some((argument) => argument === fn) &&
-      opensTransaction(call)
+      (opensTransaction(call) || TRANSACTION_NAME_RE.test(calleeName(call.callee) ?? ''))
     );
   }
 
@@ -213,7 +218,7 @@ export function createTransactionClients(
       }
       let known = parameters.get(variable);
       if (known === undefined) {
-        known = isTypedClient(def.name) || everyCallPassesClient(variable);
+        known = isHandedOut(variable) || everyCallPassesClient(variable);
         parameters.set(variable, known);
       }
       return known;

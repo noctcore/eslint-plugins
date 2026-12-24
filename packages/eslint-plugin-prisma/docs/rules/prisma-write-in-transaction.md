@@ -3,7 +3,7 @@
 > Two or more Prisma writes on one path through a function must run inside a transaction.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+🔘 Opt-in: not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
 
 ## Why
@@ -76,9 +76,15 @@ Writes on a parameter that holds a transaction client commit together, so they a
 their own:
 
 - A parameter typed `Prisma.TransactionClient`, never reassigned and without a default value.
+- The first parameter of a callback given to a call whose name ends in `transaction`, in any case,
+  such as a project helper `$transaction(prisma, 'name', async (tx) => ...)` or
+  `runInTransaction(async (client) => ...)`.
 - The parameter of a local, unexported function, when every use of the function in the file is a call
   that passes a transaction client there (the client of a transaction callback, or a typed
   parameter). The function must not reassign the parameter either.
+
+A name alone is not enough. A parameter called `tx` with no such type, callback or calls is an
+ordinary client: a caller may pass it the root client.
 
 A write on any other client on the same path still commits alone, so the two are reported.
 
@@ -102,6 +108,15 @@ async function clear(tx: any, id: string) {
 await prisma.$transaction((tx) => clear(tx, id));
 ```
 
+```ts good
+async function close(id: string) {
+  await $transaction(prisma, 'close', async (tx) => {
+    await tx.order.update({ where: { id }, data });
+    await tx.stock.update({ where, data: change });
+  });
+}
+```
+
 ### Writes that cannot both run
 
 The arms of an `if`, a `switch` and a ternary are not added together, and a branch that returns or
@@ -117,9 +132,25 @@ async function save(id?: string) {
 }
 ```
 
+A write that is the last statement of a `try` block, awaited, returned or stored in a variable
+(`const row = ...`), is not added to the writes of its `catch`: the `catch` runs only when that write
+did not happen. With anything after it in the block, both can run. A destructuring pattern
+(`const { id } = ...`) runs after the write and can throw, so that write is added up.
+
+```ts good
+async function deliver(id: string) {
+  try {
+    await send(id);
+    await prisma.job.update({ where: { id }, data: completed });
+  } catch (error) {
+    await prisma.job.update({ where: { id }, data: failed });
+  }
+}
+```
+
 A write in a branch is still added to one before or after it on the same path, and so are the writes
-of two loops. A `catch`, a `finally` and the code after a `try` count from the most writes reached
-anywhere inside it.
+of two loops. A `finally` and the code after a `try` count from the most writes reached anywhere
+inside it, and so does a `catch`, apart from the last write of the block described above.
 
 ### Limits
 
@@ -131,6 +162,8 @@ anywhere inside it.
 - A branch inside a loop that returns or throws is added up too, so an update that returns from the
   loop and a create after the loop are reported, although only one of them runs.
 - A typed helper is trusted, even when a caller hands it the root client.
+- A call to a function named like a transaction is trusted on its name, whatever it does with the
+  callback.
 - A method named `transaction` on a Prisma-like object is trusted to open a transaction, and every
   write inside it is taken as part of it, also one on the root client.
 - A first write that is harmless on its own, such as deleting expired rows before a create, is
@@ -158,6 +191,10 @@ client (`this.client.messages.create(...)`), and recognising it by name would re
 ```js
 'noctcore-prisma/prisma-write-in-transaction': ['error', { clientProperties: ['client'] }]
 ```
+
+**In `recommended`:** no, because too few of its reports on real code were problems: writes that
+are independent, safe to repeat or undone by hand read the same as writes that must commit together.
+Turn it on with `'noctcore-prisma/prisma-write-in-transaction': 'error'`.
 
 ## When not to use it
 
