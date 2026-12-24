@@ -141,10 +141,10 @@ describe('linting a project', () => {
     const short = pluginNames(REPO_ROOT);
     expect(rules.notMeasured).toEqual(['architecture', 'dates', 'monorepo']);
     expect(new Set([...rules.rules.map((r) => r.split('/')[0]), ...rules.notMeasured])).toEqual(new Set(short));
-    const root = await cached({ 'src/run.js': "const { exec } = require('child_process');\nexports.run = (req) => exec(`ls ${req.query.dir}`);\n" });
+    const root = await cached({ 'src/run.js': 'exports.run = (req) => fetch(req.query.url);\n' });
     const result = lintProject(DEMO, root, scratch(), rules) as ProjectResult;
     expect(result.crashes).toEqual([]);
-    expect(result.findings.map((f) => f.rule)).toContain('security/no-shell-interpolation');
+    expect(result.findings.map((f) => f.rule)).toContain('security/no-user-controlled-fetch-url');
   });
 });
 

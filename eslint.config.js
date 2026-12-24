@@ -59,6 +59,9 @@ export default [
       'noctcore-architecture/filename-matches-export': 'off',
       // A style preference this repo does not follow.
       'noctcore-code-quality/prefer-early-return': 'off',
+      // Not in the security preset. The scripts and the bench start programs, some of
+      // them on fetched third-party code, so shell commands are checked here.
+      'noctcore-security/no-shell-interpolation': 'error',
     },
   },
   {

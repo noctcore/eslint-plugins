@@ -26,6 +26,13 @@
  * policy is stricter, e.g.
  *   'noctcore-security/bcrypt-rounds-min': ['error', { minRounds: 12 }]
  *
+ * `no-shell-interpolation` is omitted because it often cannot see where a value comes
+ * from: on real projects close to half of the reports with a clear answer were
+ * on commands that were safe, such as test helpers and commands built from fixed names.
+ * Enable it for code that starts programs with values from users, files or the
+ * network, naming your own command runners if you have any, e.g.
+ *   'noctcore-security/no-shell-interpolation': ['error', { extraCallees: ['runShell'] }]
+ *
  * `no-unescaped-html-response` needs no options, but the package is at 1.x,
  * where a rule entering `recommended` is a breaking change, and most servers
  * answer with JSON, so it ships opt-in. Enable it, naming your own escaper if
@@ -56,7 +63,6 @@
  *   'noctcore-security/no-user-controlled-redirect': ['error', { sanitizers: ['sanitizeReturnTo'] }]
  */
 export const recommended = {
-  'noctcore-security/no-shell-interpolation': 'error',
   'noctcore-security/no-timing-unsafe-compare': 'error',
   'noctcore-security/presigned-post-requires-policy': 'error',
 } as const;
