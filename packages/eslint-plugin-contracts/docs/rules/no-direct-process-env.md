@@ -57,7 +57,8 @@ A variable the system sets is not app configuration, so reading it by name is qu
 casing (`Path`, `LocalAppData`), the others only as written. `NODE_ENV` is never one of them.
 
 The whole `process.env` is also quiet as a parameter default, or as an argument to a function declared
-in the same file, when every use of that parameter reads a listed name. Passed to an imported function,
+in the same file, when every use of that parameter reads a listed name. A parameter the function never
+names reports, since `arguments` can still read it. Passed to an imported function,
 logged, returned or stored, it reports, since one file cannot tell what is read.
 
 ```ts good

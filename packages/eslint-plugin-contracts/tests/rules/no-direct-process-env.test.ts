@@ -291,6 +291,11 @@ ruleTester.run("no-direct-process-env", noDirectProcessEnvRule, {
       options: [{ systemVariables: ['NODE_ENV', 'NODE_*'] }],
       errors: [{ messageId: 'directProcessEnv' }],
     },
+    // A parameter that nothing names can still be read through `arguments`.
+    ...[
+      'function read(vars) { return arguments[0].SECRET; } read(process.env);',
+      'function read(vars = process.env) { return use(...arguments); }',
+    ].map((code) => ({ code, filename: component, errors: [{ messageId: 'directProcessEnv' as const }] })),
     // `allowIn` still replaces the default list.
     {
       code: 'const port = process.env.PORT;',

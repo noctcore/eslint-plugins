@@ -167,6 +167,8 @@ export function envUses(
       const variable = sourceCode.getDeclaredVariables(fn).find((candidate) => candidate.name === binding.name);
       only =
         variable?.defs.length === 1 &&
+        // A parameter that nothing names may still be read through `arguments`.
+        variable.references.some((reference) => reference.init !== true) &&
         variable.references.every(
           // `init` is the default value the parameter is given.
           (reference) =>
