@@ -12,7 +12,7 @@ import { comparePrecision, judgePrecision, type PrecisionComparison } from '../s
 import { renderPrecisionMarkdown } from '../src/precision/report';
 import { loadPrecisionRules, pluginNames, precisionRules } from '../src/precision/rules';
 import { excerpt, PER_PROJECT, projectAsRecorded, SAMPLE_SIZE, sampleRule } from '../src/precision/sample';
-import { countVerdicts, needsIssue, parseTriage, readTriage, settle, TriageError, type TriageEntry, type Verdict } from '../src/precision/triage';
+import { countVerdicts, needsIssue, parseTriage, readTriage, settle, TriageError, type TriageEntry, type Verdict, type VerdictCounts } from '../src/precision/triage';
 import { cached, DEMO, entry, location, pluginOf, projectNamed, reportIdentifiers, scratch } from './precision-helpers';
 import { SHA } from './tar-fixture';
 
@@ -265,6 +265,8 @@ describe('the ratchet', () => {
   const before: Run = { results: [result('owner/demo', base), result('owner/other', others)] };
   const now = (at: readonly Location[], overrides: Partial<ProjectResult> = {}): Run => ({ results: [result('owner/demo', at, overrides), result('owner/other', others)] });
 
+  const noisy = [...base, ...others].map((l) => entry(l, ['false-alarm', 'false-alarm']));
+
   it('passes an identical run', () => {
     const comparison = compare(before, now(base));
     expect(comparison).toMatchObject({ blockers: [], gained: [], lost: [], upToDate: true });
@@ -296,6 +298,8 @@ describe('the ratchet', () => {
     ['a project linted at another commit', () => compare(before, now(base, { commit: 'b'.repeat(40) })), 'owner/demo was fetched but has no lint result'],
     ['a verdict that names another place', () => compare(before, { ...now(base), triage: [entry(location(1), ['true', 'true'], { path: 'src/b.ts' })] }), 'but the finding is'],
     ['a verdict that names another line of the same commit', () => compare(before, { ...now(base), triage: [entry(location(1), ['true', 'true'], { line: 999 })] }), 'src/a.ts:999, but the finding is demo/x at owner/demo/src/a.ts:2'],
+    ['a rule under the floor, though nothing changed', () => compare({ ...before, triage: noisy }, { ...now(base), triage: noisy }), 'demo/x is in `recommended` with a precision of 0% (0 of 3 decided findings are true)'],
+    ['a rule that joins with findings and not one verdict', () => compare(before, { ...now([...base, { ...location(9), rule: 'demo/new' }]), rules: ['demo/new', 'demo/x'] }), 'demo/new joined `recommended` with 1 findings, and nobody has judged one'],
   ])('blocks %s, unless it is recorded on purpose', (_name, comparison, blocker) => {
     const compared = comparison();
     expect(compared.blockers).toEqual([expect.stringContaining(blocker)]);
@@ -358,7 +362,10 @@ describe('the ratchet', () => {
     const moved = { projects: [projectNamed('owner/demo', 'b'.repeat(40)), OTHER], results: [result('owner/demo', many, { commit: 'b'.repeat(40) }), result('owner/other', others)] };
     expect(compare(before, moved).blockers).toEqual([]);
     const joined = many.map((l) => ({ ...l, rule: 'demo/new' }));
-    expect(compare(before, { ...now([...base, ...joined]), rules: ['demo/new', 'demo/x'] }).blockers).toEqual([]);
+    const judged = [entry(joined[0] as Location, ['true', 'true'])];
+    expect(compare(before, { ...now([...base, ...joined]), rules: ['demo/new', 'demo/x'], triage: judged }).blockers).toEqual([]);
+    // One without a finding has nothing to judge.
+    expect(compare(before, { ...now(base), rules: ['demo/new', 'demo/x'] }).blockers).toEqual([]);
     expect(compare(null, now(many)).blockers).toEqual([]);
   });
 
@@ -423,6 +430,50 @@ describe('the committed record', () => {
     expect(all).toHaveLength(baseline.totals.findings);
     expect(new Set(all.map((l) => l.key)).size).toBe(all.length);
     expect(readFileSync(join(REPO_ROOT, 'bench', 'precision', 'findings.json'), 'utf8')).toBe(serialize(findings));
+  });
+});
+
+/**
+ * Rules in `recommended` that the record shows under the floor. `--check` fails on each of them. A rule goes from this
+ * list when it is precise enough or leaves the preset; none is added.
+ */
+const KNOWN_UNDER_FLOOR: readonly string[] = [
+  'async-safety/forward-abort-signal',
+  'code-quality/fake-timers-must-be-restored',
+  'code-quality/no-conditional-expect',
+  'code-quality/no-historical-comments',
+  'code-quality/no-narration-comments',
+  'code-quality/no-process-exit',
+  'code-quality/no-real-network-in-unit-tests',
+  'code-quality/no-vacuous-expect',
+  'contracts/fetch-must-check-ok',
+  'contracts/money-must-be-decimal',
+  'contracts/no-direct-process-env',
+  'contracts/require-error-cause',
+  'observability/no-sensitive-fields-in-logs',
+  'observability/structured-log-arguments',
+  'prisma/no-raw-sql-outside-allowlist',
+  'prisma/no-request-body-in-write',
+  'prisma/prisma-write-in-transaction',
+  'react/context-value-must-be-memoized',
+  'react/no-prop-drilling',
+  'react/no-unguarded-web-storage',
+  'react/props-must-be-visual',
+  'react/require-effect-cancellation',
+  'security/no-shell-interpolation',
+  'security/no-user-controlled-fetch-url',
+  'security/no-user-controlled-redirect',
+];
+
+describe('the committed record and the floor', () => {
+  const { rules } = JSON.parse(readFileSync(join(REPO_ROOT, 'bench', 'precision', 'baseline.json'), 'utf8')) as PrecisionBaseline;
+
+  it('has no rule under the floor but the known ones', () => {
+    expect(Object.keys(rules).filter((rule) => needsIssue(rules[rule] as VerdictCounts))).toEqual(KNOWN_UNDER_FLOOR);
+  });
+
+  it('has a verdict for every rule with findings', () => {
+    expect(Object.entries(rules).filter(([, r]) => r.findings > 0 && r.decided + r.debatable === 0).map(([rule]) => rule)).toEqual([]);
   });
 });
 

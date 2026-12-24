@@ -6,12 +6,15 @@
  * An unknown finding is not a regression by itself, nobody has judged it, but
  * a rule that gains more than a handful has changed what it reports, and that
  * should be looked at before it is recorded.
+ *
+ * A rule in a `recommended` preset also has to be precise enough, whatever the
+ * record said before, and one that joins a preset needs findings somebody judged.
  */
 import { locations, resultOf, serialize, type Location, type PrecisionRecord } from './baseline';
 import type { ProjectFailure } from './fetch';
 import type { ProjectResult } from './lint';
 import type { PrecisionProject } from './manifest';
-import type { TriageEntry } from './triage';
+import { needsIssue, PRECISION_FLOOR, type TriageEntry } from './triage';
 
 /** New findings without a verdict a rule may gain, over all projects, before it blocks. */
 export const UNTRIAGED_TOLERANCE = 5;
@@ -78,6 +81,18 @@ function coverageBlockers({ results, committed, current }: ComparisonInput): str
   return [...crashes, ...unparsed, ...dropped, ...shrunk];
 }
 
+/** Measured rules that do not belong in `recommended` as they are: too many false alarms, or never tried on real code. */
+function presetBlockers({ committed, current }: ComparisonInput): string[] {
+  return Object.entries(current.baseline.rules).flatMap(([rule, r]) => {
+    if (needsIssue(r)) {
+      const share = Math.floor((r.true / r.decided) * 100);
+      return [`${rule} is in \`recommended\` with a precision of ${share}% (${r.true} of ${r.decided} decided findings are true), under ${PRECISION_FLOOR * 100}%`];
+    }
+    const joined = committed !== null && committed.baseline.rules[rule] === undefined;
+    return joined && r.findings > 0 && r.decided + r.debatable === 0 ? [`${rule} joined \`recommended\` with ${r.findings} findings, and nobody has judged one`] : [];
+  });
+}
+
 export function comparePrecision(input: ComparisonInput): PrecisionComparison {
   const { committed, current, triage } = input;
   const carried = input.unfetched.map((f) => f.repo).filter((repo) => current.baseline.projects[repo] !== undefined);
@@ -115,7 +130,7 @@ export function comparePrecision(input: ComparisonInput): PrecisionComparison {
     return count > UNTRIAGED_TOLERANCE ? [`${rule} gained ${count} findings nobody has judged, more than ${UNTRIAGED_TOLERANCE}`] : [];
   });
   return {
-    blockers: [...unfetchedBlockers(input), ...unlintedBlockers(input), ...coverageBlockers(input), ...misplaced, ...lostTrue, ...returned, ...untriaged],
+    blockers: [...unfetchedBlockers(input), ...unlintedBlockers(input), ...coverageBlockers(input), ...misplaced, ...lostTrue, ...returned, ...untriaged, ...presetBlockers(input)],
     gained,
     lost,
     carried,
