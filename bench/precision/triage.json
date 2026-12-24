@@ -8070,6 +8070,21 @@
       ]
     },
     {
+      "key": "918083adcb4ab3e7",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "prisma/prisma-write-in-transaction",
+      "path": "apps/web/lib/pages/auth/verify-email.ts",
+      "line": 127,
+      "verdict": "true",
+      "reason": "The user email update and the secondaryEmail update form one swap on the root client. If the second fails, both rows hold the new address and the old address is lost.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "a4d9e590055aaee7",
       "project": "calcom/cal.diy",
       "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
