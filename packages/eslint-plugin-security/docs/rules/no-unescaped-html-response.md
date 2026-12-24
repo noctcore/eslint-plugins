@@ -651,6 +651,11 @@ written in place, `getHelpers().escapeHtml = ...`): the rule reads one file and 
 (a fixed scheme is all the rule checks there). A method with a string method's name (`.replace`,
 `.slice`, ...) is taken to be the string method, without type information.
 
+The rule reads at most 5,000 pieces of one body, which templates that repeat each other many times
+reach quickly. A piece is a value or a constant, counted each time it is read; the text around it in
+a template does not count. A longer body is reported unless it is proven some other way, because the
+unread rest may hold anything.
+
 ## Options
 
 | Option | Type | Default | Meaning |

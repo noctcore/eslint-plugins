@@ -609,6 +609,8 @@ export class HtmlSafety {
   private globalUses: GlobalObjectUses | null = null;
   private readonly intact = new Map<string, boolean>();
   private facts: FileFacts | null = null;
+  /** What `safeIn` answered, by sink, node, and context with depth. */
+  private readonly verdicts = new WeakMap<TSESTree.Node, Map<TSESTree.Node, Map<string, boolean>>>();
   private readonly outsideResults = new Map<Variable | TSESTree.Node, boolean>();
 
   constructor(
@@ -2992,6 +2994,22 @@ export class HtmlSafety {
     if (depth > MAX_DEPTH) {
       return false;
     }
+    // Text that repeats a name asks the same question each time it reads the name.
+    const verdicts = this.verdicts.get(sink) ?? new Map<TSESTree.Node, Map<string, boolean>>();
+    this.verdicts.set(sink, verdicts);
+    const known = verdicts.get(node) ?? new Map<string, boolean>();
+    verdicts.set(node, known);
+    const key = `${context}:${String(depth)}`;
+    let safe = known.get(key);
+    if (safe === undefined) {
+      safe = this.judgeIn(node, context, sink, depth);
+      known.set(key, safe);
+    }
+    return safe;
+  }
+
+  /** {@link safeIn} for a value not judged yet. */
+  private judgeIn(node: TSESTree.Node, context: HtmlContext, sink: TSESTree.Node, depth: number): boolean {
     const inner = unwrap(node);
     if (this.isConstant(inner) || this.guarded(inner, context, sink) || this.shapeSafeIn(inner, context, sink, depth)) {
       return true;
