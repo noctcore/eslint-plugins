@@ -12,7 +12,7 @@
  */
 import { locations, resultOf, serialize, type Location, type PrecisionRecord } from './baseline';
 import type { ProjectFailure } from './fetch';
-import type { ProjectResult } from './lint';
+import type { FilesResult, ProjectResult } from './lint';
 import type { PrecisionProject } from './manifest';
 import { needsIssue, PRECISION_FLOOR, type TriageEntry } from './triage';
 
@@ -62,15 +62,23 @@ function unlintedBlockers({ projects, results, unfetched }: ComparisonInput): st
     .map(({ repo, commit }) => `${repo} was fetched but has no lint result at ${commit}`);
 }
 
+export function crashLines(results: readonly FilesResult[]): string[] {
+  return results.flatMap((r) => r.crashes.map((c) => `crash: ${c.rule} threw on ${r.repo}/${c.path}: ${c.message}`));
+}
+
+/** The files that do not parse and are not among the ones known not to. */
+export function newParseFailures(results: readonly FilesResult[], known: (result: FilesResult) => readonly string[]): string[] {
+  return results.flatMap((r) => {
+    const expected = known(r);
+    return r.parseFailures.filter((p) => !expected.includes(p.path)).map((p) => `parse failure: ${r.repo}/${p.path}: ${p.message}`);
+  });
+}
+
 /** What a run linted less of than the record says it should have. */
 function coverageBlockers({ results, committed, current }: ComparisonInput): string[] {
   const recorded = committed?.baseline.projects ?? {};
-  const crashes = results.flatMap((r) => r.crashes.map((c) => `crash: ${c.rule} threw on ${r.repo}/${c.path}: ${c.message}`));
-  const unparsed = results.flatMap((r) => {
-    const before = recorded[r.repo];
-    // A project the record does not hold yet has no parse failures to compare with; recording it writes them down.
-    return before === undefined ? [] : r.parseFailures.filter((p) => !before.parseFailures.includes(p.path)).map((p) => `parse failure: ${r.repo}/${p.path}: ${p.message}`);
-  });
+  // A project the record does not hold yet has no parse failures to compare with; recording it writes them down.
+  const unparsed = newParseFailures(results.filter((r) => recorded[r.repo] !== undefined), (r) => recorded[r.repo]?.parseFailures ?? []);
   const dropped = Object.keys(recorded)
     .filter((repo) => current.baseline.projects[repo] === undefined)
     .map((repo) => `project dropped: ${repo}`);
@@ -78,7 +86,7 @@ function coverageBlockers({ results, committed, current }: ComparisonInput): str
     const before = recorded[r.repo];
     return before !== undefined && before.commit === r.commit && r.files < before.files ? [`fewer files linted: ${r.repo} had ${before.files}, now ${r.files}, at the same commit`] : [];
   });
-  return [...crashes, ...unparsed, ...dropped, ...shrunk];
+  return [...crashLines(results), ...unparsed, ...dropped, ...shrunk];
 }
 
 /** Measured rules that do not belong in `recommended` as they are: too many false alarms, or never tried on real code. */

@@ -11,6 +11,7 @@ import { locations, type Location, type PrecisionRecord, type ProjectBaseline } 
 import { judgedCounts, ruleChange, tally, withVerdict, type RuleChange, type Verdicts } from './changes';
 import { lintFiles, type FilesResult } from './lint';
 import type { PrecisionProject } from './manifest';
+import { crashLines, newParseFailures } from './ratchet';
 import type { PrecisionRules } from './rules';
 import { sampleRule } from './sample';
 import { needsIssue, PRECISION_FLOOR, type TriageEntry, type VerdictCounts } from './triage';
@@ -18,7 +19,7 @@ import { needsIssue, PRECISION_FLOOR, type TriageEntry, type VerdictCounts } fro
 /** Files one process lints before a second one is worth its start. */
 const FILES_PER_PROCESS = 400;
 export const MAX_PROCESSES = 4;
-/** Findings printed per list; all of them are in rule.json. */
+/** Findings or problems printed per list; all findings are in rule.json. */
 const LISTED = 40;
 const TEXT_LIMIT = 160;
 
@@ -26,15 +27,15 @@ const TEXT_LIMIT = 160;
 export interface RuleCheckRun {
   readonly rules: readonly string[];
   readonly options: readonly unknown[];
-  /** Whether every file was linted. */
-  readonly full: boolean;
+  /** Whether every file was linted and nothing went wrong, so no finding is missing. */
+  readonly complete: boolean;
   readonly projects: Readonly<Record<string, Pick<ProjectBaseline, 'commit'>>>;
   readonly findings: readonly Location[];
 }
 
 /** Whether a check found all of what the rule reports by default, so its findings can be sampled for judging. */
 export function canSample(run: RuleCheckRun, rule: string): boolean {
-  return run.full && run.options.length === 0 && run.rules.includes(rule);
+  return run.complete && run.options.length === 0 && run.rules.includes(rule);
 }
 
 export interface KnownFindings {
@@ -96,22 +97,68 @@ export function findingsOfResults(results: readonly FilesResult[]): Location[] {
     .sort((a, b) => (a.project === b.project ? (a.path === b.path ? a.line - b.line : a.path < b.path ? -1 : 1) : a.project < b.project ? -1 : 1));
 }
 
+export interface CheckCoverage {
+  /** Files that parsed, the only ones a rule ran on. */
+  readonly linted: number;
+  /** Files that do not parse now and did not when the record was made. */
+  readonly knownUnparsed: number;
+  /** What hides findings, so the check must fail. */
+  readonly problems: readonly string[];
+}
+
+/** What the check really linted. A file that does not parse has no findings, which looks like a rule that went quiet. */
+export function checkCoverage(results: readonly FilesResult[], projects: readonly PrecisionProject[], record: PrecisionRecord | null): CheckCoverage {
+  const commits = new Map(projects.map((p) => [p.repo, p.commit]));
+  const unparsed = newParseFailures(results, ({ repo }) => {
+    const recorded = record?.baseline.projects[repo];
+    return recorded?.commit === commits.get(repo) ? (recorded?.parseFailures ?? []) : [];
+  });
+  const failures = results.reduce((total, r) => total + r.parseFailures.length, 0);
+  const linted = results.reduce((total, r) => total + r.files, 0) - failures;
+  return {
+    linted,
+    knownUnparsed: failures - unparsed.length,
+    problems: [...(linted === 0 ? ['no file was linted'] : []), ...crashLines(results), ...unparsed],
+  };
+}
+
+/** What a failed check prints last. */
+export function renderProblems(problems: readonly string[]): string[] {
+  const more = problems.length - LISTED;
+  return [
+    `The check failed: ${problems.length} problem(s), and what the rules would report there is missing above.`,
+    ...problems.slice(0, LISTED).map((p) => `  ${p}`),
+    ...(more > 0 ? [`  ... and ${more} more`] : []),
+  ];
+}
+
 function precisionText(counts: VerdictCounts): string {
   return counts.decided === 0 ? 'none decided' : `${counts.true} of ${counts.decided} (${Math.round((counts.true / counts.decided) * 100)}%)`;
 }
 
 export interface RuleCheckInput {
-  readonly rules: readonly string[];
-  readonly full: boolean;
+  readonly run: RuleCheckRun;
+  /** The rules the record holds. */
+  readonly recorded: ReadonlySet<string>;
   readonly before: readonly Location[];
-  readonly now: readonly Location[];
   readonly verdicts: Verdicts;
   /** The reported line, ready to print. */
   readonly textOf: (finding: Location) => string;
 }
 
-function ruleLines(change: RuleChange, { full, verdicts, textOf }: RuleCheckInput): string[] {
+/** How to get the unjudged findings of a rule printed; nothing when `sample` would not show the ones of this check. */
+function sampleHint({ rule, now, gone, fresh }: RuleChange, { run, recorded, verdicts }: RuleCheckInput): string[] {
+  const pending = sampleRule(now).filter((l) => !verdicts.has(l.key)).length;
+  if (pending === 0 || !canSample(run, rule)) return [];
+  // `sample` reads a recorded rule from the record, which does not know yet what changed.
+  const stale = recorded.has(rule) && gone.length + fresh.length > 0;
+  const first = stale ? 'record what changed with bun run bench:precision --update, then ' : '';
+  return [`  ${pending} findings of its sample have no verdict: ${first}bun run bench:precision sample --rule ${rule}`];
+}
+
+function ruleLines(change: RuleChange, input: RuleCheckInput): string[] {
   const { rule, before, now, stayed, gone, fresh } = change;
+  const { verdicts, textOf } = input;
   const counts = judgedCounts(now, verdicts);
   const lines = [
     '',
@@ -122,10 +169,7 @@ function ruleLines(change: RuleChange, { full, verdicts, textOf }: RuleCheckInpu
     `  precision   ${precisionText(counts)}, before ${precisionText(judgedCounts(before, verdicts))}`,
   ];
   if (needsIssue(counts)) lines.push(`  Under the ${PRECISION_FLOOR * 100}% a rule in \`recommended\` needs.`);
-  if (full) {
-    const pending = sampleRule(now).filter((l) => !verdicts.has(l.key)).length;
-    if (pending > 0) lines.push(`  ${pending} findings of its sample have no verdict: bun run bench:precision sample --rule ${rule}`);
-  }
+  lines.push(...sampleHint(change, input));
   const list = (title: string, items: readonly Location[]): void => {
     if (items.length === 0) return;
     lines.push(`  ${title} (${items.length}):`);
@@ -145,5 +189,5 @@ function ruleLines(change: RuleChange, { full, verdicts, textOf }: RuleCheckInpu
 
 /** What the check prints, line by line. */
 export function renderRuleCheck(input: RuleCheckInput): string[] {
-  return input.rules.flatMap((rule) => ruleLines(ruleChange(rule, input.before, input.now), input));
+  return input.run.rules.flatMap((rule) => ruleLines(ruleChange(rule, input.before, input.run.findings), input));
 }

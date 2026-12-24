@@ -43,7 +43,7 @@ import { PrecisionManifestError, readPrecisionManifest, type PrecisionProject } 
 import { comparePrecision, judgePrecision } from './ratchet';
 import { renderPrecisionMarkdown } from './report';
 import {
-  canSample, dealFiles, findingsOfResults, knownFindings, lintTasks, processesFor, renderRuleCheck, type FileTask, type RuleCheckRun,
+  canSample, checkCoverage, dealFiles, findingsOfResults, knownFindings, lintTasks, processesFor, renderProblems, renderRuleCheck, type FileTask, type RuleCheckRun,
 } from './rule-check';
 import { loadPrecisionRules, loadSelectedRules, RuleSelectionError, type PrecisionRules, type RuleSelection } from './rules';
 import { excerpt, projectAsRecorded, sampleRule } from './sample';
@@ -345,8 +345,14 @@ async function checkRules(flags: Flags): Promise<number> {
     return 1;
   }
   const results = await lintHere(projects, wanted, selection, rules);
-  const now = findingsOfResults(results);
-  const run: RuleCheckRun = { rules: names, options, full, projects: Object.fromEntries(projects.map((p) => [p.repo, { commit: p.commit }])), findings: now };
+  const { linted, knownUnparsed, problems } = checkCoverage(results, projects, record);
+  const run: RuleCheckRun = {
+    rules: names,
+    options,
+    complete: full && problems.length === 0,
+    projects: Object.fromEntries(projects.map((p) => [p.repo, { commit: p.commit }])),
+    findings: findingsOfResults(results),
+  };
   mkdirSync(OUT, { recursive: true });
   writeFileSync(RULE_CHECK, `${JSON.stringify(run, null, 2)}\n`);
 
@@ -354,13 +360,12 @@ async function checkRules(flags: Flags): Promise<number> {
     const project = manifest.find((p) => p.repo === l.project);
     return project === undefined ? '' : printable(sourceLines(readFileSync(fetchedFile(CACHE, project, l.path), 'utf8'))[l.line - 1] ?? '');
   };
-  const files = results.reduce((total, r) => total + r.files, 0);
-  console.log(`Linted ${files} files${full ? '' : ' where a finding is known; --all lints every file and shows new findings elsewhere'}.`);
-  console.log(renderRuleCheck({ rules: names, full, before: known.before, now, verdicts: verdictsByKey(triage), textOf }).join('\n'));
+  if (knownUnparsed > 0) console.log(`Files that do not parse, as the record says: ${knownUnparsed}.`);
+  console.log(`Linted ${linted} files${full ? '' : ' where a finding is known; --all lints every file and shows new findings elsewhere'}.`);
+  console.log(renderRuleCheck({ run, recorded: new Set(Object.keys(record?.baseline.rules ?? {})), before: known.before, verdicts: verdictsByKey(triage), textOf }).join('\n'));
   console.log(`\nEvery finding is in ${join('bench', 'out', 'precision', 'rule.json')}.`);
-  const crashes = results.flatMap((r) => r.crashes.map((c) => `  crash: ${c.rule} threw on ${r.repo}/${c.path}: ${c.message}`));
-  if (crashes.length > 0) console.error([`${crashes.length} crash(es); what the rule found in those files is missing above:`, ...crashes].join('\n'));
-  return crashes.length === 0 ? 0 : 1;
+  if (problems.length > 0) console.error(renderProblems(problems).join('\n'));
+  return problems.length === 0 ? 0 : 1;
 }
 
 /**
@@ -391,7 +396,8 @@ function sample(flags: Flags): number {
   if (!recorded && checked === null) throw new UsageError(`${rule} is not in the record; run \`bun run bench:precision rule ${rule} --all\` first`);
   const projects = readPrecisionManifest(MANIFEST);
   const context = wholeNumber(flags, '--context', 20);
-  const items = pending(rule, checked?.findings).slice(0, wholeNumber(flags, '--limit', Infinity)).map((l) => {
+  const left = pending(rule, checked?.findings);
+  const items = left.slice(0, wholeNumber(flags, '--limit', Infinity)).map((l) => {
     const project = projectAsRecorded(l.project, projects, checked ?? record.baseline);
     if (project === null) {
       const again = checked === null ? '--update' : `rule ${rule} --all`;
@@ -403,6 +409,7 @@ function sample(flags: Flags): number {
     return { ...l, commit: project.commit, class: pathClass(l.path), url, excerpt: excerpt(readFileSync(file, 'utf8'), l.line, context) };
   });
   if (flags.switches.has('--json')) console.log(JSON.stringify(items, null, 2));
+  else if (left.length === 0) console.log(`Nothing left to judge of ${rule} in ${recorded ? 'the record' : 'its last check on every file'}.`);
   else for (const i of items) console.log(`${i.key}  ${i.rule}  ${i.class}\n${i.project} ${i.path}:${i.line}\n${i.url}\n${i.excerpt}\n`);
   return 0;
 }

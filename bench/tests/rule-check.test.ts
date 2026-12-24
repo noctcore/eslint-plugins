@@ -6,20 +6,24 @@ import { describe, expect, it } from 'vitest';
 import { buildRecord, type Location, type PrecisionRecord } from '../src/precision/baseline';
 import { verdictsByKey } from '../src/precision/changes';
 import { readIndex } from '../src/precision/fetch';
-import { lintFiles, lintProject, materialize, type ProjectResult } from '../src/precision/lint';
-import { canSample, dealFiles, findingsOfResults, knownFindings, lintTasks, MAX_PROCESSES, processesFor, renderRuleCheck, type FileTask } from '../src/precision/rule-check';
+import { lintFiles, lintProject, materialize, type FilesResult, type ProjectResult } from '../src/precision/lint';
+import { canSample, checkCoverage, dealFiles, findingsOfResults, knownFindings, lintTasks, MAX_PROCESSES, processesFor, renderProblems, renderRuleCheck, type FileTask, type RuleCheckRun } from '../src/precision/rule-check';
 import { loadSelectedRules, precisionRules, RuleSelectionError } from '../src/precision/rules';
 import { cached, DEMO, entry, location, pluginOf, projectNamed, reportIdentifiers, scratch } from './precision-helpers';
 import { SHA } from './tar-fixture';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..');
 
-function recordOf(found: readonly Location[], rules = ['demo/x'], commit = SHA): PrecisionRecord {
+function recordOf(found: readonly Location[], rules = ['demo/x'], commit = SHA, unparsed: readonly string[] = []): PrecisionRecord {
   const project = projectNamed('owner/demo', commit);
   const result: ProjectResult = {
-    repo: DEMO.repo, commit, files: 1, lines: 1, productionLines: 1, skipped: {}, parseFailures: [], crashes: [], findings: found.map((l) => ({ ...l, message: 'm' })),
+    repo: DEMO.repo, commit, files: 1, lines: 1, productionLines: 1, skipped: {}, parseFailures: unparsed.map((path) => ({ path, message: 'm' })), crashes: [], findings: found.map((l) => ({ ...l, message: 'm' })),
   };
   return buildRecord({ projects: [project], results: [result], rules, notMeasured: [], triage: [], committed: null });
+}
+
+function runOf(findings: readonly Location[], overrides: Partial<RuleCheckRun> = {}): RuleCheckRun {
+  return { rules: ['demo/x'], options: [], complete: true, projects: {}, findings, ...overrides };
 }
 
 describe('the rules a check lints with', () => {
@@ -104,19 +108,53 @@ describe('what is known of a rule', () => {
 
 describe('sampling from a check', () => {
   it('takes only a check of every file with the default options', () => {
-    const run = { rules: ['demo/x'], options: [], full: true, projects: {}, findings: [] };
+    const run = runOf([]);
     expect(canSample(run, 'demo/x')).toBe(true);
     expect(canSample(run, 'demo/y')).toBe(false);
-    expect(canSample({ ...run, full: false }, 'demo/x')).toBe(false);
+    expect(canSample({ ...run, complete: false }, 'demo/x')).toBe(false);
     expect(canSample({ ...run, options: [{}] }, 'demo/x')).toBe(false);
+  });
+});
+
+describe('what a check really linted', () => {
+  const RULES = precisionRules([pluginOf({ 'all-names': reportIdentifiers })]);
+  const lint = async (files: Record<string, string>): Promise<FilesResult[]> => {
+    const root = await cached(files);
+    return [lintProject(DEMO, root, scratch(), RULES) as ProjectResult];
+  };
+  const recorded = (path: string, commit = SHA): PrecisionRecord => recordOf([], [], commit, [path]);
+
+  it('counts only the files that parse, and fails on one the record does not list', async () => {
+    const results = await lint({ 'src/a.ts': 'one;\n', 'src/bad.ts': 'const = = ;\n' });
+    const failed = { linted: 1, knownUnparsed: 0, problems: [expect.stringMatching(/^parse failure: owner\/demo\/src\/bad\.ts: 1: /u)] };
+    expect(checkCoverage(results, [DEMO], recorded('src/other.ts'))).toEqual(failed);
+    expect(checkCoverage(results, [DEMO], recorded('src/bad.ts', 'b'.repeat(40)))).toEqual(failed);
+    expect(checkCoverage(results, [DEMO], null)).toEqual(failed);
+    expect(checkCoverage(results, [DEMO], recorded('src/bad.ts'))).toEqual({ linted: 1, knownUnparsed: 1, problems: [] });
+  });
+
+  it('fails when no file was linted, even when each failure is known', async () => {
+    const results = await lint({ 'src/bad.ts': 'const = = ;\n' });
+    expect(checkCoverage(results, [DEMO], recorded('src/bad.ts'))).toEqual({ linted: 0, knownUnparsed: 1, problems: ['no file was linted'] });
+    expect(checkCoverage([], [DEMO], null).problems).toEqual(['no file was linted']);
+  });
+
+  it('names the problems, and cuts a long list', () => {
+    expect(renderProblems(['no file was linted'])).toEqual(['The check failed: 1 problem(s), and what the rules would report there is missing above.', '  no file was linted']);
+    expect(renderProblems(Array.from({ length: 60 }, (_, i) => `p${i}`)).at(-1)).toBe('  ... and 20 more');
+  });
+
+  it('fails on a rule that threw', () => {
+    const crashed: FilesResult = { repo: DEMO.repo, files: 1, lines: 1, productionLines: 1, parseFailures: [], findings: [], crashes: [{ rule: 'demo/x', path: 'src/a.ts', message: 'boom' }] };
+    expect(checkCoverage([crashed], [DEMO], null).problems).toEqual(['crash: demo/x threw on owner/demo/src/a.ts: boom']);
   });
 });
 
 describe('the report of a check', () => {
   const [kept, alarm, lost, fresh, returned] = [1, 2, 3, 4, 5].map((n) => location(n)) as [Location, Location, Location, Location, Location];
   const triage = [entry(kept, ['true', 'true']), entry(alarm, ['false-alarm', 'false-alarm']), entry(lost, ['true', 'true']), entry(returned, ['false-alarm', 'false-alarm'])];
-  const render = (now: readonly Location[], full = false, before: readonly Location[] = [kept, alarm, lost]): string =>
-    renderRuleCheck({ rules: ['demo/x'], full, before, now, verdicts: verdictsByKey(triage), textOf: (l) => `  line ${l.line}` }).join('\n');
+  const render = (now: readonly Location[], before: readonly Location[] = [kept, alarm, lost]): string =>
+    renderRuleCheck({ run: runOf(now, { complete: false }), recorded: new Set(), before, verdicts: verdictsByKey(triage), textOf: (l) => `  line ${l.line}` }).join('\n');
 
   it('says what stayed, went quiet and is new, by verdict', () => {
     const text = render([kept, alarm, fresh, returned]);
@@ -131,17 +169,29 @@ describe('the report of a check', () => {
     expect(text).not.toContain('Under the 80%');
   });
 
-  it('says when the rule is under the floor, and after a full run what is still to be judged', () => {
+  it('says when the rule is under the floor', () => {
     const alarms = [11, 12, 13].map((n) => location(n));
     const verdicts = verdictsByKey(alarms.map((l) => entry(l, ['false-alarm', 'false-alarm'])));
-    const lines = (full: boolean): string => renderRuleCheck({ rules: ['demo/x'], full, before: [], now: [...alarms, fresh], verdicts, textOf: () => '' }).join('\n');
-    expect(lines(true)).toContain('Under the 80% a rule in `recommended` needs.');
-    expect(lines(true)).toContain('1 findings of its sample have no verdict: bun run bench:precision sample --rule demo/x');
-    expect(lines(false)).not.toContain('sample --rule');
+    const lines = renderRuleCheck({ run: runOf(alarms), recorded: new Set(), before: [], verdicts, textOf: () => '' });
+    expect(lines).toContain('  Under the 80% a rule in `recommended` needs.');
+  });
+
+  it('names `sample` only where it would show the findings of this check', () => {
+    const hint = (overrides: Partial<RuleCheckRun> = {}, recorded: string[] = [], before: readonly Location[] = []): string | undefined =>
+      renderRuleCheck({ run: runOf([kept, fresh], overrides), recorded: new Set(recorded), before, verdicts: verdictsByKey(triage), textOf: () => '' }).find((line) => line.includes('sample --rule'));
+    const command = 'bun run bench:precision sample --rule demo/x';
+    expect(hint()).toBe(`  1 findings of its sample have no verdict: ${command}`);
+    expect(hint({ complete: false })).toBeUndefined();
+    expect(hint({ options: [{}] })).toBeUndefined();
+    // A recorded rule is sampled from the record, so what changed has to be written there first.
+    expect(hint({}, ['demo/x'], [kept, fresh])).toBe(`  1 findings of its sample have no verdict: ${command}`);
+    for (const before of [[kept], [kept, fresh, lost]]) {
+      expect(hint({}, ['demo/x'], before)).toBe(`  1 findings of its sample have no verdict: record what changed with bun run bench:precision --update, then ${command}`);
+    }
   });
 
   it('cuts a long list and says so', () => {
     const many = Array.from({ length: 60 }, (_, i) => location(100 + i));
-    expect(render(many, false, [])).toContain('... and 20 more');
+    expect(render(many, [])).toContain('... and 20 more');
   });
 });
