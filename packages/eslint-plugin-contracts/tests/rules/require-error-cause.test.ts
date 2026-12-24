@@ -46,6 +46,19 @@ ruleTester.run('require-error-cause', requireErrorCauseRule, {
       code: `try { work(); } catch (err) { throw new Error('failed', { ...opts }); }`,
       filename: FILE,
     },
+    // The caught error itself is handed to the new error.
+    ...[
+      "try { work(); } catch (err) { throw new StorageError({ err }); }",
+      "try { work(); } catch (err) { throw new StorageError({ code: 1 }, { original: err }); }",
+      "try { work(); } catch (err) { throw new errors.InternalServerError({ err: err as Error, message: 'failed' }); }",
+      "try { work(); } catch (err) { throw new AggregateError([err], 'x'); }",
+      "try { work(); } catch (err) { throw new AggregateError([first, err], 'x'); }",
+      "try { work(); } catch (err) { throw new ConflictError(err); }",
+      "try { work(); } catch (err) { throw new ConflictException('E_SAVE', err); }",
+    ].map((code) => ({ code, filename: FILE })),
+    // A project may name its own class like a `WebAssembly` one.
+    'try { work(); } catch (err) { throw new RuntimeError(err); }',
+    'try { work(); } catch (err) { run(() => { throw new StorageError(err); }); }',
   ],
   invalid: [
     // One message arg: append a new options object.
@@ -118,6 +131,80 @@ ruleTester.run('require-error-cause', requireErrorCauseRule, {
       filename: FILE,
       errors: [{ messageId: 'missingCause' }],
       output: `try { a(); } catch (outer) { try { b(); } catch (inner) { throw new Error('x', { cause: inner }); } }`,
+    },
+    // A part of it, a text made of it, or a built-in that reads only `cause` drops it.
+    ...[
+      "try { work(); } catch (err) { throw new StorageError(err.message); }",
+      "try { work(); } catch (err) { throw new StorageError(`${err}`); }",
+      "try { work(); } catch (err) { throw new StorageError({ message: err }); }",
+      "try { work(); } catch (err) { throw new StorageError({ error: err.message }); }",
+      "try { work(); } catch (err) { throw new StorageError({ detail: { err } }); }",
+      "try { work(); } catch (err) { throw new StorageError('fixed text'); }",
+      "try { work(); } catch (err) { throw new AggregateError(err, 'x'); }",
+      "try { work(); } catch (err) { throw new AggregateError([err.message], 'x'); }",
+      "try { work(); } catch (err) { throw new AggregateError([other], err); }",
+      "try { work(); } catch (err) { throw new StorageError([err]); }",
+      "try { work(); } catch (err) { try { retry(); } catch (inner) { throw new StorageError({ err }); } }",
+    ].map((code) => ({
+      code,
+      filename: FILE,
+      errors: [{ messageId: 'missingCause' as const, suggestions: 1 }],
+    })),
+    {
+      code: "try { work(); } catch (err) { throw new Error(err); }",
+      filename: FILE,
+      errors: [{ messageId: 'missingCause' }],
+      output: "try { work(); } catch (err) { throw new Error(err, { cause: err }); }",
+    },
+    {
+      code: "try { work(); } catch (err) { throw new Error('x', { original: err }); }",
+      filename: FILE,
+      errors: [{ messageId: 'missingCause' }],
+      output: "try { work(); } catch (err) { throw new Error('x', { original: err, cause: err }); }",
+    },
+    {
+      code: "try { work(); } catch (err) { throw new TypeError(String(err)); }",
+      filename: FILE,
+      errors: [{ messageId: 'missingCause' }],
+      output: "try { work(); } catch (err) { throw new TypeError(String(err), { cause: err }); }",
+    },
+    // A constructor listed in `autofixConstructors` is known to read `cause` last.
+    {
+      code: 'try { work(); } catch (err) { throw new StorageError({ err }); }',
+      filename: FILE,
+      options: [{ autofixConstructors: ['StorageError'] }],
+      errors: [{ messageId: 'missingCause' }],
+      output: 'try { work(); } catch (err) { throw new StorageError({ err, cause: err }); }',
+    },
+    // Built into the platform: they turn the first argument into text and ignore other keys.
+    ...[
+      'new DOMException(err)',
+      "new DOMException(err, 'AbortError')",
+      "new DOMException('x', { error: err })",
+      'new WebAssembly.CompileError(err)',
+      'new WebAssembly.LinkError(err)',
+      'new WebAssembly.RuntimeError(err)',
+    ].map((thrown) => ({
+      code: `try { work(); } catch (err) { throw ${thrown}; }`,
+      filename: FILE,
+      errors: [{ messageId: 'missingCause' as const, suggestions: 1 }],
+    })),
+    // A binding that is assigned again may hold another value.
+    ...[
+      'try { work(); } catch (err) { err = err.message; throw new StorageError(err); }',
+      "try { work(); } catch (err) { err = 'failed'; throw new StorageError({ err }); }",
+    ].map((code) => ({ code, filename: FILE, errors: [{ messageId: 'missingCause' as const, suggestions: 1 }] })),
+    // The `WebAssembly` errors are built in through a longer path too.
+    {
+      code: 'try { work(); } catch (err) { throw new globalThis.WebAssembly.RuntimeError(err); }',
+      filename: FILE,
+      errors: [{ messageId: 'missingCause', suggestions: 1 }],
+    },
+    // A parameter that shadows the binding is not the caught error.
+    {
+      code: 'try { work(); } catch (err) { run((err) => { throw new StorageError(err); }); }',
+      filename: FILE,
+      errors: [{ messageId: 'missingCause', suggestions: 1 }],
     },
   ],
 });

@@ -1,3 +1,6 @@
+import path from 'node:path';
+
+import { fileMatchesAnyGlob, resolveAllowIn } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
@@ -10,28 +13,35 @@ import {
   receiverPatternSchema,
   resolveReceiverOptions,
 } from '../utils/prisma-receiver';
-import { isTransactionCall } from '../utils/prisma-transaction';
+import { createTransactionClients } from '../utils/transaction-client';
+import { createWritePaths } from '../utils/write-paths';
 
 const RULE_NAME = 'prisma-write-in-transaction';
 
 export interface PrismaWriteInTransactionOptions
   extends Pick<ReceiverOptions, 'receiverPattern' | 'clientProperties' | 'txRootNames'> {
-  /** The Nth non-transactional write in one function is reported. Minimum 2. */
+  /** The Nth non-transactional write on one path through a function is reported. Minimum 2. */
   readonly thresholdWrites?: number;
+  /** Project helpers that open a transaction and hand the client to their callback. */
+  readonly transactionFunctions?: readonly string[];
+  /** Globs of files whose writes need no transaction. Default: test code. */
+  readonly allowIn?: readonly string[];
 }
 
 type RuleOptions = [PrismaWriteInTransactionOptions];
 type MessageIds = 'multiWriteNotTransactional';
 
 /*
- * Two or more Prisma writes in one function/method body that are NOT wrapped in
- * a `$transaction` risk a partial-failure split-brain: the first write commits,
- * the second throws, and the row set is left half-written. This rule counts
- * non-transactional Prisma writes per innermost function scope and reports the
- * Nth such write (default N = 2). A write is transactional when it is lexically
- * inside a `$transaction(...)` call - either the interactive callback form
- * `<client>.$transaction(async (tx) => { ... })` or the array form
- * `<client>.$transaction([ ...write calls... ])`.
+ * Two or more Prisma writes on one path through a function/method body that are
+ * NOT in a transaction risk a partial-failure split-brain: the first write
+ * commits, the second throws, and the row set is left half-written. The Nth such
+ * write (default N = 2) is reported, once per function.
+ *
+ * A write lexically inside a call that opens a transaction is not counted. A
+ * write on a parameter that holds a transaction client is counted but cannot be
+ * reported alone: a path is reported only when it also writes through the root
+ * client, which commits on its own (`createTransactionClients`). Writes on paths
+ * that cannot both run are not added up (`createWritePaths`).
  *
  * A call counts as a Prisma write when its method is a Prisma write method and
  * its receiver chain looks like a Prisma client (`receiverLooksLikePrisma`):
@@ -42,6 +52,24 @@ const DEFAULT_THRESHOLD = 2;
 
 const WRITE_METHODS: ReadonlySet<string> = new Set(PRISMA_WRITE_METHODS);
 
+// Test code seeds and clears data with several writes, and a failed run is
+// thrown away, so it is exempt unless `allowIn` says otherwise.
+const DEFAULT_ALLOW_IN: readonly string[] = [
+  '**/*.{spec,test,e2e-spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}',
+  '**/__tests__/**',
+  '**/__mocks__/**',
+  '**/{test,tests,testing}/**',
+];
+
+/** The identifier a receiver chain starts at, or null for `this.x` and the like. */
+function rootIdentifier(node: TSESTree.Node): TSESTree.Identifier | null {
+  let current = node;
+  while (current.type === AST_NODE_TYPES.MemberExpression) {
+    current = current.object;
+  }
+  return current.type === AST_NODE_TYPES.Identifier ? current : null;
+}
+
 const optionSchema: JSONSchema4 = {
   type: 'object',
   additionalProperties: false,
@@ -50,6 +78,8 @@ const optionSchema: JSONSchema4 = {
     receiverPattern: receiverPatternSchema,
     clientProperties: nameListSchema,
     txRootNames: nameListSchema,
+    transactionFunctions: nameListSchema,
+    allowIn: { type: 'array', items: { type: 'string' }, uniqueItems: true },
   },
 };
 
@@ -59,7 +89,7 @@ export const prismaWriteInTransactionRule = createRule<RuleOptions, MessageIds>(
     type: 'problem',
     docs: {
       description:
-        'Disallow two or more Prisma writes in a single function/method body that are not wrapped in a `$transaction`. A partial failure between writes leaves half-written state.',
+        'Disallow two or more Prisma writes on one path through a function/method body that are not in a transaction. A partial failure between writes leaves half-written state.',
     },
     schema: [optionSchema],
     messages: {
@@ -69,76 +99,64 @@ export const prismaWriteInTransactionRule = createRule<RuleOptions, MessageIds>(
   },
   defaultOptions: [{ thresholdWrites: DEFAULT_THRESHOLD }],
   create(context, [options]) {
-    const threshold = options.thresholdWrites ?? DEFAULT_THRESHOLD;
+    const allowIn = resolveAllowIn(options, [], DEFAULT_ALLOW_IN);
+    // The default folder globs look only below the working directory: a checkout
+    // inside a folder named `test` is not test code.
+    const filename =
+      options.allowIn === undefined
+        ? path.relative(context.cwd, context.filename)
+        : context.filename;
+    if (fileMatchesAnyGlob(filename, allowIn, context.cwd)) {
+      return {};
+    }
+
     const receivers = resolveReceiverOptions(options);
+    const transactions = createTransactionClients(
+      context.sourceCode,
+      receivers,
+      new Set(options.transactionFunctions),
+    );
+    const paths = createWritePaths(options.thresholdWrites ?? DEFAULT_THRESHOLD);
 
     /*
      * A write CallExpression has a non-computed MemberExpression callee whose
      * property is one of the Prisma write methods, and whose receiver chain
-     * looks like a Prisma client.
+     * looks like a Prisma client. Its receiver, or null for any other call.
      */
-    function isPrismaWriteCall(node: TSESTree.CallExpression): boolean {
+    function writeReceiver(node: TSESTree.CallExpression): TSESTree.Expression | null {
       const callee = node.callee;
-      if (callee.type !== AST_NODE_TYPES.MemberExpression || callee.computed) {
-        return false;
-      }
-      if (
-        callee.property.type !== AST_NODE_TYPES.Identifier ||
-        !WRITE_METHODS.has(callee.property.name)
-      ) {
-        return false;
-      }
-      return receiverLooksLikePrisma(callee.object, receivers);
+      return callee.type === AST_NODE_TYPES.MemberExpression &&
+        !callee.computed &&
+        callee.property.type === AST_NODE_TYPES.Identifier &&
+        WRITE_METHODS.has(callee.property.name) &&
+        receiverLooksLikePrisma(callee.object, receivers)
+        ? callee.object
+        : null;
     }
 
-    // One counter per innermost function scope.
-    const scopeStack: number[] = [];
-    // >0 while inside any `$transaction(...)` call subtree (callback or array).
-    let txDepth = 0;
-
-    function enterScope(): void {
-      scopeStack.push(0);
+    /** False for a receiver that starts at a transaction client parameter. */
+    function isRootClient(receiver: TSESTree.Expression): boolean {
+      const root = rootIdentifier(receiver);
+      return root === null || !transactions.isClientParameter(root);
     }
 
-    function exitScope(): void {
-      scopeStack.pop();
-    }
+    // The open calls that start a transaction: everything under one is atomic.
+    const open = new Set<TSESTree.CallExpression>();
 
     return {
-      FunctionDeclaration: enterScope,
-      'FunctionDeclaration:exit': exitScope,
-      FunctionExpression: enterScope,
-      'FunctionExpression:exit': exitScope,
-      ArrowFunctionExpression: enterScope,
-      'ArrowFunctionExpression:exit': exitScope,
-
+      ...paths.listeners,
       CallExpression(node: TSESTree.CallExpression): void {
-        if (isTransactionCall(node)) {
-          txDepth += 1;
+        if (transactions.opensTransaction(node)) {
+          open.add(node);
           return;
         }
-        if (txDepth > 0) {
-          // Inside a `$transaction(...)` subtree: array elements and callback
-          // body writes are both transactional, so never counted.
-          return;
-        }
-        if (!isPrismaWriteCall(node)) {
-          return;
-        }
-        if (scopeStack.length === 0) {
-          return;
-        }
-        const top = scopeStack.length - 1;
-        const nextCount = (scopeStack[top] ?? 0) + 1;
-        scopeStack[top] = nextCount;
-        if (nextCount === threshold) {
+        const receiver = open.size === 0 ? writeReceiver(node) : null;
+        if (receiver !== null && paths.record(isRootClient(receiver))) {
           context.report({ node, messageId: 'multiWriteNotTransactional' });
         }
       },
       'CallExpression:exit'(node: TSESTree.CallExpression): void {
-        if (isTransactionCall(node)) {
-          txDepth -= 1;
-        }
+        open.delete(node);
       },
     };
   },

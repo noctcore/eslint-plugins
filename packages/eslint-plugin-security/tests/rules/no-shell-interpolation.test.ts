@@ -2441,3 +2441,208 @@ ruleTester.run('no-shell-interpolation: runners in another module', noShellInter
     { code: "import { exec } from './util'; export const f = (x: string) => exec(`gci ${x}`);", ...EXEC, errors: error },
   ],
 });
+
+// A helper that only this file can call, and every call hands it fixed text.
+const HAS = 'function has(tool: string) { execSync(`${tool} --version`); }';
+const manyCalls = (count: number): string => Array.from({ length: count }, (_, index) => `has('a${index}');`).join(' ');
+const COMMONJS = { filename: 'check.js', languageOptions: { parserOptions: { sourceType: 'commonjs' } } } as const;
+const SCRIPT = { filename: 'check.js', languageOptions: { parserOptions: { sourceType: 'script' } } } as const;
+const HAS_JS = "const { execSync } = require('child_process'); function has(tool) { execSync(`${tool} --version`); }";
+ruleTester.run('no-shell-interpolation: helpers whose callers all pass fixed text', noShellInterpolationRule, {
+  valid: [
+    ...[
+      `${HAS} has('docker'); if (!has('docker-compose')) stop();`,
+      // The value as an argument, in a later word, through a `const` and in a nested callback.
+      "function log(author: string) { exec(`git log --author ${author}`); } log('ann');",
+      "function has(label: string, tool: string) { const cmd = `${tool} --version`; run(() => execSync(cmd)); } has(name, 'docker');",
+      "const has = (tool: string) => execSync(tool + ' --version'); has('docker'); has(`git`);",
+      "const has = function (tool: string) { execSync(`${tool} --version`); }; has('docker');",
+      "function has(tool: string) { spawn('which', [tool], { shell: true }); } has('docker');",
+      "function outer() { function has(tool: string) { execSync(`${tool} -v`); } has('docker'); }",
+      // The limit counts different texts: a text passed again adds none.
+      `${HAS} ${manyCalls(64)} has('a0');`,
+      // Fixed text that is not a literal at the call.
+      `const BIN = 'docker'; ${HAS} has(BIN); has(BIN + '-compose');`,
+      // A name set to fixed text by the statement right before the call.
+      `${HAS} async function prepare(path: string) { if (!path) { path = '/usr/bin/chromium'; await has(path); } else { path = await find(); } }`,
+      "function has(label: string, tool: string) { execSync(`${tool} -v`); } function prepare(path: string) { path = 'git'; has('x', path); }",
+    ].map((code) => ({ code, filename: TS })),
+    { code: `${HAS_JS} has('docker'); module.exports = { version: 1 };`, ...COMMONJS },
+    // In a classic script only a helper inside a function is out of reach.
+    { code: "(function () { function has(tool) { execSync(`${tool} -v`); } has('docker'); })();", ...SCRIPT },
+  ],
+  invalid: [
+    ...[
+      // Another module can call it.
+      `export ${HAS} has('docker');`,
+      `export default ${HAS} has('docker');`,
+      `${HAS} has('docker'); export { has };`,
+      `${HAS} has('docker'); export { has as check };`,
+      `${HAS} has('docker'); export default has;`,
+      `${HAS} has('docker'); export = has;`,
+      "export const has = (tool: string) => execSync(`${tool} -v`); has('docker');",
+      // Used other than by a direct call.
+      `${HAS} has('docker'); names.forEach(has);`,
+      `${HAS} has('docker'); const check = has;`,
+      `${HAS} has('docker'); const checks = { has };`,
+      `${HAS} has('docker'); has.call(null, name);`,
+      `${HAS} has('docker'); has\`\${name}\`;`,
+      `${HAS} has('docker'); has!(name);`,
+      "const has = function check(tool: string) { execSync(`${tool} -v`); names.forEach(check); }; has('docker');",
+      "const has = (exports.has = (tool: string) => execSync(`${tool} -v`)); has('docker');",
+      // One call with a runtime value, a spread or nothing, or no call at all.
+      `${HAS} has('docker'); has(name);`,
+      `${HAS} has('docker'); has(...names);`,
+      "function has(a: string, tool: string) { execSync(`${tool} -v`); } has(...['x', 'y'], 'docker');",
+      `${HAS} has('docker'); has();`,
+      HAS,
+      // The helper or its parameter holds something else.
+      "let has = (tool: string) => execSync(`${tool} -v`); has('docker'); has = other;",
+      "function has(tool: string) { tool = pick(tool); execSync(`${tool} -v`); } has('docker');",
+      'function has(tool: string = pick()) { execSync(`${tool} -v`); } has("docker");',
+      'function has({ tool }: Opts) { execSync(`${tool} -v`); } has("docker");',
+      'function has(...tool: string[]) { execSync(`${tool} -v`); } has("docker");',
+      "function has(this: Host, tool: string) { execSync(`${tool} -v`); } has(name, 'docker');",
+      "function has(tool: string) { fill(arguments); execSync(`${tool} -v`); } has('docker');",
+      `${HAS} has('docker'); eval(source);`,
+      // A name whose text at the call is not the literal written before it.
+      `${HAS} function go(path: string) { path = 'git'; path = find(); has(path); }`,
+      `${HAS} function go(path: string) { path = 'git'; log(); has(path); }`,
+      `${HAS} function go(path: string) { path = 'git'; while (has(path)) { path = find(); } }`,
+      `${HAS} function go(path: string) { if (path) { path = 'git'; } has(path); }`,
+      `${HAS} function go(path: string) { path += 'git'; has(path); }`,
+      `${HAS} function go(path: string, other: string) { other = 'git'; has(path); }`,
+      "function has(a: string, tool: string) { execSync(`${tool} -v`); } function go(p: string) { p = 'git'; has((p = find()), p); }",
+      // The fixed text is read: `sudo` runs the word after it.
+      "function under(tool: string, arg: string) { if (!/^[a-z]+$/.test(arg)) return; exec(`${tool} ${arg}`); } under('sudo', name);",
+      `${HAS} has('${'a'.repeat(300)}');`,
+      `${HAS} ${manyCalls(65)}`,
+      // Only the parameter the callers fix is trusted.
+      "function log(tool: string, arg: string) { exec(`${tool} ${arg}`); } log('git', name);",
+    ].map((code) => ({ code, filename: TS, errors: error })),
+    // A caller that passes built text is reported as well.
+    { code: `${HAS} has('docker'); has(\`/opt/\${name}\`);`, filename: TS, errors: [...error, ...error] },
+    { code: `${HAS_JS} has('docker'); module.exports = { has };`, ...COMMONJS, errors: error },
+    { code: `${HAS_JS} has('docker'); exports.has = has;`, ...COMMONJS, errors: error },
+    // Sloppy code: the block's function is a `var` outside the block, too.
+    { code: "function go(name) { if (name) { function has(tool) { execSync(`${tool} -v`); } has('docker'); } has(name); }", ...COMMONJS, errors: error },
+    // Another script on the page can call a top-level helper.
+    { code: `${HAS_JS} has('docker');`, ...SCRIPT, errors: error },
+    { code: "const has = (tool) => execSync(`${tool} -v`); has('docker');", ...SCRIPT, errors: error },
+    { code: "function has(tool) { with (host) { execSync(`${tool} -v`); } } (function () { has('docker'); })();", ...SCRIPT, errors: error },
+  ],
+});
+
+// A checked value escaped for a quoted cmdlet parameter.
+const EXEC_FILE = "import { execFile } from 'node:child_process';";
+const service = (command: string, check = '^[A-Za-z0-9._-]+$', program = "'powershell', ['-NoProfile', '-Command', "): string =>
+  `${EXEC_FILE} export function status(name: string) { if (!/${check}/.test(name)) throw new Error('bad'); execFile(${program}\`${command}\`]); }`;
+const ESCAPED = '${name.replaceAll("\'", "\'\'")}';
+const NO_DASH = '^[a-z][a-z0-9-]*$';
+/** The accepted cmdlet call with something after its args, and code before the call. */
+const started = (rest: string, before = ''): string =>
+  `${EXEC_FILE} export function stop(name: string, given: SpawnOptions) { if (!/^[A-Za-z0-9._-]+$/.test(name)) return; ${before} execFile('pwsh', ['-Command', \`Stop-Service -Name '\${name}'\`], ${rest}); }`;
+/** The accepted cmdlet call, started by `callee` as `setup` declares it. */
+const startedBy = (setup: string, callee: string): string =>
+  `${setup} export function stop(name: string) { if (!/^[A-Za-z0-9._-]+$/.test(name)) return; ${callee}('pwsh', ['-Command', \`Stop-Service -Name '\${name}'\`]); }`;
+/** The accepted cmdlet call, with the command held in a variable. */
+const held = (declaration: string, after = ''): string =>
+  `${EXEC_FILE} export function f(name: string) { if (!/^[A-Za-z0-9._-]+$/.test(name)) return; ${declaration} = \`(Get-Service -Name '\${name}').Status\`; ${after} execFile('pwsh', ['-Command', command]); }`;
+ruleTester.run('no-shell-interpolation: a checked value in a quoted cmdlet parameter', noShellInterpolationRule, {
+  valid: [
+    ...[
+      held('const command'),
+      held('let command'),
+      service(`Get-Service -Name '${ESCAPED}'`),
+      service(`(Get-Service -Name '${ESCAPED}').Status`),
+      service("Get-Service -Name '${name}'"),
+      service("Get-Service -ErrorAction SilentlyContinue -Name '${name}' | Format-List"),
+      service("Restart-Service -Force -Name '${name}'", undefined, "'pwsh', ['-c', "),
+      // Options that are written in the call and hold no shell, and a callback.
+      started('{ timeout: 5000 }, (error) => { done(error); }'),
+      started("{ shell: false, 'windowsHide': true }"),
+      started('function (error) { done(error); }'),
+      // The runner of `child_process`, however the file binds it.
+      startedBy("const { execFile } = require('child_process');", 'execFile'),
+      startedBy("import { spawn as start } from 'child_process';", 'start'),
+      startedBy("import * as cp from 'node:child_process';", 'cp.spawnSync'),
+      startedBy("const cp = require('node:child_process');", 'cp.execFileSync'),
+      // The replacement alone, wherever the regex proves the value on its own.
+      service(`git log ${ESCAPED}`, NO_DASH),
+      service("ls ${name.replace(' ', '_')}", NO_DASH, "'sh', ['-c', "),
+      `function f(name: string) { if (!/${NO_DASH}/.test(name)) return; exec(\`ls ${ESCAPED}\`); }`,
+    ].map((code) => ({ code, filename: TS })),
+  ],
+  invalid: [
+    ...[
+      `export function status(name: string) { execFile('powershell', ['-Command', \`Get-Service -Name '${ESCAPED}'\`]); }`,
+      service(`Get-Service -Name '${ESCAPED}'`, "^[a-z0-9'-]+$"),
+      service(`Get-Service -Name '${ESCAPED}'`, '[a-z0-9-]+'),
+      // A search text the regex may admit, or one that is not a literal.
+      service("Get-Service -Name '${name.replaceAll('a', other)}'"),
+      service("Get-Service -Name '${name.replace('', other)}'"),
+      service("Get-Service -Name '${name.replaceAll(quote, other)}'"),
+      service("Get-Service -Name '${name.replace(/a/g, other)}'"),
+      service("Get-Service -Name '${name.replaceAll('\\u00a0', other)}'", '^[a-z\\u00a0]+$'),
+      service("Get-Service -Name '${name.padEnd(\"'\", other)}'"),
+      // An allowlist may hold the search text.
+      "function f(name: string) { if (!['it;s', 'b'].includes(name)) return; exec(`ls ${name.replaceAll(';', other)}`); }",
+      // A value that may start with `-` where it can be an option.
+      service("git log '${name}'"),
+      service("git log --author '${name}'"),
+      service("docker-compose -f '${name}'"),
+      service("Start-Process git -ArgumentList '${name}'"),
+      service("Invoke-Tool -Name '${name}'"),
+      service('Get-Service -Name ${name}'),
+      service('Get-Service -Name \\"${name}\\"'),
+      service("Get-Service '${name}'"),
+      service("Get-Service -Name 'a', '${name}'"),
+      service("Get-Service; git log -n '${name}'"),
+      service("Get-Service -Name '${name}'; git log '${name}'"),
+      service("Get-Service -Name '${name} -Force"),
+      service(`Get-Service -Name '${ESCAPED}'`, undefined, "'sh', ['-c', "),
+      `function f(name: string) { if (!/^[a-z-]+$/.test(name)) return; exec(\`Get-Service -Name '${ESCAPED}'\`); }`,
+      // A shell may start the program, and it removes the single quotes.
+      started('{ shell: true }'),
+      started('options', 'const options = { shell: true };'),
+      started('options', 'const options: SpawnOptions = {}; options.shell = true;'),
+      started('given'),
+      started('...rest', 'const rest = [{ shell: true }];'),
+      started('{ shell: true } as ExecFileOptions'),
+      started("{ shell: '/bin/bash' } satisfies object"),
+      started("{ ...base, stdio: 'inherit' }", 'const base = { shell: true };'),
+      started('{ ...{ shell: true } }'),
+      started("{ ['shell']: true }"),
+      started('win ? { shell: true } : {}'),
+      started('shellOptions()'),
+      // A later write can put another program in front, or drop the single quotes.
+      held('let command', 'if (remote) { command = `ssh build-host ${command}`; }'),
+      held('let command', "command = 'git log ' + command;"),
+      held('let command', "command = `powershell -Command '${command}'`;"),
+      held('let command', 'command = command.replaceAll("\'", "");'),
+      held('let command; command', "[1].forEach(() => { command = 'git log '.concat(command); });"),
+      // A function of the same name from elsewhere may start the program with a shell.
+      startedBy("import { spawn } from './run-in-shell';", 'spawn'),
+      startedBy("import spawn from 'cross-spawn';", 'spawn'),
+      startedBy("const cp = require('./child_process');", 'cp.spawn'),
+      startedBy("const cp = require('child_process'); cp.spawn = shellSpawn;", 'cp.spawn'),
+      startedBy('', 'spawn'),
+      startedBy('', 'this.spawn'),
+      // PowerShell reads a typographic quote as a single quote, so it ends the text.
+      ...['\u2018', '\u2019', '\u201a', '\u201b', '\\u2019', '\u2010-\u2027'].flatMap((quote) => [
+        service("Get-Service -Name '${name}'", `^[a-z${quote}:-]+$`),
+        service(`Get-Service -Name '${ESCAPED}'`, `^[a-z${quote}:-]+$`),
+        service("Get-Service -Name '${name}'", `^[a-z][a-z${quote}:-]*$`),
+      ]),
+      // A folder in double quotes, and arguments quoted for Windows.
+      "function open(dir: string) { spawn('code', [`\"${dir}\"`], { shell: true }); }",
+      "export function run(cmd: string, args: string[]) { const win = process.platform === 'win32'; if (win && args.some((a) => /[\"%\\r\\n]/.test(a))) return; spawn(cmd, win ? args.map((a) => `\"${a}\"`) : args, { shell: win }); }",
+    ].map((code) => ({ code, filename: TS, errors: error })),
+    // A wrapper declared here reports at its own call and where it is called.
+    {
+      code: startedBy("import * as cp from 'node:child_process'; const spawn = (cmd, args) => cp.spawn(cmd, args, { shell: true });", 'spawn'),
+      filename: TS,
+      errors: [...error, ...error],
+    },
+  ],
+});

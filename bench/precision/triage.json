@@ -827,6 +827,21 @@
       ]
     },
     {
+      "key": "042e5b5691f289fa",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 289,
+      "verdict": "true",
+      "reason": "Nothing in the test requires authenticate to throw an HttpException. If it resolves or throws another error, this message check is skipped and the test passes.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "04a02b4287e4d7a2",
       "project": "logto-io/logto",
       "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
@@ -1113,6 +1128,21 @@
       ]
     },
     {
+      "key": "279d79cfee98af40",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/ui-components/src/store/api.test.ts",
+      "line": 122,
+      "verdict": "false-alarm",
+      "reason": "The try ends with expect(true).toBe(false). If the request does not reject, that failure lands in the catch and fails this CustomError check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "2f1025bf597d08ef",
       "project": "logto-io/logto",
       "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
@@ -1136,6 +1166,381 @@
       "line": 25,
       "verdict": "false-alarm",
       "reason": "The branch follows the hasDockButton argument set by the caller, and the other path asserts the opposite, so one dock button check always runs.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "4c1e4c0f699081f7",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/ui-components/src/store/api.test.ts",
+      "line": 142,
+      "verdict": "false-alarm",
+      "reason": "The try ends with expect(true).toBe(false). If the request does not reject, that failure lands in the catch and fails the CustomError check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "4ee2d36bf8b30e80",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/app/src/fiddle/package-json.test.ts",
+      "line": 162,
+      "verdict": "false-alarm",
+      "reason": "expect.unreachable() follows the call in the try. If nothing is thrown, its own error reaches the catch and fails the FiddleError check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "5d072f0cfb8fe659",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/plugins/htpasswd/tests/utils.test.ts",
+      "line": 292,
+      "verdict": "true",
+      "reason": "The try has no failing statement after changePasswordToHTPasswd. If it stops rejecting for an unknown user, the catch never runs and the test passes with nothing asserted.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "6e1257103d413850",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/ui-components/src/store/api.test.ts",
+      "line": 124,
+      "verdict": "false-alarm",
+      "reason": "The try ends with expect(true).toBe(false). If the request does not reject, that failure lands in the catch and fails the CustomError check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "7376d221ed875d06",
+      "project": "excalidraw/excalidraw",
+      "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/excalidraw/tests/history.test.tsx",
+      "line": 278,
+      "verdict": "true",
+      "reason": "The test never requires undo to throw. If it swallowed the error, this check would be skipped, and the later stack and element checks do not test for a throw.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "760b73c17de8503e",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/app/src/fiddle/files.test.ts",
+      "line": 265,
+      "verdict": "false-alarm",
+      "reason": "expect.unreachable() follows the call in the try. If nothing is thrown, its own error reaches the catch and fails the FiddleError check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "7af221a89043ff58",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 265,
+      "verdict": "true",
+      "reason": "Nothing in the test requires authenticate to throw an HttpException. If it resolves or throws another error, this status check is skipped and the test passes.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "7d3973126e5cc477",
+      "project": "excalidraw/excalidraw",
+      "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/excalidraw/tests/history.test.tsx",
+      "line": 298,
+      "verdict": "true",
+      "reason": "The test never requires redo to throw. If it swallowed the error, this check would be skipped, and the later stack and element checks do not test for a throw.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "840a94c00a0f1c8c",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/core/src/utils/connectors/authorization-error.test.ts",
+      "line": 30,
+      "verdict": "false-alarm",
+      "reason": "The same call with the same input is asserted with toThrow(ConnectorError) just before, and the function is deterministic. If it stopped throwing, the test would already fail.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "92a41976f30c2de9",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 288,
+      "verdict": "true",
+      "reason": "Nothing in the test requires authenticate to throw an HttpException. If it resolves or throws another error, this status check is skipped and the test passes.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "974a806815c2bcbc",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 337,
+      "verdict": "true",
+      "reason": "Nothing in the test requires authenticate to throw an HttpException. If it resolves or throws another error, this status check is skipped and the test passes.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "9e56c93449c87e62",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 266,
+      "verdict": "true",
+      "reason": "Nothing in the test requires authenticate to throw an HttpException. If it resolves or throws another error, this message check is skipped and the test passes.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "b4c2a952ec389cff",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/ui-components/src/store/api.test.ts",
+      "line": 141,
+      "verdict": "false-alarm",
+      "reason": "The try ends with expect(true).toBe(false). If the request does not reject, that failure lands in the catch and fails the CustomError check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "bb4fed8115de5bf8",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/app/src/fiddle/files.test.ts",
+      "line": 264,
+      "verdict": "false-alarm",
+      "reason": "The try calls expect.unreachable() after the validator. If nothing throws, that error reaches the catch and the FiddleError check just above fails, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "c3f97a9f02112ed9",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 313,
+      "verdict": "true",
+      "reason": "Nothing fails the test if authenticate resolves, and the instanceof HttpException check also skips other errors. The 401 assertion can be skipped and the test still passes.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "c54b51dec7e40572",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/plugins/local-storage/tests/utils.test.ts",
+      "line": 69,
+      "verdict": "true",
+      "reason": "The only assertion is in the catch and nothing follows the findPackages call in the try. If the wrong path stopped rejecting, the test would pass with nothing asserted.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "ccfb69450ec44773",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/ui-components/src/store/api.test.ts",
+      "line": 123,
+      "verdict": "false-alarm",
+      "reason": "The try ends with expect(true).toBe(false). If the request resolves, that failure lands in the catch and is not a CustomError, so the test fails instead of passing silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "cf758046f5bea963",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/app/src/fiddle/files.test.ts",
+      "line": 263,
+      "verdict": "false-alarm",
+      "reason": "The try calls expect.unreachable() after the validator. If nothing throws, that error reaches the catch and fails this FiddleError instance check, so the test still goes red.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "d3ea539560c3d4be",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 356,
+      "verdict": "true",
+      "reason": "The only assertion sits in the catch behind an instanceof HttpException check. If authenticate resolves or throws another error type, the test passes with nothing asserted.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "d5c6c88949ebc404",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 243,
+      "verdict": "true",
+      "reason": "Nothing in the try fails the test when authenticate accepts the bad key, and errors other than HttpException are ignored. The test can pass without checking the 401.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "d8bfa60f670ef06d",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/app/src/fiddle/package-json.test.ts",
+      "line": 163,
+      "verdict": "false-alarm",
+      "reason": "The try calls expect.unreachable() after parsePackageJson. If parsing does not throw, that error reaches the catch and fails the FiddleError check just above, so the test goes red.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "de551cacf6d33cf7",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/plugins/memory/test/memory-handler.spec.ts",
+      "line": 205,
+      "verdict": "false-alarm",
+      "reason": "The try throws its own error if readTarball resolves, and that message fails this match. The outer handler check is always met because getPackageStorage always returns a handler.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "f096e4ed93878aff",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/app/src/fiddle/package-json.test.ts",
+      "line": 164,
+      "verdict": "false-alarm",
+      "reason": "The try calls expect.unreachable() after parsePackageJson. If parsing does not throw, that error reaches the catch and fails the earlier FiddleError check, so the test goes red.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "f35da9180348e994",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/ui-components/src/store/api.test.ts",
+      "line": 140,
+      "verdict": "false-alarm",
+      "reason": "The try ends with expect(true).toBe(false). If the request resolves, that failure lands in the catch and fails this CustomError instance check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "f4a261388d3b79df",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/core/src/utils/connectors/authorization-error.test.ts",
+      "line": 22,
+      "verdict": "false-alarm",
+      "reason": "The test first asserts with toThrow that the same call on the same input throws. The function is a pure check, so if it stopped throwing that earlier assertion would fail the test.",
       "reviewer": "agent",
       "judged": [
         "false-alarm",
@@ -2883,6 +3288,51 @@
       ]
     },
     {
+      "key": "abc32b13df118c19",
+      "project": "TryGhost/Ghost",
+      "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
+      "rule": "code-quality/no-process-exit",
+      "path": "ghost/core/boot.js",
+      "line": 903,
+      "verdict": "false-alarm",
+      "reason": "This is the application boot function. The exit runs only when boot fails with no server object to shut down, after the error is logged and log transports are flushed, so no work is cut off.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "d1d984f743ede4cf",
+      "project": "TryGhost/Ghost",
+      "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
+      "rule": "code-quality/no-process-exit",
+      "path": "ghost/core/server/ghost-server.ts",
+      "line": 167,
+      "verdict": "false-alarm",
+      "reason": "This is the graceful shutdown method itself, called on SIGINT, SIGTERM or failed boot. It awaits stop() and a log flush before exiting, so the exit is the intended last step of teardown.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "d20d59bbc8e61a42",
+      "project": "louislam/uptime-kuma",
+      "commit": "b689c38f897586a93880792cc7e9b39c587a5e11",
+      "rule": "code-quality/no-process-exit",
+      "path": "server/uptime-kuma-server.ts",
+      "line": 116,
+      "verdict": "false-alarm",
+      "reason": "The singleton constructor is first run by server.js at load, before the server listens. A missing built index.html stops startup with a logged error, so no requests or cleanup are cut off.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "e566df9d875f9a48",
       "project": "hagopj13/node-express-boilerplate",
       "commit": "179ae84efec61b14206d0305d941daed6c6d07f9",
@@ -3169,6 +3619,36 @@
       ]
     },
     {
+      "key": "109354a4625c104d",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/loaders/test/utils.spec.ts",
+      "line": 181,
+      "verdict": "false-alarm",
+      "reason": "The loader returns null when it cannot load the plugin, so a function on default shows the entry point loaded. A path that fails to resolve would break this check.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "1395afba5b410ba1",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/plugins/audit/tests/audit.spec.ts",
+      "line": 28,
+      "verdict": "true",
+      "reason": "The only assertion checks that the result of new ProxyAudit is defined. A constructor call always yields an object, so this cannot fail unless construction throws.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "1ca6aab6682674fd",
       "project": "electron/fiddle",
       "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
@@ -3181,6 +3661,37 @@
       "judged": [
         "false-alarm",
         "false-alarm"
+      ]
+    },
+    {
+      "key": "1de01ef4625a8e26",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/loaders/test/utils.spec.ts",
+      "line": 51,
+      "verdict": "false-alarm",
+      "reason": "The loader returns null or throws when loading fails, and the fixture has one module. A function on default shows that the plugin loaded, which is the outcome under test.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "1e33d1c39c2f0276",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/logger/test/index.spec.ts",
+      "line": 13,
+      "verdict": "true",
+      "reason": "The test asks for stdout at level info but only checks that a logger exists and has info, error and warn functions. A logger that ignores both options passes, so the setup is not tested.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "true",
+        "true"
       ]
     },
     {
@@ -3257,6 +3768,22 @@
         "false-alarm",
         "true",
         "true"
+      ]
+    },
+    {
+      "key": "297e230e8d09d083",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/core/src/libraries/connector.test.ts",
+      "line": 99,
+      "verdict": "false-alarm",
+      "reason": "The messaging client is passed only for service connectors. Expecting a function in this call and undefined for the custom connector tests that condition, so dropping or widening it fails the test.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "false-alarm",
+        "false-alarm"
       ]
     },
     {
@@ -3344,6 +3871,38 @@
       "line": 359,
       "verdict": "true",
       "reason": "The line checks only that attendee.name is a string although the test data sets a known name, so a response with the wrong name would still pass this test.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "3b66a2abeb9ee50f",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/core/src/libraries/saml-sso-connector-signing-key.test.ts",
+      "line": 53,
+      "verdict": "true",
+      "reason": "This is the only check on the generated id, and any string passes, including an empty or constant one. The other assertions pin different fields, so a wrong id would go unnoticed.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "3ecdd7ebe0bfc647",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/core/src/routes/admin-user/basics.test.ts",
+      "line": 487,
+      "verdict": "true",
+      "reason": "This is the only check on passwordUpdatedAt, and any number passes, including zero or a stale time. The test bounds nothing around the current time, so a wrong timestamp would go unnoticed.",
       "reviewer": "agent",
       "judged": [
         "debatable",
@@ -3469,6 +4028,112 @@
       "judged": [
         "false-alarm",
         "false-alarm"
+      ]
+    },
+    {
+      "key": "732e4a26a4e6361a",
+      "project": "hoppscotch/hoppscotch",
+      "commit": "f690151d3f262c97305f87ddf141c6c39699b21e",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/hoppscotch-backend/src/team-request/team-request.service.spec.ts",
+      "line": 108,
+      "verdict": "true",
+      "reason": "updateTeamRequest catches errors and resolves to a left value, which is also defined. The sole toBeDefined therefore passes on both success and failure.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "7445a94f2fd91498",
+      "project": "excalidraw/excalidraw",
+      "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/excalidraw/tests/element/duplicate.test.tsx",
+      "line": 431,
+      "verdict": "false-alarm",
+      "reason": "The next line requires the cloned group id to differ from the original. The type check stops a missing id from passing that comparison, so the pair pins a regenerated id.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "8a778899c638cdb5",
+      "project": "hoppscotch/hoppscotch",
+      "commit": "f690151d3f262c97305f87ddf141c6c39699b21e",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/hoppscotch-backend/src/team-request/team-request.service.spec.ts",
+      "line": 170,
+      "verdict": "true",
+      "reason": "searchRequest always returns a mapped array, so toBeDefined passes for an empty or wrong list. The test title promises the correct info, but nothing checks it.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "94ddbabacabed932",
+      "project": "excalidraw/excalidraw",
+      "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/excalidraw/tests/crossDocument.test.tsx",
+      "line": 292,
+      "verdict": "false-alarm",
+      "reason": "The check guards the handler lookup, and the next assertion calls that handler and requires it not to throw. The handler is exercised, not only shown to exist.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "b37d170e7da1e83c",
+      "project": "umami-software/umami",
+      "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/api-client/src/client.test.ts",
+      "line": 41,
+      "verdict": "false-alarm",
+      "reason": "The loop compares the operations table with the methods on the client. A missing method for any operation fails, and that completeness is the behavior under test.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "c174c599e002b1ba",
+      "project": "umami-software/umami",
+      "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "src/lib/date.test.ts",
+      "line": 724,
+      "verdict": "true",
+      "reason": "With the length check beside it, the test accepts any non-empty text from getTimezone, such as a locale name. The value is never compared or passed to isValidTimezone, which the same file tests.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "ddc58b843de38b7f",
+      "project": "notiz-dev/nestjs-prisma-starter",
+      "commit": "225e5a906865df237a681c1ad228a3ecf2909326",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "src/auth/password.service.spec.ts",
+      "line": 18,
+      "verdict": "true",
+      "reason": "The only assertion is that the service from the test module is defined. No password behavior is exercised, so wrong hashing or validation would leave it green.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
       ]
     },
     {
@@ -3825,6 +4490,21 @@
       "line": 524,
       "verdict": "true",
       "reason": "The status is never read, so a JSON error body is treated as data and overwrites cache and disabled with values it does not carry.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "7659fdd778871e82",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "contracts/fetch-must-check-ok",
+      "path": "apps/web/components/apps/ics-feedcalendar/Setup.tsx",
+      "line": 51,
+      "verdict": "true",
+      "reason": "The body is parsed before res.ok is tested, with no catch in the handler. An error response without JSON throws at the parse, so the status is lost and the error message branch never runs.",
       "reviewer": "agent",
       "judged": [
         "true",
@@ -4889,6 +5569,36 @@
       ]
     },
     {
+      "key": "0d6f117e7deaea9c",
+      "project": "louislam/uptime-kuma",
+      "commit": "b689c38f897586a93880792cc7e9b39c587a5e11",
+      "rule": "contracts/no-direct-process-env",
+      "path": "server/setup-database.js",
+      "line": 210,
+      "verdict": "true",
+      "reason": "The setup request handler reads the app's own UPTIME_KUMA_DB_SOCKET raw, and the same file repeats the read elsewhere, although server/config.js exists. A misspelled name silently means no socket.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "0e20c6af9ff27b1b",
+      "project": "louislam/uptime-kuma",
+      "commit": "b689c38f897586a93880792cc7e9b39c587a5e11",
+      "rule": "contracts/no-direct-process-env",
+      "path": "server/server.js",
+      "line": 83,
+      "verdict": "true",
+      "reason": "An app setting is compared as a raw string outside server/config.js, and uptime-kuma-server.ts repeats the comparison. The default set above does not validate it, so a mistyped value goes unnoticed.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "0e8ddc8f37ab0556",
       "project": "cnpm/cnpmcore",
       "commit": "9e14233d428dbc1d01c0e37f312bf0c72275b3f6",
@@ -4917,6 +5627,112 @@
         "debatable",
         "false-alarm",
         "debatable"
+      ]
+    },
+    {
+      "key": "11b8a3d27bfdb1c2",
+      "project": "cnpm/cnpmcore",
+      "commit": "9e14233d428dbc1d01c0e37f312bf0c72275b3f6",
+      "rule": "contracts/no-direct-process-env",
+      "path": "app/common/adapter/binary/GithubBinary.ts",
+      "line": 30,
+      "verdict": "true",
+      "reason": "The adapter reads GITHUB_TOKEN from the environment while building a request. Nothing validates it at boot, so a missing or misnamed token silently gives unauthenticated, rate limited calls.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "1314c012e45312e0",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "contracts/no-direct-process-env",
+      "path": "packages/core/url/src/index.ts",
+      "line": 122,
+      "verdict": "true",
+      "reason": "getPublicUrl reads the setting per call and casts it to string. The validateURL check just before runs at use, not at boot, and an invalid value silently falls back to the request host.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "1321489df9049292",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "contracts/no-direct-process-env",
+      "path": "packages/app/src/main/cli/index.ts",
+      "line": 65,
+      "verdict": "false-alarm",
+      "reason": "localeFromEnv reads only LC_ALL, LC_MESSAGES and LANG, the standard system locale variables, and handles unset values. No app configuration is read, so nothing belongs in a validated config.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "150da3ff5ce02847",
+      "project": "brocoders/nestjs-boilerplate",
+      "commit": "9620f159eefe38f47747d02ab162852367c5472c",
+      "rule": "contracts/no-direct-process-env",
+      "path": "src/database/data-source.ts",
+      "line": 37,
+      "verdict": "true",
+      "reason": "The TypeORM CLI data source reads DATABASE_KEY raw, while database.config.ts validates the same variable for the app. Migrations bypass that check, so a missing key just becomes undefined.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "16a0cfa955196e60",
+      "project": "parse-community/parse-server",
+      "commit": "cc2b6620940c0b3ea9d0e736504328a41d6ee60e",
+      "rule": "contracts/no-direct-process-env",
+      "path": "src/Error.js",
+      "line": 15,
+      "verdict": "true",
+      "reason": "Library code reads the TESTING flag raw each time an error is built. Other source files repeat the read, some testing truthiness and some the value 1, which is the scattered untyped access described.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "179091a214301627",
+      "project": "notiz-dev/nestjs-prisma-starter",
+      "commit": "225e5a906865df237a681c1ad228a3ecf2909326",
+      "rule": "contracts/no-direct-process-env",
+      "path": "src/main.ts",
+      "line": 48,
+      "verdict": "true",
+      "reason": "PORT is read raw in bootstrap and overrides the typed nestConfig.port fetched through ConfigService a few lines above. The config factory never sees or validates the variable.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "18d4948399b5f17a",
+      "project": "ferdium/ferdium-app",
+      "commit": "2abc3f06f186930f5b99df9c9e3fbe58208062b7",
+      "rule": "contracts/no-direct-process-env",
+      "path": "src/environment-remote.ts",
+      "line": 56,
+      "verdict": "true",
+      "reason": "The flag is exported as a raw optional string with no parsing or check. The module is central, but a mistyped name silently selects another API in dev mode, and any non-empty value turns it on.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "debatable",
+        "true"
       ]
     },
     {
@@ -5800,6 +6616,22 @@
       ]
     },
     {
+      "key": "1d21d27d282076d9",
+      "project": "TryGhost/Ghost",
+      "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
+      "rule": "contracts/require-error-cause",
+      "path": "ghost/core/server/services/integrations/integrations-service.js",
+      "line": 48,
+      "verdict": "false-alarm",
+      "reason": "Only the bare NotFound or EmptyResponse marker from the model edit is translated, and the new NotFoundError states that same condition for Integration. Every other error is rethrown.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "1de05081fc9bdb5e",
       "project": "brocoders/nestjs-boilerplate",
       "commit": "9620f159eefe38f47747d02ab162852367c5472c",
@@ -5828,6 +6660,70 @@
       "judged": [
         "true",
         "true"
+      ]
+    },
+    {
+      "key": "1f2cfec3044b9c62",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "contracts/require-error-cause",
+      "path": "apps/web/app/api/parseRequestData.ts",
+      "line": 37,
+      "verdict": "true",
+      "reason": "Any failure reading the body becomes an HttpError without the cause its constructor accepts. The log line keeps only the error as text, so its stack and nested cause are lost.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "debatable",
+        "true"
+      ]
+    },
+    {
+      "key": "1f3219ef4c9bdc43",
+      "project": "TryGhost/Ghost",
+      "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
+      "rule": "contracts/require-error-cause",
+      "path": "ghost/core/server/services/webhooks/webhooks-service.js",
+      "line": 42,
+      "verdict": "false-alarm",
+      "reason": "Only a foreign key failure is translated. The webhooks table has one foreign key, integration_id, and the new error names it and the missing integration. Other errors are rethrown.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "true",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "1f98dd1b2032f77b",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "contracts/require-error-cause",
+      "path": "packages/core/src/database/find-entity-by-id.ts",
+      "line": 36,
+      "verdict": "false-alarm",
+      "reason": "Only the pool's NotFoundError is translated, and the new 404 names the table and id that matched no row, so the expected condition is fully stated. Other errors are rethrown.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "2292611c9e1ea000",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "contracts/require-error-cause",
+      "path": "packages/core/src/routes/experience/verification-routes/web-authn-verification.ts",
+      "line": 445,
+      "verdict": "false-alarm",
+      "reason": "The caught RequestError is rebuilt with the same class and code, only its status becomes 403. The original is created without data or a cause, so the failure is still fully described.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "false-alarm",
+        "false-alarm"
       ]
     },
     {
@@ -8070,6 +8966,21 @@
       ]
     },
     {
+      "key": "918083adcb4ab3e7",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "prisma/prisma-write-in-transaction",
+      "path": "apps/web/lib/pages/auth/verify-email.ts",
+      "line": 127,
+      "verdict": "true",
+      "reason": "The user email update and the secondaryEmail update form one swap on the root client. If the second fails, both rows hold the new address and the old address is lost.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "a4d9e590055aaee7",
       "project": "calcom/cal.diy",
       "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
@@ -8858,6 +9769,36 @@
       ]
     },
     {
+      "key": "1d1b350360511518",
+      "project": "desktop/desktop",
+      "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
+      "rule": "react/no-unguarded-web-storage",
+      "path": "app/src/lib/stores/app-store.ts",
+      "line": 9441,
+      "verdict": "true",
+      "reason": "The settings save calls this quota-limited write outside any try. If setItem throws, emitUpdate and the menu label refresh are skipped and the remaining preferences are not saved.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "1f1cf02ead8b874c",
+      "project": "desktop/desktop",
+      "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
+      "rule": "react/no-unguarded-web-storage",
+      "path": "app/src/lib/generic-git-auth.ts",
+      "line": 19,
+      "verdict": "false-alarm",
+      "reason": "The only used path is the credential helper's store command, which awaits this write inside a try whose catch logs the error. The other caller, saveGenericGitCredentials, is never called.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "2391d3303fc3bf7e",
       "project": "alan2207/bulletproof-react",
       "commit": "9506629ed003a561c6627735480cce4994244bb4",
@@ -8935,6 +9876,21 @@
       ]
     },
     {
+      "key": "2cd2cae5d2670eb0",
+      "project": "desktop/desktop",
+      "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
+      "rule": "react/no-unguarded-web-storage",
+      "path": "app/src/lib/hooks/config.ts",
+      "line": 43,
+      "verdict": "false-alarm",
+      "reason": "The only caller, the preferences save handler, runs this setter synchronously inside a try whose catch closes the dialog and posts the error, so a failed write is already handled.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "2fcb5c2ad5181b1a",
       "project": "calcom/cal.diy",
       "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
@@ -8996,6 +9952,36 @@
       ]
     },
     {
+      "key": "41fb8ede81986179",
+      "project": "desktop/desktop",
+      "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
+      "rule": "react/no-unguarded-web-storage",
+      "path": "app/src/lib/stores/app-store.ts",
+      "line": 12585,
+      "verdict": "true",
+      "reason": "A dropdown change handler reaches this write through the dispatcher with no try on the way. If the quota is full, setItem throws and emitUpdate never runs, so the choice is not shown.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "42e180ce0cd17bc9",
+      "project": "desktop/desktop",
+      "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
+      "rule": "react/no-unguarded-web-storage",
+      "path": "app/src/lib/local-storage.ts",
+      "line": 146,
+      "verdict": "true",
+      "reason": "The helper writes with no try, and updateRecentRepositories calls it unguarded while a repository is being selected. A quota error there skips the recent list update and the rest of the selection.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "44a0390f44ab6abc",
       "project": "calcom/cal.diy",
       "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
@@ -9019,6 +10005,21 @@
       "line": 64,
       "verdict": "true",
       "reason": "The useState initializer reads localStorage during render with only a typeof window check, so blocked storage throws and breaks the share page.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "78d0445ad727921e",
+      "project": "ferdium/ferdium-app",
+      "commit": "2abc3f06f186930f5b99df9c9e3fbe58208062b7",
+      "rule": "react/no-unguarded-web-storage",
+      "path": "src/stores/AppStore.ts",
+      "line": 378,
+      "verdict": "true",
+      "reason": "The write runs bare in the async store setup, and no try surrounds it. If the quota is full, setup rejects and the _initializeSandboxes call after it never runs.",
       "reviewer": "agent",
       "judged": [
         "true",
@@ -9436,6 +10437,36 @@
       ]
     },
     {
+      "key": "4584bb4eef3e13d3",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/webhooks/views/webhook-edit-view.tsx",
+      "line": 26,
+      "verdict": "true",
+      "reason": "The stored webhook secret is passed as a prop into a client form that shows only whether one exists and lets the user replace it. A hasSecret flag would serve the display.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "4aea8dbd101cc471",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/apps/components/CredentialActionsDropdown.tsx",
+      "line": 20,
+      "verdict": "false-alarm",
+      "reason": "credentialId is a numeric record id sent to the delete mutation when the user removes an app. It is neither a secret nor the identity of the acting user.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "5a7e6cba51e3f0b3",
       "project": "excalidraw/excalidraw",
       "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
@@ -9448,6 +10479,157 @@
       "judged": [
         "false-alarm",
         "false-alarm"
+      ]
+    },
+    {
+      "key": "60ab8c34f84f94f9",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/components/apps/alby/AlbyPaymentComponent.tsx",
+      "line": 26,
+      "verdict": "true",
+      "reason": "The payment component's props accept a clientSecret string that nothing in the component reads or renders. The props contract carries a credential with no visual purpose.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "6e599ad89d8f5eb3",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/components/ui/UsernameAvailability/PremiumTextfield.tsx",
+      "line": 32,
+      "verdict": "false-alarm",
+      "reason": "currentUsername is the saved username, shown in the confirm dialog and compared with the input. It is display text that only matches because the name starts with currentUser.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "795f9ece5421936f",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/bookings/components/BookingDetailsSheet.tsx",
+      "line": 104,
+      "verdict": "true",
+      "reason": "The signed-in user's id is taken as a prop and only forwarded as loggedInUser to the actions dropdown. It says who is acting, and the sheet never displays it.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "7cd6c542f7692bf5",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/apps/installation/[[...step]]/step-view.tsx",
+      "line": 89,
+      "verdict": "false-alarm",
+      "reason": "credentialId is an optional numeric record id forwarded to the configure step to link app settings to an installed app. It holds no secret value and no user identity.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "827b2ecb46287fab",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/webhooks/views/webhook-edit-view.tsx",
+      "line": 20,
+      "verdict": "true",
+      "reason": "The webhook owner's userId reaches the view as a prop and is used only in the duplicate subscriber URL check on submit. It is business identity, not anything rendered.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "83a0126ca3bc1f83",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/app/(use-page-wrapper)/payment/[uid]/page.tsx",
+      "line": 20,
+      "verdict": "true",
+      "reason": "The type for the props spread into PaymentPage declares a clientSecret string, which the page data never sets and no component reads. A credential sits in the props contract without a visual use.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "9bce6f93fb322e2c",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/bookings/components/AvailableTimes.tsx",
+      "line": 73,
+      "verdict": "true",
+      "reason": "The slot item receives the raw captcha token but only checks whether it is empty to disable two buttons. The token value is never needed, so a derived boolean should be passed.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "9e965ed42090fe27",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/bookings/components/BookingDetailsSheet.tsx",
+      "line": 58,
+      "verdict": "true",
+      "reason": "Both parent containers pass the signed-in user's id, and the sheet only hands it down to the actions dropdown. It is the acting user's identity, not a display value.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "9f37fecb28064aa9",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/components/apps/btcpayserver/BtcpayPaymentComponent.tsx",
+      "line": 24,
+      "verdict": "true",
+      "reason": "The payment component's props accept a clientSecret string that nothing in the component reads or renders. The props contract carries a credential with no visual purpose.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "a75c8d6a38855578",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/app/(use-page-wrapper)/payment/[uid]/PaymentPage.tsx",
+      "line": 23,
+      "verdict": "true",
+      "reason": "PaymentPage declares a clientSecret string prop that it never renders and only spreads on with the other props to children that ignore it. A credential sits in the props contract without a visual use.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
       ]
     },
     {
@@ -9481,6 +10663,67 @@
       ]
     },
     {
+      "key": "b7bece78a6385a2d",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/bookings/components/AvailableTimeSlots.tsx",
+      "line": 49,
+      "verdict": "true",
+      "reason": "The slot list takes the raw captcha token and only forwards it to slot items, which test it for presence to disable buttons. A derived boolean would do, as the docs advise.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "baf9ca85516d7fa2",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/components/ui/UsernameAvailability/UsernameTextfield.tsx",
+      "line": 23,
+      "verdict": "false-alarm",
+      "reason": "currentUsername is the saved username, shown in the confirm dialog and compared with the input. It is display text that only matches because the name starts with currentUser.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "cf6b91f9319a575f",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/apps/components/CredentialActionsDropdown.tsx",
+      "line": 22,
+      "verdict": "false-alarm",
+      "reason": "delegationCredentialId is a record id used only as a presence check to hide the remove action. It is not a secret value and does not say who is acting.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "d8fc986ed8e8e27c",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/components/ui/UsernameAvailability/index.tsx",
+      "line": 19,
+      "verdict": "false-alarm",
+      "reason": "currentUsername is the saved value of the username field being edited. The text field compares it with the input, restores it on cancel and shows it in the dialog, so it is display data.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "e2b7ec50535e3964",
       "project": "excalidraw/excalidraw",
       "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
@@ -9489,6 +10732,21 @@
       "line": 127,
       "verdict": "false-alarm",
       "reason": "The prop reuses the type of a React node or render function for extra UI in the user list, so it is visual content and not identity.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "e6374805d8a2c433",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/components/apps/installation/ConfigureStepCard.tsx",
+      "line": 38,
+      "verdict": "false-alarm",
+      "reason": "credentialId is a numeric record id, not a secret or the acting user. It identifies the installed app connection and is only passed down to the app data setter.",
       "reviewer": "agent",
       "judged": [
         "false-alarm",

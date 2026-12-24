@@ -17,7 +17,7 @@ A grab bag with one theme: code and tests that stay honest over time. Focused an
 
 ## What it will yell at you about
 
-It will yell at you about **tests and comments** more than about runtime code. The comment rules (`no-narration-comments`, `no-historical-comments`, `no-pr-reference-comments`) are opinionated and will fire on a lot of existing code; that is the point, but expect a cleanup pass. `no-bare-date-now` assumes you read time through a shared clock. The test rules match on method names, so they cover Jest, Vitest and Bun alike. **It is a bad fit** if your team writes explanatory step-by-step comments on purpose. `interface-prefix-i` and `no-template-trim-empty-ternary` are exported but left out of the preset: they are house style, not correctness.
+It will yell at you about **tests and comments** more than about runtime code. The comment rules (`no-historical-comments`, `no-pr-reference-comments`, and `no-narration-comments` in `strict`) are opinionated and will fire on a lot of existing code; that is the point, but expect a cleanup pass. `no-bare-date-now` assumes you read time through a shared clock. The test rules match on method names, so they cover Jest, Vitest and Bun alike. **It is a bad fit** to spread `strict` if your team writes explanatory step-by-step comments on purpose. `interface-prefix-i` and `no-template-trim-empty-ternary` are exported but left out of the preset: they are house style, not correctness.
 
 ## Install and configure
 
