@@ -21,7 +21,7 @@ import { PieceBudget } from './piece-budget';
 import { peel } from './raw-values';
 import { MAX_WRITES, variableWrites } from './request-taint';
 import { readShadowedByWith, rootShadowedByWith, squash, withMayShadow } from './utils';
-import { conventionalCallee, flowStep, isGlobal as isGlobalNamed, isReachableElsewhere, isTypeWrapper, mayAddThen, stringPieces } from './value-flow';
+import { conventionalCallee, flowStep, isGlobal as isGlobalNamed, isReachableElsewhere, isTypeWrapper, mayAddThen, peelTypeWrappers, stringPieces } from './value-flow';
 
 /**
  * One call shape that sends a request to (or redirects to) a URL.
@@ -225,6 +225,8 @@ const unknown = (...nodes: TSESTree.Node[]): Part[] => [{ kind: 'unknown', nodes
 const oneOf = (...choices: Part[][]): Part[] => [{ kind: 'unknown', nodes: choices.flatMap(hostNodes), choices }];
 
 const MAX_RESOLVE_DEPTH = 8;
+/** The most pieces read to name the values that pick a host. Past it, the whole URL is taken. */
+const MAX_HOST_PIECES = 500;
 
 /**
  * True when a URL expression's ORIGIN is fixed at author time, so no runtime
@@ -288,8 +290,8 @@ export function hasFixedOrigin(
 
 /** The runtime expressions that pick the host of the text `before` and a URL after it, or the whole URL when it is too long to read. */
 export function hostExpressions(node: TSESTree.Node, before: string, trust: UrlTrust, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Node[] {
-  const budget = new PieceBudget();
-  const nodes = hostNodes([{ kind: 'text', value: before }, ...flatten(node as TSESTree.Expression, trust, sourceCode, 0, new Set(), budget)]);
+  const budget = new PieceBudget(MAX_HOST_PIECES);
+  const nodes = hostNodes([{ kind: 'text', value: before }, ...flatten(node as TSESTree.Expression, trust, sourceCode, 0, new Set(), budget, true)]);
   return budget.spent ? [node] : nodes;
 }
 
@@ -548,24 +550,11 @@ function mergeText(parts: readonly Part[]): Part[] {
  * that was written.
  */
 function unwrap(node: TSESTree.Expression, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Expression {
-  let current = node;
-  while (
-    current.type === AST_NODE_TYPES.TSAsExpression ||
-    current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-    current.type === AST_NODE_TYPES.TSNonNullExpression ||
-    current.type === AST_NODE_TYPES.TSTypeAssertion ||
-    current.type === AST_NODE_TYPES.AwaitExpression
-  ) {
-    if (current.type === AST_NODE_TYPES.AwaitExpression) {
-      if (mayAddThen(sourceCode)) {
-        return current;
-      }
-      current = current.argument;
-      continue;
-    }
-    current = current.expression;
+  let current = peelTypeWrappers(node);
+  while (current.type === AST_NODE_TYPES.AwaitExpression && !mayAddThen(sourceCode)) {
+    current = peelTypeWrappers(current.argument);
   }
-  return current;
+  return current as TSESTree.Expression;
 }
 
 /** A configured trusted role for this exact expression, matched by source text. */
@@ -1138,6 +1127,7 @@ function flatten(
   depth: number,
   seen: Set<TSESTree.Node>,
   budget: PieceBudget,
+  readsLets = false,
 ): Part[] {
   const node = unwrap(raw, sourceCode);
   const role = trustedRole(node, trust, sourceCode);
@@ -1151,13 +1141,13 @@ function flatten(
   let lastRead: TSESTree.Expression | undefined;
   const next = (child: TSESTree.Expression): Part[] => {
     lastRead = child;
-    return budget.read(() => flatten(child, trust, sourceCode, depth + 1, seen, budget), unknown(child));
+    return budget.read(() => flatten(child, trust, sourceCode, depth + 1, seen, budget, readsLets), unknown(child));
   };
   if (isNumberExpression(node, sourceCode)) {
     return [{ kind: 'number', nodes: [node] }];
   }
   const unread = budget.remaining;
-  const parts = flattenNode(node, sourceCode, seen, next);
+  const parts = flattenNode(node, sourceCode, seen, next, readsLets);
   if (parts.length !== 1 || parts[0]?.kind !== 'unknown') {
     return parts;
   }
@@ -1178,6 +1168,7 @@ function flattenNode(
   sourceCode: Readonly<TSESLint.SourceCode>,
   seen: Set<TSESTree.Node>,
   next: (child: TSESTree.Expression) => Part[],
+  readsLets: boolean,
 ): Part[] {
   switch (node.type) {
     case AST_NODE_TYPES.Literal:
@@ -1207,7 +1198,7 @@ function flattenNode(
       return unknown(node);
 
     case AST_NODE_TYPES.Identifier:
-      return isConfiguredValue(node, sourceCode) ? [{ kind: 'configured' }] : resolveName(node, sourceCode, seen, next);
+      return isConfiguredValue(node, sourceCode) ? [{ kind: 'configured' }] : resolveName(node, sourceCode, seen, next, readsLets);
 
     case AST_NODE_TYPES.NewExpression:
       return flattenNewUrl(node, sourceCode, next);
@@ -1258,13 +1249,15 @@ function flattenNode(
 /**
  * Sees through `const NAME = <expr>` declared in this file; anything else is
  * runtime, and so is a read a `with` object may hide (see `withMayShadow`).
- * Any value a `let` is given may pick its host.
+ * A `let` is never proven fixed. With `readsLets`, any value it is given may pick
+ * its host, and what `+=` appends is judged after each of them.
  */
 function resolveName(
   node: TSESTree.Identifier,
   sourceCode: Readonly<TSESLint.SourceCode>,
   seen: Set<TSESTree.Node>,
   next: (child: TSESTree.Expression) => Part[],
+  readsLets: boolean,
 ): Part[] {
   const variable = findVariable(sourceCode.getScope(node), node);
   const def = variable?.defs[0];
@@ -1275,16 +1268,20 @@ function resolveName(
     return unknown();
   }
   const { entries } = variableWrites(variable);
-  if (def.parent.kind !== 'const' && entries.length > MAX_WRITES) {
+  if (def.parent.kind !== 'const' && (!readsLets || entries.length > MAX_WRITES)) {
     return unknown(node);
   }
+  const init = def.parent.kind === 'const' ? def.node.init : null;
+  const isAppended = ({ kind, node: { parent } }: (typeof entries)[number]): boolean =>
+    kind === 'write' && parent?.type === AST_NODE_TYPES.AssignmentExpression && parent.operator === '+=';
   seen.add(def.node);
-  const parts =
-    def.parent.kind === 'const' && def.node.init != null
-      ? next(def.node.init)
-      : oneOf(...entries.map((entry) => next(entry.node as TSESTree.Expression)));
+  const [given, choices] = [false, true].map((appended) =>
+    init != null ? [] : entries.filter((entry) => isAppended(entry) === appended).map((entry) => next(entry.node as TSESTree.Expression)),
+  );
+  const parts = init != null ? next(init) : oneOf(...given!.map((value): Part[] => [...value, { kind: 'unknown', nodes: [], choices: choices! }]));
   seen.delete(def.node);
-  return parts.flatMap((part) => (part.kind === 'unknown' && part.nodes.length === 0 ? unknown(node) : part));
+  // A `const` no value of which picks the host is a URL that is written later (`url.host = x`): the name is judged.
+  return parts.flatMap((part) => (init != null && part.kind === 'unknown' && part.nodes.length === 0 ? unknown(node) : part));
 }
 
 /**

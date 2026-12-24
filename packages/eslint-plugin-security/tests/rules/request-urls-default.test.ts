@@ -127,6 +127,21 @@ const REPORTED: readonly string[] = [
   'app.get("/", (req, res) => { U(`https://${process.env.H || `t-${req.query.t}`}/x`); });',
   'import { BASE } from "./config"; app.get("/", (req, res) => { U(`${BASE}${req.query.p ? "." + req.query.p : ""}/x`); });',
   'app.get("/", (req, res) => { U(`${process.env.SCHEME}://${req.query.t ? (req.query.e ? `e-${req.query.t}` : "a") : "www"}.example.com/x`); });',
+  // What `+=` appends stands after each value the variable is assigned.
+  'app.get("/", async (req, res) => { const device = await db.find(1); let url = `http://${device.ip}`; if (req.query.port) { url += `:${req.query.port}`; } U(`${url}/status`); });',
+  'app.get("/", (req, res) => { let url = pickBase(); url += "." + req.query.tenant; U(url); });',
+  'app.get("/", (req, res) => { let u = pickBase(); u += "@" + req.query.port; U(u); });',
+  'const API = process.env.API || "https://a.example"; app.get("/", (req, res) => { let url = API; url += "@" + req.query.p; U(url); });',
+  'app.get("/", (req, res) => { let url = scheme(); url += "://" + req.query.host + "/x"; U(url); });',
+  'app.get("/", (req, res) => { let url = "https://"; url += sub(); url += "." + req.query.d; U(url); });',
+  'app.get("/", (req, res) => { let u = ""; u += "/" + req.query.p; U(u); });',
+  'app.get("/", (req, res) => { let url = "http://10.0.0.1"; url += ":" + req.query.port; U(url); });',
+  // What another `+=` has closed before is not taken into account.
+  'app.get("/", (req, res) => { let u = base(); u += "/search?a=1"; u += "&page=" + req.query.p; U(u); });',
+  // A field of a first parameter that is taken apart, in any function.
+  'export function widget({ params }) { U(params.endpoint); }',
+  'const c = [{ renderCell: ({ params }) => { U(params.row.url); } }];',
+  'export function build({ query, base }) { U(query.url); }',
   // An argument may land in the middle of the host, so text before the request data closes nothing by itself.
   'function call(host) { return U(`https://${host}/x`); } app.get("/", (req, res) => call(`t-${req.query.t}.example.com`));',
   'function call(p) { return U(`https://api.example.com${p}`); } app.get("/", (req, res) => call(`@${req.query.t}`));',
@@ -192,6 +207,10 @@ const NOT_FOLLOWED: readonly string[] = [
   // Written more often than the rule follows.
   `app.get("/", (req, res) => { let u = "/"; ${'u += req.query.u; '.repeat(101)} U(u); });`,
   'const api = { set(req) { this.u = req.query.u; }, run() { U(this.u); } };',
+  // A host written later, on a URL whose base is neither configured nor a literal.
+  'app.get("/", (req, res) => { const u = new URL("/x", base()); u.hostname = req.query.h; U(u); });',
+  'const API = process.env.API || "https://a.example"; app.get("/", (req, res) => { const u = new URL("/x", API); u.hostname = `${req.query.region}.a.example`; U(u); });',
+  'app.get("/", (req, res) => { const u = new URL("/x", base()); u.host += req.query.h; U(u); });',
   'app.get("/", (req, res) => { const u = other.clone(); u.hostname = req.query.h; U(u.href); });',
 ];
 
@@ -257,6 +276,13 @@ const UNKNOWN: readonly string[] = [
   'import { A, B } from "./config"; export const get = (c) => U(`${c ? A : B}/x`);',
   'import { context } from "./config"; export const get = () => U(`${context.base}/x`);',
   'import * as cfg from "./config"; export const get = () => U(`${cfg.event.base}/x`);',
+  'export function get({ url }) { return U(url); }',
+  // Request data that `+=` appends after a value that closes the host, or behind text that does.
+  'app.get("/", (req, res) => { let u = base(); u += "/a/" + req.query.p; U(u); });',
+  'app.get("/", (req, res) => { let u = base(); u += "?p=" + req.query.p; U(u); });',
+  'app.get("/", (req, res) => { let u = `${base()}/search?`; u += "page=" + req.query.p; U(u); });',
+  'app.get("/", (req, res) => { let u = `${base()}/items/`; u += req.query.p; U(u); });',
+  'app.get("/", (req, res) => { let u = "https://a.example/search?"; u += "page=" + req.query.p; U(u); });',
   // Request data after a choice, or in an argument, that closes the host.
   'app.get("/", (req, res) => { U(`${baseUrl()}${req.query.p ? "/items/" + req.query.p : ""}`); });',
   'app.get("/", (req, res) => { U(`${baseUrl()}/${req.query.p ? `items-${req.query.p}` : ""}`); });',

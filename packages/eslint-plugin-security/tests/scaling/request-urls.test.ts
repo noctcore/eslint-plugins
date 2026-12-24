@@ -124,7 +124,8 @@ describe('the URL rules: many functions between requests and URLs', () => {
     }),
     'one address with many choices': (count) => ({
       code: `function h(req, res) { fetch(\`https://a.example${'${req.query.p ? "/" + req.query.p : ""}'.repeat(count)}\`); }`,
-      reports: 0,
+      // Past 500 pieces the default takes the whole URL.
+      reports: count > 100 ? 1 : 0,
     }),
     'many choices between configured addresses': (count) => ({
       code: `import { A, B } from './config'; ${numbers(count).map((n) => `function h${n}(x) { let u = x ? A : B; if (x) u = x.u; fetch(u); }`).join('\n')}`,
@@ -132,6 +133,10 @@ describe('the URL rules: many functions between requests and URLs', () => {
     }),
     'four names that are written from each other': (count) => ({
       code: `function h(x) { let a = x, b = x, c = x, d = x; ${'a = b + c + d; b = a + c + d; c = a + b + d; d = a + b + c;'.repeat(count)} fetch(a); }`,
+      reports: 0,
+    }),
+    'many sinks of names that are written from each other': (count) => ({
+      code: `function h(x, res) { let a = x, b = x, c = x; ${'a = b + c; b = a + c; c = a + b;'.repeat(20)} ${numbers(count).map(() => 'fetch(a); res.redirect(b);').join('\n')} }`,
       reports: 0,
     }),
     'one template with many values': (count) => ({
