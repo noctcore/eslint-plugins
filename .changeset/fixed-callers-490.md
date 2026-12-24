@@ -1,0 +1,11 @@
+---
+'@noctcore/eslint-plugin-security': patch
+---
+
+`no-shell-interpolation` no longer reports helpers called only with fixed text, or checked values quoted for a PowerShell cmdlet.
+
+A parameter counts as fixed text when its helper is not exported, every use of the helper's name is a direct call, and every call passes fixed text at that position: `has('docker')` for a helper that runs `${tool} --version`. An export, an alias, a callback use or one call with a runtime value keeps the report.
+
+A value checked with an anchored regex stays checked through `.replace()` or `.replaceAll()` when the search text is a literal the regex cannot admit, such as a quote. In a `powershell -Command` argument, a checked value may start with `-` when it fills the single quotes after a parameter of a `Get`, `Test`, `Stop` or `Restart` cmdlet, as in `Get-Service -Name '${name}'`.
+
+Docs: /rules/security/no-shell-interpolation/

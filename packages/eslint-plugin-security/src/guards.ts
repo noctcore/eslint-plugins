@@ -82,7 +82,8 @@ export type GuardContext =
   | 'html-text'
   | 'path';
 
-const SHELL_UNSAFE = ';&|$`()<>{}[]*?!~%\'"\\^\n\r \t\v\f';
+/** Characters no regex that proves a shell value may admit. */
+export const SHELL_UNSAFE = ';&|$`()<>{}[]*?!~%\'"\\^\n\r \t\v\f';
 /** Characters each context must never receive from a value it cannot see. */
 const UNSAFE_CHARACTERS: Readonly<Record<GuardContext, string>> = {
   // Command separators, substitution, quoting, redirection, globbing,
