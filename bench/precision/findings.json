@@ -105,9 +105,6 @@
       "c363985cb7499cd8": "packages/insomnia/src/common/utils/vault.test.ts:73",
       "d8a46e89b6c94a7e": "packages/insomnia/src/common/utils/vault.test.ts:83"
     },
-    "contracts/fetch-must-check-ok": {
-      "67437b11d108888e": "packages/insomnia/src/common/templating/liquid-extension-worker.ts:57"
-    },
     "contracts/no-direct-process-env": {
       "1f9d8ed57affd68d": "packages/insomnia-inso/src/analytics.ts:18",
       "a5fa189148ddf5ec": "packages/insomnia-inso/src/analytics.ts:60",
@@ -159,12 +156,9 @@
       "45674f727224d64e": "packages/insomnia/src/main/window-utils.ts:537",
       "ae2b1e6de9f357a9": "packages/insomnia/src/main/window-utils.ts:786",
       "0f83eb065eb2323e": "packages/insomnia/src/plugins/index.ts:438",
-      "2b33fef03101a8cf": "packages/insomnia/src/runtimes/network/network-adapter.node.ts:35",
-      "f71097899f183e39": "packages/insomnia/src/sync/git/providers/native.ts:209"
+      "2b33fef03101a8cf": "packages/insomnia/src/runtimes/network/network-adapter.node.ts:35"
     },
     "contracts/no-error-stringify": {
-      "3610501b629783af": "packages/insomnia/src/main/git-service.ts:2883",
-      "1c766d9c0193eca9": "packages/insomnia/src/main/git-service.ts:2894",
       "aacb7c4588cdd006": "packages/insomnia/src/main/ipc/main.ts:157",
       "b440e0b9c5128509": "packages/insomnia/src/main/ipc/main.ts:570",
       "9b60ba4f6f1822a2": "packages/insomnia/src/main/ipc/main.ts:809",
@@ -179,11 +173,7 @@
       "1922436883bb3619": "packages/insomnia/src/routes/ai.generate-commit-messages.tsx:59",
       "940414eb7f5e1aa3": "packages/insomnia/src/routes/ai.mcp-generate-sampling-response.tsx:46",
       "c99e2650ac99be41": "packages/insomnia/src/routes/ai.mcp-generate-sampling-response.tsx:49",
-      "a27f3cb8f064fedd": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.delete.tsx:99",
-      "1859ab08c95ade4f": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.update.tsx:493",
       "9888e48441431807": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.test.test-suite.$testSuiteId.run-all-tests.tsx:70",
-      "9ed4d7b5808454e7": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.delete.tsx:29",
-      "d91536182f16f0ba": "packages/insomnia/src/routes/organization.$organizationId.project.new.tsx:255",
       "e59b2969e7ad7fd3": "packages/insomnia/src/templating/sandbox/vendored/chai.regression.test.ts:78"
     },
     "electron/webpreferences-locked": {
@@ -439,9 +429,6 @@
       "6008756ff1e07500": "ghost/core/server/services/activitypub/activity-pub-service.ts:126",
       "91a61c6da94c87b4": "ghost/core/server/services/activitypub/activity-pub-service.ts:220"
     },
-    "contracts/schema-enum-field-consistency": {
-      "4d8f8729b3c20b6b": "ghost/core/server/api/endpoints/utils/serializers/output/schemas/api-contracts/content/tiers.ts:24"
-    },
     "observability/no-error-detail-loss": {
       "a69ba84f05a1a800": "ghost/core/server/data/seeders/data-generator.js:352",
       "526826861027678e": "ghost/core/server/data/tinybird/scripts/docker-analytics-manager.js:207",
@@ -527,8 +514,6 @@
       "aba4970080f718a1": "packages/server/api/src/app/helper/otel-queue-metrics.ts:59",
       "f88aa598fbdad8d1": "packages/server/api/src/app/helper/otel-queue-metrics.ts:70",
       "ec0775f86f1de39c": "packages/server/api/src/app/helper/system-validator.ts:439",
-      "2004360734df4790": "packages/server/worker/src/lib/config/configs.ts:11",
-      "5639f1b45370c4f8": "packages/server/worker/src/lib/config/configs.ts:21",
       "00f6c2ba3ff3651d": "packages/server/worker/src/lib/worker.ts:763"
     },
     "contracts/no-error-stringify": {
@@ -666,12 +651,10 @@
       "759c5933a05e317f": "packages/desktop-client/src/util/versions.ts:66",
       "c3c9b8c3cc9909e0": "packages/loot-core/src/server/auth/app.ts:143",
       "59d9b379e36a7415": "packages/loot-core/src/server/cloud-storage.ts:73",
-      "5a90460ef10c0360": "packages/sync-server/src/app-gocardless/services/gocardless-api.ts:151",
       "b2b7946cac35b8d4": "packages/sync-server/src/scripts/health-check.ts:24"
     },
     "contracts/no-direct-process-env": {
       "3cc5cf5ca2c9ff6e": "packages/desktop-electron/afterSignHook.ts:9",
-      "203a687aff9d6892": "packages/desktop-electron/e2e/fixtures.ts:54",
       "e54204ab6f6515b7": "packages/desktop-electron/index.ts:58",
       "788a9dc4e961b897": "packages/desktop-electron/index.ts:72",
       "f55e0ad11075ad25": "packages/desktop-electron/index.ts:72",
@@ -717,8 +700,6 @@
       "110fdcbb87a39200": "packages/loot-core/src/server/prefs.ts:75",
       "e5dd9765759731bf": "packages/loot-core/src/server/sheet.ts:115",
       "970189e1a56db0c5": "packages/loot-core/src/server/sync/index.ts:839",
-      "869cb9f97ebb7652": "packages/loot-core/src/shared/environment.ts:2",
-      "0451f104bdfd468f": "packages/loot-core/src/shared/environment.ts:6",
       "921e03739a191fbf": "packages/sync-server/bin/actual-server.ts:65",
       "0f1a28bd6eb88db7": "packages/sync-server/bin/actual-server.ts:84",
       "07dc7804c2a316ca": "packages/sync-server/src/app.ts:38",
@@ -797,20 +778,12 @@
       "9cf19799c5df5c4a": "apps/nextjs-app/mock-server.ts:36",
       "8cd12a74fe222a5a": "apps/nextjs-app/mock-server.ts:38",
       "722be521c843310b": "apps/nextjs-app/src/app/provider.tsx:27",
-      "8b996604f7cdf5d3": "apps/nextjs-app/src/config/env.ts:17",
-      "a988f34bd32b0af8": "apps/nextjs-app/src/config/env.ts:18",
-      "7b28fde24d89a141": "apps/nextjs-app/src/config/env.ts:19",
-      "a915cec3c75e2c90": "apps/nextjs-app/src/config/env.ts:20",
       "dced658b37b72f6a": "apps/nextjs-app/src/testing/mocks/db.ts:82",
       "09373c9c14798e1b": "apps/nextjs-app/src/testing/mocks/utils.ts:33",
       "d0c3d02a066e9831": "apps/nextjs-pages/mock-server.ts:13",
       "9ef62d1b7bfc5635": "apps/nextjs-pages/mock-server.ts:24",
       "3495e762fd5eab0c": "apps/nextjs-pages/mock-server.ts:26",
       "3dd8faf3814389fb": "apps/nextjs-pages/src/app/provider.tsx:33",
-      "2492362e5f659f57": "apps/nextjs-pages/src/config/env.ts:17",
-      "4025bf5efdf97e47": "apps/nextjs-pages/src/config/env.ts:18",
-      "7424a9adb148a8ba": "apps/nextjs-pages/src/config/env.ts:19",
-      "57c1f92ecb6eb5b3": "apps/nextjs-pages/src/config/env.ts:20",
       "cf7e4100c2b505c4": "apps/nextjs-pages/src/testing/mocks/db.ts:82",
       "4d5c62d5a241a4c3": "apps/nextjs-pages/src/testing/mocks/utils.ts:33",
       "4afb02afaee1ea45": "apps/react-vite/src/testing/mocks/db.ts:81"
@@ -984,7 +957,6 @@
       "f13096a8a2f04935": "apps/api/v2/src/bootstrap.ts:79",
       "c21133d6897409c3": "apps/api/v2/src/bootstrap.ts:80",
       "d3f869ee1483e811": "apps/api/v2/src/config/app.ts:9",
-      "d8616b7b84b0c38f": "apps/api/v2/src/env.ts:49",
       "5539860abf3cbeef": "apps/api/v2/src/instrument.ts:5",
       "1cf707186b22375c": "apps/api/v2/src/lib/logger.bridge.ts:41",
       "eefff4aaee2902a6": "apps/api/v2/src/lib/logger.bridge.ts:42",
@@ -1108,9 +1080,6 @@
       "2c4a87178ca0513a": "apps/web/components/error/BookingPageErrorBoundary.tsx:11",
       "374153fd697b5356": "apps/web/modules/settings/admin/locked-sms-view.tsx:26",
       "0b54850b7df4dea1": "apps/web/modules/users/components/UserTable/UserListTable.tsx:665"
-    },
-    "contracts/schema-enum-field-consistency": {
-      "10bc71951c21f762": "apps/api/v2/src/platform/event-types/event-types_2024_06_14/transformers/internal-to-api/booking-fields.ts:311"
     },
     "observability/no-error-detail-loss": {
       "1a6768e361a4c314": "apps/web/app/api/parseRequestData.ts:14",
@@ -1386,13 +1355,11 @@
       "dd5ffe4571d17d75": "app/src/lib/git/assisted-commit/git.ts:1191",
       "464d1063c85fb819": "app/src/lib/git/assisted-commit/snapshot.ts:480",
       "9b72acc0ab9aafa7": "app/src/lib/git/clone.ts:226",
-      "ce5e7456bae1741b": "app/src/lib/git/environment.ts:95",
       "7416e46d7034b3f5": "app/src/lib/git/execution-environment.ts:21",
       "9a38ad8fe3c09618": "app/src/lib/hooks/get-shell-env.ts:28",
       "5e3bebe8b9efb036": "app/src/lib/hooks/with-hooks-env.ts:87",
       "60101a6eacd4ea95": "app/src/lib/oauth-token.ts:4",
       "de66adf8cfd89292": "app/src/lib/oauth-token.ts:5",
-      "5ae5045a49e88953": "app/src/lib/shells/win32.ts:546",
       "45bf7fdf3f077344": "app/src/lib/stats/stats-store.ts:833",
       "5f9b7aefac7239ab": "app/src/lib/trampoline/trampoline-credential-helper.ts:394",
       "6ffcccd9c7276c19": "app/src/lib/trampoline/trampoline-environment.ts:152",
@@ -1458,8 +1425,6 @@
       "d9714e7f1b1ee0fc": "packages/app/src/main/run/process.test.ts:143"
     },
     "contracts/no-direct-process-env": {
-      "34aacbce9d1bd4f7": "packages/app/src/fiddle/env.ts:151",
-      "488ae73529f7e920": "packages/app/src/fiddle/env.ts:172",
       "f9fc9291c7b6ed10": "packages/app/src/fiddle/modules.ts:139",
       "8bc6d765789178a5": "packages/app/src/fiddle/modules.ts:159",
       "63f65c08742483fb": "packages/app/src/main/cli/commands.ts:135",
@@ -1667,8 +1632,6 @@
       "b246468ab3a5dca5": "src/environment-remote.ts:38",
       "592d096749c2be65": "src/environment-remote.ts:55",
       "18d4948399b5f17a": "src/environment-remote.ts:56",
-      "54dccf0032ece98a": "src/environment.ts:8",
-      "398c8d3fd3e4e0ce": "src/environment.ts:11",
       "c0ce49abc62b37e0": "src/internal-server/config/database.js:4",
       "3c49ab53103ab640": "src/internal-server/start/routes.js:20",
       "76dd90fb205d04ed": "src/preload-safe-debug.ts:21",
@@ -1809,18 +1772,12 @@
     "code-quality/skipped-tests-need-tracking": {
       "2431fb2daaa7bc49": "worker/src/__tests__/llmConnections.test.ts:725"
     },
-    "contracts/fetch-must-check-ok": {
-      "8922de84cc8f0aa9": "web/src/features/auth/EnterpriseSsoRequiredPage.tsx:120"
-    },
     "contracts/no-direct-process-env": {
       "0db698863fda1fb5": "web/src/pages/_app.tsx:139",
       "abacf80b12754cc0": "web/src/pages/_app.tsx:306",
       "29f327be09b9a8a7": "web/src/pages/_app.tsx:361",
       "278cf076249ba67a": "web/src/pages/_app.tsx:362",
       "7f8313bc93027566": "worker/src/__tests__/helpers/isolatedMonitorTable.ts:11",
-      "784657ad4eca2b1d": "worker/src/env.ts:956",
-      "602420e6b2d09760": "worker/src/env.ts:965",
-      "d4c40b871db1a04b": "worker/src/env.ts:966",
       "54840a2f9ccc69f3": "worker/src/features/topics/llm/__tests__/topicsLlmCombinations.ts:123",
       "e4174a8567728446": "worker/src/features/topics/llm/__tests__/topicsLlmCombinations.ts:236",
       "dfe1c53a0d9a3e07": "worker/src/utils/hostId.ts:14",
@@ -1835,19 +1792,6 @@
       "3f575437ee46d59d": "worker/src/features/evaluation/observationEval/observationEvalProcessor.ts:330",
       "7da997fe2c93c5d6": "worker/src/features/evaluation/observationEval/observationEvalProcessor.ts:464",
       "352288e09b42b658": "worker/src/features/evaluation/observationEval/observationEvalProcessor.ts:469"
-    },
-    "contracts/schema-enum-field-consistency": {
-      "8b20abc186b5a63f": "web/src/features/public-api/types/blob-storage-integrations.ts:239",
-      "3aee6affe7413292": "web/src/features/public-api/types/evaluation/publicEvalsContract.ts:328",
-      "b5f222ffde9a100c": "web/src/features/public-api/types/evaluation/publicEvalsContract.ts:349",
-      "450214fda0ccca8f": "web/src/features/public-api/types/llm-connections.ts:21",
-      "b06112680642d61b": "web/src/features/public-api/types/models.ts:53",
-      "38c57f87ade7c1f0": "web/src/features/public-api/types/observations.ts:376",
-      "a352ff2b6794f45f": "web/src/features/public-api/types/structuredPublicApiErrorSchema.ts:29",
-      "7c5e2db36e30c9a7": "web/src/features/public-api/types/unstable-dashboard-widgets.ts:108",
-      "a40e7e3317e72b70": "web/src/features/public-api/types/unstable-dashboard-widgets.ts:109",
-      "09876e692c3068a7": "web/src/features/public-api/types/unstable-topics.ts:80",
-      "c605274557aaafd9": "web/src/features/public-api/types/unstable-topics.ts:141"
     },
     "nestjs/worker-must-listen-failed": {
       "174ed5135d4847d8": "worker/src/__tests__/workerManager.test.ts:223"
@@ -2238,14 +2182,9 @@
       "525549ad5ff8ea64": "packages/medusa/src/commands/plugin/db/generate.ts:154",
       "1f54d61284bd8560": "packages/medusa/src/commands/plugin/db/integration-tests/__tests__/plugin-generate.spec.ts:167"
     },
-    "contracts/fetch-must-check-ok": {
-      "cdb23f76c4e2de69": "packages/modules/payment/src/providers/payment-medusa/services/medusa-payments.ts:122"
-    },
     "contracts/no-direct-process-env": {
       "70a574609edb19be": "packages/medusa/src/commands/build.ts:72",
       "d44bbb1062063f2c": "packages/medusa/src/commands/build.ts:77",
-      "ba7eef3631790fe6": "packages/medusa/src/commands/build.ts:140",
-      "3ef20256ce0be59e": "packages/medusa/src/commands/db/migrate.ts:169",
       "446d38ee62e78bbd": "packages/medusa/src/commands/develop.ts:169",
       "b3f9669ee675080d": "packages/medusa/src/commands/mcloud.ts:21",
       "fb4da34a2c76e6c4": "packages/medusa/src/commands/plugin/db/generate.ts:111",
@@ -2256,7 +2195,6 @@
       "b5fc2129c3a827e2": "packages/medusa/src/commands/plugin/db/generate.ts:115",
       "d668a2470f1f8579": "packages/medusa/src/commands/start.ts:183",
       "ffbbc46ebbb0ddd1": "packages/medusa/src/commands/start.ts:341",
-      "1bbdf3dfb64e795b": "packages/medusa/src/commands/utils/bundle/collect.ts:92",
       "c17fedc8844622f1": "packages/medusa/src/commands/utils/bundle/environment-values.ts:16",
       "9bb3352a792804e8": "packages/medusa/src/commands/utils/license-check.ts:39"
     },
@@ -2550,15 +2488,12 @@
       "d217be365b812b5d": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:257"
     },
     "contracts/fetch-must-check-ok": {
-      "4442ac249ce1259f": "apps/webapp/app/hooks/useMetricResourceQuery.ts:200",
-      "90d7a1f8cb44d39f": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:722",
-      "56471a3fefa71370": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:773"
+      "4442ac249ce1259f": "apps/webapp/app/hooks/useMetricResourceQuery.ts:200"
     },
     "contracts/no-direct-process-env": {
       "3fe03d4746d02ace": "apps/supervisor/src/clients/kubernetes.ts:6",
       "bb11c50f8eb24f3e": "apps/supervisor/src/services/fixtures/secretProxy.ts:34",
       "cc6190dba16a87a4": "apps/supervisor/src/services/fixtures/secretProxy.ts:35",
-      "0fba7b0aed880f9a": "apps/supervisor/src/services/fixtures/secretProxy.ts:360",
       "bbc816f7bc90edd2": "apps/supervisor/src/workloadManager/ecrAuth.ts:30",
       "eab7d777f65aa19c": "apps/supervisor/src/workloadManager/ecrAuth.ts:30",
       "c51f772b71005895": "apps/supervisor/src/workloadManager/ecrAuth.ts:35",
@@ -2579,9 +2514,6 @@
       "870ec4ea7007dffe": "apps/webapp/app/services/sessionsReplicationInstance.server.ts:16",
       "081213d1a4e1b816": "apps/webapp/app/services/webhookDeliveriesReplicationInstance.server.ts:15",
       "720c673df9f3935e": "apps/webapp/app/utils/apiKeys.ts:25"
-    },
-    "contracts/schema-enum-field-consistency": {
-      "fa38f550187bcb96": "apps/webapp/app/services/betterstack/betterstack.server.ts:26"
     },
     "observability/no-error-detail-loss": {
       "76cbfc6683935aea": "apps/webapp/app/services/staffAccess.server.ts:165",
