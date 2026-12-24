@@ -127,6 +127,10 @@ ruleTester.run("no-direct-process-env", noDirectProcessEnvRule, {
       "spawn('git', args, { env: process.env });",
       "fork(file, [], { cwd, env: { ...process.env, FORCE_COLOR: '1' } });",
       "new Worker(file, { env: process.env });",
+      "spawn('a', [], { env: process.env as NodeJS.ProcessEnv });",
+      "spawn('a', [], { env: { ...(process.env as any), A: '1' } });",
+      "spawn('a', [], { env: process.env satisfies X });",
+      "spawn('a', [], { env: process.env } as SpawnOptions);",
     ].map((code) => ({ code, filename: component })),
     // Other names of the module that owns the environment.
     ...['/repo/src/configs.ts', '/repo/src/env.ts', 'environment.mjs'].map((filename) => ({
@@ -315,6 +319,13 @@ ruleTester.run("no-direct-process-env", noDirectProcessEnvRule, {
       filename: '/repo/src/env-loader.ts',
       errors: [{ messageId: 'directProcessEnv' }],
     },
+    // `import.meta.env` is the bundler's object, never the environment of a child process.
+    ...['createApp({ env: import.meta.env });', 'createApp({ env: { ...import.meta.env } });'].map((code) => ({
+      code,
+      filename: component,
+      options: [{ sources: ['import.meta.env' as const] }],
+      errors: [{ messageId: 'directProcessEnv' as const }],
+    })),
     // A parameter that nothing names can still be read through `arguments`.
     ...[
       'function read(vars) { return arguments[0].SECRET; } read(process.env);',

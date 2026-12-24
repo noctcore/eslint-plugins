@@ -239,8 +239,9 @@ export const noDirectProcessEnvRule = createRule<RuleOptions, MessageIds>({
         }
         if (
           uses.isUpkeep(node) ||
-          uses.isChildEnvironment(node) ||
-          (source === "process.env" && uses.takesOnlySystemVariables(node))
+          (source === "process.env" &&
+            (uses.isChildEnvironment(node) ||
+              uses.takesOnlySystemVariables(node)))
         ) {
           return;
         }

@@ -46,6 +46,12 @@ function keyName(key: TSESTree.Node, computed: boolean): string | null {
   return null;
 }
 
+const CASTS: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.TSAsExpression,
+  AST_NODE_TYPES.TSNonNullExpression,
+  AST_NODE_TYPES.TSSatisfiesExpression,
+]);
+
 /** Operators that only shape an `if` test around the value they hold. */
 const TEST_PARTS: ReadonlySet<AST_NODE_TYPES> = new Set([
   AST_NODE_TYPES.UnaryExpression,
@@ -233,11 +239,18 @@ export function envUses(
     return param !== undefined && paramTakesOnlySystem(fn, param);
   }
 
+  /** The node with the casts around it, which change nothing at runtime. */
+  function withCasts(node: TSESTree.Node): TSESTree.Node {
+    let current = node;
+    while (current.parent && CASTS.has(current.parent.type)) current = current.parent;
+    return current;
+  }
+
   /** True when the whole object is the `env` of a call's options, alone or spread into it. */
   function isChildEnvironment(env: TSESTree.Expression): boolean {
-    let value: TSESTree.Node = env;
+    let value = withCasts(env);
     if (value.parent?.type === AST_NODE_TYPES.SpreadElement && value.parent.parent.type === AST_NODE_TYPES.ObjectExpression) {
-      value = value.parent.parent;
+      value = withCasts(value.parent.parent);
     }
     const property = value.parent;
     if (
@@ -247,12 +260,12 @@ export function envUses(
     ) {
       return false;
     }
-    const options = property.parent;
+    const options = withCasts(property.parent);
     const call = options.parent;
     return (
-      options.type === AST_NODE_TYPES.ObjectExpression &&
+      property.parent.type === AST_NODE_TYPES.ObjectExpression &&
       (call?.type === AST_NODE_TYPES.CallExpression || call?.type === AST_NODE_TYPES.NewExpression) &&
-      call.arguments.includes(options)
+      call.arguments.includes(options as TSESTree.Expression)
     );
   }
 
