@@ -245,11 +245,27 @@ function readsFrom(node: TSESTree.Node, caught: string): boolean {
   }
 }
 
-/** `undefined`, `expect.anything()` and `expect.any(String)` take the test's own error as well. */
+/**
+ * A value the test's own failure holds as well: `undefined`, `'Error'`, `Error`,
+ * `expect.any(String)`, or an object that asks for nothing else.
+ */
 function takesAnything(node: TSESTree.Node): boolean {
-  return node.type === AST_NODE_TYPES.CallExpression
-    ? (calleeMatchText(node.callee)?.startsWith('expect.') ?? false)
-    : node.type === AST_NODE_TYPES.Identifier && node.name === 'undefined';
+  switch (node.type) {
+    case AST_NODE_TYPES.CallExpression:
+      return calleeMatchText(node.callee)?.startsWith('expect.') ?? false;
+    case AST_NODE_TYPES.Identifier:
+      return node.name === 'undefined' || node.name === 'Error';
+    case AST_NODE_TYPES.Literal:
+      return node.value === 'Error';
+    case AST_NODE_TYPES.UnaryExpression:
+      return node.operator === 'void';
+    case AST_NODE_TYPES.ObjectExpression:
+      return (node.properties ?? []).every(
+        (property) => property.type === AST_NODE_TYPES.Property && takesAnything(property.value),
+      );
+    default:
+      return false;
+  }
 }
 
 /**
@@ -283,7 +299,13 @@ function rejectsOtherErrors(
       isOwnClass(expected, sourceCode)
     );
   }
-  return COMPARING_MATCHERS.has(name) && readsFrom(subject, caught) && !takesAnything(expected);
+  // `toBe(error)` holds the caught error against itself.
+  return (
+    COMPARING_MATCHERS.has(name) &&
+    readsFrom(subject, caught) &&
+    !takesAnything(expected) &&
+    !(expected.type === AST_NODE_TYPES.Identifier && expected.name === caught)
+  );
 }
 
 /** Statements that cannot leave a `try` before its end without throwing. */
@@ -292,18 +314,26 @@ const STRAIGHT_STATEMENTS = new Set<AST_NODE_TYPES>([
   AST_NODE_TYPES.VariableDeclaration,
 ]);
 
-/** `expect(value).toBe(1)`, awaited or not, on something other than a literal. */
+/**
+ * `expect(value).toBe(1)`, awaited or not, on something other than a literal. A `.resolves` or
+ * `.rejects` checks nothing before the `try` ends unless it is awaited.
+ */
 function isAssertion(node: TSESTree.Expression): boolean {
-  const call = node.type === AST_NODE_TYPES.AwaitExpression ? node.argument : node;
+  const awaited = node.type === AST_NODE_TYPES.AwaitExpression;
+  const call = awaited ? node.argument : node;
   if (call.type !== AST_NODE_TYPES.CallExpression) {
     return false;
   }
   let current: TSESTree.Node = call.callee;
+  let deferred = false;
   while (current.type === AST_NODE_TYPES.MemberExpression) {
+    deferred ||=
+      current.property.type === AST_NODE_TYPES.Identifier &&
+      (current.property.name === 'resolves' || current.property.name === 'rejects');
     current = current.object;
     if (current.type === AST_NODE_TYPES.CallExpression && isExpectCall(current)) {
       const [subject] = current.arguments;
-      return subject !== undefined && subject.type !== AST_NODE_TYPES.Literal;
+      return (awaited || !deferred) && subject !== undefined && subject.type !== AST_NODE_TYPES.Literal;
     }
   }
   return false;
