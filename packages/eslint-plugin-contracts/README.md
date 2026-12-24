@@ -47,9 +47,10 @@ export default [
 
 ## Strict preset
 
-`configs.strict` is `recommended` plus the house rules: `money-must-be-decimal`, `require-error-cause`,
-`schema-enum-field-consistency`, `wire-message-naming`, `zod-schema-naming`. A house rule holds in a codebase that follows the same
-convention and reports widely in one that does not, so it is one spread away instead of on by default.
+`configs.strict` is `recommended` plus the house rules: `money-must-be-decimal`,
+`require-error-cause`, `schema-enum-field-consistency`, `wire-message-naming`, `zod-schema-naming`.
+A house rule holds in a codebase that follows the same convention and reports widely in one that
+does not, so it is one spread away instead of on by default.
 
 `zod-schema-naming` wants PascalCase `FooSchema` where many codebases write `fooSchema`, and
 `wire-message-naming` derives a message's `type` literal from its const name. `money-must-be-decimal`

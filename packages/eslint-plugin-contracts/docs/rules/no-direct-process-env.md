@@ -103,7 +103,8 @@ if (!process.env.API_URL) process.env.API_URL = 'http://localhost';
 child process starts with. No setting is read. A variable read off it for that same object still
 reports, and so does an options object built first and passed later. The rule does not look at which
 function is called, so `env: process.env` handed to a function that reads settings from it is missed.
-`import.meta.env` is never a child process environment and always reports here.
+With `sources: ['import.meta.env']`, `import.meta.env` passed this way still reports: it is never a
+child process environment.
 
 ```ts good
 spawn('git', args, { env: process.env });
