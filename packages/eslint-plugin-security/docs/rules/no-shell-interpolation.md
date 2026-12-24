@@ -142,9 +142,10 @@ runner) is read the same way. Its text may be written at the call or reach it:
 
 Past eight branches or bindings a value is not followed further: unless every branch left is
 written as fixed text, it is read as it stands, which reports unless the value is proven itself.
-The same goes for a `const` that would take the command past 5,000 runtime parts, or past about
-32,000 characters of text read from several constants, as templates that repeat each other many
-times do.
+The same goes for a `const` that would take the command past 5,000 runtime parts (the text between
+them does not count), or past about 32,000 characters of text read from several constants, as
+templates that repeat each other many times do. The name of the program (`spawn(shell, ['-c', cmd])`)
+and the options before the command are known at any length.
 
 A command the rule cannot read as built text is not reported on any shell runner (`exec(cmd)`,
 `spawn(cmd, { shell: true })`, `spawn('sh', ['-c', cmd])`): a parameter, an unknown binding, the

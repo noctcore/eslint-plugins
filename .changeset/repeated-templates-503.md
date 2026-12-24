@@ -8,6 +8,6 @@ A template that reads another one many times, which itself reads a third one man
 
 `no-shell-interpolation` also no longer crashes on a command that holds a string literal of several hundred thousand characters, or stalls on a `find` or package runner argument made of many values next to each other.
 
-Behaviour change: a value built from more than 5,000 pieces, or a command that reads more than about 32,000 characters from several constants, reports even when all of it is fixed text. Ordinary code stays far below that: the largest value in 21 open source projects has 22 pieces.
+Behaviour change: a value built from more than 5,000 pieces, or a command that reads more than about 32,000 characters from several constants, can be reported even when all of it is fixed text. A piece is a value or a constant, counted each time it is read; the text around it does not count, and a command counts only its runtime values. Ordinary code stays far below that: the largest value in 21 open source projects has 22 pieces.
 
 Docs: /rules/security/no-user-controlled-fetch-url/
