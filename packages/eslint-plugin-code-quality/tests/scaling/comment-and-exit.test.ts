@@ -39,6 +39,15 @@ describe('comment and exit rules over long input', () => {
     expectLinearScaling(file(500), file(4000), lint('historical', noHistoricalCommentsRule));
   }, 60_000);
 
+  it.each([
+    ['a position', 'where the ', 'used to be, '],
+    ['a condition', 'if the ', 'we no longer care, '],
+  ])('reads one sentence that names %s late once', (_name, cue, phrase) => {
+    const file = (count: number): string =>
+      `// ${repeat(count * 6, 'x ', '')}${cue}${repeat(count, phrase, '')}`;
+    expectLinearScaling(file(500), file(4000), lint('historical', noHistoricalCommentsRule));
+  }, 60_000);
+
   it('walks up a long chain of callbacks once', () => {
     const file = (count: number): string =>
       `export const a = 1;\nrun()${repeat(count, '.then(() => process.exit(0))', '\n')};`;

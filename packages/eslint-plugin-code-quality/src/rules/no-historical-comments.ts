@@ -1,27 +1,52 @@
-import { commentText, looksLikeJsDoc } from '../utils/comments';
+import type { TSESTree } from '@typescript-eslint/utils';
+
+import { commentParagraphs, commentText, looksLikeJsDoc } from '../utils/comments';
 import { createRule } from '../createRule';
 
 const RULE_NAME = 'no-historical-comments';
 
 type MessageIds = 'historicalComment';
 
+/** True when a match in one sentence talks about the running program. */
+type RuntimeTest = (match: RegExpExecArray) => boolean;
+
 interface HistoricalPattern {
   readonly pattern: RegExp;
-  /** True when this match talks about the running program, not about the code's past. */
-  readonly isRuntime?: (match: RegExpExecArray, sentence: string, namesCodeChange: boolean) => boolean;
+  /** Reads one sentence once, so that many matches in it stay linear. */
+  readonly runtimeIn?: (sentence: string, namesCodeChange: boolean) => RuntimeTest;
 }
 
 // The same comment says the code changed, so "no longer" is about the code.
-const CODE_CHANGE = /\b(?:rewrite|rewritten|refactor(?:ed|ing)?|redesign(?:ed)?|migrat(?:ed|ion)|upgraded?)\b/iu;
+const CODE_CHANGE =
+  /\b(?:rewr(?:ites?|iting|itten|ote)|refactor\w*|redesign\w*|migrat\w*|upgrad\w*)\b/iu;
+
+// The word that starts the subject of a clause. It keeps out the adverb ("was once
+// required") and a keyword used as a name ("the if check", "the where clause").
+const SUBJECT =
+  '(?=\\s+(?:the|a|an|this|that|these|those|it|its|they|their|we|our|you|your|there|all|every|each|no|nothing|any|some)\\b)';
+const CONDITION = new RegExp(
+  `\\b(?:when|if|(?<!\\b(?:was|were|is|are|be|been|had)\\s+)once|in\\s+which\\s+case)${SUBJECT}`,
+  'iu',
+);
+const PLACE = new RegExp(`\\bwhere${SUBJECT}`, 'iu');
 
 /** "If the input changed, we no longer need it": a condition of the program comes first. */
-function followsCondition(
-  match: RegExpExecArray,
-  sentence: string,
-  namesCodeChange: boolean,
-): boolean {
-  const condition = /\b(?:when|if|once|in\s+which\s+case)\b/iu.exec(sentence);
-  return condition !== null && condition.index < match.index && !namesCodeChange;
+function followsCondition(sentence: string, namesCodeChange: boolean): RuntimeTest {
+  const at = namesCodeChange ? -1 : sentence.search(CONDITION);
+  return (match) => at !== -1 && at < match.index;
+}
+
+/** "Where the row used to be": a position, when the phrase ends the clause and compares nothing. */
+function namesPosition(sentence: string): RuntimeTest {
+  const from = sentence.search(PLACE);
+  const comparison = /\b(?:as|than)\b/giu;
+  comparison.lastIndex = from;
+  const comparedAt = comparison.exec(sentence)?.index ?? sentence.length;
+  return (match) =>
+    from !== -1 &&
+    from < match.index &&
+    match.index < comparedAt &&
+    /^\s*(?:[.,;:!?)]|$)/u.test(sentence.slice(match.index + match[0].length));
 }
 
 /*
@@ -37,22 +62,16 @@ const HISTORICAL_PATTERNS: readonly HistoricalPattern[] = [
   { pattern: /\bafter\s+the\s+refactor\b/giu },
   { pattern: /\bwe\s+used\s+to\b/giu },
   { pattern: /\bthis\s+used\s+to\b/giu },
-  {
-    pattern: /\bused\s+to\s+be\b/giu,
-    // A position, not history: "where" comes first and the phrase ends the clause.
-    isRuntime: (match, sentence) =>
-      /\bwhere\b/iu.test(sentence.slice(0, match.index)) &&
-      /^\s*(?:[.,;:!?)]|$)/u.test(sentence.slice(match.index + match[0].length)),
-  },
+  { pattern: /\bused\s+to\s+be\b/giu, runtimeIn: namesPosition },
   // "no longer" also describes runtime state ("the socket is no longer writable"),
   // so it needs a narration cue: a first-person subject, or a verb about the code.
-  { pattern: /\bwe\s+no\s+longer\b/giu, isRuntime: followsCondition },
-  { pattern: /\bno\s+longer\s+needed\b/giu, isRuntime: followsCondition },
+  { pattern: /\bwe\s+no\s+longer\b/giu, runtimeIn: followsCondition },
+  { pattern: /\bno\s+longer\s+needed\b/giu, runtimeIn: followsCondition },
   { pattern: /\bno\s+longer\s+(?:used|required|necessary|supported|relevant)\b/giu },
   {
     pattern: /\bno\s+longer\s+(?:applies|apply|happens|works)\b/giu,
     // A filter, a timer or a measurement stops applying while the program runs.
-    isRuntime: (_match, _sentence, namesCodeChange) => !namesCodeChange,
+    runtimeIn: (_sentence, namesCodeChange) => () => !namesCodeChange,
   },
   { pattern: /\bkept\s+for\s+(?:backwards|backward|legacy|compat)\b/giu },
   { pattern: /\b(?:was|were)\s+a\s+(?:footgun|bug)\b/giu },
@@ -61,13 +80,16 @@ const HISTORICAL_PATTERNS: readonly HistoricalPattern[] = [
 ];
 
 /** The first phrase of the comment that narrates history, by pattern order. */
-function historicalPhrase(text: string): string | null {
-  const sentences = text.split(/(?<=[.!?])\s+/u);
-  const namesCodeChange = CODE_CHANGE.test(text);
-  for (const { pattern, isRuntime } of HISTORICAL_PATTERNS) {
+function historicalPhrase(comment: TSESTree.Comment): string | null {
+  const sentences = commentParagraphs(comment).flatMap((paragraph) =>
+    paragraph.split(/(?<=[.!?])\s+/u),
+  );
+  const namesCodeChange = CODE_CHANGE.test(commentText(comment));
+  for (const { pattern, runtimeIn } of HISTORICAL_PATTERNS) {
     for (const sentence of sentences) {
+      const isRuntime = runtimeIn?.(sentence, namesCodeChange);
       for (const match of sentence.matchAll(pattern)) {
-        if (isRuntime?.(match, sentence, namesCodeChange) !== true) {
+        if (isRuntime?.(match) !== true) {
           return match[0];
         }
       }
@@ -98,11 +120,7 @@ export const noHistoricalCommentsRule = createRule<[], MessageIds>({
           if (looksLikeJsDoc(comment)) {
             continue;
           }
-          const text = commentText(comment);
-          if (text === '') {
-            continue;
-          }
-          const matched = historicalPhrase(text);
+          const matched = historicalPhrase(comment);
           if (matched !== null) {
             const snippet = matched.length > 40 ? `${matched.slice(0, 40)}...` : matched;
             context.report({ loc: comment.loc, messageId: 'historicalComment', data: { snippet } });

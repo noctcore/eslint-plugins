@@ -58,6 +58,29 @@ ruleTester.run('no-historical-comments', noHistoricalCommentsRule, {
       '// This used to throw on an empty list.',
       '// We used to read the env directly here.',
       '// Once we upgraded, we no longer need the polyfill.',
+      // A named code change counts in every form.
+      '// This no longer applies after we rewrote the parser.',
+      '// This no longer applies after rewriting the parser.',
+      '// This check no longer applies after migrating to Prisma.',
+      '// This check no longer applies since the auth migrations.',
+      '// This workaround no longer works after upgrading to webpack 5.',
+      '// This no longer happens since the recent refactors.',
+      '// This no longer applies after redesigning the page.',
+      '// Once we migrate, we no longer need this shim.',
+      // "once" as an adverb and a keyword used as a name are not conditions.
+      '// The shim was once required for IE11 and is no longer needed.',
+      '// The shim was once used by the old client, we no longer ship it.',
+      '// The shim was once the default and is no longer needed.',
+      '// The `if` guard is no longer needed.',
+      '// The if check around this call is no longer needed.',
+      '// The `when` option is no longer needed.',
+      // A condition in another list item or paragraph is another sentence.
+      '/* - returns null if the row is missing\n * - the lock is no longer needed */',
+      '/* Skips the cache when the flag is set\n *\n * The lock is no longer needed */',
+      // "where" as a name, or before a comparison with the past, is not a position.
+      '// The where clause is not as slow as it used to be.',
+      '// This is where the rows are merged, faster than it used to be.',
+      '/* This is where the rows are merged\n *\n * Faster than it used to be */',
       // The cue belongs to another sentence, or comes after the phrase.
       '// Retry if the socket drops. We no longer queue the message.',
       '// We no longer retry when the socket drops.',

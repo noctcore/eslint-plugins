@@ -36,11 +36,13 @@ Line and block comments matching narrow past-framing phrases:
 - Code and string literals: only comments are read.
 - `no longer` describing runtime state (`// Once closed, the socket is no longer writable.`).
 - `no longer applies`, `apply`, `happens` or `works`, unless the comment also names a code change
-  (`rewrite`, `refactor`, `redesign`, `migration` or `upgrade`, in any form).
-- `we no longer` and `no longer needed` after `when`, `if`, `once` or `in which case` in the same
-  sentence, unless the comment names a code change.
-- `used to be` when it is a position: `where` comes before it in the sentence and the phrase ends
-  the clause.
+  (`rewrite`, `refactor`, `redesign`, `migrate` or `upgrade`, in any form, so `rewrote` and
+  `migrations` count).
+- `we no longer` and `no longer needed` after a condition in the same sentence, unless the comment
+  names a code change. A condition is `when`, `if`, `once` or `in which case` followed by the start
+  of a subject (`the`, `a`, `this`, `it`, `we`, `you`, `all`, `every`, `no` and the like).
+- `used to be` when it is a position: `where` and the start of a subject come before it in the
+  sentence, the phrase ends the clause, and no `as` or `than` stands between them.
 - `historical` as a domain word (`// Historical exchange rates are cached for a day.`).
 
 ```ts good
@@ -49,7 +51,8 @@ Line and block comments matching narrow past-framing phrases:
 // Leave a marker where the removed row used to be.
 ```
 
-A skipped phrase does not hide another one in the same comment.
+In a block comment a blank line or a list item starts a new sentence, so a condition in one item
+does not excuse the next. A skipped phrase does not hide another one in the same comment.
 
 ### Limits
 
@@ -58,6 +61,8 @@ A skipped phrase does not hide another one in the same comment.
   (`// Old export files can contain \`archived\`.`), disable the line, or turn the rule off for the
   migration folders.
 - A history note in one of the quiet shapes is not reported ("this workaround no longer applies").
+- A condition whose subject is a bare name is not seen ("if retries are off we no longer wait"), and
+  such a comment is reported.
 - Line comments are read one at a time, so a condition on the line above is not seen.
 
 ## When not to use it

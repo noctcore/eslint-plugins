@@ -1,16 +1,28 @@
 import type { TSESTree } from '@typescript-eslint/utils';
 
+// The lines of a block comment with their leading `*` markers stripped.
+function blockLines(comment: TSESTree.Comment): string[] {
+  return comment.value.split('\n').map((line) => line.replace(/^\s*\*?/u, ''));
+}
+
 /** Normalized text of a comment: trimmed for line comments, block comments
  * joined into one line with leading `*` markers stripped. */
 export function commentText(comment: TSESTree.Comment): string {
+  return comment.type === 'Line' ? comment.value.trim() : blockLines(comment).join(' ').trim();
+}
+
+// A blank line, or a line that opens a list item.
+const PARAGRAPH_BREAK = /\n\s*\n|\n(?=\s*(?:[-*+]|\d+[.)])\s)/u;
+
+/** The text of a comment, cut where a block comment starts a paragraph or a list item. */
+export function commentParagraphs(comment: TSESTree.Comment): string[] {
   if (comment.type === 'Line') {
-    return comment.value.trim();
+    return [comment.value.trim()];
   }
-  return comment.value
-    .split('\n')
-    .map((line) => line.replace(/^\s*\*?/u, ''))
-    .join(' ')
-    .trim();
+  return blockLines(comment)
+    .join('\n')
+    .split(PARAGRAPH_BREAK)
+    .map((paragraph) => paragraph.replaceAll('\n', ' ').trim());
 }
 
 /** A JSDoc block (`/** ... `): exempt from prose-style comment rules so API
