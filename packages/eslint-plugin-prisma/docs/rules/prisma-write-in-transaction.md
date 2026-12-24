@@ -132,9 +132,10 @@ async function save(id?: string) {
 }
 ```
 
-A write that is the last statement of a `try` block, awaited, returned or stored in a `const`, is not
-added to the writes of its `catch`: the `catch` runs only when that write did not happen. With
-anything after it in the block, both can run.
+A write that is the last statement of a `try` block, awaited, returned or stored in a variable
+(`const row = ...`), is not added to the writes of its `catch`: the `catch` runs only when that write
+did not happen. With anything after it in the block, both can run. A destructuring pattern
+(`const { id } = ...`) runs after the write and can throw, so that write is added up.
 
 ```ts good
 async function deliver(id: string) {

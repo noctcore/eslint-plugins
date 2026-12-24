@@ -56,14 +56,22 @@ interface OpenTry {
   thrown: Count;
 }
 
-/** The `try` whose block ends with this write: nothing can throw after it. */
+/**
+ * The `try` whose block ends with this write: nothing can throw after it. A
+ * destructuring declaration does not count, because its pattern runs after the
+ * write and can throw.
+ */
 function endedBy(call: TSESTree.CallExpression): TSESTree.Node | undefined {
   const value = call.parent.type === AST_NODE_TYPES.AwaitExpression ? call.parent : call;
   const parent = value.parent;
   let statement: TSESTree.Node | undefined;
   if (parent?.type === AST_NODE_TYPES.ExpressionStatement || parent?.type === AST_NODE_TYPES.ReturnStatement) {
     statement = parent;
-  } else if (parent?.type === AST_NODE_TYPES.VariableDeclarator && parent.parent.declarations.length === 1) {
+  } else if (
+    parent?.type === AST_NODE_TYPES.VariableDeclarator &&
+    parent.id.type === AST_NODE_TYPES.Identifier &&
+    parent.parent.declarations.length === 1
+  ) {
     statement = parent.parent;
   }
   const block = statement?.parent;

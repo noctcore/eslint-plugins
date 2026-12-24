@@ -371,12 +371,15 @@ ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
       `async function f() { await $transaction(prisma, 'name', async (tx) => { await tx.a.create({ data }); await prisma.b.create({ data }); }); }`,
       // Only the first parameter of the callback is the client.
       `async function f() { await runInTransaction(async (ctx, prismaTx) => { await prismaTx.a.create({ data }); await prismaTx.b.create({ data }); }); }`,
-      // A write after the one in the \`try\` may fail, and then the \`catch\` adds to it.
+      // Anything after the write in the `try` may fail, and then the `catch` adds to it.
+      // A destructuring pattern runs after the write, and its default may throw.
+      `async function f() { try { const { id = fail() } = await prisma.a.create({ data }); } catch { await prisma.b.create({ data }); } }`,
+      `async function f() { try { const { owner: { id } } = await prisma.a.create({ data }); } catch { await prisma.b.create({ data }); } }`,
       `async function f() { try { await prisma.a.create({ data }); await send(); } catch { await prisma.b.create({ data }); } }`,
       `async function f() { try { await prisma.a.create({ data }); log(); } catch { await prisma.b.create({ data }); } }`,
       `async function f() { try { await prisma.a.create({ data }).then(send); } catch { await prisma.b.create({ data }); } }`,
       `async function f() { try { if (x) { await prisma.a.create({ data }); } await send(); } catch { await prisma.b.create({ data }); } }`,
-      // The \`finally\` and the code after the \`try\` follow the write.
+      // The `finally` and the code after the `try` follow the write.
       `async function f() { try { await prisma.a.create({ data }); } finally { await prisma.b.create({ data }); } }`,
       `async function f() { try { await prisma.a.create({ data }); } catch {} await prisma.b.create({ data }); }`,
       `async function f() { try { await send(); } catch { await prisma.a.create({ data }); } await prisma.b.create({ data }); }`,
