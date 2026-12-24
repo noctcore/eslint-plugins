@@ -75,8 +75,8 @@ here because a presence or `typeof` check is sometimes the outcome a test is abo
 does not show which. `no-process-exit` is here because one file does not show who calls a function
 that exits, and `no-narration-comments` because its words do not show whether a step comment adds a
 fact. `no-conditional-expect` is here because a `catch` can be checked by an earlier assertion or by
-the caller of a helper, which the rule does not see, and `no-real-network-in-unit-tests` because a
-test file does not show a server that another file starts for it.
+the caller of a helper, which the rule does not see, and `no-real-network-in-unit-tests` because it
+does not recognise a server whose `listen` call is in another file.
 
 ```js
 // eslint.config.js

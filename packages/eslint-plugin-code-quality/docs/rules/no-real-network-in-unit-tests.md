@@ -8,8 +8,8 @@
 
 ## Why
 
-It is in `strict`, not in `recommended`: a test file does not show a server that another file starts
-for it, so a request to such a server is reported.
+It is in `strict`, not in `recommended`: a server whose `listen` call is in another file, such as one
+started through a class or a helper, is not recognised, so a request to it is reported.
 
 A unit test that calls `fetch` or `axios` for real depends on a server, a port, DNS and the network
 being up. It is slow, flaky and order-dependent, and it hides the fact that the code under test has
@@ -57,10 +57,11 @@ it('loads the profile', async () => {
 - `fetch` and every HTTP client in a file that imports from a `mockServerModules` entry or a subpath
   of one (`msw`, `msw/node`, `msw/browser`): the mock server answers or blocks the request. A type-only
   import does not count, also when written `import { type HttpHandler } from 'msw'`;
-- a request in a file that starts a server of its own: a `.listen()` call (not one whose first
-  argument is a string or a function, which listens for an event), or `createServer` from `node:http`,
-  `node:https` or `node:http2`. A URL written with another host (`https://api.example.com/...`) is
-  still reported, `localhost`, `127.x.x.x`, `0.0.0.0` and `[::1]` are not;
+- a request in a file that starts a server of its own: a `.listen()` call with a port written in it
+  (`app.listen(0)`, `server.listen({ port })`), or `createServer` imported under its own name from
+  `node:http`, `node:https` or `node:http2`. A URL written with another host is still reported, also
+  at the start of a `+` concatenation and as the first argument of `new URL(...)`; `localhost`,
+  `127.x.x.x`, `0.0.0.0` and `[::1]` are not;
 - a method that only shares a name (`repository.fetch(1)`, `store.get('k')`);
 - files that are not unit tests, or whose path contains an `integrationMarkers` entry.
 
@@ -83,8 +84,12 @@ through to the network, depending on its `onUnhandledRequest` setting, which the
 set it to `'error'`.
 
 A server in the file is taken as the target of every request whose host the rule cannot read, such as
-`fetch(url)` or `axios({ url })`, even when that request goes elsewhere. A server that a helper in
-another file starts is not seen.
+`fetch(url)` or `axios({ url })`, even when that request goes elsewhere. A host written inside a
+config object is not read.
+
+Not every server is recognised. A `listen` call in another file (behind `await server.start()` or a
+helper) is not seen, `server.listen()` and `server.listen(port)` write no port, and neither does
+`createServer` reached through `require` or a renamed import count.
 
 A mock server that only a setup file starts is not seen: `fetch` in a test file that does not import
 from `msw` is still reported. Add that file's suffix to `integrationMarkers` or disable the rule

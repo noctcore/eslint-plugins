@@ -51,8 +51,8 @@ ruleTester.run('no-real-network-in-unit-tests', noRealNetworkInUnitTestsRule, {
     // The file starts a server itself, and the request goes to it.
     ...[
       "const server = app.listen(0); await fetch(`http://127.0.0.1:${port}/me`);",
-      "await server.listen(); await fetch(url);",
-      "server.listen(port, done); await fetch('http://localhost:3000/me');",
+      "await server.listen({ port: 0 }); await fetch(url);",
+      "server.listen(0, done); await fetch('http://localhost:3000/me');",
       "await app.listen(0); await fetch('http://[::1]:3000/me'); await fetch(`${base}/me`);",
       "import http from 'node:http'; const s = http.createServer(handler); await start(s); await fetch(url);",
       "import { createServer } from 'https'; await start(createServer(handler)); await fetch(`https://${host}/`);",
@@ -65,7 +65,13 @@ ruleTester.run('no-real-network-in-unit-tests', noRealNetworkInUnitTestsRule, {
       "app.listen(0); await fetch(`https://api.example.com/${id}`);",
       "app.listen(0); await fetch('//cdn.example.com/x');",
       "app.listen(0); await fetch('http://localhost.example.com/x');",
-      // These start no server.
+      "app.listen(0); await fetch('https://api.example.com/' + id);",
+      "app.listen(0); await fetch(new URL('https://api.example.com/x'));",
+      // These start no server: no port is written.
+      "history.listen(onChange); await fetch(url);",
+      "channel.listen(EVENT, onEvent); await fetch(url);",
+      "listener.listen({ actionCreator, effect }); await fetch(url);",
+      "import { server } from './server'; server.listen(); await fetch(url);",
       "emitter.listen('ready', onReady); await fetch(url);",
       "history.listen((location) => log(location)); await fetch(url);",
       "const server = createServer(); await fetch(url);",
@@ -95,6 +101,12 @@ ruleTester.run('no-real-network-in-unit-tests', noRealNetworkInUnitTestsRule, {
     {
       filename: unit,
       code: "import { http } from 'msw'; await fetch('/x');",
+      options: [{ mockServerModules: [] }],
+      errors: [{ messageId: 'realNetworkInUnitTest' }],
+    },
+    {
+      filename: unit,
+      code: "import { setupServer } from 'msw/node'; setupServer().listen({ onUnhandledRequest: 'bypass' }); await fetch(url);",
       options: [{ mockServerModules: [] }],
       errors: [{ messageId: 'realNetworkInUnitTest' }],
     },

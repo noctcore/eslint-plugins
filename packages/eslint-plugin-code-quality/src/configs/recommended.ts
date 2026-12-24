@@ -33,7 +33,7 @@
  *
  * `no-conditional-expect` is in `strict`, not here: a `catch` can be checked by an earlier assertion
  * or by the caller of a helper, which the rule does not see. `no-real-network-in-unit-tests` is there
- * too: a test file does not show a server that another file starts for it.
+ * too: it does not recognise a server whose `listen` call is in another file.
  *
  * `no-process-exit` is in `strict`, not here: one file does not show who calls a function that
  * exits. `no-narration-comments` is there too: its words do not show whether a step comment adds

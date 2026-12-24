@@ -117,32 +117,51 @@ function stringArgument(node: TSESTree.CallExpression, index: number): string | 
     : null;
 }
 
+/** The text a URL starts with, as written: in `'https://a.test/' + id` and `new URL(...)` too. */
+function writtenStart(node: TSESTree.Node | undefined): string | null | undefined {
+  switch (node?.type) {
+    case AST_NODE_TYPES.Literal:
+      return typeof node.value === 'string' ? node.value : null;
+    case AST_NODE_TYPES.TemplateLiteral:
+      return node.quasis[0]?.value.cooked;
+    case AST_NODE_TYPES.BinaryExpression:
+      return node.operator === '+' ? writtenStart(node.left) : null;
+    case AST_NODE_TYPES.NewExpression:
+      return node.callee.type === AST_NODE_TYPES.Identifier && node.callee.name === 'URL'
+        ? writtenStart(node.arguments[0])
+        : null;
+    default:
+      return null;
+  }
+}
+
 /** True for a URL written with a host that is not this machine: no server of the test answers it. */
 function namesOutsideHost(node: TSESTree.CallExpression): boolean {
-  const url = node.arguments[0];
-  const text =
-    url?.type === AST_NODE_TYPES.TemplateLiteral
-      ? url.quasis[0]?.value.cooked
-      : stringArgument(node, 0);
-  const authority = /^(?:https?:)?\/\/([^/?#]+)/iu.exec(text ?? '')?.[1];
+  const authority = /^(?:https?:)?\/\/([^/?#]+)/iu.exec(writtenStart(node.arguments[0]) ?? '')?.[1];
   const host = authority?.replace(/^.*@/u, '').replace(/:\d*$/u, '');
   return host !== undefined && host !== '' && !LOOPBACK_HOST.test(host);
 }
 
 /**
- * `server.listen(0)` or `app.listen()`. An event `listen('ready', cb)` names what it waits for, and
- * `history.listen(cb)` passes only a callback.
+ * `server.listen(0)` or `app.listen({ port })`. Only a written port says that a server starts: an
+ * event emitter, a history and MSW have a `listen` of their own.
  */
 function isServerListen(node: TSESTree.CallExpression): boolean {
   const [first] = node.arguments;
-  return (
-    node.callee.type === AST_NODE_TYPES.MemberExpression &&
-    staticPropertyName(node.callee) === 'listen' &&
-    stringArgument(node, 0) === null &&
-    first?.type !== AST_NODE_TYPES.TemplateLiteral &&
-    first?.type !== AST_NODE_TYPES.ArrowFunctionExpression &&
-    first?.type !== AST_NODE_TYPES.FunctionExpression
-  );
+  if (
+    node.callee.type !== AST_NODE_TYPES.MemberExpression ||
+    staticPropertyName(node.callee) !== 'listen'
+  ) {
+    return false;
+  }
+  return first?.type === AST_NODE_TYPES.ObjectExpression
+    ? (first.properties ?? []).some(
+        (property) =>
+          property.type === AST_NODE_TYPES.Property &&
+          property.key.type === AST_NODE_TYPES.Identifier &&
+          property.key.name === 'port',
+      )
+    : first?.type === AST_NODE_TYPES.Literal && typeof first.value === 'number';
 }
 
 export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>({
