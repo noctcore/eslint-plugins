@@ -140,6 +140,18 @@ ruleTester.run('no-real-network-in-unit-tests', noRealNetworkInUnitTestsRule, {
       code: "vi.mock('./db'); await fetch('/x');",
       errors: [{ messageId: 'realNetworkInUnitTest' }],
     },
+    // An outside host is read through a type wrapper, a `Request`, `.href` and a URL base.
+    ...[
+      "fetch('https://api.example.com/x' as string)",
+      "fetch(new Request('https://api.example.com/x'))",
+      "fetch(new URL('https://api.example.com/x').href)",
+      "fetch(new URL('/x', 'https://api.example.com'))",
+      "fetch(new URL(path, 'https://api.example.com'))",
+    ].map((call) => ({
+      filename: unit,
+      code: `app.listen(0); await ${call};`,
+      errors: [{ messageId: 'realNetworkInUnitTest' as const }],
+    })),
     // Configured: extra network callee and client.
     {
       filename: 'src/web/page.spec.tsx',

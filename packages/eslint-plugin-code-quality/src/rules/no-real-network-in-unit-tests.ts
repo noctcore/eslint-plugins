@@ -6,6 +6,7 @@
  */
 import path from 'node:path';
 
+import { unwrapTypeWrappers } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
@@ -117,8 +118,15 @@ function stringArgument(node: TSESTree.CallExpression, index: number): string | 
     : null;
 }
 
-/** The text a URL starts with, as written: in `'https://a.test/' + id` and `new URL(...)` too. */
-function writtenStart(node: TSESTree.Node | undefined): string | null | undefined {
+/** A URL that names a host, and that host with its port and credentials. */
+const AUTHORITY = /^(?:https?:)?\/\/([^/?#]+)/iu;
+
+/**
+ * The text a URL starts with, as written: also in `'https://a.test/' + id`, `new Request(...)`,
+ * `new URL(...).href`, and in the base of `new URL('/x', ...)`.
+ */
+function writtenStart(wrapped: TSESTree.Node | undefined): string | null | undefined {
+  const node = wrapped && unwrapTypeWrappers(wrapped);
   switch (node?.type) {
     case AST_NODE_TYPES.Literal:
       return typeof node.value === 'string' ? node.value : null;
@@ -126,10 +134,16 @@ function writtenStart(node: TSESTree.Node | undefined): string | null | undefine
       return node.quasis[0]?.value.cooked;
     case AST_NODE_TYPES.BinaryExpression:
       return node.operator === '+' ? writtenStart(node.left) : null;
-    case AST_NODE_TYPES.NewExpression:
-      return node.callee.type === AST_NODE_TYPES.Identifier && node.callee.name === 'URL'
-        ? writtenStart(node.arguments[0])
-        : null;
+    case AST_NODE_TYPES.MemberExpression:
+      return staticPropertyName(node) === 'href' ? writtenStart(node.object) : null;
+    case AST_NODE_TYPES.NewExpression: {
+      const name = node.callee.type === AST_NODE_TYPES.Identifier ? node.callee.name : '';
+      if (name !== 'URL' && name !== 'Request') {
+        return null;
+      }
+      const url = writtenStart(node.arguments[0]);
+      return name === 'URL' && !AUTHORITY.test(url ?? '') ? (writtenStart(node.arguments[1]) ?? url) : url;
+    }
     default:
       return null;
   }
@@ -137,7 +151,7 @@ function writtenStart(node: TSESTree.Node | undefined): string | null | undefine
 
 /** True for a URL written with a host that is not this machine: no server of the test answers it. */
 function namesOutsideHost(node: TSESTree.CallExpression): boolean {
-  const authority = /^(?:https?:)?\/\/([^/?#]+)/iu.exec(writtenStart(node.arguments[0]) ?? '')?.[1];
+  const authority = AUTHORITY.exec(writtenStart(node.arguments[0]) ?? '')?.[1];
   const host = authority?.replace(/^.*@/u, '').replace(/:\d*$/u, '');
   return host !== undefined && host !== '' && !LOOPBACK_HOST.test(host);
 }

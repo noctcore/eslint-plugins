@@ -249,7 +249,8 @@ function readsFrom(node: TSESTree.Node, caught: string): boolean {
  * A value the test's own failure holds as well: `undefined`, `'Error'`, `Error`,
  * `expect.any(String)`, or an object that asks for nothing else.
  */
-function takesAnything(node: TSESTree.Node): boolean {
+function takesAnything(wrapped: TSESTree.Node): boolean {
+  const node = unwrapTypeWrappers(wrapped);
   switch (node.type) {
     case AST_NODE_TYPES.CallExpression:
       return calleeMatchText(node.callee)?.startsWith('expect.') ?? false;
@@ -299,12 +300,12 @@ function rejectsOtherErrors(
       isOwnClass(expected, sourceCode)
     );
   }
-  // `toBe(error)` holds the caught error against itself.
+  // `toBe(error.message)` holds the caught error against itself.
   return (
     COMPARING_MATCHERS.has(name) &&
     readsFrom(subject, caught) &&
     !takesAnything(expected) &&
-    !(expected.type === AST_NODE_TYPES.Identifier && expected.name === caught)
+    !readsFrom(expected, caught)
   );
 }
 
@@ -314,9 +315,12 @@ const STRAIGHT_STATEMENTS = new Set<AST_NODE_TYPES>([
   AST_NODE_TYPES.VariableDeclaration,
 ]);
 
+/** Chain words whose assertion settles only when its promise does. */
+const DEFERRED = new Set(['resolves', 'rejects', 'eventually']);
+
 /**
- * `expect(value).toBe(1)`, awaited or not, on something other than a literal. A `.resolves` or
- * `.rejects` checks nothing before the `try` ends unless it is awaited.
+ * `expect(value).toBe(1)`, awaited or not, on something other than a literal. A `.resolves`,
+ * `.rejects` or `.eventually` checks nothing before the `try` ends unless it is awaited.
  */
 function isAssertion(node: TSESTree.Expression): boolean {
   const awaited = node.type === AST_NODE_TYPES.AwaitExpression;
@@ -328,8 +332,7 @@ function isAssertion(node: TSESTree.Expression): boolean {
   let deferred = false;
   while (current.type === AST_NODE_TYPES.MemberExpression) {
     deferred ||=
-      current.property.type === AST_NODE_TYPES.Identifier &&
-      (current.property.name === 'resolves' || current.property.name === 'rejects');
+      current.property.type === AST_NODE_TYPES.Identifier && DEFERRED.has(current.property.name);
     current = current.object;
     if (current.type === AST_NODE_TYPES.CallExpression && isExpectCall(current)) {
       const [subject] = current.arguments;

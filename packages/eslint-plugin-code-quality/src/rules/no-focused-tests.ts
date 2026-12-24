@@ -62,8 +62,8 @@ function isRunnerModule(source: TSESTree.Node | undefined): boolean {
 
 /**
  * True for a function written here, and for what a call or an `import()` that reads from no runner
- * hands back. A value that is only read from somewhere else (`j.fit`, `global`, a reassigned `let`)
- * can be the runner's own function.
+ * hands back. A value that is only read from somewhere else (`j.fit`, `global`) can be the runner's
+ * own function.
  */
 function isOwnResult(node: TSESTree.Expression | null | undefined): boolean {
   if (node === null || node === undefined) {
@@ -114,7 +114,11 @@ function isRunnerFunction(name: TSESTree.Identifier, sourceCode: TSESLint.Source
     case 'FunctionName':
       return !declaresFunction(variable);
     case 'Variable':
-      return definition.parent?.declare === true || !isOwnResult(definition.node.init);
+      return (
+        definition.parent?.declare === true ||
+        variable?.references.some((reference) => reference.isWrite() && !reference.init) === true ||
+        !isOwnResult(definition.node.init)
+      );
     default:
       return false;
   }

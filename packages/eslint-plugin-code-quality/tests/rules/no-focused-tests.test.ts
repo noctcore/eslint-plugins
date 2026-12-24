@@ -58,6 +58,11 @@ ruleTester.run('no-focused-tests', noFocusedTestsRule, {
       code,
       errors: [{ messageId: 'focusedCall' as const, suggestions: [{ messageId: 'useBase' as const, output: code.replace("fit('runs'", "it('runs'") }] }],
     })),
+    // A variable that is written again can hold the runner's function by then.
+    {
+      code: "let fit = () => {}; if (process.env.FOCUS) fit = it.only; fit('a', () => {});",
+      errors: [{ messageId: 'focusedCall', suggestions: [{ messageId: 'useBase', output: "let fit = () => {}; if (process.env.FOCUS) fit = it.only; it('a', () => {});" }] }],
+    },
     // A `test` from a fixture module or built on a runner is a runner.
     {
       code: "import { test } from './fixtures'; test.only('case', () => {});",

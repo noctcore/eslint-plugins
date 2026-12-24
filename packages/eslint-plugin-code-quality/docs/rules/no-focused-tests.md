@@ -54,8 +54,8 @@ mid-debug) that removes `.only`, or replaces `fit` / `fdescribe` / `ddescribe` w
   variable named `only`.
 - A method named `fit` on some object (`layout.fit('contain')`): only a bare name counts.
 - `fit`, `fdescribe` or `ddescribe` that is some other function: a function or a parameter of the
-  file, an import from a module that is no test runner, or a variable holding a function written there
-  or the result of a call that does not start at a runner.
+  file, an import from a module that is no test runner, or a variable that is never written again and
+  holds a function written there or the result of a call that does not start at a runner.
 - `.only` on an `it`, `test` or `describe` that is a function or a class of the file.
 - `.only` read as a value rather than called (`RuleTester.itOnly = it.only`): nothing is focused.
 - Skipped tests (`it.skip`, `xit`): see [`skipped-tests-need-tracking`](./skipped-tests-need-tracking.md).
@@ -64,6 +64,9 @@ mid-debug) that removes `.only`, or replaces `fit` / `fdescribe` / `ddescribe` w
 
 - A module of your own that re-exports `fit` or `fdescribe` from a runner is not followed, so a test
   focused through it is missed.
+- A wrapper of your own named `it`, `test`, `describe` or `fit`, or a `fit` received as a parameter,
+  that hands on to a runner's `.only` or `fit` is taken as your own function, so a focus through it is
+  missed.
 - A call that hands back a runner's `fit` under another name, such as `const fit = base.extend()`
   where `base` is a renamed import, is taken as a function of your own.
 - `.only` on an imported, assigned or parameter `it`, `test` or `describe` is reported, because fixture

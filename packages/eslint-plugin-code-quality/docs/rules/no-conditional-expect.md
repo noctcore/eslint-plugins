@@ -69,7 +69,7 @@ it('returns the value', () => {
     (`expect.unreachable()`, `expect.fail()`, `assert.fail()`, `fail()` or
     `expect(true).toBe(false)`); or an assertion on something other than a literal, such as
     `expect(result).toBe(1)`, so a run that throws nothing has asserted too. A `.resolves` or
-    `.rejects` assertion counts only when it is awaited.
+    `.rejects` or `.eventually` assertion counts only when it is awaited.
   - An assertion written directly in the `catch`, after nothing but expressions and declarations,
     would turn down another error than the expected one. Either it holds something of the caught
     error (`error.message`, `error.response.status`, `String(error)`) against a value with `toBe`,
@@ -90,7 +90,8 @@ it('rejects bad input', async () => {
 
   A `catch` that would take the test's own failure is still reported: `toBeDefined()`, a `.not`
   matcher, an expected value that the failure holds too (`expect.any(...)`, `undefined`, `'Error'`,
-  `Error`, the caught error itself, or an object that asks for nothing else), or `toBeInstanceOf` with `Error`,
+  `Error`, something of the caught error itself, or an object that asks for nothing else, also behind
+  `as` or `!`), or `toBeInstanceOf` with `Error`,
   `Object`, `AssertionError`, `TypeError`, `ReferenceError` or another global, also as
   `assert.AssertionError` or `globalThis.Error`. So is a class held in a variable, a static member or
   a test table row, since it can be `Error` itself. A renamed import counts by the name it has in its
@@ -108,7 +109,12 @@ it('rejects bad input', async () => {
 
 - The words of the thrown message are not compared with the expected value. A `catch` that looks for
   text which your own `throw new Error('...')` also contains is quiet, and passes when nothing else
-  throws.
+  throws. A class is not compared either: a `try` that ends in `throw new ParseError()` and a `catch`
+  that requires `ParseError` is quiet.
+- A check that something is absent, written as a value (`expect(error.message.includes(secret)).toBe(false)`),
+  is quiet although the test's own failure passes it.
+- Some rarer spellings of a value the failure holds are not recognised, such as ``toBe(`Error`)``,
+  `toContain('')` or `expect(error.constructor).toBe(globalThis.Error)`.
 - A `try` that ends in an assertion can have that assertion's failure caught. The `catch` then has to
   turn it down, which the rule judges only by the matcher.
 - Any `expect.*` matcher as the expected value counts as taking the test's own failure, so a `catch`

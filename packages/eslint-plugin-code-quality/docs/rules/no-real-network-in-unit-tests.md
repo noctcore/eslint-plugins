@@ -60,8 +60,9 @@ it('loads the profile', async () => {
 - a request in a file that starts a server of its own: a `.listen()` call with a port written in it
   (`app.listen(0)`, `server.listen({ port })`), or `createServer` imported under its own name from
   `node:http`, `node:https` or `node:http2`. A URL written with another host is still reported, also
-  at the start of a `+` concatenation and as the first argument of `new URL(...)`; `localhost`,
-  `127.x.x.x`, `0.0.0.0` and `[::1]` are not;
+  at the start of a `+` concatenation, inside `new URL(...)` (as the URL or its base) or
+  `new Request(...)`, behind `.href` and behind `as`; `localhost`, `127.x.x.x`, `0.0.0.0` and `[::1]`
+  are not;
 - a method that only shares a name (`repository.fetch(1)`, `store.get('k')`);
 - files that are not unit tests, or whose path contains an `integrationMarkers` entry.
 
@@ -85,7 +86,8 @@ set it to `'error'`.
 
 A server in the file is taken as the target of every request whose host the rule cannot read, such as
 `fetch(url)` or `axios({ url })`, even when that request goes elsewhere. A host written inside a
-config object is not read.
+config object is not read, and neither is one behind another call, such as
+`new URL(...).toString()`.
 
 Not every server is recognised. A `listen` call in another file (behind `await server.start()` or a
 helper) is not seen, `server.listen()` and `server.listen(port)` write no port, and neither does

@@ -296,6 +296,22 @@ ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
       code: "it('x', async () => { try { await load(); } catch (e) { if (e.code) { expect(e.code).toBe(1); } } });",
       errors: [{ messageId: 'conditionalExpect' }],
     },
+    // The test's own failure passes these, also behind a type wrapper.
+    ...[
+      'expect(e).toMatchObject({ message: expect.any(String) } as any)',
+      'expect(e.message).toEqual(expect.any(String) as string)',
+      'expect(e.code).toBe(undefined as any)',
+      'expect(e).toBe(e as Error)',
+      'expect(e.message).toBe(e.message)',
+    ].map((assertion) => ({
+      code: `it('x', async () => { try { await load(); throw new Error('should throw'); } catch (e) { ${assertion}; } });`,
+      errors: [{ messageId: 'conditionalExpect' as const }],
+    })),
+    // An `.eventually` that is not awaited has checked nothing when the `try` ends.
+    {
+      code: "it('x', () => { try { expect(load()).to.eventually.equal(1); } catch (e) { expect(e.message).toBe('bad'); } });",
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
     // Checked branches: an `else` is not covered by the assertion on the condition.
     {
       code: "it('x', () => { expect(r.ok).toBe(true); if (r.ok) { log(r); } else { expect(r.error).toBe(1); } });",
