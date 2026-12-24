@@ -11,6 +11,7 @@ import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
 import { type GuardContext, isProvenSafeValue, peelStringWrappers } from '../guards';
+import { MAX_PIECES } from '../piece-budget';
 import { classifyShellParts, commandName, type ShellPart } from '../shell-words';
 import { closesRuntimeKey, withMayShadow } from '../utils';
 import { fieldLiteralTexts } from '../validated-dto';
@@ -303,12 +304,26 @@ function quotedWords(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCo
  * between them, as if they were not quoted: the quoting is not counted as a
  * proof (it leaves a leading `-` alone, and `cmd.exe` does not read it), but
  * a word whose parts are proven without it stays proven with it.
+ *
+ * Text next to text comes back as one string. A `const` whose parts would take
+ * the command past {@link MAX_PIECES} or {@link MAX_HELD_TEXT} stays the one
+ * runtime value its name is, so it reports unless it is proven itself.
  */
 function commandSegments(
   node: TSESTree.Node,
   sourceCode: Readonly<TSESLint.SourceCode>,
+  from = 0,
 ): (string | TSESTree.Node)[] {
   const segments: (string | TSESTree.Node)[] = [];
+  let heldText = 0;
+  const add = (segment: string | TSESTree.Node): void => {
+    const last = segments.at(-1);
+    if (typeof segment === 'string' && typeof last === 'string') {
+      segments[segments.length - 1] = last + segment;
+    } else {
+      segments.push(segment);
+    }
+  };
   const collect = (raw: TSESTree.Node, depth: number): void => {
     const part = peelStringWrappers(raw, sourceCode);
     const pieces = stringPieces(part, sourceCode);
@@ -316,21 +331,21 @@ function commandSegments(
     if (words !== null) {
       words.forEach((word, index) => {
         if (index > 0) {
-          segments.push(' ');
+          add(' ');
         }
         collect(word, depth + 1);
       });
     } else if (pieces !== null) {
       for (const piece of pieces) {
         if (typeof piece === 'string') {
-          segments.push(piece);
+          add(piece);
         } else {
           collect(piece, depth);
         }
       }
     } else if (part.type === AST_NODE_TYPES.TemplateLiteral) {
       part.quasis.forEach((quasi, index) => {
-        segments.push(quasi.value.cooked ?? '');
+        add(quasi.value.cooked ?? '');
         const expression = part.expressions[index];
         if (expression !== undefined) {
           collect(expression, depth + 1);
@@ -340,17 +355,46 @@ function commandSegments(
       collect(part.left, depth);
       collect(part.right, depth);
     } else if (part.type === AST_NODE_TYPES.Literal) {
-      segments.push(String(part.value));
+      add(String(part.value));
     } else {
       const init = depth < MAX_CONST_DEPTH ? constStringInit(part, sourceCode) : null;
-      if (init === null) {
-        segments.push(part);
+      const held = init === null ? null : heldSegments(init, sourceCode, depth + 1);
+      const text = held === null ? 0 : textLength(held);
+      // One long constant is read whole: only text that adds up is cut.
+      const tooLong = heldText > 0 && heldText + text > MAX_HELD_TEXT;
+      if (held === null || tooLong || segments.length + held.length > MAX_PIECES) {
+        add(part);
       } else {
-        collect(init, depth + 1);
+        heldText += text;
+        held.forEach(add);
       }
     }
   };
-  collect(node, 0);
+  collect(node, from);
+  return segments;
+}
+
+/** The most text read from `const` names in one command: about the longest command line Windows accepts. */
+const MAX_HELD_TEXT = 32_768;
+
+function textLength(segments: Segments): number {
+  return segments.reduce((total, segment) => total + (typeof segment === 'string' ? segment.length : 0), 0);
+}
+
+const HELD_SEGMENTS = new WeakMap<TSESTree.Node, Map<number, Segments>>();
+
+/**
+ * {@link commandSegments} of a `const` initializer read `depth` moves deep.
+ * Kept per depth, because a command that repeats a name reads it every time.
+ */
+function heldSegments(init: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>, depth: number): Segments {
+  const known = HELD_SEGMENTS.get(init) ?? new Map<number, Segments>();
+  HELD_SEGMENTS.set(init, known);
+  let segments = known.get(depth);
+  if (segments === undefined) {
+    segments = commandSegments(init, sourceCode, depth);
+    known.set(depth, segments);
+  }
   return segments;
 }
 
@@ -500,24 +544,28 @@ function commandReadings(
   trustEnvironment: boolean,
   before: ReadonlySet<TSESTree.Node> = new Set(),
 ): { readonly segments: Segments; readonly opaque: ReadonlySet<TSESTree.Node> }[] {
-  const choices = segments.map((segment) =>
-    typeof segment === 'string' || before.has(segment)
+  const opaque = new Set<TSESTree.Node>(before);
+  // A command that repeats a name holds the same part many times: each part is judged once.
+  const textsOf = new Map<TSESTree.Node, string[] | null>();
+  for (const segment of segments) {
+    if (typeof segment === 'string' || textsOf.has(segment)) {
+      continue;
+    }
+    const texts = before.has(segment)
       ? null
       : (fixedPathJoinTexts(segment, sourceCode) ??
         fieldLiteralTexts(segment, sourceCode) ??
-        literalTexts(segment, sink, sourceCode)),
-  );
-  const opaque = new Set<TSESTree.Node>(before);
-  segments.forEach((segment, index) => {
+        literalTexts(segment, sink, sourceCode));
+    textsOf.set(segment, texts);
     if (
-      typeof segment !== 'string' &&
-      choices[index] === null &&
+      texts === null &&
       !before.has(segment) &&
       isProvenSafeValue(segment, sink, 'command', sourceCode, { trustEnvironment })
     ) {
       opaque.add(segment);
     }
-  });
+  }
+  const choices = segments.map((segment) => (typeof segment === 'string' ? null : (textsOf.get(segment) ?? null)));
   const count = choices.reduce((total, texts) => total * (texts?.length ?? 1), 1);
   if (count > MAX_READINGS) {
     segments.forEach((segment, index) => {
@@ -530,10 +578,13 @@ function commandReadings(
   let readings: (string | TSESTree.Node)[][] = [[]];
   segments.forEach((segment, index) => {
     const texts = choices[index];
-    readings =
-      texts === null || texts === undefined
-        ? readings.map((reading) => [...reading, segment])
-        : readings.flatMap((reading) => texts.map((text) => [...reading, text]));
+    if (texts === null || texts === undefined) {
+      readings.forEach((reading) => reading.push(segment));
+    } else if (texts.length === 1) {
+      readings.forEach((reading) => reading.push(...texts));
+    } else {
+      readings = readings.flatMap((reading) => texts.map((text) => [...reading, text]));
+    }
   });
   return readings.map((reading) => ({ segments: reading, opaque }));
 }
@@ -602,7 +653,9 @@ function shellArgSegments(
     if (element?.type === AST_NODE_TYPES.SpreadElement) {
       segments.push(element.argument);
     } else if (element !== null) {
-      segments.push(...commandSegments(element, sourceCode));
+      for (const segment of commandSegments(element, sourceCode)) {
+        segments.push(segment);
+      }
     }
   }
   return { node: list, segments };

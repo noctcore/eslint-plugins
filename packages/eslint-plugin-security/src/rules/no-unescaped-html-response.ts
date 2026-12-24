@@ -24,6 +24,7 @@ import {
   staticString,
   unwrap,
 } from '../html-safety';
+import { PieceBudget } from '../piece-budget';
 import { callArguments, flowSteps } from '../value-flow';
 
 const RULE_NAME = 'no-unescaped-html-response';
@@ -389,6 +390,7 @@ class HtmlBuilder {
   private readonly active = new Set<unknown>();
   private readonly bound = new Map<TSESLint.Scope.Variable, TSESTree.Node>();
   private readonly undoing = new Set<TSESTree.Node>();
+  private readonly budget = new PieceBudget();
 
   constructor(
     private readonly judge: HtmlSafety,
@@ -397,6 +399,11 @@ class HtmlBuilder {
 
   run(node: TSESTree.Node): void {
     this.visit(node, [START_STATE], 0);
+  }
+
+  /** True when the body repeats itself past what is read: `text` and `parts` then hold only some of it. */
+  get cut(): boolean {
+    return this.budget.spent;
   }
 
   private feed(states: readonly HtmlState[], text: string): HtmlState[] {
@@ -463,6 +470,9 @@ class HtmlBuilder {
   }
 
   private visit(node: TSESTree.Node, states: HtmlState[], depth: number): HtmlState[] {
+    if (!this.budget.take()) {
+      return states;
+    }
     if (depth > MAX_DEPTH) {
       return this.dynamic(node, states);
     }
@@ -576,7 +586,7 @@ class HtmlBuilder {
 
   /** True for a string or number built only from literals and `const` text, through `+` and templates. */
   private constantText(node: TSESTree.Node, depth: number): boolean {
-    if (depth > MAX_DEPTH) {
+    if (depth > MAX_DEPTH || !this.budget.take()) {
       return false;
     }
     const inner = unwrap(node);
@@ -602,7 +612,7 @@ class HtmlBuilder {
 
   /** The text of a string or number built only from literals and `const` text, else null. */
   private constantString(node: TSESTree.Node, depth: number): string | null {
-    if (depth > MAX_DEPTH) {
+    if (depth > MAX_DEPTH || !this.budget.take()) {
       return null;
     }
     const inner = unwrap(node);
@@ -642,7 +652,7 @@ class HtmlBuilder {
   /** True for a node that builds markup, directly, through a `const` or through string methods called on it. */
   private carriesMarkup(node: TSESTree.Node, depth = 0): boolean {
     const inner = unwrap(node);
-    if (depth > MAX_DEPTH) {
+    if (depth > MAX_DEPTH || !this.budget.take()) {
       return false;
     }
     if (inner.type === AST_NODE_TYPES.Identifier) {
@@ -678,7 +688,7 @@ class HtmlBuilder {
   /** True for a decoder call given markup, also wrapped in `String(...)` a string method (`.trim()`), `+` or a template, or held in a `const`. */
   private undoesMarkup(node: TSESTree.Node, depth = 0): boolean {
     const inner = unwrap(node);
-    if (depth > MAX_DEPTH) {
+    if (depth > MAX_DEPTH || !this.budget.take()) {
       return false;
     }
     if (inner.type === AST_NODE_TYPES.Identifier) {
@@ -1630,7 +1640,8 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
 
     /* ---- judging -------------------------------------------------------- */
 
-    const judgeParts = (parts: readonly Part[], sink: TSESTree.Node): void => {
+    /** Reports the unsafe parts and returns whether there were any. */
+    const judgeParts = (parts: readonly Part[], sink: TSESTree.Node): boolean => {
       const unsafe = new Set<Part>();
       for (const part of parts) {
         if (part.inner?.some((innerPart) => unsafe.has(innerPart)) === true) {
@@ -1651,6 +1662,7 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
           break;
         }
       }
+      return unsafe.size > 0;
     };
 
     /** True when a Koa body may start with `<` on some branch (``ok ? 'Done' : `<p>${q}</p>` ``). */
@@ -1665,7 +1677,7 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
       const builder = new HtmlBuilder(judge, sink);
       builder.run(inner);
       const leading = builder.leading.trimStart();
-      return leading === '' || leading.startsWith('<');
+      return builder.cut || leading === '' || leading.startsWith('<');
     };
 
     const checkSink = (sink: WriteSink): void => {
@@ -1680,15 +1692,21 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
       const builder = new HtmlBuilder(judge, sink.node);
       builder.run(sink.body);
       // Without an author tag, only values in markup a call is given are judged.
-      const parts = TAG.test(builder.text) || builder.rendered ? builder.parts : builder.parts.filter((part) => part.forced);
-      if (parts.length === 0) {
+      // The rest of a cut body may hold the tag.
+      const parts =
+        TAG.test(builder.text) || builder.rendered || builder.cut
+          ? builder.parts
+          : builder.parts.filter((part) => part.forced);
+      if (parts.length === 0 && !builder.cut) {
         return;
       }
       // Koa sends a string that does not start with `<` as text, unless a type is set.
       if (sink.kind === 'koa' && !setters.some((setter) => setter.value !== null) && !koaMayBeHtml(sink.body, sink.node, 0)) {
         return;
       }
-      judgeParts(parts, sink.node);
+      if (!judgeParts(parts, sink.node) && builder.cut) {
+        report(sink.body, 'unescapedHtmlResponse', { value: sourceCode.getText(sink.body) });
+      }
     };
 
     /** The value a template path reads from a literal context object, through nested literals. */

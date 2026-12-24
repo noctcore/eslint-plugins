@@ -16,6 +16,7 @@ import {
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
+import { PieceBudget } from './piece-budget';
 import { readShadowedByWith, rootShadowedByWith, withMayShadow } from './utils';
 import { conventionalCallee, flowStep, isReachableElsewhere, mayAddThen, stringPieces } from './value-flow';
 
@@ -248,7 +249,7 @@ export function hasFixedOrigin(
   trust: UrlTrust,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): boolean {
-  const parts = mergeText(flatten(node, trust, sourceCode, 0, new Set()));
+  const parts = mergeText(flatten(node, trust, sourceCode, 0, new Set(), new PieceBudget()));
   const [head, ...rest] = parts;
   if (head === undefined) {
     // Only empty text: `''` is the current resource, which is same-origin.
@@ -1117,7 +1118,12 @@ function flatten(
   sourceCode: Readonly<TSESLint.SourceCode>,
   depth: number,
   seen: Set<TSESTree.Node>,
+  budget: PieceBudget,
 ): Part[] {
+  // Text that comes after an unknown part never settles the origin, so the pieces left out cannot make the URL trusted.
+  if (!budget.take()) {
+    return [{ kind: 'unknown' }];
+  }
   const node = unwrap(raw, sourceCode);
   const role = trustedRole(node, trust, sourceCode);
   if (role !== undefined) {
@@ -1127,7 +1133,7 @@ function flatten(
     return [{ kind: 'unknown' }];
   }
   const next = (child: TSESTree.Expression): Part[] =>
-    flatten(child, trust, sourceCode, depth + 1, seen);
+    flatten(child, trust, sourceCode, depth + 1, seen, budget);
   if (isNumberExpression(node, sourceCode)) {
     return [{ kind: 'number' }];
   }
@@ -1160,7 +1166,9 @@ function flattenNode(
         parts.push({ kind: 'text', value: quasi.value.cooked ?? quasi.value.raw });
         const expression = node.expressions[index];
         if (expression !== undefined) {
-          parts.push(...next(expression));
+          for (const part of next(expression)) {
+            parts.push(part);
+          }
         }
       });
       return parts;

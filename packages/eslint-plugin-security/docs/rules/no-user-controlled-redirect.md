@@ -503,6 +503,10 @@ plainly CommonJS (`module.exports = h`): its top-level bindings are then not tru
 them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `script` unless
 `sourceType` is set. Configure such files as `sourceType: 'commonjs'` (or `'module'`).
 
+The rule reads at most 5,000 pieces of one target (templates that repeat each other many times reach
+that quickly). The rest counts as unknown, so such a target is reported unless the text before that
+point already fixes the origin.
+
 The header name and the headers holder are read in the same file: a name imported from another
 module, a receiver under another name (`const r = res`), a destructured method
 (`const { setHeader } = res`) or a holder filled by a helper are not seen. Also not seen:
