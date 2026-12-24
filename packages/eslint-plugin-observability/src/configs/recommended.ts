@@ -15,13 +15,16 @@
  * are listed in `tests/configs/recommended.test.ts`, and the README's
  * "Opt-in rules" block shows how to enable them.
  *
+ * `structured-log-arguments` is left out because whether a logger takes a context
+ * object next to the message is a fact about the project, declared in a file the
+ * rule does not read. A logger that takes only a string cannot satisfy it.
+ *
  * `require-event-field` and `typed-event-names` are left out too: an event
  * identifier on every log line is a convention a project adopts, not a defect
  * every codebase has, and `typed-event-names` needs the project's event names
  * module.
  */
 export const recommended = {
-  'noctcore-observability/structured-log-arguments': 'error',
   'noctcore-observability/no-sensitive-fields-in-logs': 'error',
   'noctcore-observability/no-error-detail-loss': 'error',
 } as const;

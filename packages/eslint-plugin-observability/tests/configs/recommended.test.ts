@@ -13,6 +13,7 @@ function severityOf(entry: unknown): unknown {
 const OMITTED_FROM_PRESETS: readonly string[] = [
   'audit-pii-declared',
   'require-event-field',
+  'structured-log-arguments',
   'typed-event-names',
 ];
 
