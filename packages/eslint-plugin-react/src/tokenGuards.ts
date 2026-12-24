@@ -7,7 +7,8 @@ import { stateSetterSource } from './utils';
  * The two ways an effect drops a stale result without a cancel flag:
  *
  *  - a counter: `const ticket = ++ref.current`, compared with `ref.current`
- *    before the update;
+ *    before the update. Every run of the effect must bump it: a run that returns
+ *    first leaves the older reply current;
  *  - an updater that keeps the previous state unless a member of it still equals
  *    a `const` the effect bound before the async step:
  *    `setState((prev) => (prev.request === request ? next : prev))`.
@@ -56,6 +57,32 @@ function exits(statement: TSESTree.Statement): boolean {
     statement.type === AST_NODE_TYPES.ThrowStatement ||
     statement.type === AST_NODE_TYPES.ContinueStatement
   );
+}
+
+/**
+ * True when every run of the effect reaches `declaration`: it is a statement of
+ * the effect body, or of a function called on the spot there, with no `return`
+ * or `throw` before it. `firstExit` holds where each function first leaves.
+ */
+function runsOnEveryRun(
+  declaration: TSESTree.Node,
+  effectFn: TSESTree.Node,
+  firstExit: ReadonlyMap<TSESTree.Node, number>,
+): boolean {
+  let statement = declaration;
+  for (;;) {
+    const fn = statement.parent?.type === AST_NODE_TYPES.BlockStatement ? statement.parent.parent : undefined;
+    if (fn === undefined || !isFunctionNode(fn) || (firstExit.get(fn) ?? Infinity) < statement.range[0]) return false;
+    if (fn === effectFn) return true;
+    const call = fn.parent;
+    if (call?.type !== AST_NODE_TYPES.CallExpression || call.callee !== fn) return false;
+    let outer: TSESTree.Node = call.parent;
+    while (outer.type === AST_NODE_TYPES.UnaryExpression || outer.type === AST_NODE_TYPES.AwaitExpression) {
+      outer = outer.parent;
+    }
+    if (outer.type !== AST_NODE_TYPES.ExpressionStatement) return false;
+    statement = outer;
+  }
 }
 
 /** The largest entry of the ascending list that is below `limit`, by `at`. */
@@ -120,7 +147,13 @@ export function isTokenGuarded(
 ): boolean {
   const awaits: number[] = [];
   let firstAsync = Infinity;
+  const firstExit = new Map<TSESTree.Node, number>();
   for (const node of nodes) {
+    if (node.type === AST_NODE_TYPES.ReturnStatement || node.type === AST_NODE_TYPES.ThrowStatement) {
+      let fn: TSESTree.Node | undefined = node.parent;
+      while (fn !== undefined && !isFunctionNode(fn)) fn = fn.parent;
+      if (fn !== undefined && !firstExit.has(fn)) firstExit.set(fn, node.range[0]);
+    }
     if (node.type === AST_NODE_TYPES.AwaitExpression || (node.type === AST_NODE_TYPES.ForOfStatement && node.await)) {
       awaits.push(node.range[0]);
       firstAsync = Math.min(firstAsync, node.range[0]);
@@ -155,7 +188,8 @@ export function isTokenGuarded(
       init.operator === '++' &&
       init.prefix &&
       init.argument.type === AST_NODE_TYPES.MemberExpression &&
-      sourceCode.getText(init.argument).endsWith('.current')
+      sourceCode.getText(init.argument).endsWith('.current') &&
+      runsOnEveryRun(node.parent, effectFn, firstExit)
     ) {
       tokens.set(variable, sourceCode.getText(init.argument));
     }

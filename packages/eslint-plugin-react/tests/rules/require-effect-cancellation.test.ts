@@ -27,6 +27,9 @@ const TOKEN_GUARDED: readonly string[] = [
   `const key = query; search(query).then(() => setRows((prev) => (prev.key === key ? { ...prev, done: true } : prev)));`,
   `const key = query; search(query).then((found) => setRows((prev) => { if (prev.key !== key) return prev; return { ...prev, found }; }));`,
   `const api = request; api.then(() => { setRows((prev) => (prev.api !== api ? prev : { ...prev, ok: true })); });`,
+  // The bump comes first, so a run that returns early drops the older reply too.
+  `${TICKET} if (!query) { setRows([]); return; } search(query).then((found) => { if (ticket === latest.current) setRows(found); });`,
+  `void (async () => { ${TICKET} const found = await search(query); if (ticket === latest.current) setRows(found); })();`,
 ];
 
 /** The token does not protect every late update. */
@@ -55,6 +58,14 @@ const NOT_TOKEN_GUARDED: readonly string[] = [
   `(async () => { const found = await search(query); setRows((prev) => (prev.id === found ? found : prev)); })();`,
   `const key = query; search(query).then((found) => setRows((prev) => (prev.key === key ? found : [])));`,
   `const key = query; search(query).then((found) => setRows((prev) => { switch (prev.kind) { case 'a': return found; } if (prev.key !== key) return prev; return found; }));`,
+  // A run that does not bump the counter leaves the older reply current.
+  `if (query === '') { setRows([]); return; } ${TICKET} search(query).then((found) => { if (ticket !== latest.current) return; setRows(found); });`,
+  `if (!query) return; ${TICKET} async function load() { const found = await search(query); if (ticket === latest.current) setRows(found); } void load();`,
+  `async function load() { if (!query) { return; } ${TICKET} const found = await search(query); if (ticket === latest.current) setRows(found); } void load();`,
+  `if (query) { ${TICKET} search(query).then((found) => { if (ticket === latest.current) setRows(found); }); } else { setRows([]); }`,
+  `if (!query) return; (async () => { ${TICKET} const found = await search(query); if (ticket === latest.current) setRows(found); })();`,
+  `(async () => { if (!query) throw new Error(); ${TICKET} const found = await search(query); if (ticket === latest.current) setRows(found); })();`,
+  `const timer = setTimeout(() => { ${TICKET} search(query).then((found) => { if (ticket === latest.current) setRows(found); }); }, 300); return () => clearTimeout(timer);`,
 ];
 
 ruleTester.run('require-effect-cancellation', requireEffectCancellationRule, {

@@ -95,6 +95,10 @@ function Feed() {
 Two ways of ignoring an older reply count as a guard, without a cancel flag.
 
 A counter: a `const` taken from a ref the effect bumps, compared with the ref before the update.
+**Every run of the effect has to bump it**, so the bump comes before any early return: a run that
+leaves first keeps the older reply current. It is read in the effect body, or in a function called on
+the spot there (`(async () => { ... })()`). A bump inside an `if`, a timer or a function that is
+called by name does not count.
 
 ```tsx good
 function Search({ query }) {
@@ -127,6 +131,25 @@ function Loader({ request }) {
 }
 ```
 
+```tsx bad
+// an empty query returns before the bump, so the reply still in flight fills the list again
+function Search({ query }) {
+  const [rows, setRows] = useState([]);
+  const latest = useRef(0);
+  useEffect(() => {
+    if (!query) {
+      setRows([]);
+      return;
+    }
+    const ticket = ++latest.current;
+    search(query).then((found) => {
+      if (ticket === latest.current) setRows(found);
+    });
+  }, [query]);
+  return <List rows={rows} />;
+}
+```
+
 The check has to cover **every** update that runs late, and no `await` may run between the check and
 the update. That rules out an `await` in the update's own arguments
 (`setRows(await response.json())`), and a check outside a loop that awaits or is a `for await`. One
@@ -151,6 +174,9 @@ function Search({ query }) {
   return <List rows={rows} />;
 }
 ```
+
+Only the updates written inside the effect are checked: one made by a function declared outside it
+(`.catch(fail)`, where `fail` calls `setRows`) is not seen, so guard it yourself.
 
 A token drops stale replies, not replies that arrive after an unmount. The rule also cannot tell
 whether the member an updater compares identifies the request.
