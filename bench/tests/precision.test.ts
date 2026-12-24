@@ -438,43 +438,11 @@ describe('the committed record', () => {
   });
 });
 
-/**
- * Rules in `recommended` that the record shows under the floor. `--check` fails on each of them. A rule goes from this
- * list when it is precise enough or leaves the preset; none is added.
- */
-const KNOWN_UNDER_FLOOR: readonly string[] = [
-  'async-safety/forward-abort-signal',
-  'code-quality/fake-timers-must-be-restored',
-  'code-quality/no-conditional-expect',
-  'code-quality/no-historical-comments',
-  'code-quality/no-narration-comments',
-  'code-quality/no-process-exit',
-  'code-quality/no-real-network-in-unit-tests',
-  'code-quality/no-vacuous-expect',
-  'contracts/fetch-must-check-ok',
-  'contracts/money-must-be-decimal',
-  'contracts/no-direct-process-env',
-  'contracts/require-error-cause',
-  'observability/no-sensitive-fields-in-logs',
-  'observability/structured-log-arguments',
-  'prisma/no-raw-sql-outside-allowlist',
-  'prisma/no-request-body-in-write',
-  'prisma/prisma-write-in-transaction',
-  'react/context-value-must-be-memoized',
-  'react/no-prop-drilling',
-  'react/no-unguarded-web-storage',
-  'react/props-must-be-visual',
-  'react/require-effect-cancellation',
-  'security/no-shell-interpolation',
-  'security/no-user-controlled-fetch-url',
-  'security/no-user-controlled-redirect',
-];
-
 describe('the committed record and the floor', () => {
   const { rules } = JSON.parse(readFileSync(join(REPO_ROOT, 'bench', 'precision', 'baseline.json'), 'utf8')) as PrecisionBaseline;
 
-  it('has no rule under the floor but the known ones', () => {
-    expect(Object.keys(rules).filter((rule) => needsIssue(rules[rule] as VerdictCounts))).toEqual(KNOWN_UNDER_FLOOR);
+  it('has no rule under the floor', () => {
+    expect(Object.keys(rules).filter((rule) => needsIssue(rules[rule] as VerdictCounts))).toEqual([]);
   });
 
   it('has a verdict for every rule with findings', () => {
