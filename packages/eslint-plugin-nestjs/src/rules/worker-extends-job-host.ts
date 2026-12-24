@@ -8,14 +8,17 @@ const RULE_NAME = 'worker-extends-job-host';
 
 type MessageIds = 'mustExtendJobHost' | 'nestProcessor';
 
-/** The decorator call among `decorators` whose callee is imported as `name` from `module`. */
+/**
+ * The decorator call among `decorators` whose callee is imported as `name` from
+ * `module`. Only the TypeScript parser sets `decorators` on every class.
+ */
 function findDecorator(
-  decorators: readonly TSESTree.Decorator[],
+  decorators: readonly TSESTree.Decorator[] | undefined,
   module: string,
   name: string,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): TSESTree.Decorator | undefined {
-  return decorators.find(
+  return decorators?.find(
     (decorator) =>
       decorator.expression.type === AST_NODE_TYPES.CallExpression &&
       isImportOf(decorator.expression.callee, module, name, sourceCode),
