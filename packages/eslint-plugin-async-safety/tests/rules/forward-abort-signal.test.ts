@@ -85,6 +85,29 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
     {
       code: `async function run(o: { signal?: AbortSignal }) { try { return await primary.read(key); } catch (error) { if (o.signal?.aborted) throw error; return await replica.read(key); } }`,
     },
+    // A signal property that is handed on: stored, returned, spread or chosen.
+    ...[
+      'const signal = o.signal; await work();',
+      'let stop; stop = o.signal; await work();',
+      'await work([o.signal]);',
+      'await work({ ...o.signal });',
+      'await work(new Job(o.signal));',
+      'await work(ready ? o.signal : undefined);',
+      'await work(ready && o.signal);',
+      'await work(o.signal as AbortSignal);',
+      'await work(o.signal satisfies AbortSignal | undefined);',
+      'const pick = () => o.signal; await work(pick());',
+      'const { url, signal } = o; await work(url, signal);',
+      'const run = (stop = o.signal) => work(stop); await run();',
+    ].map((body) => ({ code: `async function load(o: { url: string; signal?: AbortSignal }) { ${body} }` })),
+    {
+      code: `async function load(o: { signal?: AbortSignal }) { await work(); return o.signal; }`,
+    },
+    {
+      code: `async function show(o: { signal?: AbortSignal }) { await work(); return <Panel signal={o.signal} />; }`,
+      languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+    },
+    { code: `async function run(o: { signal: AbortSignal }) { o.signal.addEventListener('abort', () => child.kill()); await child.done(); }` },
     // Checked after the try, or in its \`finally\`, however the awaited value leaves.
     { code: `async function run(signal: AbortSignal) { try { await doWork(); } catch (e) { log(e); } if (signal.aborted) return; save(); }` },
     { code: `async function run(signal: AbortSignal) { try { return await doWork(); } catch (e) { log(e); } if (signal.aborted) return; save(); }` },
@@ -106,6 +129,16 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
       "const known = typeof o.signal !== 'undefined';",
       'while (o.signal) break;',
       'if (o && o.signal?.aborted) return;',
+      'if ((o.signal as AbortSignal).aborted) return;',
+      'if ((o.signal satisfies AbortSignal | undefined)?.aborted) return;',
+      'if ((o.signal ?? never).aborted) return;',
+      'if ((o.signal || {}).aborted) return;',
+      'if (o.signal instanceof AbortSignal && o.signal.aborted) return;',
+      'const { aborted } = o.signal; if (aborted) return;',
+      "if (Boolean(o.signal)) log('c');",
+      "if (o.signal !== void 0) log('x');",
+      "switch (o.signal) { case undefined: log('x'); }",
+      'if (o[`signal`]?.aborted) return;',
     ].map((statement) => ({
       code: `async function load(o: { url: string; signal?: AbortSignal }) { ${statement} return await fetch(o!.url); }`,
       errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'o.signal' } }],

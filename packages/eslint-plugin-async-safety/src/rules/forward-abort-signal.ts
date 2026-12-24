@@ -27,8 +27,9 @@ type MessageIds = 'unforwardedSignal';
  * Conservative by construction:
  *   - fires ONLY when the body contains an awaited call or a `fetch(...)`;
  *   - "forwarded" is any read of the signal that is not a member access
- *     (`signal.aborted`), passing a whole object parameter included; on an object
- *     parameter a read that is only tested (`if (o.signal && ...)`) is not one;
+ *     (`signal.aborted`); on an object parameter the property, or the whole
+ *     object, has to be handed on (an argument, a stored or returned value), so
+ *     a test of it (`if (o.signal && ...)`) is not forwarding;
  *   - wiring the abort by hand is forwarding too: `signal.addEventListener(...)`,
  *     `signal.onabort = ...` and `AbortSignal.any([signal, ...])`;
  *   - checking the signal between awaited steps stops the function by itself, so
@@ -177,13 +178,18 @@ function callsFetch(fn: TSESTree.Node, keys: VisitorKeys): boolean {
   );
 }
 
-/** `node` with the `!` and optional chain wrappers around it, which leave its value as it is. */
+const VALUE_WRAPPERS: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.ChainExpression,
+  AST_NODE_TYPES.TSNonNullExpression,
+  AST_NODE_TYPES.TSAsExpression,
+  AST_NODE_TYPES.TSTypeAssertion,
+  AST_NODE_TYPES.TSSatisfiesExpression,
+]);
+
+/** `node` with the type and optional chain wrappers around it, which leave its value as it is. */
 function wrapped(node: TSESTree.Node): TSESTree.Node {
   let current = node;
-  while (
-    current.parent?.type === AST_NODE_TYPES.TSNonNullExpression ||
-    current.parent?.type === AST_NODE_TYPES.ChainExpression
-  ) {
+  while (current.parent != null && VALUE_WRAPPERS.has(current.parent.type)) {
     current = current.parent;
   }
   return current;
@@ -244,32 +250,42 @@ function isCheckOnlyRead(read: TSESTree.Node): boolean {
   return member !== null && !HAND_WIRED_MEMBERS.has(member);
 }
 
-const COMPARISONS: ReadonlySet<string> = new Set(['==', '!=', '===', '!==']);
-
-/** True when only the presence or truth of the value is used, so nothing receives it. */
-function isOnlyTested(read: TSESTree.Node): boolean {
+/**
+ * True when the value of `read` goes somewhere that can use the signal: an
+ * argument, a stored value or a result. A test, a comparison or a member read of
+ * it hands nothing on.
+ */
+function isHandedOn(read: TSESTree.Node): boolean {
   const value = wrapped(read);
   const parent = value.parent;
   switch (parent?.type) {
-    case AST_NODE_TYPES.UnaryExpression:
-      return parent.operator === '!' || parent.operator === 'typeof';
-    case AST_NODE_TYPES.BinaryExpression: {
-      const other = parent.left === value ? parent.right : parent.left;
-      return (
-        COMPARISONS.has(parent.operator) &&
-        ((other.type === AST_NODE_TYPES.Literal && other.value === null) ||
-          (other.type === AST_NODE_TYPES.Identifier && other.name === 'undefined'))
-      );
-    }
+    case AST_NODE_TYPES.CallExpression:
+    case AST_NODE_TYPES.NewExpression:
+      // `Boolean(o.signal)` is a test spelled as a call.
+      return parent.callee !== value && calleeText(parent.callee) !== 'Boolean';
+    case AST_NODE_TYPES.Property:
+    case AST_NODE_TYPES.PropertyDefinition:
+      return parent.value === value;
+    case AST_NODE_TYPES.SpreadElement:
+    case AST_NODE_TYPES.ArrayExpression:
+    case AST_NODE_TYPES.ReturnStatement:
+    case AST_NODE_TYPES.YieldExpression:
+    case AST_NODE_TYPES.JSXExpressionContainer:
+    case AST_NODE_TYPES.JSXSpreadAttribute:
+      return true;
+    case AST_NODE_TYPES.AssignmentExpression:
+    case AST_NODE_TYPES.AssignmentPattern:
+      return parent.right === value;
+    case AST_NODE_TYPES.VariableDeclarator:
+      // `const { aborted } = o.signal` reads off the signal; `const { signal } = o` takes it along.
+      return parent.id.type === AST_NODE_TYPES.Identifier || value.type !== AST_NODE_TYPES.MemberExpression;
+    case AST_NODE_TYPES.ArrowFunctionExpression:
+      return parent.body === value;
     case AST_NODE_TYPES.LogicalExpression:
       // The left of `&&` is passed along only when it is empty.
-      return (parent.operator === '&&' && parent.left === value) || isOnlyTested(parent);
-    case AST_NODE_TYPES.IfStatement:
+      return !(parent.operator === '&&' && parent.left === value) && isHandedOn(parent);
     case AST_NODE_TYPES.ConditionalExpression:
-    case AST_NODE_TYPES.WhileStatement:
-    case AST_NODE_TYPES.DoWhileStatement:
-    case AST_NODE_TYPES.ForStatement:
-      return parent.test === value;
+      return parent.test !== value && isHandedOn(parent);
     default:
       return false;
   }
@@ -284,8 +300,8 @@ const LOOPS: ReadonlySet<AST_NODE_TYPES> = new Set([
 ]);
 
 /**
- * Where a subtree awaits: the loops that do, and where the first await of each
- * function and `catch` handler ends.
+ * Where a subtree awaits: the loops that do, where the first await of each
+ * function and `catch` handler ends, and where the last one of each function starts.
  */
 function awaitPoints(fn: TSESTree.Node, keys: VisitorKeys) {
   const loops = new Set<TSESTree.Node>();
@@ -319,7 +335,7 @@ function awaitPoints(fn: TSESTree.Node, keys: VisitorKeys) {
     // Otherwise `return await x` leaves the function, so no later check runs after it.
     const leaves =
       node.parent?.type === AST_NODE_TYPES.ReturnStatement || node.parent?.type === AST_NODE_TYPES.ThrowStatement;
-    if (current == null || (leaves && !caught)) {
+    if (leaves && !caught) {
       return;
     }
     for (const scope of [current, ...scopes]) {
@@ -451,7 +467,8 @@ export const forwardAbortSignalRule = createRule<RuleOptions, MessageIds>({
         // What is read off no named property reaches every signal of the binding.
         const reads = [...(groups.get(undefined) ?? []), ...(property === undefined ? [] : (groups.get(property) ?? []))];
         const forwards = reads.some(
-          (read) => !isCheckOnlyRead(read) && !(property !== undefined && isOnlyTested(read)),
+          // On a property, a member read that is not a check wires the abort by hand.
+          (read) => !isCheckOnlyRead(read) && (property === undefined || memberOf(read) !== null || isHandedOn(read)),
         );
         if (forwards) {
           continue;
