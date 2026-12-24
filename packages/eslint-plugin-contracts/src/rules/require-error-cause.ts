@@ -1,3 +1,4 @@
+import { unwrapTypeWrappers } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { createRule } from '../createRule';
@@ -29,6 +30,9 @@ const BUILTIN_ERRORS: readonly string[] = [
   'URIError',
 ];
 
+/** Constructors of the language: they take the caught error through `cause` or the list only. */
+const LANGUAGE_ERRORS: ReadonlySet<string> = new Set([...BUILTIN_ERRORS, 'AggregateError']);
+
 /*
  * Inside a `catch (err)` block, re-throwing a NEW error without `{ cause: err }`
  * severs the chain to the original failure: the stack that reaches the logger
@@ -49,6 +53,10 @@ const BUILTIN_ERRORS: readonly string[] = [
  *   - "Already has a cause" is satisfied by ANY `cause` property in ANY argument
  *     object (whatever its value), and by any spread the rule cannot see through
  *     — both suppress the report so a hand-written cause is never second-guessed.
+ *   - The caught error object handed over another way counts too: in the list of
+ *     an `AggregateError`, and, for a constructor of the project's own (not built
+ *     in, not in `autofixConstructors`), as an argument or under a property other
+ *     than `message`. A part of it, or a text made from it, does not.
  *
  * The enclosing-catch binding is tracked with a stack pushed on `CatchClause`
  * enter and popped on exit. Because traversal is depth-first, a `throw` nested in
@@ -103,6 +111,39 @@ function alreadyHasCause(node: TSESTree.NewExpression): boolean {
     }
   }
   return false;
+}
+
+/**
+ * True when the caught error object itself reaches the new error. `ownClass` says the
+ * constructor is not one whose signature the rule knows, so it may keep any argument.
+ */
+function handsOnCaughtError(
+  node: TSESTree.NewExpression,
+  ctor: string,
+  binding: string,
+  ownClass: boolean,
+): boolean {
+  const isCaught = (value: TSESTree.Node | null): boolean => {
+    const bare = value ? unwrapTypeWrappers(value) : null;
+    return bare?.type === AST_NODE_TYPES.Identifier && bare.name === binding;
+  };
+  if (ctor === 'AggregateError') {
+    const errors = node.arguments[0];
+    return errors?.type === AST_NODE_TYPES.ArrayExpression && errors.elements.some(isCaught);
+  }
+  const isUnderOtherKey = (prop: TSESTree.ObjectLiteralElement): boolean =>
+    prop.type === AST_NODE_TYPES.Property &&
+    !(prop.key.type === AST_NODE_TYPES.Identifier && prop.key.name === 'message') &&
+    !(prop.key.type === AST_NODE_TYPES.Literal && prop.key.value === 'message') &&
+    isCaught(prop.value);
+  return (
+    ownClass &&
+    node.arguments.some(
+      (arg) =>
+        isCaught(arg) ||
+        (arg.type === AST_NODE_TYPES.ObjectExpression && arg.properties.some(isUnderOtherKey)),
+    )
+  );
 }
 
 /**
@@ -197,7 +238,8 @@ export const requireErrorCauseRule = createRule<RuleOptions, MessageIds>({
         if (ctor === null || !isErrorLikeName(ctor)) {
           return;
         }
-        if (alreadyHasCause(arg)) {
+        const ownClass = !LANGUAGE_ERRORS.has(ctor) && !autofixConstructors.has(ctor);
+        if (alreadyHasCause(arg) || handsOnCaughtError(arg, ctor, binding, ownClass)) {
           return;
         }
         const fix = buildFix(arg, binding);

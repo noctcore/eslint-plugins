@@ -23,7 +23,8 @@ try {
 
 ## What it flags
 
-A `throw new SomeError(...)` inside a `catch` block when **no** argument carries a `cause` property.
+A `throw new SomeError(...)` inside a `catch` block when **no** argument carries a `cause` property and
+the caught error is not handed to the new error another way (see below).
 
 A `throw` nested in a closure declared inside the catch is still flagged: the binding is genuinely in
 scope there. Nested `try/catch` uses the nearest binding.
@@ -70,6 +71,38 @@ Deliberately conservative:
 - Any `cause` property (whatever its value), and any spread the rule cannot see through, counts as
   "has a cause" and suppresses the report — a hand-written cause is never second-guessed.
 - A bare re-throw of the caught error (`throw err`).
+
+### The caught error passed another way
+
+The chain is kept when the caught error object itself, not a part of it, is:
+
+- the value of a property in an object argument, under any key but `message` (`{ err }`,
+  `{ original: err }`), or a direct argument (`new ConflictError(err)`), for a constructor that is not
+  built in and not listed in `autofixConstructors`;
+- an element of the list given to `AggregateError`.
+
+```ts good
+try { work(); } catch (err) { throw new StorageError({ err, message: 'save failed' }); }
+try { work(); } catch (err) { throw new ConflictError(err); }
+try { work(); } catch (err) { throw new AggregateError([err], 'save failed'); }
+```
+
+The rule cannot see into a constructor of yours. One that drops the value or turns it into text loses
+the chain without a report; list it in `autofixConstructors` to require `cause` again. `Error` and the
+other built-ins read only `cause`, so `new Error(err)` still reports, and so does anything made from the
+error, such as `err.message` or `` `${err}` ``.
+
+```ts bad reports=2
+try { work(); } catch (err) { throw new Error(String(err)); }
+try { work(); } catch (err) { throw new StorageError({ message: err }); }
+```
+
+### Known limits
+
+Two kinds of correct code still report. A rebuilt error that copies the caught error's fields
+(`if (err instanceof ApiError) throw new ApiError({ code: err.code })`), because one file cannot tell
+whether enough was carried over. And a `catch` around a `return` without `await`, which the rejection
+never reaches, because one file cannot tell whether the call is async.
 
 ## Options
 
