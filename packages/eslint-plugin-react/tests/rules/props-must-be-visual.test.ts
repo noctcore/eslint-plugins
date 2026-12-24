@@ -26,6 +26,16 @@ const QUIET_MEMBERS: readonly string[] = [
   'credential: { id: string }',
   'apiKey: string | ApiKeyRow',
   "jwt: 'none' | 'hs256'",
+  // A captcha result is made in the browser to be sent once.
+  'captchaToken: string',
+  'recaptchaToken?: string | null',
+  'reCaptchaToken: string',
+  'turnstileToken: string',
+  'hCaptchaToken: string',
+  // A default name has to end where a word ends.
+  'currentUsername: string',
+  'currentUsernameRef: unknown',
+  'credentialed: string',
   // A secret name that ends in `Id` is the id of a record, not the secret in it.
   'credentialId: number',
   'delegationCredentialId?: string | null',
@@ -52,6 +62,13 @@ const REPORTED_MEMBERS: readonly string[] = [
   'currentUser: { id: string }',
   // Identity ids stay, and a lowercase `id` ending is part of a word, not a record id.
   'currentUserId: string',
+  'currentUsers: User[]',
+  'currentUser_id: string',
+  'apiKeys: string',
+  'credentialsJson: string',
+  'jwtExpiry: number',
+  'captchaSecretToken: string',
+  'sessionToken: string',
   'sessionId: string',
   'credentialPaid: string',
 ];
@@ -92,6 +109,11 @@ ruleTester.run('props-must-be-visual', propsMustBeVisualRule, {
       code: `interface ThingProps { label: string; }`,
       filename: 'src/lib/types.ts',
     },
+    // A `.ts` module with nothing of React describes no component.
+    ...['src/server/metrics.ts', 'src/mail/provider.mts', 'src/pay/factory.cts'].map((filename) => ({
+      code: `import { db } from '../db';\ninterface QueryProps { userId?: string; apiKey: string; }`,
+      filename,
+    })),
     // A custom denylist can whitelist by narrowing to a single pattern.
     {
       code: `interface LoginFormProps { token: string; }`,
@@ -163,9 +185,34 @@ ruleTester.run('props-must-be-visual', propsMustBeVisualRule, {
     },
     // Layout-independent: a credential prop in a plain `.ts` `*Props` still reds.
     {
-      code: `interface ThingProps { token: string; }`,
+      code: `import type { ReactNode } from 'react';\ninterface ThingProps { token: string; }`,
       filename: 'src/lib/auth-types.ts',
       errors: [{ messageId: 'nonVisualProp' }],
+    },
+    // Anything of React keeps a `.ts` module checked.
+    ...[
+      `export type { FC } from 'react';`,
+      `import { useQuery } from '@tanstack/react-query';`,
+      `import { h } from 'preact';`,
+      `type Slot = React.ReactNode;`,
+      `type Slot = JSX.Element;`,
+    ].map((line) => ({
+      code: `${line}\ninterface ThingProps { userId: string; }`,
+      filename: 'src/lib/types.ts',
+      errors: [{ messageId: 'nonVisualProp' as const }],
+    })),
+    // Types alone in a `.tsx` file are still a component's.
+    {
+      code: `interface ThingProps { userId: string; }`,
+      filename: 'src/components/types.tsx',
+      errors: [{ messageId: 'nonVisualProp' }],
+    },
+    // A pattern of your own is matched as written, inside a word or on a captcha result.
+    {
+      code: `interface FormProps { currentUsername: string; captchaToken: string; }`,
+      filename: FILE,
+      options: [{ denyPropNames: ['^currentUsern', '^captchaToken$'] }],
+      errors: [{ messageId: 'nonVisualProp' }, { messageId: 'nonVisualProp' }],
     },
     // A custom denylist can flag a project-specific name.
     {
