@@ -1,4 +1,4 @@
-import { calleePath, isFunctionNode, variableOf } from '@noctcore/eslint-utils';
+import { calleePath, enclosingFunction, isFunctionNode, variableOf } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { stateSetterSource } from './utils';
@@ -323,6 +323,8 @@ export function isTokenGuarded(
   };
 
   const runsLate = (call: TSESTree.CallExpression): boolean => {
+    // The awaits above it belong to other functions, which the effect does not wait for.
+    if (isFunctionNode(effectFn) && !effectFn.async && enclosingFunction(call) === effectFn) return false;
     if (lastAwaitBefore(call.range[1]) !== -1) return true;
     let node: TSESTree.Node | undefined = call.parent;
     while (node !== undefined && node !== effectFn) {

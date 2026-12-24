@@ -155,7 +155,7 @@ function Search({ query }) {
 An update runs late after an `await`, in a loop that awaits, or inside a function. The one
 exception is an unnamed function called on the spot: what it does before the first `await` runs at
 once. The same update in a function that is called by name (`const load = async () => { ... };
-load()`) is still reported, so set such state in the effect body.
+load()`) is still reported, so set such state in the effect body, above or below that function.
 
 The check has to cover **every** update that runs late, and no `await` may run between the check and
 the update. That rules out an `await` in the update's own arguments

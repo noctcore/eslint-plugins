@@ -224,7 +224,7 @@ Two limits follow from reading only the file and one manifest:
 - A package of an Electron app whose own `package.json` does not list `electron` (the version is
   declared at the root) is read as web code, unless the file loads `electron`. A root manifest does
   not speak for a package below it, because the root of a monorepo also lists what only one
-  workspace uses. Exempt such folders with `allowIn`.
+  workspace uses. Exempt such folders with `allowIn` (see [Options](#options)).
 - Code that Electron runs inside somebody else's page, such as a preload or an injected script, can
   find storage blocked, and is still treated as Electron code.
 
@@ -274,7 +274,12 @@ Setting the option replaces the list, so include the default globs again if you 
 
 ```js
 'noctcore-react/no-unguarded-web-storage': ['error', {
-  allowIn: ['**/*.test.*', '**/*.spec.*', '**/__tests__/**', '**/extension/**'],
+  allowIn: [
+    '**/*.test.*', '**/*.spec.*', '**/__tests__/**',
+    '**/extension/**',
+    // The renderer of an Electron app whose own package.json does not list `electron`.
+    'apps/desktop/src/renderer/**',
+  ],
 }]
 ```
 

@@ -24,6 +24,9 @@ const TOKEN_GUARDED: readonly string[] = [
   `(async () => { ${TICKET} for await (const chunk of search(query)) { if (ticket !== latest.current) return; setRows(chunk); } })();`,
   `${TICKET} search(query).then((found) => { if (ticket !== latest.current) {} else { setRows(found); } });`,
   `(async () => { ${TICKET} const found = await search(query); if (ticket !== latest.current) return; setRows(found); })();`,
+  // The effect itself waits for nothing, wherever the update stands in it.
+  `${TICKET} (async () => { const found = await search(query); if (ticket !== latest.current) return; setRows(found); })(); setRows([]);`,
+  `${TICKET} const load = async () => { const found = await search(query); if (ticket !== latest.current) return; setRows(found); }; setRows([]); load();`,
   `const key = query; search(query).then(() => setRows((prev) => (prev.key === key ? { ...prev, done: true } : prev)));`,
   `const key = query; search(query).then((found) => setRows((prev) => { if (prev.key !== key) return prev; return { ...prev, found }; }));`,
   `const api = request; api.then(() => { setRows((prev) => (prev.api !== api ? prev : { ...prev, ok: true })); });`,
