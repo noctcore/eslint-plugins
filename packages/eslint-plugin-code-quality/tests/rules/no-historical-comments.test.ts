@@ -86,6 +86,12 @@ ruleTester.run('no-historical-comments', noHistoricalCommentsRule, {
       '// We no longer retry when the socket drops.',
       // "where" does not make it a position unless the phrase ends the clause.
       '// This is where the total used to be computed by hand.',
+      // "once a day" is how often, not a condition.
+      '// This job ran once a day and is no longer needed.',
+      '// The sync ran once every hour, we no longer do that.',
+      // "like" and "unlike" compare with the past, as "than" does.
+      '// This is where the rows are merged, unlike how it used to be.',
+      '// This is where the cache is warmed, not lazily like it used to be.',
       // A skipped match leaves the others in force.
       '// The filter no longer applies, and before the fix it crashed.',
       '// The filter no longer applies. We no longer cache it.',

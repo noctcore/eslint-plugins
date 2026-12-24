@@ -41,8 +41,9 @@ Line and block comments matching narrow past-framing phrases:
 - `we no longer` and `no longer needed` after a condition in the same sentence, unless the comment
   names a code change. A condition is `when`, `if`, `once` or `in which case` followed by the start
   of a subject (`the`, `a`, `this`, `it`, `we`, `you`, `all`, `every`, `no` and the like).
+  `once a day` or `once every hour` says how often, so it is not a condition.
 - `used to be` when it is a position: `where` and the start of a subject come before it in the
-  sentence, the phrase ends the clause, and no `as` or `than` stands between them.
+  sentence, the phrase ends the clause, and no `as`, `than`, `like` or `unlike` stands between them.
 - `historical` as a domain word (`// Historical exchange rates are cached for a day.`).
 
 ```ts good
@@ -61,8 +62,9 @@ does not excuse the next. A skipped phrase does not hide another one in the same
   (`// Old export files can contain \`archived\`.`), disable the line, or turn the rule off for the
   migration folders.
 - A history note in one of the quiet shapes is not reported ("this workaround no longer applies").
-- A condition whose subject is a bare name is not seen ("if retries are off we no longer wait"), and
-  such a comment is reported.
+- A condition is seen only when one of those subject words follows. With no subject ("once closed,
+  ...", "when done, ...") or another one ("if retries are off", "once both are done", "if one of
+  them fails", "if `force` is set") the comment is reported.
 - Line comments are read one at a time, so a condition on the line above is not seen.
 
 ## When not to use it
