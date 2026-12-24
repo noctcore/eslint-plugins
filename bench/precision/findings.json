@@ -32,15 +32,6 @@
       "e09e6ec35d65d5ca": "packages/insomnia/src/sync/git/__tests__/mem-client.test.ts:212",
       "8134a8e0d639c585": "packages/insomnia/src/sync/git/__tests__/mem-client.test.ts:233"
     },
-    "code-quality/no-conditional-expect": {
-      "01e761d253a844ed": "packages/insomnia/src/common/__tests__/render.test.ts:1246",
-      "1358709e86f6a7bb": "packages/insomnia/src/common/__tests__/render.test.ts:1262",
-      "a4be6079f280e287": "packages/insomnia/src/common/__tests__/render.test.ts:1279",
-      "1cd1a0ebec7565b2": "packages/insomnia/src/common/__tests__/render.test.ts:1296",
-      "d1ccf27a2a4a9af1": "packages/insomnia/src/main/importers/__tests__/convert.test.ts:15",
-      "90a1b9c5f716e65a": "packages/insomnia/src/sync/git/__tests__/util.ts:8",
-      "e74ca0e75b57895c": "packages/insomnia/src/sync/git/__tests__/util.ts:9"
-    },
     "code-quality/no-historical-comments": {
       "d6fb9fcdbde0bec8": "packages/insomnia/src/common/__tests__/insomnia-v5.test.ts:911",
       "d8697fb631f4e1f6": "packages/insomnia/src/main/__tests__/secure-read-file.test.ts:147",
@@ -95,10 +86,6 @@
       "2587f533974639a9": "packages/insomnia/src/templating/sandbox/in-sandbox-bootstrap.ts:548",
       "f4122c254d05a781": "packages/insomnia/src/templating/sandbox/marshal.ts:3",
       "c843953aed09fbfa": "packages/insomnia/src/templating/sandbox/quickjs-runtime.ts:3"
-    },
-    "code-quality/no-real-network-in-unit-tests": {
-      "5ffa09fefae492c7": "packages/insomnia-inso/src/cli.test.ts:180",
-      "4d6b0d8cdd155ffe": "packages/insomnia/src/common/__tests__/insomnia-fetch.test.ts:9"
     },
     "code-quality/skipped-tests-need-tracking": {
       "b7550badcc86c7c1": "packages/insomnia-inso/src/commands/lint-specification.test.ts:46",
@@ -497,20 +484,6 @@
       "fe04fdd669597357": "packages/server/api/src/app/pieces/piece-sync-service.ts:163",
       "716aaa1e7b5c6602": "packages/server/api/src/app/template/template-telemetry/template-telemetry.service.ts:53"
     },
-    "code-quality/no-conditional-expect": {
-      "4f79e93adcdd9ec4": "packages/server/api/test/unit/app/workers/job-queue/job-failure-logger.test.ts:28"
-    },
-    "code-quality/no-focused-tests": {
-      "7439dc97db8563c8": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts:36",
-      "43bce5bb3f39dfcc": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts:42",
-      "b490651db652b7fd": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts:50",
-      "a0f403077cc17db8": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts:61",
-      "68957ad07ab8774b": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts:67"
-    },
-    "code-quality/no-historical-comments": {
-      "29f74e347caa3640": "packages/server/api/src/app/flows/flow-run/flow-run-entity.ts:99",
-      "d5442268b6bcaba8": "packages/server/api/src/app/workers/machine/machine-controller.ts:27"
-    },
     "code-quality/no-pr-reference-comments": {
       "14384e5a35b987f7": "packages/server/worker/src/lib/worker.ts:43"
     },
@@ -585,24 +558,6 @@
       "0ca812d44614fdc1": "packages/sync-server/src/util/ssrf.test.ts:323",
       "5d57acbc400c7e3b": "packages/sync-server/src/util/ssrf.test.ts:326"
     },
-    "code-quality/no-conditional-expect": {
-      "de3029df5e24c9f4": "packages/loot-core/src/server/aql/compiler.test.ts:764",
-      "bd1bf49e4d5d4bed": "packages/loot-core/src/server/aql/compiler.test.ts:765",
-      "15f7d3270cd8b835": "packages/loot-core/src/server/aql/compiler.test.ts:766",
-      "b5281767d7ae1497": "packages/loot-core/src/server/aql/compiler.test.ts:767",
-      "f092335aef0b8034": "packages/loot-core/src/server/aql/compiler.test.ts:781",
-      "fee6ca8f44a48d83": "packages/loot-core/src/server/aql/compiler.test.ts:782",
-      "de1a402d6ce5eae9": "packages/loot-core/src/server/aql/compiler.test.ts:783",
-      "a0288d1f919a73b6": "packages/loot-core/src/server/aql/compiler.test.ts:799",
-      "af5ce6be96ac6c14": "packages/loot-core/src/server/aql/compiler.test.ts:800",
-      "02836dd40f29254f": "packages/loot-core/src/server/aql/compiler.test.ts:801",
-      "4a3bacf6ee2ea0be": "packages/loot-core/src/server/aql/compiler.test.ts:802",
-      "c90e0edc1d394d47": "packages/loot-core/src/server/aql/compiler.test.ts:816",
-      "6a14b6308afb1b38": "packages/loot-core/src/server/aql/compiler.test.ts:817",
-      "5bbdce5ff215fc52": "packages/loot-core/src/server/aql/compiler.test.ts:818",
-      "65e78d887680d943": "packages/loot-core/src/server/aql/compiler.test.ts:819",
-      "ec70af1aeb4f90e2": "packages/loot-core/src/server/migrate/migrations.test.ts:55"
-    },
     "code-quality/no-historical-comments": {
       "99d1fbb98a9a0478": "packages/loot-core/src/platform/client/backend-worker.ts:6",
       "849f4abeaf85a27e": "packages/loot-core/src/platform/server/sqlite/index.ts:201",
@@ -645,12 +600,6 @@
       "252f8f85de0c32f2": "packages/loot-core/src/types/util.ts:15",
       "ffde1e55d6b24a04": "packages/sync-server/src/app-enablebanking/services/tests/normalization.spec.ts:48",
       "7978280798447bdc": "packages/sync-server/src/app-gocardless/services/gocardless-service.ts:321"
-    },
-    "code-quality/no-real-network-in-unit-tests": {
-      "5b21673412462075": "packages/desktop-electron/tests/server-certificates.test.ts:71",
-      "163448a9b244ca39": "packages/desktop-electron/tests/server-certificates.test.ts:126",
-      "c0c2ea8740e2dddd": "packages/sync-server/src/util/ssrf.test.ts:323",
-      "32cf0bbaa7b383c4": "packages/sync-server/src/util/ssrf.test.ts:326"
     },
     "code-quality/skipped-tests-need-tracking": {
       "8961d72c8379255b": "packages/desktop-client/src/components/transactions/TransactionsTable.test.tsx:1178",
@@ -925,16 +874,6 @@
       "8fb7f9b097e0f971": "apps/web/modules/calendars/components/CalendarSwitch.tsx:59",
       "c46af14ecb5f2554": "apps/web/modules/videos/views/videos-single-view.tsx:358",
       "2bf3eca22931415b": "apps/web/modules/videos/views/videos-single-view.tsx:361"
-    },
-    "code-quality/no-conditional-expect": {
-      "d5c6c88949ebc404": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts:243",
-      "7af221a89043ff58": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts:265",
-      "9e56c93449c87e62": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts:266",
-      "92a41976f30c2de9": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts:288",
-      "042e5b5691f289fa": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts:289",
-      "c3f97a9f02112ed9": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts:313",
-      "974a806815c2bcbc": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts:337",
-      "d3ea539560c3d4be": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts:356"
     },
     "code-quality/no-historical-comments": {
       "841ff707a8fd2d49": "apps/web/modules/calendars/weeklyview/components/event/Empty.tsx:180"
@@ -1434,12 +1373,6 @@
       "ca148125b3475d03": "packages/app/src/main/run/process.test.ts:143",
       "76fa5cb87cb62a38": "packages/app/src/main/test-driver/server.ts:176"
     },
-    "code-quality/no-conditional-expect": {
-      "1d7852b7fede9043": "packages/app/src/fiddle/fiddle.test.ts:105"
-    },
-    "code-quality/no-real-network-in-unit-tests": {
-      "d9714e7f1b1ee0fc": "packages/app/src/main/run/process.test.ts:143"
-    },
     "contracts/no-direct-process-env": {
       "34aacbce9d1bd4f7": "packages/app/src/fiddle/env.ts:151",
       "488ae73529f7e920": "packages/app/src/fiddle/env.ts:172",
@@ -1484,10 +1417,6 @@
       "4e5db7873d2a0587": "packages/excalidraw/fonts/ExcalidrawFontFace.ts:164",
       "29755c25538cff8e": "packages/excalidraw/subset/woff2/woff2-bindings.ts:930",
       "db1391c6efeaad0d": "packages/excalidraw/subset/woff2/woff2-bindings.ts:989"
-    },
-    "code-quality/no-conditional-expect": {
-      "7376d221ed875d06": "packages/excalidraw/tests/history.test.tsx:278",
-      "7d3973126e5cc477": "packages/excalidraw/tests/history.test.tsx:298"
     },
     "code-quality/no-historical-comments": {
       "6f8b313936587133": "packages/excalidraw/data/library.ts:536",
@@ -1738,24 +1667,6 @@
       "5d65cb6a7adb84da": "worker/src/features/in-app-agent/runtime/sandbox/providers/lambdaMicrovm.ts:491",
       "cd29d453aaa0f39b": "worker/src/scripts/replayIngestionEventsV2/replay.ts:264"
     },
-    "code-quality/no-conditional-expect": {
-      "c2874d0dd85d2ff6": "worker/src/__tests__/analyticsIntegrationUrlValidation.test.ts:33",
-      "8937b0389088c75a": "worker/src/__tests__/analyticsIntegrationUrlValidation.test.ts:51",
-      "c563f411c37d124a": "worker/src/__tests__/analyticsIntegrationUrlValidation.test.ts:54",
-      "5f4799cfb9046616": "worker/src/__tests__/analyticsIntegrationUrlValidation.test.ts:65",
-      "15f3ce0e7bf16e9b": "worker/src/__tests__/llmConnections.test.ts:1199",
-      "d8f47b57ca141eed": "worker/src/__tests__/llmConnections.test.ts:1201",
-      "5cd26b6d16253ab1": "worker/src/__tests__/llmConnections.test.ts:1204",
-      "f3b4c0f26d622d3c": "worker/src/__tests__/llmConnections.test.ts:1205",
-      "6a1a4b3bb54ebba3": "worker/src/__tests__/llmConnections.test.ts:1207",
-      "b53811b26393cfcb": "worker/src/__tests__/llmConnections.test.ts:1212",
-      "c45ff465278d2d1f": "worker/src/__tests__/llmConnections.test.ts:1213"
-    },
-    "code-quality/no-focused-tests": {
-      "8d058253a877dfd2": "worker/src/features/topics/processTopicsExecution.test.ts:2657",
-      "b994807bf9f88a82": "worker/src/features/topics/processTopicsExecution.ts:753",
-      "38530f977e65026d": "worker/src/features/topics/processTopicsExecution.ts:794"
-    },
     "code-quality/no-historical-comments": {
       "7e7da611109d1767": "worker/src/features/in-app-agent/runtime/agent.test.ts:1235"
     },
@@ -1884,10 +1795,6 @@
     }
   },
   "logto-io/logto": {
-    "code-quality/no-conditional-expect": {
-      "f4a261388d3b79df": "packages/core/src/utils/connectors/authorization-error.test.ts:22",
-      "840a94c00a0f1c8c": "packages/core/src/utils/connectors/authorization-error.test.ts:30"
-    },
     "code-quality/no-pr-reference-comments": {
       "f9912e58efba0859": "packages/core/src/caches/well-known.ts:68",
       "fd5612bf94c3306e": "packages/core/src/libraries/hook/utils.ts:45",
@@ -2492,37 +2399,9 @@
       "9fe5d71b5d2be6b8": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:233",
       "e0be7f92fe2fea50": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:257"
     },
-    "code-quality/no-conditional-expect": {
-      "7e1949bd55709045": "apps/webapp/app/runEngine/services/triggerTask.server.parentReads.test.ts:1043",
-      "b383c84145d5e8d0": "apps/webapp/app/runEngine/services/triggerTask.server.parentReads.test.ts:1044"
-    },
     "code-quality/no-pr-reference-comments": {
       "01cfbd80e405fc65": "apps/webapp/app/utils/deferredLoaderData.server.ts:3",
       "a25172e00ad07e55": "apps/webapp/app/utils/sse.ts:124"
-    },
-    "code-quality/no-real-network-in-unit-tests": {
-      "e9787178ec081988": "apps/supervisor/src/workloadServer/workloadServer.attemptStart.test.ts:43",
-      "09f09cec306668cd": "apps/supervisor/src/workloadServer/workloadServer.auth.test.ts:96",
-      "d809ee2abf733360": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts:63",
-      "59c6a09512dd7164": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts:79",
-      "69ec3f898678e775": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts:94",
-      "415460f9e1237367": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts:102",
-      "1de21142ab1136b4": "apps/supervisor/src/workloadServer/workloadServer.continueCancel.test.ts:71",
-      "65751dbd5447b625": "apps/supervisor/src/workloadServer/workloadServer.heartbeat.test.ts:47",
-      "454c5ed91a4585c8": "apps/supervisor/src/workloadServer/workloadServer.previousKeyCutoffLog.test.ts:79",
-      "eff4c7f1c9b4312e": "apps/supervisor/src/workloadServer/workloadServer.reclaim.test.ts:130",
-      "6870873754b6840f": "apps/supervisor/src/workloadServer/workloadServer.runnerIdentity.test.ts:56",
-      "c681050e00ecf0f2": "apps/supervisor/src/workloadServer/workloadServer.runnerIdentity.test.ts:339",
-      "a083dbd6f755d48c": "apps/supervisor/src/workloadServer/workloadServer.sandbox.test.ts:97",
-      "2c39a3419a081690": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:120",
-      "757fec564ff0bee9": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:136",
-      "ceab6db0ba1e8d62": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:187",
-      "44d0167c567edf56": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:199",
-      "8512d16ebef70941": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:229",
-      "e366ae7b5d57c1af": "apps/supervisor/src/workloadServer/workloadServer.workloadToken.test.ts:84",
-      "ae5bfda6771c7669": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:79",
-      "7d86bdcb957a9ea0": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:233",
-      "d217be365b812b5d": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:257"
     },
     "contracts/fetch-must-check-ok": {
       "4442ac249ce1259f": "apps/webapp/app/hooks/useMetricResourceQuery.ts:200",
@@ -2864,12 +2743,6 @@
       "aeef2feabe2b08bc": "packages/ui-components/vitest/msw.spec.ts:107",
       "23e1ec2e982d7017": "packages/ui-components/vitest/msw.spec.ts:119"
     },
-    "code-quality/no-conditional-expect": {
-      "5d072f0cfb8fe659": "packages/plugins/htpasswd/tests/utils.test.ts:292",
-      "c54b51dec7e40572": "packages/plugins/local-storage/tests/utils.test.ts:69",
-      "150b80ec0038e4ee": "packages/plugins/memory/test/memory-handler.spec.ts:204",
-      "de551cacf6d33cf7": "packages/plugins/memory/test/memory-handler.spec.ts:205"
-    },
     "code-quality/no-historical-comments": {
       "6eddd031d2b2691e": "packages/logger/test/logger.spec.ts:192"
     },
@@ -2961,20 +2834,6 @@
       "238ff76e8caa743a": "libs/session/api/src/lib/wepublish-identity.service.ts:37",
       "a57007068e382f44": "libs/session/api/src/lib/wepublish-identity.service.ts:65"
     },
-    "code-quality/no-conditional-expect": {
-      "66d80eda4a949e96": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:1026",
-      "9924aac7ec58c56b": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2097",
-      "eac8bad49bc772a5": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2108",
-      "6ea55a4d5847c930": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2161",
-      "f888c48da0246927": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2201",
-      "7876606143ab1525": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2270",
-      "49b13325ff7e4547": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2313",
-      "33256d7a92c71105": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2329",
-      "23568226ba24e8e3": "libs/membership/api/src/lib/periodic-job/subscription.service.spec.ts:547",
-      "522a600ba53daddb": "libs/membership/api/src/lib/periodic-job/subscription.service.spec.ts:602",
-      "e73aef597ea57348": "libs/membership/api/src/lib/periodic-job/subscription.service.spec.ts:614",
-      "50199b2c8500231e": "libs/membership/api/src/lib/periodic-job/subscription.service.spec.ts:634"
-    },
     "code-quality/no-historical-comments": {
       "3c4791ac1b62f1b4": "libs/print-issue/api/src/lib/print-issue.model.spec.ts:168"
     },
@@ -2983,17 +2842,6 @@
       "60fd926508f4df5e": "libs/membership/website/src/lib/subscribe/subscribe.tsx:273",
       "33542e84fe74fb70": "libs/print-issue/api/src/lib/bexio/parse.ts:145",
       "ab584714b62a770b": "libs/print-issue/api/src/lib/first-issue/first-print-issue.spec.ts:30"
-    },
-    "code-quality/no-real-network-in-unit-tests": {
-      "f075d0cfee761c65": "apps/api-example/src/body-parsers.spec.ts:82",
-      "9929bf92f4cc40fa": "apps/api-example/src/nestapp/app.module.http.spec.ts:59",
-      "b352c834ffd98719": "apps/api-example/src/nestapp/app.module.http.spec.ts:72",
-      "50c03d01159d844f": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:211",
-      "6a63013ccadf13a2": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:229",
-      "b8e5c0dde849aff7": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:257",
-      "6f62cfc8c93b22c4": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:266",
-      "2e3ed9e0606ee41f": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:269",
-      "c64e6a11136f2be9": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:296"
     },
     "contracts/fetch-must-check-ok": {
       "12a24827493e735f": "apps/api-example/src/nestapp/app.module.http.spec.ts:75",

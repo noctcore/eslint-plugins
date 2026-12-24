@@ -30,8 +30,10 @@ type RuleMeta = { meta?: { docs?: { requiresOptions?: boolean } } };
 // The house rules only `strict` turns on; `src/configs/strict.ts` says why.
 const STRICT_ONLY: readonly string[] = [
   'noctcore-code-quality/no-bare-date-now',
+  'noctcore-code-quality/no-conditional-expect',
   'noctcore-code-quality/no-narration-comments',
   'noctcore-code-quality/no-process-exit',
+  'noctcore-code-quality/no-real-network-in-unit-tests',
   'noctcore-code-quality/no-vacuous-expect',
   'noctcore-code-quality/prefer-early-return',
 ];
@@ -100,9 +102,7 @@ describe('tests preset', () => {
     expect(Object.keys(tests.rules).sort()).toEqual(
       [
         'noctcore-code-quality/fake-timers-must-be-restored',
-        'noctcore-code-quality/no-conditional-expect',
         'noctcore-code-quality/no-focused-tests',
-        'noctcore-code-quality/no-real-network-in-unit-tests',
         'noctcore-code-quality/no-swallowed-assertion',
         'noctcore-code-quality/skipped-tests-need-tracking',
       ].sort(),
