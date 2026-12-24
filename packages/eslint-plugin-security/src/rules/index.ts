@@ -23,6 +23,7 @@ export const rules = {
   'crypto-key-from-config-must-be-decoded': cryptoKeyFromConfigMustBeDecodedRule,
   // Available but omitted from `recommended` (a rule entering it is a major in 1.x, and it reads names; opt-in).
   'no-insecure-random-in-security-context': noInsecureRandomInSecurityContextRule,
+  // Available but omitted from `recommended` (it often cannot see whether an outside value reaches the command; opt-in).
   'no-shell-interpolation': noShellInterpolationRule,
   'no-timing-unsafe-compare': noTimingUnsafeCompareRule,
   // Available but omitted from `recommended` (a rule entering it is a major in 1.x; opt-in).

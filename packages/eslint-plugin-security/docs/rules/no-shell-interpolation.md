@@ -3,8 +3,19 @@
 > A dynamically-built command string must not flow into a shell runner. Pass the program and its arguments separately.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+🔘 Opt-in: not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
+
+`recommended` does not turn this rule on, so shell commands are not checked until you do. The rule
+often cannot see where a value comes from, and on real projects close to half of the reports with a clear
+answer were on commands no outside value reaches, such as build scripts and test helpers.
+
+Turn it on for code that starts programs with values from users, files or the network, such as a
+server, a worker, or a command line tool that reads other people's files:
+
+```js
+'noctcore-security/no-shell-interpolation': 'error',
+```
 
 ## Why
 
@@ -833,7 +844,13 @@ as checked: the other module can reassign it after the check.
 'noctcore-security/no-shell-interpolation': ['error', { extraCallees: ['runShell', 'sh'] }]
 ```
 
+**In `recommended`:** not included. With `'error'` alone, both options keep the defaults above.
+
 ## When not to use it
+
+Leave it off for code that only runs commands built from its own fixed values, such as build scripts
+and test helpers. In a repository that has both, turn it on with a `files` pattern for the code that
+handles outside values.
 
 If a call site is safe in a way the rule cannot read (a check in another function, a list from
 another module), refactor to `execFile` anyway, since it is clearer, or disable the rule for that

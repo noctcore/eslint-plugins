@@ -38,7 +38,7 @@ export default [
   {
     files: ['**/*.{ts,tsx}'],
     rules: {
-      'noctcore-security/no-shell-interpolation': ['error', { extraCallees: ['sh'] }],
+      'noctcore-security/no-user-controlled-fetch-url': ['error', { trustedOrigins: ['config.apiUrl'] }],
     },
   },
 ];
@@ -46,7 +46,12 @@ export default [
 
 ## Opt-in rules
 
-Nine rules are exported but left out of `recommended`. Enable them, with your own options where a rule needs them:
+Ten rules are exported but left out of `recommended`. Enable them, with your own options where a rule needs them.
+
+**`recommended` does not check shell commands.** `no-shell-interpolation` often cannot see where a value comes from, and on
+real projects close to half of the reports with a clear answer were on commands no outside value reaches, such as build
+scripts and test helpers. Turn it on for code that starts programs with values from users, files or the network:
+`'noctcore-security/no-shell-interpolation': 'error'`.
 
 ```js
 // eslint.config.js
@@ -64,6 +69,8 @@ export default [
       'noctcore-security/crypto-key-from-config-must-be-decoded': ['error', { configGetters: ['configService.get', 'configService.getOrThrow'] }],
       // Judges by names (token, key, secret...); skip seed scripts and fixtures.
       'noctcore-security/no-insecure-random-in-security-context': ['error', { allowIn: ['**/fixtures/**', 'scripts/seed.ts'] }],
+      // For code that starts programs with values from users, files or the network; name your own command runners.
+      'noctcore-security/no-shell-interpolation': ['error', { extraCallees: ['runShell'] }],
       // Opt-in only because a rule entering `recommended` is a major in 1.x; name your own escaper if the defaults miss it.
       'noctcore-security/no-unescaped-html-response': ['error', { sanitizers: ['escapeHtml', 'utils.escapeHtml'] }],
       // Opt-in only because a rule entering `recommended` is a major in 1.x; leave it off if middleware (helmet) sets nosniff app-wide.
@@ -92,7 +99,7 @@ export default [
 | [`bcrypt-rounds-min`](https://noctcore.github.io/eslint-plugins/rules/security/bcrypt-rounds-min/) | A bcrypt `hash` / `hashSync` / `genSalt` / `genSaltSync` call must not pass a literal cost below `minRounds` (default 10). | 🔘 |  |  |  |  |
 | [`crypto-key-from-config-must-be-decoded`](https://noctcore.github.io/eslint-plugins/rules/security/crypto-key-from-config-must-be-decoded/) | A `createHmac` / `createCipheriv` / `createDecipheriv` key must be decoded or derived, not the raw string read from config or `process.env`. | 🔘 |  |  |  |  |
 | [`no-insecure-random-in-security-context`](https://noctcore.github.io/eslint-plugins/rules/security/no-insecure-random-in-security-context/) | `Math.random()` must not mint a token, key, secret, nonce, password, salt or OTP; use `crypto.randomBytes`, `randomInt`, `randomUUID` or `getRandomValues`. | 🔘 |  |  |  |  |
-| [`no-shell-interpolation`](https://noctcore.github.io/eslint-plugins/rules/security/no-shell-interpolation/) | A dynamically-interpolated command string must not flow into a shell runner (`exec`/`execSync`, or `spawn`/`execFile` with a `shell` option that is not `false`), including through `promisify(exec)`. Pass the program and arguments separately. | ✅ |  |  |  |  |
+| [`no-shell-interpolation`](https://noctcore.github.io/eslint-plugins/rules/security/no-shell-interpolation/) | A dynamically-interpolated command string must not flow into a shell runner (`exec`/`execSync`, or `spawn`/`execFile` with a `shell` option that is not `false`), including through `promisify(exec)`. Pass the program and arguments separately. | 🔘 |  |  |  |  |
 | [`no-timing-unsafe-compare`](https://noctcore.github.io/eslint-plugins/rules/security/no-timing-unsafe-compare/) | An HMAC digest or signature must not be compared with `===` / `!==` / `==` / `!=` or `Buffer#equals`; use `crypto.timingSafeEqual`. | ✅ |  |  |  |  |
 | [`no-unescaped-html-response`](https://noctcore.github.io/eslint-plugins/rules/security/no-unescaped-html-response/) | HTML built from a runtime value and sent as a response (`res.send`, `ctx.body`, `new Response`, ...), or bound to a raw template variable (`\| safe`, `<%-`), must escape or sanitize the value for where it lands: unescaped, it is server-side XSS. | 🔘 |  |  |  |  |
 | [`no-user-controlled-fetch-url`](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-fetch-url/) | Disallow HTTP requests whose origin is not fixed at authoring time: a runtime-controlled host enables SSRF. | ✅ |  |  |  |  |
