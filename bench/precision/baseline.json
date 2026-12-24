@@ -4,8 +4,8 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 4174,
-    "production": 2781,
+    "findings": 4170,
+    "production": 2777,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -265,8 +265,8 @@
           "production": 1
         },
         "react/props-must-be-visual": {
-          "findings": 20,
-          "production": 20
+          "findings": 16,
+          "production": 16
         },
         "react/require-effect-cancellation": {
           "findings": 5,
@@ -1827,11 +1827,11 @@
       "productionPerThousandLines": 0.037,
       "projects": 4,
       "crashes": 0,
-      "true": 10,
-      "falseAlarm": 0,
+      "true": 14,
+      "falseAlarm": 2,
       "debatable": 2,
-      "decided": 10,
-      "precision": 1
+      "decided": 16,
+      "precision": 0.875
     },
     "react/password-input-requires-autocomplete": {
       "findings": 14,
@@ -1860,17 +1860,17 @@
       "precision": null
     },
     "react/props-must-be-visual": {
-      "findings": 20,
-      "production": 20,
-      "perThousandLines": 0.013,
-      "productionPerThousandLines": 0.018,
+      "findings": 16,
+      "production": 16,
+      "perThousandLines": 0.011,
+      "productionPerThousandLines": 0.014,
       "projects": 1,
       "crashes": 0,
-      "true": 3,
-      "falseAlarm": 0,
+      "true": 13,
+      "falseAlarm": 3,
       "debatable": 0,
-      "decided": 3,
-      "precision": 1
+      "decided": 16,
+      "precision": 0.8125
     },
     "react/require-effect-cancellation": {
       "findings": 11,
