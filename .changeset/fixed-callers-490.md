@@ -8,4 +8,6 @@ A parameter counts as fixed text when its helper is not exported, every use of t
 
 A value checked with an anchored regex stays checked through `.replace()` or `.replaceAll()` when the search text is a literal the regex cannot admit, such as a quote. In the `-Command` argument of `powershell` or `pwsh`, when the function called comes from `child_process` and the call has no options or writes them as a plain object literal without a shell, a checked value may start with `-` when it fills the single quotes after a parameter of a `Get`, `Test`, `Stop` or `Restart` cmdlet, as in `Get-Service -Name '${name}'`. Its regex must not admit a typographic single quote, which PowerShell reads as the end of the text.
 
+Behaviour change: a value in such a cmdlet's single quotes now reports when its regex admits a typographic single quote (U+2018, U+2019, U+201A or U+201B), also when the regex refuses a leading `-`.
+
 Docs: /rules/security/no-shell-interpolation/

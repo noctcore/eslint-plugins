@@ -391,8 +391,8 @@ A number is not treated as checked: `Number(x)` can be negative, and a leading `
 ### Helpers called only with fixed text
 
 A parameter of a helper is fixed text when nothing but this file can call the helper and every
-call passes fixed text for that parameter. The command is then read once with each text, like a
-value checked against a list (`has('sudo')` still makes the next word a program).
+call passes fixed text for that parameter. The command is then read once with each text
+(`has('sudo')` still makes the next word a program).
 
 ```ts bad
 import { execSync } from 'node:child_process';
@@ -428,7 +428,9 @@ All of this must hold, or the command in the helper is reported:
 - every call passes, with no spread up to that position, a string literal, an in-file `const`
   string or a `+` or template of these, at most 256 characters long and at most 64 different
   texts; or a name that the statement right before the call sets to such text, when the call is a
-  statement of its own (`path = '/usr/bin/chromium'; await install(path);`).
+  statement of its own (`path = '/usr/bin/chromium'; await install(path);`);
+- the command has at most 64 readings: the texts are multiplied over every use, so a parameter that
+  the command uses twice may hold 8 texts.
 
 Only direct callers are read: a helper that passes its own parameter on to a second helper keeps
 the report in the second one.
