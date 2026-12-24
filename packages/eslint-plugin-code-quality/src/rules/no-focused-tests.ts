@@ -100,9 +100,8 @@ function declaresFunction(variable: TSESLint.Scope.Variable | null | undefined):
  * False for a `fit` or `fdescribe` that is some other function: one the file declares, or imports
  * from a module that is no test runner. A global, declared or not, is the runner's.
  */
-function isRunnerFunction(name: TSESTree.Identifier, sourceCode: TSESLint.SourceCode): boolean {
-  const variable = variableOf(name, sourceCode);
-  const definition = variable?.defs[0];
+function isRunnerFunction(variable: TSESLint.Scope.Variable): boolean {
+  const definition = variable.defs[0];
   switch (definition?.type) {
     case undefined:
       return true;
@@ -116,7 +115,7 @@ function isRunnerFunction(name: TSESTree.Identifier, sourceCode: TSESLint.Source
     case 'Variable':
       return (
         definition.parent?.declare === true ||
-        variable?.references.some((reference) => reference.isWrite() && !reference.init) === true ||
+        variable.references.some((reference) => reference.isWrite() && !reference.init) === true ||
         !isOwnResult(definition.node.init)
       );
     default:
@@ -187,6 +186,22 @@ export const noFocusedTestsRule = createRule<[], MessageIds>({
   },
   defaultOptions: [],
   create(context) {
+    /** `isRunnerFunction` reads every reference of a variable, and is asked once for every call. */
+    const runners = new WeakMap<TSESLint.Scope.Variable, boolean>();
+
+    function isRunnerName(name: TSESTree.Identifier): boolean {
+      const variable = variableOf(name, context.sourceCode);
+      if (variable === null) {
+        return true;
+      }
+      let runner = runners.get(variable);
+      if (runner === undefined) {
+        runner = isRunnerFunction(variable);
+        runners.set(variable, runner);
+      }
+      return runner;
+    }
+
     return {
       MemberExpression(node: TSESTree.MemberExpression): void {
         if (node.property.type !== AST_NODE_TYPES.Identifier || node.property.name !== 'only') {
@@ -221,7 +236,7 @@ export const noFocusedTestsRule = createRule<[], MessageIds>({
         if (
           node.callee.type === AST_NODE_TYPES.Identifier &&
           FOCUSED_CALL_NAMES.has(node.callee.name) &&
-          isRunnerFunction(node.callee, context.sourceCode)
+          isRunnerName(node.callee)
         ) {
           const name = node.callee.name;
           const base = name.startsWith('f') ? name.slice(1) : 'describe';
