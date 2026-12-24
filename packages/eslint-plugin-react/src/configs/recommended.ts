@@ -5,6 +5,8 @@
  * nobody obeys. `tests/configs/recommended.test.ts` fails if a `warn` comes back.
  *
  * Left out on purpose:
+ * - `context-value-must-be-memoized`: how often a provider renders is decided by its
+ *   parents, in other files, so too many reports cost no render. It is in `strict`.
  * - `empty-state-requires-error-gate`: a state-handling convention that reads names
  *   (`isEmpty`, `isLoading`, the error flags), so a project opts in once it follows them.
  * - `zustand-require-selector`: a re-render cost, not a defect, and a tiny store is
@@ -20,7 +22,6 @@
  * in `strict` (`./strict.ts`), not here.
  */
 export const recommended = {
-  'noctcore-react/context-value-must-be-memoized': 'error',
   // Fires only on an effect whose whole body is `setX(...)` of values read from
   // its own deps; anything with a branch, call or cleanup bails out unflagged.
   'noctcore-react/no-effect-derived-state': 'error',

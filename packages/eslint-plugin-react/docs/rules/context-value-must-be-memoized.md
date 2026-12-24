@@ -1,31 +1,48 @@
 # `noctcore-react/context-value-must-be-memoized`
 
-> A context Provider `value` must be a stable reference, never an inline object, array or function.
+> A context Provider that renders content from outside must take a stable `value`, not an inline object, array or function.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+☑️ In `strict` at `error`, not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
 
 ## Why
 
 A context Provider whose `value` is an inline object literal (`<XContext.Provider value={{...}}>`)
-allocates a fresh reference every render, so **every** consumer re-renders on every parent render —
-a hot subtree can re-render dozens of times a second for no reason. The value must be a stable
-reference, produced by `useMemo` (or held in a `useRef`), and passed in.
+allocates a fresh reference every render, so **every** consumer re-renders whenever the provider
+does, even when nothing in the value changed. The value should be a stable reference, produced by
+`useMemo` (or held in a `useRef`).
+
+This costs renders only when the subtree holds elements that React could otherwise skip, such as the
+`children` a parent passed in. Elements built in the same render as the value are new anyway.
+
+It is in `strict`, not in `recommended`: one file cannot show how often the parents render the
+provider, so on real projects too many reports were about values that cost no extra render. Turn it
+on with `'noctcore-react/context-value-must-be-memoized': 'error'`.
 
 ## What it flags
 
-In any file with JSX, a `value` attribute that is an inline object literal (`value={{ ... }}`), an
+In any file with JSX outside the test folders, a `value` attribute that is an inline object literal (`value={{ ... }}`), an
 array literal (`value={[a, b]}`), or an arrow or function expression (`value={() => toggle()}`) on:
 
 - `<Foo.Provider ...>` / `<FooContext.Provider ...>` — a JSX member element whose property is
   `Provider`;
 - `<FooContext ...>` — a bare element whose name ends `Context` (the React 19 context-as-provider
-  form).
+  form),
+
+and only when the provider's subtree renders something passed in from outside, at any depth:
+
+- `{children}`, `{props.children}`, `{this.props.children}`, or another parameter or prop of the
+  component rendered as a child, also through a variable taken from one;
+- a call of a render function from outside (`{children(api)}`, `{props.render()}`), and
+  `cloneElement` or `Children.map` over outside content;
+- anything spread onto a host element (`<div {...props} />`).
 
 ```tsx bad filename=src/tasks/TaskStream.tsx
-// fresh object every render
-<TaskStreamContext.Provider value={{ a: 1, b: 2 }}>{children}</TaskStreamContext.Provider>
+// fresh object every render, and the children would otherwise be skipped
+function TaskStream({ a, b, children }: TaskStreamProps) {
+  return <TaskStreamContext.Provider value={{ a, b }}>{children}</TaskStreamContext.Provider>;
+}
 ```
 
 ```tsx good filename=src/tasks/TaskStream.tsx
@@ -36,6 +53,21 @@ const value = useMemo(() => ({ a, b }), [a, b]);
 
 ## What it does not flag
 
+```tsx good filename=src/tasks/Toolbar.tsx
+// everything under the provider is created in this render, so it renders again anyway
+function Toolbar({ size }: ToolbarProps) {
+  return (
+    <SizeContext.Provider value={{ size }}>
+      <SaveButton />
+    </SizeContext.Provider>
+  );
+}
+```
+
+- A provider whose whole subtree is built in the same render: elements, calls such as
+  `{this.renderBody()}`, and custom elements that only receive props, a props spread included
+  (`<Field {...props} />`).
+- A test file (see `allowIn`).
 - A `value` that is an identifier, a call (`value={store.snapshot()}`, which may return a stable
   reference) or any other expression that is not an inline literal or function, on either provider
   form.
@@ -45,7 +77,22 @@ Custom wrapper components (`<FooProvider value={...}>`) are intentionally **not*
 they forward is memoized at their single call site, and matching every `*Provider`-named element
 would flag unrelated library providers.
 
+## Limits
+
+- One file cannot show whether an imported child is memoized. A `memo` component created under the
+  provider would be skipped with a stable value, and is not reported.
+- Content that reaches the subtree another way, such as a router outlet component, or `children`
+  spread onto a custom component, is not seen.
+- One file cannot show how often the parents render either. A provider at the root of an app is
+  reported although it may only render when the value really changes.
+
+## Options
+
+| Option | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `allowIn` | `string[]` (globs) | `["**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/test/**", "**/tests/**", "**/e2e/**"]` | Files that are not checked. A test wrapper renders once. Replaces the default list; `[]` checks every file. |
+
 ## When not to use it
 
-If a given Provider has no consumers that re-render on identity (rare), the churn is harmless — but
-the rule stays cheap to satisfy, so it is usually worth keeping on.
+If your providers sit at the root of the app and render only when their value changes, the extra
+memo saves nothing.

@@ -8,13 +8,15 @@ import { recommended } from './recommended';
  *
  * Naming (`component-props-naming`), size caps (`max-*`) and the thin component shell
  * (`no-jsx-computation`, `no-state-in-component-body`) are this house's React conventions,
- * not defects every codebase has.
+ * not defects every codebase has. `context-value-must-be-memoized` is here for another reason:
+ * one file cannot show how often the parents render the provider.
  *
  * Every rule is `error` or `off`, never `warn`, as in `recommended`.
  */
 export const strict = {
   ...recommended,
   'noctcore-react/component-props-naming': 'error',
+  'noctcore-react/context-value-must-be-memoized': 'error',
   'noctcore-react/max-hook-return-surface': 'error',
   'noctcore-react/max-hooks-per-file': 'error',
   'noctcore-react/max-props-per-component': 'error',
