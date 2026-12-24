@@ -3,9 +3,8 @@
  *
  * A rule is here when its defaults hold on production source with no project
  * knowledge. Test setup legitimately performs several writes outside a
- * transaction, so a project that lints its specs usually scopes
- * `prisma-write-in-transaction` to production files with a `files`/`ignores`
- * block rather than relying on the preset alone.
+ * transaction, so `prisma-write-in-transaction` skips test code by default
+ * through its `allowIn` option.
  *
  * Deliberately NOT here, because each needs the project's own registry and does
  * nothing without it: `tenant-scoped-tables-require-where` and
