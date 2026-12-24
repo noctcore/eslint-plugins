@@ -196,6 +196,9 @@ ruleTester.run('props-must-be-visual', propsMustBeVisualRule, {
       `import { h } from 'preact';`,
       `type Slot = React.ReactNode;`,
       `type Slot = JSX.Element;`,
+      `type Slot = import('react').ReactNode;`,
+      `import R = require('react');`,
+      `const R = require('react');`,
     ].map((line) => ({
       code: `${line}\ninterface ThingProps { userId: string; }`,
       filename: 'src/lib/types.ts',

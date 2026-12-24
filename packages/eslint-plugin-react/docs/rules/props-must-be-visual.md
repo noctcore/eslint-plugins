@@ -68,8 +68,8 @@ interface SettingsProps {
 }
 ```
 
-- A `.ts`, `.mts` or `.cts` file that imports nothing from a React package (a module name with the
-  word `react` or `preact` in it) and names no `React.` or `JSX.` type. It cannot hold JSX and
+- A `.ts`, `.mts` or `.cts` file that takes nothing from a React package through `import`, `export
+  ... from`, `import()` or `require` (a module name with the word `react` or `preact` in it) and names no `React.` or `JSX.` type. It cannot hold JSX and
   nothing ties it to React, so a `...Props` type there is the arguments of something else, such as a
   server query or a factory. A types file for components that imports nothing of React goes quiet
   too: name it `.tsx` to keep it checked.
@@ -95,6 +95,24 @@ interface SettingsProps {
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `denyPropNames` | `string[]` | `['^userId$', '^userIds$', '^currentUser', '^sessionId$', 'token$', 'jwt', 'secret$', 'apiKey', 'credential']` | Case-insensitive regex patterns for disallowed prop names. |
+
+Your list replaces the default one, so repeat the defaults you want to keep. This keeps all of them
+and adds two, which also reports `currentUsername` and `captchaToken`:
+
+```js
+'noctcore-react/props-must-be-visual': [
+  'error',
+  {
+    denyPropNames: [
+      '^userId$', '^userIds$', '^currentUser', '^sessionId$',
+      'token$', 'jwt', 'secret$', 'apiKey', 'credential',
+      '^currentUsern', '^captchaToken$',
+    ],
+  },
+]
+```
+
+No pattern brings back a `.ts` file that takes nothing from React: it is not checked at all.
 
 A malformed pattern raises an actionable config error naming the bad entry, rather than an opaque
 `SyntaxError` that aborts the whole lint run.

@@ -70,15 +70,15 @@ const REACT_MODULE_RE = /(?:^|[/@-])p?react(?:$|[/-])/;
 /** A `React.ReactNode` or `JSX.Element` that needs no import. */
 const REACT_NAMESPACE_RE = /\b(?:React|JSX)\./;
 
+/** The module named after `from`, `import` or `require`, in any of their forms. */
+const MODULE_NAME_RE = /\b(?:from|import|require)\s*(?:\(\s*)?['"]([^'"\n]+)['"]/g;
+
 /** Whether nothing says the file has anything to do with rendering. */
-function cannotRender(filename: string, program: TSESTree.Program, text: string): boolean {
+function cannotRender(filename: string, text: string): boolean {
   return (
     PLAIN_MODULE_RE.test(filename) &&
     !REACT_NAMESPACE_RE.test(text) &&
-    !program.body.some(
-      (statement) =>
-        'source' in statement && statement.source != null && REACT_MODULE_RE.test(String(statement.source.value)),
-    )
+    !Array.from(text.matchAll(MODULE_NAME_RE)).some((match) => REACT_MODULE_RE.test(match[1] ?? ''))
   );
 }
 
@@ -238,7 +238,7 @@ export const propsMustBeVisualRule = createRule<RuleOptions, MessageIds>({
     }
 
     const { sourceCode } = context;
-    if (cannotRender(context.filename, sourceCode.ast, sourceCode.text)) {
+    if (cannotRender(context.filename, sourceCode.text)) {
       return {};
     }
 
