@@ -77,11 +77,24 @@ ruleTester.run('money-must-be-decimal', moneyMustBeDecimalRule, {
     { code: 'const Invoice = z.object({ amount: z.number() });', options: [{ checkZod: false }] },
     // Parameters and type members stay opt-in.
     { code: 'function pay(amount: number, price: number | null) {}' },
+    // Whole numbers by their mark or name, and totals that are not money.
+    { code: "const Invoice = z.object({ amount: z.number().int().nonnegative() });" },
+    { code: "const Invoice = z.object({ price: z.number().positive().int().nullable() });" },
+    { code: "class Booking { @IsInt() price: number; }" },
+    { code: "class Booking { @IsOptional() @IsInt({ message: 'x' }) price?: number; }" },
+    { code: "const Payment = z.object({ amount_paid: z.number(), amount_total: z.number(), amount_off: z.number(), unit_amount: z.number() });" },
+    { code: "const Progress = z.object({ completed: z.number(), total: z.number() });" },
+    { code: "const Stats = z.object({ additions: z.number(), deletions: z.number(), total: z.number() });" },
+    { code: "let total: number = 0; for (const part of parts) total += part.length;" },
+    { code: "const total: number = 5;" },
+    { code: "class Invoice { total: number; }" },
+    { code: "type Progress = { total: number; done: number };", options: [{ checkTypeMembers: true }] },
+    { code: "class Stats { totalUsage: number; totalHeight: number; totaltime: number; totalConflicts: number; totalSize: number; total_time: number; }" },
   ],
   invalid: [
     // An allowlist entry matches at a directory boundary, not inside a file name.
     {
-      code: 'class Cart { total: number; }',
+      code: 'class Cart { totalAmount: number; }',
       options: [{ allowedFiles: ['totals.ts'] }],
       filename: '/repo/src/subtotals.ts',
       errors: [{ messageId: 'moneyMustBeDecimal' }],
@@ -114,7 +127,7 @@ ruleTester.run('money-must-be-decimal', moneyMustBeDecimalRule, {
     },
     // The canonical case: a class property named like money, typed number.
     {
-      code: 'class Invoice { total: number; }',
+      code: 'class Invoice { currency: string; total: number; }',
       errors: [{ messageId: 'moneyMustBeDecimal' }],
     },
     // Annotated variable declarator named like money, typed number.
@@ -158,8 +171,31 @@ ruleTester.run('money-must-be-decimal', moneyMustBeDecimalRule, {
     },
     // Custom decimalType flows into the message data.
     {
-      code: 'const total: number = 5;',
+      code: 'const totalPrice: number = 5;',
       options: [{ decimalType: 'Money' }],
+      errors: [{ messageId: 'moneyMustBeDecimal' }],
+    },
+    // A money sibling, another money word, or no integer mark.
+    ...[
+      "class Invoice { price: Decimal; total: number; }",
+      "const Invoice = z.object({ currency: z.string(), total: z.number() });",
+      "const Order = z.object({ total: z.number(), subtotalLabel: z.string(), tax_rate: z.string() });",
+      "const grandTotal: number = 5;",
+      "const totalAmount: number = 5;",
+      "const totalTimeCost: number = 5;",
+      "const Invoice = z.object({ amount: z.number() });",
+      "class Booking { @IsNumber() price: number; }",
+    ].map((code) => ({ code, errors: [{ messageId: 'moneyMustBeDecimal' as const }] })),
+    // Setting `minorUnitPatterns` replaces the default names.
+    {
+      code: 'class Charge { amount_paid: number; }',
+      options: [{ minorUnitPatterns: ['cents$'] }],
+      errors: [{ messageId: 'moneyMustBeDecimal' }],
+    },
+    // A money parameter beside a bare `total`.
+    {
+      code: 'function pay(total: number, currency: string) {}',
+      options: [{ checkParameters: true }],
       errors: [{ messageId: 'moneyMustBeDecimal' }],
     },
   ],

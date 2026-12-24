@@ -26,11 +26,13 @@
  *
  * The naming conventions (`zod-schema-naming`, `wire-message-naming`) are in
  * `strict` (`./strict.ts`), not here.
+ *
+ * `money-must-be-decimal` is in `strict` too: nothing in one file tells an amount
+ * in whole cents, which a `number` carries exactly, from a decimal amount.
  */
 export const recommended = {
   'noctcore-contracts/no-error-stringify': 'error',
   'noctcore-contracts/no-direct-process-env': 'error',
-  'noctcore-contracts/money-must-be-decimal': 'error',
   'noctcore-contracts/require-error-cause': 'error',
   'noctcore-contracts/schema-enum-field-consistency': 'error',
   'noctcore-contracts/fetch-must-check-ok': 'error',

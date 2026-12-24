@@ -6,13 +6,16 @@ import { recommended } from './recommended';
  * conventions and reports widely in one that does not, so it is one spread away
  * instead of on by default.
  *
- * Both are naming conventions: `zod-schema-naming` wants PascalCase `FooSchema` where many
- * codebases write `fooSchema`, and `wire-message-naming` derives the discriminant from the const name.
+ * `zod-schema-naming` wants PascalCase `FooSchema` where many codebases write `fooSchema`, and
+ * `wire-message-naming` derives the discriminant from the const name. `money-must-be-decimal`
+ * fits a project that keeps money in a Decimal type: one file cannot tell an amount in whole
+ * cents from a decimal amount.
  *
  * Every rule is `error` or `off`, never `warn`, as in `recommended`.
  */
 export const strict = {
   ...recommended,
+  'noctcore-contracts/money-must-be-decimal': 'error',
   'noctcore-contracts/wire-message-naming': 'error',
   'noctcore-contracts/zod-schema-naming': 'error',
 } as const;

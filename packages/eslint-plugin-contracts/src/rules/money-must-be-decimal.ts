@@ -64,8 +64,12 @@ type MessageIds = 'moneyMustBeDecimal';
  *     `checkParameters`) so non-money `amount: number` type members (progress,
  *     fixtures) do not regress for projects that have not asked for them.
  *   - A name with a counter word (`totalPages`, `totalCount`, `priceIndex`) is
- *     a count, not money. A bare `total` on a pagination-shaped class or type
- *     (`PageMetaDto`, `PaginatedResult`) is the item count and is skipped too.
+ *     a count, not money, and so is a `total` of usage, size or time.
+ *   - A bare `total` says nothing by itself: it is money only beside a sibling
+ *     that is (`price`, `currency`), and never on a pagination-shaped container
+ *     (`PageMetaDto`, `PaginatedResult`).
+ *   - A field marked as an integer (`z.number().int()`, `@IsInt()`) holds whole
+ *     minor units, which a `number` carries exactly.
  */
 const DEFAULT_DECIMAL_TYPE = 'Decimal';
 
@@ -95,6 +99,27 @@ const DEFAULT_COUNTER_WORDS: readonly string[] = [
   'number',
 ];
 
+/** Words that show a `total...` name measures something else: `totalUsage`, `totaltime`. */
+const NOT_MONEY_TOTAL_WORDS: ReadonlySet<string> = new Set(['usage', 'height', 'time', 'conflicts', 'count', 'size']);
+
+/** Words that make a sibling clearly money, and so a bare `total` beside it. */
+const MONEY_SIBLING_WORDS: ReadonlySet<string> = new Set([
+  'currency',
+  'price',
+  'prices',
+  'amount',
+  'amounts',
+  'tax',
+  'subtotal',
+  'cost',
+  'costs',
+  'fee',
+  'fees',
+  'discount',
+  'balance',
+  'vat',
+]);
+
 /** A container name that says the type describes a page of results. */
 const PAGINATION_CONTAINER = /(?:page|paginat|pager|cursor)/iu;
 
@@ -110,11 +135,11 @@ function nameWords(name: string): string[] {
 
 /*
  * Payment APIs such as Stripe carry money as an integer count of minor units
- * (`amount: 1999` is 19.99), which is exact in a `number`. How a codebase names
- * those fields is its own convention (`amount`, `amountCents`, `unitAmount`), so
- * nothing is exempt until the consumer lists the patterns.
+ * (`amount: 1999` is 19.99), which is exact in a `number`. The default names the
+ * snake_case fields of such an API; how a codebase names its own minor units
+ * (`amount`, `amountCents`) is for the consumer to list.
  */
-const DEFAULT_MINOR_UNIT_PATTERNS: readonly string[] = [];
+const DEFAULT_MINOR_UNIT_PATTERNS: readonly string[] = ['^(?:amount_paid|amount_total|amount_off|unit_amount)$'];
 
 const optionSchema: JSONSchema4 = {
   type: 'object',
@@ -144,6 +169,7 @@ const optionSchema: JSONSchema4 = {
       type: 'array',
       items: { type: 'string', minLength: 1 },
       uniqueItems: true,
+      description: 'Regex fragments naming fields that hold whole minor units. Replaces the default names.',
     },
     counterWords: { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true },
     checkZod: { type: 'boolean' },
@@ -195,6 +221,53 @@ function containerName(node: TSESTree.Node): string | null {
   return null;
 }
 
+/** The fields or parameters declared beside this one, and what holds them. */
+function siblingsOf(node: TSESTree.Node): { holder: TSESTree.Node; members: readonly TSESTree.Node[] } | null {
+  const { parent } = node;
+  switch (parent?.type) {
+    case AST_NODE_TYPES.ClassBody:
+    case AST_NODE_TYPES.TSInterfaceBody:
+      return { holder: parent, members: parent.body };
+    case AST_NODE_TYPES.TSTypeLiteral:
+      return { holder: parent, members: parent.members };
+    case AST_NODE_TYPES.ObjectExpression:
+      return { holder: parent, members: parent.properties };
+    case AST_NODE_TYPES.AssignmentPattern:
+      return siblingsOf(parent);
+    case AST_NODE_TYPES.FunctionDeclaration:
+    case AST_NODE_TYPES.FunctionExpression:
+    case AST_NODE_TYPES.ArrowFunctionExpression:
+      return { holder: parent, members: parent.params };
+    default:
+      return null;
+  }
+}
+
+/** The declared name of a sibling: a field's key, or a parameter. */
+function memberName(member: TSESTree.Node): string | undefined {
+  if (member.type === AST_NODE_TYPES.AssignmentPattern) {
+    return memberName(member.left);
+  }
+  if (member.type === AST_NODE_TYPES.Identifier) {
+    return member.name;
+  }
+  return 'key' in member && member.key && !('computed' in member && member.computed)
+    ? staticName(member.key)
+    : undefined;
+}
+
+/** `@IsInt()` on a class property. */
+function hasIntegerDecorator(node: TSESTree.PropertyDefinition): boolean {
+  return (
+    node.decorators?.some(
+      ({ expression }) =>
+        expression.type === AST_NODE_TYPES.CallExpression &&
+        expression.callee.type === AST_NODE_TYPES.Identifier &&
+        expression.callee.name === 'IsInt',
+    ) ?? false
+  );
+}
+
 const NULLISH_TYPES: ReadonlySet<AST_NODE_TYPES> = new Set([
   AST_NODE_TYPES.TSNullKeyword,
   AST_NODE_TYPES.TSUndefinedKeyword,
@@ -237,7 +310,7 @@ export const moneyMustBeDecimalRule = createRule<RuleOptions, MessageIds>({
     {
       decimalType: DEFAULT_DECIMAL_TYPE,
       fieldPatterns: [...DEFAULT_FIELD_PATTERNS],
-      minorUnitPatterns: [],
+      minorUnitPatterns: [...DEFAULT_MINOR_UNIT_PATTERNS],
       counterWords: [...DEFAULT_COUNTER_WORDS],
       checkZod: true,
       zodIdentifiers: ['z'],
@@ -262,16 +335,42 @@ export const moneyMustBeDecimalRule = createRule<RuleOptions, MessageIds>({
     const counterWords = new Set((options.counterWords ?? DEFAULT_COUNTER_WORDS).map((word) => word.toLowerCase()));
     const zodIdentifiers = new Set(options.zodIdentifiers ?? ['z']);
 
-    /**
-     * A money-named field that is not a minor-unit integer, not a count
-     * (`totalPages`), and not the bare `total` of a pagination-shaped container.
-     */
+    const moneySiblings = new WeakMap<TSESTree.Node, boolean>();
+
+    function isMoneySibling(member: TSESTree.Node): boolean {
+      const words = nameWords(memberName(member) ?? '');
+      return words.some((word) => MONEY_SIBLING_WORDS.has(word)) && !words.some((word) => counterWords.has(word));
+    }
+
+    function hasMoneySibling(node: TSESTree.Node): boolean {
+      const siblings = siblingsOf(node);
+      if (siblings === null) {
+        return false;
+      }
+      let found = moneySiblings.get(siblings.holder);
+      if (found === undefined) {
+        found = siblings.members.some(isMoneySibling);
+        moneySiblings.set(siblings.holder, found);
+      }
+      return found;
+    }
+
+    /** `totalUsage`, `totaltime`: the rest of the name measures something else, and none of it is money. */
+    function isMeasuredTotal(words: readonly string[]): boolean {
+      if (!words.some((word) => word.startsWith('total'))) {
+        return false;
+      }
+      const rest = words.map((word) => word.replace(/^total/u, '')).filter((word) => word !== '');
+      return rest.some((word) => NOT_MONEY_TOTAL_WORDS.has(word)) && !rest.some((word) => moneyPattern.test(word));
+    }
+
+    /** A money-named field that is not a minor-unit integer, a count, a measure or a lone `total`. */
     function isDecimalMoneyName(name: string, node: TSESTree.Node): boolean {
       if (!moneyPattern.test(name) || (minorUnitPattern?.test(name) ?? false)) {
         return false;
       }
       const words = nameWords(name);
-      if (words.some((word) => counterWords.has(word))) {
+      if (words.some((word) => counterWords.has(word)) || isMeasuredTotal(words)) {
         return false;
       }
       if (words.length === 1 && words[0] === 'total') {
@@ -279,6 +378,7 @@ export const moneyMustBeDecimalRule = createRule<RuleOptions, MessageIds>({
         if (container !== null && PAGINATION_CONTAINER.test(container)) {
           return false;
         }
+        return hasMoneySibling(node);
       }
       return true;
     }
@@ -298,6 +398,10 @@ export const moneyMustBeDecimalRule = createRule<RuleOptions, MessageIds>({
           callee.property.type === AST_NODE_TYPES.Identifier
         ) {
           return callee.property.name === 'number';
+        }
+        // `.int()` anywhere in the chain: a whole number, which `number` carries exactly.
+        if (callee.property.type === AST_NODE_TYPES.Identifier && callee.property.name === 'int') {
+          return false;
         }
         current = callee.object;
       }
@@ -366,7 +470,8 @@ export const moneyMustBeDecimalRule = createRule<RuleOptions, MessageIds>({
         if (
           name !== undefined &&
           isDecimalMoneyName(name, node) &&
-          isNumberAnnotation(node.typeAnnotation)
+          isNumberAnnotation(node.typeAnnotation) &&
+          !hasIntegerDecorator(node)
         ) {
           report(node);
         }
