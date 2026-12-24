@@ -51,8 +51,47 @@ ruleTester.run('no-conditional-expect', noConditionalExpectRule, {
     { code: "it('x', () => { switch (kind) { case 'a': expect(a).toBe(1); break; } });" },
     { code: "it('x', () => { flag ? expect(a).toBe(1) : expect(b).toBe(1); ready && expect(c).toBe(1); });" },
     { code: "function check(reply, headers) { if (headers) { expect(reply.headers).toEqual(headers); } }" },
+    // The `try` fails on purpose, and the `catch` first requires a class the runner's failure is not.
+    ...[
+      'expect.unreachable()',
+      "expect.fail('no')",
+      "assert.fail('no')",
+      "fail('no')",
+      'expect(true).toBe(false)',
+    ].map((failure) => ({
+      code: `it('x', async () => { try { await load(); ${failure}; } catch (error) { expect(error).toBeInstanceOf(LoadError); expect(error.code).toBe(1); } });`,
+    })),
+    {
+      code: "it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e as Error).toBeInstanceOf(errors.Missing); } });",
+    },
   ],
   invalid: [
+    // The runner's own failure is an `Error`, so this `catch` accepts it.
+    {
+      code: "it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(Error); } });",
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
+    // No class check: the message assertion is not read.
+    {
+      code: "it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e.message).toBe('x'); } });",
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
+    // The failing assertion is not the last statement that can be reached.
+    {
+      code: "it('x', () => { try { if (a) { expect.unreachable(); } load(); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });",
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
+    // A literal assertion that passes is no failure.
+    {
+      code: "it('x', () => { try { load(); expect(true).toBe(true); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });",
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
+    // `checkBranches` reports every `catch`.
+    {
+      code: "it('x', () => { try { load(); expect.unreachable(); } catch (e) { expect(e).toBeInstanceOf(LoadError); } });",
+      options: [{ checkBranches: true }],
+      errors: [{ messageId: 'conditionalExpect' }],
+    },
     {
       code: "it('x', () => { if (result.ok) { expect(result.value).toBe(1); } });",
       options: [{ checkBranches: true }],

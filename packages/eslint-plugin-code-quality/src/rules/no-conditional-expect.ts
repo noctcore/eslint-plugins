@@ -8,7 +8,7 @@ import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
-import { runnerName } from '../utils/ast';
+import { calleeMatchText, runnerName, unwrapTypeWrappers } from '../utils/ast';
 
 const RULE_NAME = 'no-conditional-expect';
 
@@ -59,6 +59,12 @@ const RUNNERS = new Set(['it', 'test', 'describe', 'suite']);
 
 /** `expect.assertions(n)` / `expect.hasAssertions()` make a skipped branch fail the test. */
 const ASSERTION_COUNT_GUARDS = new Set(['assertions', 'hasAssertions']);
+
+/** Calls that fail the test wherever they run. */
+const FAILING_CALLS = new Set(['expect.unreachable', 'expect.fail', 'assert.fail', 'fail']);
+
+/** Classes a runner's own assertion error is an instance of. */
+const RUNNER_ERROR_CLASSES = new Set(['Error', 'Object', 'AssertionError']);
 
 const optionSchema: JSONSchema4 = {
   type: 'object',
@@ -141,6 +147,70 @@ function isUnconditionalPart(node: TSESTree.Node, child: TSESTree.Node): boolean
   }
 }
 
+/** `expect.unreachable()`, `fail()` or `expect(true).toBe(false)`. */
+function alwaysFails(node: TSESTree.Node): boolean {
+  if (node.type !== AST_NODE_TYPES.CallExpression) {
+    return false;
+  }
+  if (FAILING_CALLS.has(calleeMatchText(node.callee) ?? '')) {
+    return true;
+  }
+  const { callee } = node;
+  const actual =
+    callee.type === AST_NODE_TYPES.MemberExpression &&
+    callee.object.type === AST_NODE_TYPES.CallExpression &&
+    isExpectCall(callee.object) &&
+    calleeMatchText(callee) === '.toBe'
+      ? callee.object.arguments[0]
+      : undefined;
+  const expected = node.arguments[0];
+  return (
+    actual?.type === AST_NODE_TYPES.Literal &&
+    expected?.type === AST_NODE_TYPES.Literal &&
+    typeof actual.value === 'boolean' &&
+    typeof expected.value === 'boolean' &&
+    actual.value !== expected.value
+  );
+}
+
+/** `expect(error).toBeInstanceOf(LoadError)` on the caught value, for a class of the code's own. */
+function requiresOwnClass(node: TSESTree.Node, caught: string): boolean {
+  if (
+    node.type !== AST_NODE_TYPES.CallExpression ||
+    node.callee.type !== AST_NODE_TYPES.MemberExpression ||
+    node.callee.object.type !== AST_NODE_TYPES.CallExpression ||
+    calleeMatchText(node.callee) !== '.toBeInstanceOf'
+  ) {
+    return false;
+  }
+  const subject = node.callee.object.arguments[0];
+  const value = subject === undefined ? undefined : unwrapTypeWrappers(subject);
+  const expected = node.arguments[0];
+  return (
+    isExpectCall(node.callee.object) &&
+    value?.type === AST_NODE_TYPES.Identifier &&
+    value.name === caught &&
+    expected !== undefined &&
+    !RUNNER_ERROR_CLASSES.has(calleeMatchText(expected) ?? 'Error')
+  );
+}
+
+/**
+ * True for a `catch` that a test cannot pass without: its `try` ends by failing on purpose, so the
+ * `catch` runs either way, and it first requires an error class that the failure is not.
+ */
+function cannotBeSkipped(clause: TSESTree.CatchClause): boolean {
+  const last = clause.parent.block.body?.at(-1);
+  const first = clause.body.body?.[0];
+  return (
+    clause.param?.type === AST_NODE_TYPES.Identifier &&
+    last?.type === AST_NODE_TYPES.ExpressionStatement &&
+    alwaysFails(last.expression) &&
+    first?.type === AST_NODE_TYPES.ExpressionStatement &&
+    requiresOwnClass(first.expression, clause.param.name)
+  );
+}
+
 export const noConditionalExpectRule = createRule<RuleOptions, MessageIds>({
   name: RULE_NAME,
   meta: {
@@ -162,11 +232,15 @@ export const noConditionalExpectRule = createRule<RuleOptions, MessageIds>({
     const pending = new Map<FunctionNode | null, TSESTree.CallExpression[]>();
     const guarded = new Set<FunctionNode | null>();
 
-    function isConditional(type: AST_NODE_TYPES): boolean {
+    function isConditional({ type }: TSESTree.Node): boolean {
       return (
-        type === AST_NODE_TYPES.CatchClause ||
-        (checkBranches && BRANCH_TYPES.has(type)) ||
-        (checkLoops && LOOP_TYPES.has(type))
+        (checkBranches && BRANCH_TYPES.has(type)) || (checkLoops && LOOP_TYPES.has(type))
+      );
+    }
+
+    function isSkippableCatch(node: TSESTree.Node): boolean {
+      return (
+        node.type === AST_NODE_TYPES.CatchClause && (checkBranches || !cannotBeSkipped(node))
       );
     }
 
@@ -185,7 +259,10 @@ export const noConditionalExpectRule = createRule<RuleOptions, MessageIds>({
         if (isFunctionNode(current) && isRunnerCallback(current)) {
           return { boundary: current, conditional };
         }
-        if (isConditional(current.type) && !isUnconditionalPart(current, child)) {
+        if (
+          isSkippableCatch(current) ||
+          (isConditional(current) && !isUnconditionalPart(current, child))
+        ) {
           conditional = true;
         }
         child = current;

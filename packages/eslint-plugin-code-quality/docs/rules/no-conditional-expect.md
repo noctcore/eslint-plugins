@@ -17,8 +17,8 @@ The rule matches on method names, so it covers Jest, Vitest and Bun alike.
 ## What it flags
 
 `expect(...)`, or `obj.expect(...)` on an identifier (`t.expect`, `chai.expect`), inside a `catch`
-clause, anywhere up to the enclosing test or suite callback. This holds when the `try` ends with a
-`throw` too: the rule does not read the `try` block.
+clause, anywhere up to the enclosing test or suite callback. A `try` that ends with a `throw` is
+reported too. The one exception is under "What it does not flag".
 
 ```ts bad filename=src/parse.test.ts
 it('rejects bad input', async () => {
@@ -60,6 +60,12 @@ it('returns the value', () => {
 
 - Branches, unless `checkBranches` is on. This includes a real gap: assertions that all sit behind
   `if (value)` where nothing asserted `value` pass with zero checks when it is missing.
+- A `catch` that cannot be skipped: the last statement of the `try` fails the test on purpose
+  (`expect.unreachable()`, `expect.fail()`, `assert.fail()`, `fail()` or `expect(true).toBe(false)`),
+  and the first statement of the `catch` requires a class of your own with
+  `expect(error).toBeInstanceOf(ParseError)`. The runner's failure is not a `ParseError`, so the
+  test fails when nothing else throws. With `Error` as the class, or with another first assertion,
+  the `catch` could accept that failure and is reported.
 - Loop bodies, unless `checkLoops` is on.
 - A `.catch((error) => expect(error)...)` handler on a promise: it is a call, not a `catch` clause.
 - Expects inside tests that a suite-level loop or `if` generates: the search stops at the enclosing
@@ -73,7 +79,7 @@ it('returns the value', () => {
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `checkBranches` | `boolean` | `false` | Also treat `if`, `switch` case, ternary and `&&` / `\|\|` / `??` branches as conditional. |
+| `checkBranches` | `boolean` | `false` | Also treat `if`, `switch` case, ternary and `&&` / `\|\|` / `??` branches as conditional, and report every `catch`, the one that cannot be skipped included. |
 | `checkLoops` | `boolean` | `false` | Also treat a `for` / `for...in` / `for...of` / `while` / `do...while` body as conditional, since a loop over an empty collection asserts nothing. |
 
 `checkBranches` is off by default because most branches in a test cannot skip a check: they narrow a
