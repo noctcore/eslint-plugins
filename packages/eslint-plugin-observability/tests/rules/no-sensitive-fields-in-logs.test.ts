@@ -95,8 +95,39 @@ ruleTester.run('no-sensitive-fields-in-logs', noSensitiveFieldsInLogsRule, {
       options: [{ matchPlurals: true }],
     },
     // Pre-existing reports are kept: a plural acronym is one segment, never `ss`, `ns`.
+    // A key over a fixed value writes only what the source already says.
+    { code: `logger.info({ user: 'ada', password: 'not-a-real-password' }, 'login');`, filename: TS },
+    { code: `logger.info({ headers: { 'authorization': 'Bearer x' } });`, filename: TS },
+    { code: 'logger.info({ token: `fixed`, secret: null });', filename: TS },
+    // Only a length, a size or other metadata is read from the match.
+    { code: 'console.error(`bad key, got ${secret.length} characters`);', filename: TS },
+    { code: `logger.info(user.password.length, token.size);`, filename: TS },
+    { code: 'logger.debug(`expires at ${session.accessToken.expires_at}`);', filename: TS },
+    { code: `logger.info(new Date(this.accessToken?.expires_at * 1000));`, filename: TS },
+    { code: `logger.info(token!.length, secretRow.tokenId);`, filename: TS },
+    // The id of a token or API key record.
+    { code: `logger.info('removed token %s', tokenId);`, filename: TS },
+    { code: `logger.info(model?.tokenId, apiKeyId, APIKeyID, api_key_id);`, filename: TS },
   ],
   invalid: [
+    ...[
+      'logger.info(`session ${res.sessionToken}`);',
+      'logger.info(`session ${request.sessionToken}`);',
+      `logger.verbose('%s', sessionToken);`,
+      `console.log('pending', token);`,
+      `logger.info({ password: input });`,
+      'logger.info({ password: `p-${input}` });',
+      `logger.info({ [token]: 'x' });`,
+      `logger.info({ secret: { value: input } });`,
+      `logger.info(secretId);`,
+      `logger.info(cookieId);`,
+      `logger.info(passwordId);`,
+      `logger.info({ tokenKey });`,
+      `logger.info(token.value);`,
+      `logger.info(token.id);`,
+      `logger.info(token['length']);`,
+      `logger.info(rows.size, token);`,
+    ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'sensitiveField' as const }] })),
     ...[
       ['clientNIPs', { denyNames: ['nips'] }],
       ['userSSNs', { denyNames: ['ssns'] }],

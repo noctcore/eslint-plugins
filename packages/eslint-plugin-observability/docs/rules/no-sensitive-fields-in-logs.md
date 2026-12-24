@@ -13,7 +13,7 @@ Logs are long-lived, widely readable, and shipped to third-party aggregators. A 
 request by months. This rule catches the most common shape — a variable, property, or object key
 whose **name** matches a sensitive-field denylist appearing inside a logger call.
 
-It reads **names, never values**, so it is a heuristic. It still ships at `error`: a miss puts a
+It judges by **names** and does not know what a variable holds, so it is a heuristic. It still ships at `error`: a miss puts a
 credential in a long-lived log sink, while a false positive costs a rename or a `redact()` call.
 Tests that log a secret on purpose (to prove a redaction boundary works) should turn the rule off for
 those files in config.
@@ -69,13 +69,56 @@ logger.info('batch', { passwords, authTokens });
 
 ## What it does not flag
 
-String **literals** are never inspected — only names — so a message that mentions a sensitive word is
+A string **literal** is never reported for its text, so a message that mentions a sensitive word is
 fine:
 
 ```ts good
 // a literal, not a value
 logger.info('password reset email sent');
 ```
+
+A key over a fixed value (a literal, or a template with no `${}`) writes only what the source already
+says, as in a test that checks a logger censors a field:
+
+```ts good
+logger.info({ password: 'not-a-real-password' });
+logger.info({ headers: { authorization: 'Bearer test' } });
+```
+
+This also quiets a real credential that is typed into the log call itself. A computed key
+(`{ [token]: 'x' }`), a template with an expression and a nested object are still read.
+
+When only `length`, `size` or a property with a metadata name (below) is read from a value, the value
+is not written, so nothing inside it is reported. A computed read (`token['length']`) still is:
+
+```ts good
+console.error(`bad key, got ${secret.length} characters`);
+logger.debug(`expires at ${session.accessToken.expires_at}`);
+```
+
+The length of a secret is therefore not reported, although it can say something about the secret.
+
+The id of a token or API key record (`tokenId`, `apiKeyId`, `api_key_id`) is not reported. If your
+system accepts such an id as the credential, this rule misses it. Other ids are still reported,
+because a `secretId` or `cookieId` is often the credential:
+
+```ts good
+logger.info('removed token %s', tokenId);
+```
+
+```ts bad reports=2
+logger.info({ secretId, cookieId });
+```
+
+A name ending in `Key` is reported, `tokenKey` included: after `api`, `secret`, `private` or `access`
+a key is the credential itself, and a `tokenKey` can be the key that signs tokens. It can also be a
+record id or the name of a storage slot. If it is in your code, list it:
+
+```ts good options={"allowNames":["tokenKey"]}
+logger.info('token revoked', { tokenKey });
+```
+
+Also not reported:
 
 - A longer word that merely contains a denyName (`tokenizer`, `tokenize`): matching is by name
   segment, as described above.

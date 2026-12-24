@@ -113,8 +113,9 @@ single-word pattern matches a segment, a multi-word pattern matches the compacte
 `matchPlurals` (default `false`, the rule's option of the same name) also accepts the simple plural
 of a single-word pattern (`s`, `es` after s, x, z, ch or sh, and `ies`). Pass the same `denyNames`
 and `matchPlurals` the lint rule gets and the matcher agrees with its name test. The rule also exempts
-names that read as a flag, count or timestamp (`hasPassword`, `tokenCount`) and anything in
-`allowNames`; the matcher does not, so a runtime redactor built on it redacts a superset of what the
+names that read as a flag, count, timestamp or record id (`hasPassword`, `tokenCount`, `tokenId`),
+object keys over a fixed value (`{ password: 'x' }`), the object a length or other metadata is read
+from (`secret.length`) and anything in `allowNames`; the matcher does not, so a runtime redactor built on it redacts a superset of what the
 rule reports.
 
 Reuse `makeNameMatcher`, not `nameSegments` alone. The matcher also compares a pattern with the

@@ -44,7 +44,13 @@ type MessageIds = 'sensitiveField';
  * value is a redactor call is not reported. Names that read as a flag, a count or
  * a timestamp about the secret rather than the secret itself are exempt
  * (`hasPassword`, `isTokenValid`, `tokenCount`, `passwordLength`,
- * `tokenExpiresAt`, `cookieConsent`).
+ * `tokenExpiresAt`, `cookieConsent`), and so is the id of a token or API key
+ * record (`tokenId`, `apiKeyId`).
+ *
+ * Two shapes are skipped whole, because what they write is not the secret: an
+ * object key over a fixed value (`{ password: 'x' }`, which only repeats the
+ * source) and the object a length, a size or other metadata is read from
+ * (`secret.length`, `accessToken.expires_at`).
  *
  * Names split on acronym runs too (`CSRFToken` is `csrf`, `token`), and with
  * `matchPlurals` a plural segment matches its singular denyName (`passwords`).
@@ -88,14 +94,48 @@ const METADATA_SUFFIXES: ReadonlySet<string> = new Set([
   'required',
 ]);
 
-/** True when a name reads as a flag, count or timestamp rather than the value. */
+/** True for `tokenId` and `apiKeyId`: the id of the record, not the credential in it. */
+function isRecordId(segs: readonly string[]): boolean {
+  return /(?:^| )(?:token|api ?key) id$/.test(segs.join(' '));
+}
+
+/** True when a name reads as a flag, count, timestamp or record id rather than the value. */
 function isMetadataName(name: string): boolean {
   // Plain segments: an acronym split must not create a flag prefix (`DIDAccessToken`).
   const segs = plainSegments(name);
   if (segs.length < 2) {
     return false;
   }
-  return FLAG_PREFIXES.has(segs[0] ?? '') || METADATA_SUFFIXES.has(segs[segs.length - 1] ?? '');
+  return (
+    FLAG_PREFIXES.has(segs[0] ?? '') ||
+    METADATA_SUFFIXES.has(segs[segs.length - 1] ?? '') ||
+    isRecordId(segs)
+  );
+}
+
+/** A property read that yields a fact about its object, not the object (`secret.length`). */
+function readsMetadata(node: TSESTree.Node): boolean {
+  if (
+    node.type !== AST_NODE_TYPES.MemberExpression ||
+    node.computed ||
+    node.property?.type !== AST_NODE_TYPES.Identifier
+  ) {
+    return false;
+  }
+  const { name } = node.property;
+  return name === 'length' || name === 'size' || isMetadataName(name);
+}
+
+/** A key over a literal or a template without expressions: nothing from runtime is written. */
+function isFixedProperty(node: TSESTree.Node): boolean {
+  if (node.type !== AST_NODE_TYPES.Property || node.computed) {
+    return false;
+  }
+  const { value } = node;
+  return (
+    value?.type === AST_NODE_TYPES.Literal ||
+    (value?.type === AST_NODE_TYPES.TemplateLiteral && !value.expressions?.length)
+  );
 }
 
 const optionSchema: JSONSchema4 = {
@@ -173,13 +213,17 @@ export const noSensitiveFieldsInLogsRule = createRule<RuleOptions, MessageIds>({
 
     /**
      * Descent over an argument subtree along the parser's visitor keys, pruning
-     * redactor calls and any object property whose value is a redactor call.
+     * redactor calls, object properties whose value is a redactor call or fixed,
+     * and the object that only metadata is read from.
      */
     function walk(node: TSESTree.Node, visit: (n: TSESTree.Node) => void): void {
       if (isRedactorCall(node)) {
         return;
       }
       if (node.type === AST_NODE_TYPES.Property && isRedactorCall(node.value)) {
+        return;
+      }
+      if (isFixedProperty(node) || readsMetadata(node)) {
         return;
       }
       visit(node);
