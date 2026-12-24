@@ -154,6 +154,8 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       "async function load() { const res = await fetch('/a'); expect(res.ok).toBeTruthy(); return res.json(); }",
       "async function load() { const res = await fetch('/a'); assert.strictEqual(res.status, 200); return res.json(); }",
     ].map((code) => ({ code, filename: FILE })),
+    // A jump that stays inside the failure branch hands nothing out of it.
+    "async function load() { const res = await fetch('/a'); if (!res.ok) { const b = await res.json(); for (const e of b.errors) { if (!e) continue; if (e.last) break; log(e); } switch (b.code) { case 1: break; } done: { break done; } throw new Error(b.message); } return null; }",
   ],
   invalid: [
     {
@@ -447,6 +449,13 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       "async function load() { const res = await fetch('/a'); expect(res.status).toBe(404); return res.json(); }",
       "async function load() { const res = await fetch('/a'); expect(res.status).not.toBe(200); return res.json(); }",
       "async function load() { const res = await fetch('/a'); expect(res.status).toBeGreaterThan(200); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect.soft(res.status).toBe(200); return res.json(); }",
+      // The error body leaves the failure path by a jump or a `yield`.
+      "async function load(urls) { for (const url of urls) { const res = await fetch(url); if (!res.ok) { rows.push(await res.json()); if (full) break; throw new Error('x'); } } return rows; }",
+      "async function load(urls) { for (const url of urls) { const res = await fetch(url); if (!res.ok) { rows.push(await res.json()); if (optional) continue; throw new Error('x'); } } return rows; }",
+      "async function load() { outer: for (;;) { const res = await fetch('/a'); if (!res.ok) { rows.push(await res.json()); for (;;) { break outer; } return; } } }",
+      "async function load() { for (;;) { const res = await fetch('/a'); if (res.ok) { return 1; } rows.push(await res.json()); if (full) break; throw new Error('x'); } }",
+      "async function* load() { const res = await fetch('/a'); if (!res.ok) { yield await res.json(); return; } }",
     ].map((code) => ({
       code,
       filename: FILE,

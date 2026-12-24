@@ -323,11 +323,15 @@ function assertionOperator(callee: TSESTree.Node): string | undefined {
 
 /** The status a matcher compares the asserted value with:
  *  `expect(res.status).toBe(200)`. Only a number, so `expect(res.ok).toBe(false)`
- *  is left to the plain assertion, and `.not.toBe(200)` is not a matcher. */
+ *  is left to the plain assertion, and `.not.toBe(200)` is not a matcher. A soft
+ *  assertion lets the test go on to the parse, so it checks nothing. */
 function matcherStatus(assertion: TSESTree.CallExpression): number | undefined {
-  const matcher = assertion.parent;
+  const { callee, parent: matcher } = assertion;
 
   if (
+    (callee.type === AST_NODE_TYPES.MemberExpression &&
+      callee.property.type === AST_NODE_TYPES.Identifier &&
+      callee.property.name === 'soft') ||
     matcher.type !== AST_NODE_TYPES.MemberExpression ||
     matcher.object !== assertion ||
     assertionOperator(matcher) !== '===' ||
@@ -523,6 +527,14 @@ function climb(read: TSESTree.Node, parse: TSESTree.Node): ICheck | null {
 function contains(outer: TSESTree.Node, inner: TSESTree.Node): boolean {
   return outer.range[0] <= inner.range[0] && outer.range[1] >= inner.range[1];
 }
+
+const LOOP_TYPES = new Set<string>([
+  AST_NODE_TYPES.ForStatement,
+  AST_NODE_TYPES.ForInStatement,
+  AST_NODE_TYPES.ForOfStatement,
+  AST_NODE_TYPES.WhileStatement,
+  AST_NODE_TYPES.DoWhileStatement,
+]);
 
 /** True when control cannot fall out of this statement. A guard clause has to
  *  LEAVE: `if (res.ok) { metrics.hit(); }` inspects the response and then
@@ -729,26 +741,62 @@ function alwaysRejects(node: TSESTree.Expression, keys: VisitorKeys): boolean {
       callback?.type === AST_NODE_TYPES.FunctionExpression) &&
     callback.body?.type === AST_NODE_TYPES.BlockStatement &&
     callback.body.body.at(-1)?.type === AST_NODE_TYPES.ThrowStatement &&
-    !handsOutValue(callback.body, keys)
+    !leaksOut(callback.body, keys)
   );
 }
 
-/** True when a `return` in this statement gives its function a value. */
-function handsOutValue(root: TSESTree.Node, keys: VisitorKeys): boolean {
+/** True when a `break` or `continue` lands outside `root`, so the code there runs on. */
+function jumpsOut(
+  node: TSESTree.BreakStatement | TSESTree.ContinueStatement,
+  root: TSESTree.Node
+): boolean {
+  const { label } = node;
+
+  for (
+    let current: TSESTree.Node | undefined = node.parent;
+    current !== undefined && current !== root.parent;
+    current = current.parent
+  ) {
+    const isTarget = label
+      ? current.type === AST_NODE_TYPES.LabeledStatement &&
+        current.label.name === label.name
+      : LOOP_TYPES.has(current.type) ||
+        (node.type === AST_NODE_TYPES.BreakStatement &&
+          current.type === AST_NODE_TYPES.SwitchStatement);
+
+    if (isTarget) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/** True when this statement lets what it has read get past it: a `return` or
+ *  `yield` with a value in its function, or a jump to code outside it. */
+function leaksOut(root: TSESTree.Node, keys: VisitorKeys): boolean {
   const owner =
     root.parent !== undefined && isFunctionNode(root.parent)
       ? root.parent
       : enclosingFunction(root);
 
-  return walkSome(
-    root,
-    keys,
-    (node) =>
-      node.type === AST_NODE_TYPES.ReturnStatement &&
-      Boolean(node.argument) &&
-      enclosingFunction(node) === owner &&
-      !alwaysRejects(node.argument as TSESTree.Expression, keys)
-  );
+  return walkSome(root, keys, (node) => {
+    switch (node.type) {
+      case AST_NODE_TYPES.ReturnStatement:
+        return (
+          Boolean(node.argument) &&
+          enclosingFunction(node) === owner &&
+          !alwaysRejects(node.argument as TSESTree.Expression, keys)
+        );
+      case AST_NODE_TYPES.YieldExpression:
+        return Boolean(node.argument) && enclosingFunction(node) === owner;
+      case AST_NODE_TYPES.BreakStatement:
+      case AST_NODE_TYPES.ContinueStatement:
+        return jumpsOut(node, root);
+      default:
+        return false;
+    }
+  });
 }
 
 /** True when this statement leaves by `throw`, a bare `return`, or a rejection. */
@@ -766,18 +814,18 @@ function givesUp(node: TSESTree.Node | undefined, keys: VisitorKeys): boolean {
 }
 
 /** Tells whether the code from a statement on is a dead end: it gives up, and
- *  no `return` in it hands a value out. Answers are kept for the file. */
+ *  nothing in it leaks out. Answers are kept for the file. */
 function deadEnds(keys: VisitorKeys) {
   const branches = new WeakMap<TSESTree.Node, boolean>();
-  // Where the last statement of a block that returns a value starts.
-  const lastValues = new WeakMap<TSESTree.Node, number>();
+  // Where the last statement of a block that leaks out starts.
+  const lastLeaks = new WeakMap<TSESTree.Node, number>();
 
   return {
     branch(node: TSESTree.Statement): boolean {
       let dead = branches.get(node);
 
       if (dead === undefined) {
-        dead = givesUp(node, keys) && !handsOutValue(node, keys);
+        dead = givesUp(node, keys) && !leaksOut(node, keys);
         branches.set(node, dead);
       }
 
@@ -789,16 +837,16 @@ function deadEnds(keys: VisitorKeys) {
       block: TSESTree.BlockStatement | TSESTree.Program,
       after: TSESTree.Node
     ): boolean {
-      let lastValue = lastValues.get(block);
+      let lastLeak = lastLeaks.get(block);
 
-      if (lastValue === undefined) {
-        lastValue =
-          [...block.body].reverse().find((stmt) => handsOutValue(stmt, keys))
+      if (lastLeak === undefined) {
+        lastLeak =
+          [...block.body].reverse().find((stmt) => leaksOut(stmt, keys))
             ?.range[0] ?? -1;
-        lastValues.set(block, lastValue);
+        lastLeaks.set(block, lastLeak);
       }
 
-      return lastValue <= after.range[0] && givesUp(block.body.at(-1), keys);
+      return lastLeak <= after.range[0] && givesUp(block.body.at(-1), keys);
     },
   };
 }

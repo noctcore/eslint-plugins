@@ -94,8 +94,9 @@ Aliases work (`const ok = res.ok; if (!ok) throw ...`). A bare `if (res.status)`
 
 A parse is allowed where the check has already shown the response is bad, to report the error: inside
 `if (!res.ok)`, in the `else` of `if (res.ok)`, or after an `if (res.ok)` branch that always leaves.
-That path has to end in `throw`, in a bare `return`, or in a `.then` callback that always throws, and
-must not return a value. The check has to be the whole test: with `!res.ok || force` the response may
+That path has to end in `throw`, in a bare `return`, or in a `.then` callback that always throws. It
+must not return or `yield` a value, or `break` or `continue` out of itself, which would take the body
+to the code that follows. The check has to be the whole test: with `!res.ok || force` the response may
 be good.
 
 ```ts good
@@ -120,12 +121,15 @@ export async function loadUser(id: string) {
 ```
 
 An error body that is not JSON still throws a parse error there and hides the status, unless you add
-`.catch` or a `try`. A parsed body that is stored before a bare `return` is not followed.
+`.catch` or a `try`. A body that is stored, or passed to a function, before the `throw` or `return` is
+not followed, even when that `throw` is caught in the same function. A response that is assigned again
+inside the branch is not told apart from the one that was checked.
 
 ### A status matcher
 
 `expect(res.status).toBe(200)` is a comparison, as are `.toEqual` and `.toStrictEqual` with a success
-status. `.not.toBe(200)`, `.toBe(404)` and other matchers on `res.status` do not count.
+status. `.not.toBe(200)`, `.toBe(404)` and other matchers on `res.status` do not count, and neither
+does `expect.soft(res.status).toBe(200)`, which lets the test go on to the parse.
 
 ```ts good
 export async function loadFlags() {
