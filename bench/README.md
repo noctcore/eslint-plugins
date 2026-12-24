@@ -375,8 +375,9 @@ stayed, went quiet or are new, by verdict, and the precision.
 - It exits 1 when a rule threw, a file does not parse that the record does not list as such at this commit, a file with a
   finding it compares with is not among the project's files, `--all` finds fewer files in a project than the record counts
   at this commit, no file was linted at all, or a project could not be fetched. So after you exclude a file, run
-  `--update` before you check again. It never exits 1 for what a rule reports. Files that do not parse are not in the
-  number it says it linted.
+  `--update --allow-regressions` before you check again, and name the exclusion in the pull request: fewer files at the
+  same commit, and any true finding in the file, count as regressions. It never exits 1 for what a rule reports. Files
+  that do not parse are not in the number it says it linted.
 
 **The projects** (`precision/manifest.json`) are pinned by commit: `repo`, `commit`, `license`, `ecosystems`, the
 `paths` to lint, optionally `exclude`, and a `note`. No code is stored here. A licence must be on the allowlist in
