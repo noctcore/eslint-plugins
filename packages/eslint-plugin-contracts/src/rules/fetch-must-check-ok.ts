@@ -28,7 +28,9 @@
  */
 
 import {
+  enclosingFunction,
   fetchCalleesSchema,
+  isFunctionNode,
   matchFetchCallee,
   normalizeFetchCallees,
   type FetchCalleeEntry,
@@ -305,6 +307,7 @@ const ASSERTION_OPERATORS = new Map<string, string>([
   ['deepStrictEqual', '==='],
   ['toBe', '==='],
   ['toEqual', '==='],
+  ['toStrictEqual', '==='],
   ['notEqual', '!=='],
   ['notStrictEqual', '!=='],
   ['notDeepEqual', '!=='],
@@ -316,6 +319,27 @@ function assertionOperator(callee: TSESTree.Node): string | undefined {
     callee.property.type === AST_NODE_TYPES.Identifier
     ? ASSERTION_OPERATORS.get(callee.property.name)
     : undefined;
+}
+
+/** The status a matcher compares the asserted value with:
+ *  `expect(res.status).toBe(200)`. Only a number, so `expect(res.ok).toBe(false)`
+ *  is left to the plain assertion, and `.not.toBe(200)` is not a matcher. */
+function matcherStatus(assertion: TSESTree.CallExpression): number | undefined {
+  const matcher = assertion.parent;
+
+  if (
+    matcher.type !== AST_NODE_TYPES.MemberExpression ||
+    matcher.object !== assertion ||
+    assertionOperator(matcher) !== '===' ||
+    matcher.parent.type !== AST_NODE_TYPES.CallExpression
+  ) {
+    return undefined;
+  }
+
+  const expected = matcher.parent.arguments[0];
+  const value = expected === undefined ? undefined : literalValue(expected);
+
+  return typeof value === 'number' ? value : undefined;
 }
 
 /** What an assertion call establishes about the response. */
@@ -332,6 +356,12 @@ function assertionCheck(
   const operator = assertionOperator(parent.callee);
 
   if (operator === undefined) {
+    const status = matcherStatus(parent);
+
+    if (status !== undefined) {
+      return { ...check, compared: true, polarity: statusPolarity('===', status) };
+    }
+
     // A truthiness assertion. Fine for `res.ok`, which IS the verdict; the
     // caller forces `compared` for that property.
     return check;
@@ -677,6 +707,146 @@ function guardProtects(check: ICheck, parse: TSESTree.Node): boolean {
   );
 }
 
+/** A `.then` chain whose last callback always throws: it can reject, but it
+ *  never yields a value. */
+function alwaysRejects(node: TSESTree.Expression, keys: VisitorKeys): boolean {
+  const chain = node.type === AST_NODE_TYPES.AwaitExpression ? node.argument : node;
+
+  if (
+    chain.type !== AST_NODE_TYPES.CallExpression ||
+    chain.arguments.length !== 1 ||
+    chain.callee.type !== AST_NODE_TYPES.MemberExpression ||
+    chain.callee.property.type !== AST_NODE_TYPES.Identifier ||
+    chain.callee.property.name !== 'then'
+  ) {
+    return false;
+  }
+
+  const callback = chain.arguments[0];
+
+  return (
+    (callback?.type === AST_NODE_TYPES.ArrowFunctionExpression ||
+      callback?.type === AST_NODE_TYPES.FunctionExpression) &&
+    callback.body?.type === AST_NODE_TYPES.BlockStatement &&
+    callback.body.body.at(-1)?.type === AST_NODE_TYPES.ThrowStatement &&
+    !handsOutValue(callback.body, keys)
+  );
+}
+
+/** True when a `return` in this statement gives its function a value. */
+function handsOutValue(root: TSESTree.Node, keys: VisitorKeys): boolean {
+  const owner =
+    root.parent !== undefined && isFunctionNode(root.parent)
+      ? root.parent
+      : enclosingFunction(root);
+
+  return walkSome(
+    root,
+    keys,
+    (node) =>
+      node.type === AST_NODE_TYPES.ReturnStatement &&
+      Boolean(node.argument) &&
+      enclosingFunction(node) === owner &&
+      !alwaysRejects(node.argument as TSESTree.Expression, keys)
+  );
+}
+
+/** True when this statement leaves by `throw`, a bare `return`, or a rejection. */
+function givesUp(node: TSESTree.Node | undefined, keys: VisitorKeys): boolean {
+  switch (node?.type) {
+    case AST_NODE_TYPES.ThrowStatement:
+      return true;
+    case AST_NODE_TYPES.ReturnStatement:
+      return !node.argument || alwaysRejects(node.argument, keys);
+    case AST_NODE_TYPES.BlockStatement:
+      return givesUp(node.body.at(-1), keys);
+    default:
+      return false;
+  }
+}
+
+/** Tells whether the code from a statement on is a dead end: it gives up, and
+ *  no `return` in it hands a value out. Answers are kept for the file. */
+function deadEnds(keys: VisitorKeys) {
+  const branches = new WeakMap<TSESTree.Node, boolean>();
+  // Where the last statement of a block that returns a value starts.
+  const lastValues = new WeakMap<TSESTree.Node, number>();
+
+  return {
+    branch(node: TSESTree.Statement): boolean {
+      let dead = branches.get(node);
+
+      if (dead === undefined) {
+        dead = givesUp(node, keys) && !handsOutValue(node, keys);
+        branches.set(node, dead);
+      }
+
+      return dead;
+    },
+
+    /** The statements that follow `after` in its block. */
+    rest(
+      block: TSESTree.BlockStatement | TSESTree.Program,
+      after: TSESTree.Node
+    ): boolean {
+      let lastValue = lastValues.get(block);
+
+      if (lastValue === undefined) {
+        lastValue =
+          [...block.body].reverse().find((stmt) => handsOutValue(stmt, keys))
+            ?.range[0] ?? -1;
+        lastValues.set(block, lastValue);
+      }
+
+      return lastValue <= after.range[0] && givesUp(block.body.at(-1), keys);
+    },
+  };
+}
+
+/** True when `parse` reads the body where the response is known to have failed,
+ *  on a path that can only report the failure. The check has to be the whole
+ *  test: one operand of `&&` or `||` does not settle which response gets here. */
+function readsFailureOnly(
+  check: ICheck,
+  parse: TSESTree.Node,
+  dead: ReturnType<typeof deadEnds>
+): boolean {
+  const { owner } = check;
+
+  if (
+    owner.type !== AST_NODE_TYPES.IfStatement ||
+    !check.compared ||
+    check.underAnd ||
+    check.underOr
+  ) {
+    return false;
+  }
+
+  if (contains(owner.consequent, parse)) {
+    return check.polarity === 'negative' && dead.branch(owner.consequent);
+  }
+
+  if (check.polarity !== 'positive') {
+    return false;
+  }
+
+  if (owner.alternate !== null && contains(owner.alternate, parse)) {
+    return dead.branch(owner.alternate);
+  }
+
+  // Past a success branch that always leaves, only failed responses remain.
+  const block = owner.parent;
+
+  return (
+    (block.type === AST_NODE_TYPES.BlockStatement ||
+      block.type === AST_NODE_TYPES.Program) &&
+    owner.range[1] <= parse.range[0] &&
+    contains(block, parse) &&
+    alwaysExits(owner.consequent) &&
+    dead.rest(block, owner)
+  );
+}
+
 /** True when this check actually protects `parse`.
  *
  * Two shapes qualify, and merely reading the response is neither of them:
@@ -747,7 +917,8 @@ function isProtected(
   keys: VisitorKeys,
   name: string,
   aliases: Map<string, string>,
-  parse: TSESTree.MemberExpression
+  parse: TSESTree.MemberExpression,
+  dead: ReturnType<typeof deadEnds>
 ): boolean {
   return walkSome(root, keys, (node) => {
     const prop = checkedProp(node, name, aliases);
@@ -763,10 +934,9 @@ function isProtected(
     }
 
     // `ok` is itself the verdict; `status` has to be compared to become one.
-    return protects(
-      prop === OK_PROP ? { ...check, compared: true } : check,
-      parse
-    );
+    const verdict = prop === OK_PROP ? { ...check, compared: true } : check;
+
+    return protects(verdict, parse) || readsFailureOnly(verdict, parse, dead);
   });
 }
 
@@ -849,11 +1019,13 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
     const fetchCallees = normalizeFetchCallees(configured);
     const keys: VisitorKeys = context.sourceCode.visitorKeys;
 
+    const dead = deadEnds(keys);
+
     function reportUnprotected(root: TSESTree.Node, name: string): void {
       const aliases = statusAliases(root, keys, name);
 
       for (const read of findJsonReads(root, keys, name)) {
-        if (!isProtected(root, keys, name, aliases, read)) {
+        if (!isProtected(root, keys, name, aliases, read, dead)) {
           context.report({ node: read, messageId: 'missingOkCheck' });
         }
       }

@@ -15,7 +15,8 @@ status the server actually sent. Check the response first, and the failure is na
 
 ## What it flags
 
-A `.json()` read on a response bound from a configured fetch callee when no check governs it.
+A `.json()` read on a response bound from a configured fetch callee when no check governs it, except an
+error body read on a failure path (see [What it does not flag](#what-it-does-not-flag)).
 
 ```ts bad reports=4
 // no check at all
@@ -88,6 +89,53 @@ Aliases work (`const ok = res.ok; if (!ok) throw ...`). A bare `if (res.status)`
 `typeof res.status === 'number'` is not a check: both are true for a 500.
 
 ## What it does not flag
+
+### An error body read on the failure path
+
+A parse is allowed where the check has already shown the response is bad, to report the error: inside
+`if (!res.ok)`, in the `else` of `if (res.ok)`, or after an `if (res.ok)` branch that always leaves.
+That path has to end in `throw`, in a bare `return`, or in a `.then` callback that always throws, and
+must not return a value. The check has to be the whole test: with `!res.ok || force` the response may
+be good.
+
+```ts good
+export async function loadUser(id: string) {
+  const res = await fetch(`/api/users/${id}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? res.statusText);
+  }
+  return res.json();
+}
+```
+
+```ts bad
+export async function loadUser(id: string) {
+  const res = await fetch(`/api/users/${id}`);
+  if (!res.ok) {
+    return res.json();
+  }
+  return null;
+}
+```
+
+An error body that is not JSON still throws a parse error there and hides the status, unless you add
+`.catch` or a `try`. A parsed body that is stored before a bare `return` is not followed.
+
+### A status matcher
+
+`expect(res.status).toBe(200)` is a comparison, as are `.toEqual` and `.toStrictEqual` with a success
+status. `.not.toBe(200)`, `.toBe(404)` and other matchers on `res.status` do not count.
+
+```ts good
+export async function loadFlags() {
+  const res = await fetch('/api/flags');
+  expect(res.status).toBe(200);
+  return res.json();
+}
+```
+
+### Outside its view
 
 Purely syntactic, no type information. A response assigned later (`let res; res = await fetch(...)`),
 passed to another function, or returned from a wrapper that is not in `fetchCallees` is not tracked.

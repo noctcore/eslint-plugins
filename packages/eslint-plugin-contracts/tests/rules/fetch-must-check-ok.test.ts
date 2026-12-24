@@ -136,6 +136,24 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       filename: FILE,
       options: [{ fetchFunctions: ['fetch', 'fetchWithRetry'] }],
     },
+    // An error body read where the response is known bad and no value leaves, and status matchers.
+    ...[
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.message ?? res.statusText); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (res.status !== 200) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) throw new Error((await res.json()).message); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { try { const b = await res.json(); show(b.message); } catch { show('failed'); } return; } use(await res.json()); }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { use(await res.json()); } else { const b = await res.json(); throw new Error(b.message); } }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { return res.json(); } const b = await res.json(); throw new Error(b.message); }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { return res.json(); } return res.json().catch(() => ({})).then((b) => { throw new Error(b.message); }); }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { return res.json().then((b) => { throw new Error(b.message); }); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.status).toBe(200); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.status).toEqual(200); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.status).toStrictEqual(201); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.ok).toBe(true); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.ok).toBeTruthy(); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); assert.strictEqual(res.status, 200); return res.json(); }",
+    ].map((code) => ({ code, filename: FILE })),
   ],
   invalid: [
     {
@@ -411,5 +429,28 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       options: [{ fetchFunctions: ['fetch', 'globalThis.fetch'] }],
       errors: [{ messageId: 'missingOkCheck', line: 3 }],
     },
+    // Not proven bad, or the parsed body is handed on.
+    ...[
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { return res.json(); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (res.ok === false) { return res.json(); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (res.status >= 400) { const b = await res.json(); return b; } return null; }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { use(await res.json()); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { const b = await res.json(); if (b.retry) return b; throw new Error(b.message); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok || force) { await res.json(); throw new Error('x'); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok && verbose) { await res.json(); throw new Error('x'); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (res.status === 404) { await res.json(); throw new Error('x'); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (res.status >= 500) { await res.json(); throw new Error('x'); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { log(); } await res.json(); throw new Error('x'); }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { return 1; } const b = await res.json(); log(b); }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { return 1; } return res.json().then((b) => b.message); }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { return 1; } return res.json().then((b) => { throw b; }).catch(() => null); }",
+      "async function load() { const res = await fetch('/a'); expect(res.status).toBe(404); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.status).not.toBe(200); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.status).toBeGreaterThan(200); return res.json(); }",
+    ].map((code) => ({
+      code,
+      filename: FILE,
+      errors: [{ messageId: 'missingOkCheck' as const }],
+    })),
   ],
 });
