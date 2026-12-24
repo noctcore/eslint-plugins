@@ -16,7 +16,8 @@ status the server actually sent. Check the response first, and the failure is na
 ## What it flags
 
 A `.json()` read on a response bound from a configured fetch callee when no check governs it, except an
-error body read on a failure path (see [What it does not flag](#what-it-does-not-flag)).
+error body read on a failure path and a body with its own fallback (see
+[What it does not flag](#what-it-does-not-flag)).
 
 ```ts bad reports=4
 // no check at all
@@ -134,6 +135,72 @@ This allowance holds only for a response that is assigned once, checked through 
 itself. After a second assignment, to fetch again for example, the check may be about another
 response than the one that is parsed, so the parse is reported, also when the new response was checked.
 Give the second response a name of its own.
+
+### A body with its own fallback
+
+A parse is also quiet when both of these hold:
+
+- A body that is not JSON does not stop the code. Either the call has its own `.catch(...)` with an
+  inline handler that gives back a value, or its statement is all that a `try` holds and the `catch`
+  and its `finally` do not `throw`, `return`, `break` or `continue`. An inline handler gives back a value when it
+  contains no `throw` and returns only a literal, a name, an object or an array.
+- The status of that same variable is asked for on the way to the parse, in the same function:
+  - the parse stands in a branch of an `if` that tells every failed response from every good one
+    (`ok`, or a status split such as `!== 200` or `>= 400`), or in the branch of an `if` for named
+    status codes (`res.status === 412`, `res.status === 416 || res.status === 404`), or
+  - such a failure `if` stands before it, in a block that holds the parse, or
+  - such a failure `if` is the very next statement after the parse, or after the `try` that holds only
+    the parse.
+
+A ternary is not counted here, and neither is a check further down, after other statements or past the
+branch the parse stands in, since the code may leave before it gets there.
+
+```ts good
+export async function loadUser(id: string) {
+  const res = await fetch(`/api/users/${id}`);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.message ?? res.statusText);
+  return body;
+}
+```
+
+This holds only for a response that is assigned once. A status that is never asked for still reports,
+and so do a test of one code next to the parse (`if (res.status === 404) return;`), a parse without a
+fallback, and a parse that is returned as it stands.
+
+```ts bad reports=2
+export async function loadTag() {
+  const res = await fetch('/api/latest');
+  const body = await res.json().catch(() => null);
+  return body?.tag;
+}
+
+export async function loadOrder(id: string) {
+  const res = await fetch(`/api/orders/${id}`);
+  if (!res.ok) return res.json().catch(() => ({}));
+  return null;
+}
+```
+
+A handler that hides a failure in this way is trusted as far as the check, no further: the rule does
+not follow what happens to the body, and the check does not have to leave or guard it. So a check that
+only logs or counts the failure is accepted, and so is an error body kept in a variable and returned
+later. A statement that throws on the fallback value itself is missed as well, although the check after
+it is never reached: `Schema.parse(await res.json().catch(() => null))`, or
+`const { id } = await res.json().catch(() => null)`.
+
+A fallback that throws again, or leaves the function, keeps the status from being read, so it reports:
+
+```ts bad
+export async function loadInvoice() {
+  const res = await fetch('/api/invoice');
+  const body = await res.json().catch(() => {
+    throw new Error('Invalid JSON');
+  });
+  if (!res.ok) throw new Error(body.message);
+  return body;
+}
+```
 
 ### A status matcher
 
