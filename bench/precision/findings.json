@@ -1,4 +1,306 @@
 {
+  "Kong/insomnia": {
+    "async-safety/no-leaky-race-timeout": {
+      "29a4936cd79ac76c": "packages/insomnia/src/network/concurrency.renderer.ts:61"
+    },
+    "async-safety/require-fetch-timeout": {
+      "437c9773b13d78ee": "packages/insomnia-inso/src/cli.test.ts:180",
+      "9e0fc314c80fbde0": "packages/insomnia-inso/src/cli.ts:203",
+      "d291c3a5134bd756": "packages/insomnia/src/common/import.ts:71",
+      "85f37b5989d7a9ff": "packages/insomnia/src/common/templating/liquid-extension-worker.ts:50",
+      "f51acfeb5ba7551e": "packages/insomnia/src/konnect/api.ts:198",
+      "8aad1130b527702f": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:155",
+      "606da1e0280acec8": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:195",
+      "2be4c789df77e480": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:212",
+      "e159874f32337e55": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:220",
+      "1743490ee68c0930": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:230",
+      "1809979bb22a5077": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:232",
+      "474b52aea41272ab": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:261",
+      "6902b03e5741f444": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:299",
+      "5d1c7ea2145ef697": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:340",
+      "8aebb792b385ebd3": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:353",
+      "b5e269b2d51d3af7": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:361",
+      "b4ddcf6f3432044a": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:371",
+      "81b692066628aacb": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:398",
+      "3d2f6eecd9132112": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:406"
+    },
+    "code-quality/fake-timers-must-be-restored": {
+      "ef080974c994dd3f": "packages/insomnia/src/common/__tests__/electron-storage.test.ts:78",
+      "73851a5ae7b34935": "packages/insomnia/src/common/__tests__/electron-storage.test.ts:95",
+      "82ba45c8bf01a6c5": "packages/insomnia/src/common/__tests__/misc.test.ts:128",
+      "cf5fa2fa6df2daf6": "packages/insomnia/src/sync/git/__tests__/git-vcs.test.ts:154",
+      "e09e6ec35d65d5ca": "packages/insomnia/src/sync/git/__tests__/mem-client.test.ts:212",
+      "8134a8e0d639c585": "packages/insomnia/src/sync/git/__tests__/mem-client.test.ts:233"
+    },
+    "code-quality/no-conditional-expect": {
+      "01e761d253a844ed": "packages/insomnia/src/common/__tests__/render.test.ts:1246",
+      "1358709e86f6a7bb": "packages/insomnia/src/common/__tests__/render.test.ts:1262",
+      "a4be6079f280e287": "packages/insomnia/src/common/__tests__/render.test.ts:1279",
+      "1cd1a0ebec7565b2": "packages/insomnia/src/common/__tests__/render.test.ts:1296",
+      "d1ccf27a2a4a9af1": "packages/insomnia/src/main/importers/__tests__/convert.test.ts:15",
+      "90a1b9c5f716e65a": "packages/insomnia/src/sync/git/__tests__/util.ts:8",
+      "e74ca0e75b57895c": "packages/insomnia/src/sync/git/__tests__/util.ts:9"
+    },
+    "code-quality/no-historical-comments": {
+      "d6fb9fcdbde0bec8": "packages/insomnia/src/common/__tests__/insomnia-v5.test.ts:911",
+      "d8697fb631f4e1f6": "packages/insomnia/src/main/__tests__/secure-read-file.test.ts:147",
+      "54cf07c568ee81a8": "packages/insomnia/src/main/network/curl.test.ts:138",
+      "d169aa6d5b081f10": "packages/insomnia/src/sync/git/__tests__/repo-file-watcher-payload.test.ts:105"
+    },
+    "code-quality/no-pr-reference-comments": {
+      "5b375f34c08d9c37": "packages/insomnia-inso/src/cli.ts:8",
+      "c51cdad096dca4ea": "packages/insomnia-inso/src/db/models/api-spec.ts:1",
+      "0d65b6f8c7f6ea10": "packages/insomnia-inso/src/db/models/environment.ts:1",
+      "dbcd9a2aee93a96f": "packages/insomnia-inso/src/db/models/unit-test-suite.ts:1",
+      "e3e9b891c799ca1b": "packages/insomnia-inso/src/db/models/workspace.ts:1",
+      "ede3d71303a0e9b4": "packages/insomnia/src/common/__tests__/render.test.ts:110",
+      "72589ca41bf1960c": "packages/insomnia/src/common/constants.ts:102",
+      "1f98f9b1df68854e": "packages/insomnia/src/common/render.ts:877",
+      "c773b5b17f76d25b": "packages/insomnia/src/common/templating/local-template-tags.ts:759",
+      "30c4b962fb80b370": "packages/insomnia/src/common/templating/third_party/object-path.ts:1",
+      "3d85c6d3d45fa54d": "packages/insomnia/src/common/utils/url/querystring.ts:78",
+      "7a1d7715c60a9611": "packages/insomnia/src/main/__tests__/templating-worker-database-bodypath-read.test.ts:7",
+      "80adbdc62c8ee826": "packages/insomnia/src/main/__tests__/templating-worker-database-inventory.test.ts:83",
+      "2bcccbf1436140da": "packages/insomnia/src/main/api.protocol.ts:67",
+      "e06dd8b7780870fd": "packages/insomnia/src/main/git-service.ts:206",
+      "795878047403ed61": "packages/insomnia/src/main/git-service.ts:207",
+      "27a0043d2533158e": "packages/insomnia/src/main/importers/importers/curl.test.ts:191",
+      "09e79db59fba4744": "packages/insomnia/src/main/importers/importers/curl.test.ts:197",
+      "927481d22a314329": "packages/insomnia/src/main/importers/importers/curl.test.ts:285",
+      "85c4c8e37e4cf403": "packages/insomnia/src/main/importers/importers/curl.test.ts:291",
+      "c94523a6be42e54e": "packages/insomnia/src/main/importers/importers/curl.test.ts:317",
+      "8087d9566f165ede": "packages/insomnia/src/main/importers/importers/curl.test.ts:354",
+      "33d80782394dedb5": "packages/insomnia/src/main/importers/importers/postman.ts:1035",
+      "7e7c778be43d05c6": "packages/insomnia/src/main/ipc/__tests__/is-path-inside-dir.test.ts:33",
+      "16377097ebefa64e": "packages/insomnia/src/main/ipc/path-guard.ts:4",
+      "3f8df8c9ddae222b": "packages/insomnia/src/main/network/get-auth-header.ts:82",
+      "619197d6a70954e5": "packages/insomnia/src/main/network/libcurl-promise.ts:2",
+      "4c5b670c555991c0": "packages/insomnia/src/main/network/libcurl-promise.ts:663",
+      "bf75db132e465c78": "packages/insomnia/src/main/sentry.ts:39",
+      "d2ec08cdee911cef": "packages/insomnia/src/main/sentry.ts:41",
+      "0369e36dab0f0285": "packages/insomnia/src/main/templating-worker-database-inventory.ts:398",
+      "23705b5702a428d8": "packages/insomnia/src/main/templating-worker-database.ts:412",
+      "d62bbda7496840da": "packages/insomnia/src/main/templating-worker-database.ts:524",
+      "7bb396ac250bf0bf": "packages/insomnia/src/main/templating-worker-database.ts:811",
+      "b1aa7a0596940527": "packages/insomnia/src/main/templating-worker-database.ts:813",
+      "5a6b8badf72ae023": "packages/insomnia/src/main/updates.ts:85",
+      "5a906c9eb8f2a769": "packages/insomnia/src/main/window-utils.ts:266",
+      "019fd54351b22a01": "packages/insomnia/src/plugins/index.ts:60",
+      "9ec5a4bfde6867e7": "packages/insomnia/src/plugins/index.ts:294",
+      "e64d6abc93de1798": "packages/insomnia/src/plugins/index.ts:296",
+      "df2860a6d5fdcdf5": "packages/insomnia/src/scripting/quickjs-script-engine.test.ts:1040",
+      "1166cb66fb7a9ec9": "packages/insomnia/src/scripting/quickjs-script-engine.test.ts:1081",
+      "f70826f342e5f7ba": "packages/insomnia/src/scripting/quickjs-script-engine.ts:113",
+      "2fee71ceb6b93301": "packages/insomnia/src/scripting/quickjs-script-engine.ts:140",
+      "2587f533974639a9": "packages/insomnia/src/templating/sandbox/in-sandbox-bootstrap.ts:548",
+      "f4122c254d05a781": "packages/insomnia/src/templating/sandbox/marshal.ts:3",
+      "c843953aed09fbfa": "packages/insomnia/src/templating/sandbox/quickjs-runtime.ts:3"
+    },
+    "code-quality/no-real-network-in-unit-tests": {
+      "5ffa09fefae492c7": "packages/insomnia-inso/src/cli.test.ts:180",
+      "4d6b0d8cdd155ffe": "packages/insomnia/src/common/__tests__/insomnia-fetch.test.ts:9"
+    },
+    "code-quality/skipped-tests-need-tracking": {
+      "b7550badcc86c7c1": "packages/insomnia-inso/src/commands/lint-specification.test.ts:46",
+      "c363985cb7499cd8": "packages/insomnia/src/common/utils/vault.test.ts:73",
+      "d8a46e89b6c94a7e": "packages/insomnia/src/common/utils/vault.test.ts:83"
+    },
+    "contracts/fetch-must-check-ok": {
+      "67437b11d108888e": "packages/insomnia/src/common/templating/liquid-extension-worker.ts:57"
+    },
+    "contracts/no-direct-process-env": {
+      "1f9d8ed57affd68d": "packages/insomnia-inso/src/analytics.ts:18",
+      "a5fa189148ddf5ec": "packages/insomnia-inso/src/analytics.ts:60",
+      "b168149e26b47104": "packages/insomnia-inso/src/analytics.ts:65",
+      "de3a36465386204e": "packages/insomnia-inso/src/cli.ts:268",
+      "5271a1862984a62b": "packages/insomnia-inso/src/cli.ts:282",
+      "6d6161d8f9c70026": "packages/insomnia-inso/src/cli.ts:282",
+      "96eba450b7bc2528": "packages/insomnia-inso/src/cli.ts:282",
+      "fe0cedfdbe3c399f": "packages/insomnia-inso/src/cli.ts:282",
+      "c678cee6d6fff5b4": "packages/insomnia-inso/src/cli.ts:284",
+      "e280543aeeff715f": "packages/insomnia-inso/src/cli.ts:284",
+      "7a5bc03a4c07dc10": "packages/insomnia-inso/src/cli.ts:285",
+      "e3524b08094be7a9": "packages/insomnia-inso/src/cli.ts:285",
+      "e32d55117138666d": "packages/insomnia-inso/src/cli.ts:286",
+      "f7d6b3cc9f6cf1c4": "packages/insomnia-inso/src/cli.ts:286",
+      "a44cfb3acb968e98": "packages/insomnia-inso/src/util.ts:27",
+      "e4def29840187cdc": "packages/insomnia/src/common/constants.ts:46",
+      "a9597efa5d570b9a": "packages/insomnia/src/common/constants.ts:57",
+      "dc18c6210f60d233": "packages/insomnia/src/main/backup.ts:41",
+      "b483a6729f2ef2ea": "packages/insomnia/src/main/backup.ts:65",
+      "bbb541c5a50a591d": "packages/insomnia/src/main/cloud-sync/vcs.ts:47",
+      "7ab9e24c97683898": "packages/insomnia/src/main/create-plugin.ts:32",
+      "45d436f6cf86cdb3": "packages/insomnia/src/main/database.main.ts:17",
+      "6f6e603a6c78cff8": "packages/insomnia/src/main/git-service.ts:395",
+      "634501a71c53bcf0": "packages/insomnia/src/main/git-service.ts:4088",
+      "c176c0c321ec8eb4": "packages/insomnia/src/main/install-plugin.ts:92",
+      "79815d0ea44eff54": "packages/insomnia/src/main/install-plugin.ts:461",
+      "e65edd4adf31140c": "packages/insomnia/src/main/ipc/electron.ts:464",
+      "0b27f72e12498b55": "packages/insomnia/src/main/ipc/main.ts:167",
+      "a6d2182fff5cee2b": "packages/insomnia/src/main/ipc/main.ts:198",
+      "2e7edcb4acff3595": "packages/insomnia/src/main/llm-config-service.ts:90",
+      "62480b61ba448d99": "packages/insomnia/src/main/mcp/common.ts:138",
+      "f6c19fe8e0643f16": "packages/insomnia/src/main/network/curl.ts:151",
+      "1f71d8fa3eadf2db": "packages/insomnia/src/main/network/libcurl-promise.ts:107",
+      "d2d437791bf6fc0c": "packages/insomnia/src/main/network/libcurl-promise.ts:177",
+      "d841f080c475103f": "packages/insomnia/src/main/network/socket-io.ts:277",
+      "37d4581cc9b5800c": "packages/insomnia/src/main/network/websocket.ts:194",
+      "7671ecdd23438217": "packages/insomnia/src/main/plugin-window.ts:192",
+      "1418ec442711a40e": "packages/insomnia/src/main/secure-read-file.ts:38",
+      "50cb611cf40715c8": "packages/insomnia/src/main/secure-read-file.ts:55",
+      "ad801222721fb800": "packages/insomnia/src/main/spectral-ruleset-cache.ts:20",
+      "7c46dab29849a3b6": "packages/insomnia/src/main/templating-worker-database.ts:526",
+      "1ce67baafa91c59e": "packages/insomnia/src/main/updates.ts:19",
+      "fac53d88841f9f51": "packages/insomnia/src/main/updates.ts:27",
+      "dd9d1399f8e58f85": "packages/insomnia/src/main/updates.ts:37",
+      "d89509b94ee0b5f0": "packages/insomnia/src/main/updates.ts:44",
+      "b0e7f72eca53654e": "packages/insomnia/src/main/window-utils.ts:143",
+      "76d79a6fc77fa2af": "packages/insomnia/src/main/window-utils.ts:287",
+      "45674f727224d64e": "packages/insomnia/src/main/window-utils.ts:537",
+      "ae2b1e6de9f357a9": "packages/insomnia/src/main/window-utils.ts:786",
+      "0f83eb065eb2323e": "packages/insomnia/src/plugins/index.ts:438",
+      "2b33fef03101a8cf": "packages/insomnia/src/runtimes/network/network-adapter.node.ts:35",
+      "f71097899f183e39": "packages/insomnia/src/sync/git/providers/native.ts:209"
+    },
+    "contracts/no-error-stringify": {
+      "3610501b629783af": "packages/insomnia/src/main/git-service.ts:2883",
+      "1c766d9c0193eca9": "packages/insomnia/src/main/git-service.ts:2894",
+      "aacb7c4588cdd006": "packages/insomnia/src/main/ipc/main.ts:157",
+      "b440e0b9c5128509": "packages/insomnia/src/main/ipc/main.ts:570",
+      "9b60ba4f6f1822a2": "packages/insomnia/src/main/ipc/main.ts:809",
+      "9bce2ab05b7419d0": "packages/insomnia/src/main/ipc/main.ts:863",
+      "d2c6bdc657b97614": "packages/insomnia/src/main/ipc/main.ts:917",
+      "942cb26b1dd1dd6d": "packages/insomnia/src/main/network/get-auth-header.ts:147",
+      "850b71eaa8b7562b": "packages/insomnia/src/main/network/libcurl-promise.ts:262",
+      "9eb2b0a923c6a8a2": "packages/insomnia/src/main/network/libcurl-promise.ts:283",
+      "78030492d6b26ba8": "packages/insomnia/src/main/templating-worker-database.ts:686",
+      "3eceb2e8ab3227a5": "packages/insomnia/src/plugins/context/network.ts:128",
+      "6d794d17b5f629f4": "packages/insomnia/src/routes/ai.generate-commit-messages.tsx:56",
+      "1922436883bb3619": "packages/insomnia/src/routes/ai.generate-commit-messages.tsx:59",
+      "940414eb7f5e1aa3": "packages/insomnia/src/routes/ai.mcp-generate-sampling-response.tsx:46",
+      "c99e2650ac99be41": "packages/insomnia/src/routes/ai.mcp-generate-sampling-response.tsx:49",
+      "a27f3cb8f064fedd": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.delete.tsx:99",
+      "1859ab08c95ade4f": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.update.tsx:493",
+      "9888e48441431807": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.test.test-suite.$testSuiteId.run-all-tests.tsx:70",
+      "9ed4d7b5808454e7": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.delete.tsx:29",
+      "d91536182f16f0ba": "packages/insomnia/src/routes/organization.$organizationId.project.new.tsx:255",
+      "e59b2969e7ad7fd3": "packages/insomnia/src/templating/sandbox/vendored/chai.regression.test.ts:78"
+    },
+    "electron/webpreferences-locked": {
+      "8d7ae3519e60a2ca": "packages/insomnia/src/main/plugin-window.ts:188",
+      "31ed4b3b39f3b2ea": "packages/insomnia/src/main/plugin-window.ts:189",
+      "c5d1c2748bc0e1ab": "packages/insomnia/src/main/window-utils.ts:139",
+      "2b292d880d8cefd6": "packages/insomnia/src/main/window-utils.ts:140",
+      "a2b6d958dd1d2f89": "packages/insomnia/src/main/window-utils.ts:242"
+    },
+    "observability/no-error-detail-loss": {
+      "74eb076ffafcd80a": "packages/insomnia-inso/src/commands/lint-specification.ts:127",
+      "d5f54e7764ea523f": "packages/insomnia/src/main/electron-storage.ts:71",
+      "661bedff2d077402": "packages/insomnia/src/main/electron-storage.ts:211",
+      "ff0b0f70e02f057a": "packages/insomnia/src/main/git-commit-generation-process.mjs:16",
+      "d69d59eef35d6b7d": "packages/insomnia/src/main/mcp-generate-sampling-response.mjs:15",
+      "69680c32a1a71f93": "packages/insomnia/src/main/mock-generation-process.mjs:52",
+      "caf5004b0b42743f": "packages/insomnia/src/main/updates.ts:149",
+      "f84deb99d5c2c27d": "packages/insomnia/src/main/updates.ts:222",
+      "4320ed955b8e69f8": "packages/insomnia/src/plugins/context/response.ts:67"
+    },
+    "react/require-effect-cancellation": {
+      "106b119cee190eab": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.debug.runner.tsx:372",
+      "cb63d9accd24c990": "packages/insomnia/src/routes/organization.tsx:237"
+    },
+    "security/no-shell-interpolation": {
+      "27fc125752c04f1e": "packages/insomnia-inso/src/cli.test.ts:120",
+      "37f4ad45bf583a08": "packages/insomnia-inso/src/cli.test.ts:324",
+      "93d308c6bdf7fe0d": "packages/insomnia-inso/src/scripts/artifacts.ts:22"
+    },
+    "security/no-user-controlled-fetch-url": {
+      "52aaceff11317ca3": "packages/insomnia-inso/src/cli.ts:203",
+      "ac4a06051a92f3ed": "packages/insomnia-inso/src/commands/lint-specification.ts:70",
+      "c18d73e6dba6de4a": "packages/insomnia/src/common/import.ts:71",
+      "15578e0b74a2038a": "packages/insomnia/src/common/templating/liquid-extension-worker.ts:50",
+      "fe7adfe81ee8755d": "packages/insomnia/src/konnect/api.ts:128",
+      "2cdc4684651f6a87": "packages/insomnia/src/konnect/api.ts:198",
+      "1ce6907db3828ab7": "packages/insomnia/src/main/bundle-spectral-ruleset.ts:107",
+      "19d370f7488f5fd5": "packages/insomnia/src/main/lint-process.mjs:97",
+      "a266b7e934263afc": "packages/insomnia/src/main/mcp/common.test.ts:228",
+      "218c36a831008e90": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:155",
+      "9ae0c2adc98de635": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:176",
+      "cdb7168b34c937b0": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:195",
+      "113cd294f0ba0a54": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:212",
+      "a9a4197887fa909b": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:220",
+      "a4d0a39d8eef3a60": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:230",
+      "58649736f8e7a0c2": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:232",
+      "67eda8e983b046fc": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:242",
+      "ff432a07cc15684f": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:261",
+      "21798e15e6f38e11": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:299",
+      "4dfbe31fcc251840": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:340",
+      "446f1bc502807f66": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:353",
+      "369a8390c0ad0d0b": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:361",
+      "13757f67ec53f55d": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:371",
+      "5a47e786e8cbcee8": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:398",
+      "d27db9d63b537ebd": "packages/insomnia/src/main/mcp/transport-streamable-http.test.ts:406",
+      "51db94671e5cd67c": "packages/insomnia/src/main/mcp/transport-streamable-http.ts:34",
+      "59e801800b5b60f7": "packages/insomnia/src/main/safe-fetch.ts:56"
+    },
+    "security/no-user-controlled-redirect": {
+      "ac847c3e0b514c07": "packages/insomnia/src/routes/auth.login.tsx:48",
+      "d96b5c0e7dc75535": "packages/insomnia/src/routes/auth.logout.tsx:15",
+      "c77ac00dd05bf84a": "packages/insomnia/src/routes/git.clone.tsx:33",
+      "cb4a8782e49009b4": "packages/insomnia/src/routes/onboarding.migrate.tsx:14",
+      "3ddd6bf98116da39": "packages/insomnia/src/routes/organization.$organizationId._index.tsx:17",
+      "603a1b7691169f80": "packages/insomnia/src/routes/organization.$organizationId._index.tsx:26",
+      "465d2e531be3b523": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.delete.tsx:66",
+      "ef819050b39b31fb": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.delete.tsx:78",
+      "1daf23e64ce6a7fc": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.delete.tsx:84",
+      "d9c9714525603de8": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.konnect-debugger.tsx:15",
+      "ec237b8df11bcadc": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.konnect-debugger.tsx:20",
+      "0ba775692a177c5f": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.tsx:20",
+      "6fcde5341ef75d6a": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.tsx:31",
+      "4487e765bd138319": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.tsx:37",
+      "21a9aac984a3d734": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.debug.request-group.$requestGroupId.tsx:21",
+      "e8105c68be304c96": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.debug.request.$requestId.duplicate.tsx:35",
+      "4e4fff22e771dedb": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.debug.request.$requestId.send.tsx:292",
+      "edda8e8d2c78b89d": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.debug.request.$requestId.tsx:92",
+      "2d54be83786511a7": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.debug.request.$requestId.tsx:101",
+      "f2f5d0153606d0b3": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.debug.request.$requestId.tsx:108",
+      "a70c41d5444328e8": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.debug.request.new.tsx:171",
+      "ef9454f0bd682fad": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.debug.tsx:77",
+      "77fe468d848f639a": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.debug.tsx:86",
+      "d84dd9c3e628b554": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.debug_.request_.$requestId.example_.$exampleId.tsx:37",
+      "32d0c7a4b9768b05": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.insomnia-sync.branch.checkout.tsx:41",
+      "e995cc7eefd588e1": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.insomnia-sync.branch.delete.tsx:38",
+      "079121c8ed243b95": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.mcp.tsx:20",
+      "055cdcc39f63fb50": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.mcp.tsx:26",
+      "190ac0d91b46cda9": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.mcp.tsx:37",
+      "2b9a85622920c774": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.mock-server.generate-request-collection.tsx:73",
+      "c7a5aa654d282fde": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.mock-server.mock-route.$mockRouteId.delete.tsx:25",
+      "cf4e55ebac8ee9b8": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.mock-server.mock-route.new.tsx:60",
+      "a79ca37c11565d99": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.mock-server.mock-route.new.tsx:84",
+      "db6870d02f42eb86": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.mock-server.tsx:56",
+      "9f4a2e092f851c71": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.mock-server.tsx:62",
+      "3668cd38aab3323c": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.mock-server.tsx:68",
+      "8eebc9c3fbbc54f1": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.spec.generate-request-collection.tsx:71",
+      "a387dd33dfd3e115": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.spec.tsx:12",
+      "59dd83d2607b26ba": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.test._index.tsx:17",
+      "3cb126f17c44821e": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.test._index.tsx:30",
+      "3bdd0d6908107874": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.test.test-suite.$testSuiteId._index.tsx:20",
+      "1d46d459e387d6ad": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.test.test-suite.$testSuiteId.delete.tsx:22",
+      "6ff7dd4783dccc99": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.test.test-suite.$testSuiteId.run-all-tests.tsx:58",
+      "980d690154a10715": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.test.test-suite.$testSuiteId.run-all-tests.tsx:102",
+      "894c85c268628c26": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.test.test-suite.$testSuiteId.test-result._index.tsx:20",
+      "533990129e4de671": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.test.test-suite.$testSuiteId.test.$testId.run.tsx:56",
+      "8cabc5424323a792": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.test.test-suite.$testSuiteId.test.$testId.run.tsx:97",
+      "c6f3195d30e4d123": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.test.test-suite.new.tsx:25",
+      "865c97b2e4046adf": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.tsx:98",
+      "8e40f73bf607b68a": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.$workspaceId.tsx:104",
+      "dbdddefbba1bd978": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.delete.tsx:83",
+      "8dbd8340caa23d77": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.new.tsx:248",
+      "0bee019d703b695e": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.workspace.new.tsx:265",
+      "2cadea28b69c9187": "packages/insomnia/src/routes/organization.$organizationId.project._index.tsx:34",
+      "e452620ed269600d": "packages/insomnia/src/routes/organization._index.tsx:45",
+      "d63a5d5312e1e3d0": "packages/insomnia/src/routes/organization.sync-organizations-and-projects.tsx:48"
+    }
+  },
   "TryGhost/Ghost": {
     "async-safety/require-fetch-timeout": {
       "3c80659b27db5e51": "ghost/core/frontend/public/private.js:270",
@@ -191,6 +493,296 @@
       "5c054bef08086171": "ghost/core/server/web/admin/middleware/redirect-admin-urls.js:24",
       "bb867d76cc0b7848": "ghost/core/server/web/gift-preview/controller.js:61",
       "2d62efd23e9b736a": "ghost/core/server/web/shared/dynamic-redirect-manager.js:94"
+    }
+  },
+  "activepieces/activepieces": {
+    "async-safety/require-fetch-timeout": {
+      "6334dd8ee35e35ed": "packages/server/api/src/app/authentication/authentication-utils.ts:246",
+      "817eab867fdbeb06": "packages/server/api/src/app/pieces/piece-sync-service.ts:151",
+      "fe04fdd669597357": "packages/server/api/src/app/pieces/piece-sync-service.ts:163",
+      "716aaa1e7b5c6602": "packages/server/api/src/app/template/template-telemetry/template-telemetry.service.ts:53"
+    },
+    "code-quality/no-conditional-expect": {
+      "4f79e93adcdd9ec4": "packages/server/api/test/unit/app/workers/job-queue/job-failure-logger.test.ts:28"
+    },
+    "code-quality/no-focused-tests": {
+      "7439dc97db8563c8": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts:36",
+      "43bce5bb3f39dfcc": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts:42",
+      "b490651db652b7fd": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts:50",
+      "a0f403077cc17db8": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts:61",
+      "68957ad07ab8774b": "packages/server/api/test/unit/app/mcp/research-pieces-budget.test.ts:67"
+    },
+    "code-quality/no-historical-comments": {
+      "29f74e347caa3640": "packages/server/api/src/app/flows/flow-run/flow-run-entity.ts:99",
+      "d5442268b6bcaba8": "packages/server/api/src/app/workers/machine/machine-controller.ts:27"
+    },
+    "code-quality/no-pr-reference-comments": {
+      "14384e5a35b987f7": "packages/server/worker/src/lib/worker.ts:43"
+    },
+    "contracts/fetch-must-check-ok": {
+      "108ef50a5d4d4749": "packages/server/api/src/app/authentication/authentication-utils.ts:256"
+    },
+    "contracts/no-direct-process-env": {
+      "01f38935c2ce4202": "packages/server/api/src/app/app.ts:553",
+      "aba4970080f718a1": "packages/server/api/src/app/helper/otel-queue-metrics.ts:59",
+      "f88aa598fbdad8d1": "packages/server/api/src/app/helper/otel-queue-metrics.ts:70",
+      "ec0775f86f1de39c": "packages/server/api/src/app/helper/system-validator.ts:439",
+      "2004360734df4790": "packages/server/worker/src/lib/config/configs.ts:11",
+      "5639f1b45370c4f8": "packages/server/worker/src/lib/config/configs.ts:21",
+      "00f6c2ba3ff3651d": "packages/server/worker/src/lib/worker.ts:763"
+    },
+    "contracts/no-error-stringify": {
+      "c65fb7c7e6dff0eb": "packages/server/worker/src/lib/config/configs.ts:100"
+    },
+    "nestjs/schedule-states-time-zone": {
+      "26413fcc633b27d1": "packages/server/api/src/app/workers/job-queue/job-queue.ts:36"
+    },
+    "react/no-prop-drilling": {
+      "2d355d1eeb25378a": "packages/web/src/features/pieces/components/piece-picker.tsx:33"
+    },
+    "react/password-input-requires-autocomplete": {
+      "99d5d85a150c0e6f": "packages/web/src/features/authentication/components/change-password.tsx:104",
+      "7a88ab317d725ac2": "packages/web/src/features/authentication/components/sign-in-form.tsx:244",
+      "8af3fbb96c0af347": "packages/web/src/features/authentication/components/sign-up-form.tsx:332"
+    },
+    "react/props-must-be-visual": {
+      "ece1679796c31482": "packages/web/src/features/authentication/components/auth-landing/auth-drawer-body.tsx:1159",
+      "ddfb0c6c462d5718": "packages/web/src/features/authentication/components/auth-landing/auth-drawer-body.tsx:1171",
+      "5acc227098f50022": "packages/web/src/features/authentication/components/auth-landing/auth-drawer-body.tsx:1197"
+    },
+    "security/no-user-controlled-fetch-url": {
+      "f7ffd0f2d40373d7": "packages/server/api/src/app/pieces/piece-sync-service.ts:151",
+      "930b1312b4adf7cf": "packages/server/api/src/app/template/template-telemetry/template-telemetry.service.ts:71",
+      "0447dda8d7d38c2f": "packages/server/api/test/unit/app/helper/multipart-body.test.ts:17",
+      "4c3ab116a18f7f62": "packages/server/api/test/unit/app/helper/multipart-body.test.ts:17",
+      "40a66e13ae987c39": "packages/server/worker/src/lib/worker.ts:576"
+    },
+    "security/no-user-controlled-redirect": {
+      "dac5df178862fa44": "packages/server/api/src/app/file/files-controller.ts:168",
+      "181f861e28cb346d": "packages/server/api/src/app/file/signed-file-transport.ts:31",
+      "2aae499a7aa771ac": "packages/server/api/src/app/file/signed-file-transport.ts:44",
+      "9fc0930ec3ee220f": "packages/server/api/src/app/mcp/oauth/code/mcp-oauth-authorize.controller.ts:64",
+      "c7926d5d42daf039": "packages/server/api/src/app/workers/engine-controller.ts:61"
+    }
+  },
+  "actualbudget/actual": {
+    "async-safety/no-leaky-race-timeout": {
+      "1602ceae91e5ef66": "packages/desktop-electron/index.ts:500"
+    },
+    "async-safety/require-fetch-timeout": {
+      "7ab826bf1102ebae": "packages/desktop-client/src/hooks/useMobileAppUrlOpen.ts:144",
+      "b3c9294a19d7e99f": "packages/desktop-client/src/hooks/useThemeCatalog.ts:21",
+      "12edfc8443de9aeb": "packages/desktop-client/src/util/versions.ts:63",
+      "6d15d0f90a103b9e": "packages/desktop-electron/tests/server-certificates.test.ts:71",
+      "e2dfaea7dee13cf1": "packages/desktop-electron/tests/server-certificates.test.ts:126",
+      "479020cbcf1552c0": "packages/loot-core/src/platform/server/fetch/index.test.ts:17",
+      "75c67560ff8d7bfd": "packages/loot-core/src/platform/server/fs/fs.legacy.ts:295",
+      "06169af37c1f247e": "packages/loot-core/src/platform/server/fs/fs.legacy.ts:301",
+      "ff2b8b3936fa1f8f": "packages/loot-core/src/platform/server/fs/fs.web.ts:173",
+      "7841aa8a1a827f6d": "packages/loot-core/src/server/auth/app.ts:142",
+      "5fc7b8f1108cc912": "packages/loot-core/src/server/cloud-storage.ts:485",
+      "4ed6f987327fa98b": "packages/loot-core/src/server/post.ts:222",
+      "fb5e212059c1f51d": "packages/sync-server/src/app-cors-proxy.ts:51",
+      "192667a4332f882b": "packages/sync-server/src/app-cors-proxy.ts:217",
+      "d20e65de115f7c64": "packages/sync-server/src/app-simplefin/app-simplefin.ts:507",
+      "77d130963bbb935f": "packages/sync-server/src/app-simplefin/app-simplefin.ts:601",
+      "2a0d3897134bf936": "packages/sync-server/src/scripts/health-check.ts:23",
+      "0ca812d44614fdc1": "packages/sync-server/src/util/ssrf.test.ts:323",
+      "5d57acbc400c7e3b": "packages/sync-server/src/util/ssrf.test.ts:326"
+    },
+    "code-quality/no-conditional-expect": {
+      "de3029df5e24c9f4": "packages/loot-core/src/server/aql/compiler.test.ts:764",
+      "bd1bf49e4d5d4bed": "packages/loot-core/src/server/aql/compiler.test.ts:765",
+      "15f7d3270cd8b835": "packages/loot-core/src/server/aql/compiler.test.ts:766",
+      "b5281767d7ae1497": "packages/loot-core/src/server/aql/compiler.test.ts:767",
+      "f092335aef0b8034": "packages/loot-core/src/server/aql/compiler.test.ts:781",
+      "fee6ca8f44a48d83": "packages/loot-core/src/server/aql/compiler.test.ts:782",
+      "de1a402d6ce5eae9": "packages/loot-core/src/server/aql/compiler.test.ts:783",
+      "a0288d1f919a73b6": "packages/loot-core/src/server/aql/compiler.test.ts:799",
+      "af5ce6be96ac6c14": "packages/loot-core/src/server/aql/compiler.test.ts:800",
+      "02836dd40f29254f": "packages/loot-core/src/server/aql/compiler.test.ts:801",
+      "4a3bacf6ee2ea0be": "packages/loot-core/src/server/aql/compiler.test.ts:802",
+      "c90e0edc1d394d47": "packages/loot-core/src/server/aql/compiler.test.ts:816",
+      "6a14b6308afb1b38": "packages/loot-core/src/server/aql/compiler.test.ts:817",
+      "5bbdce5ff215fc52": "packages/loot-core/src/server/aql/compiler.test.ts:818",
+      "65e78d887680d943": "packages/loot-core/src/server/aql/compiler.test.ts:819",
+      "ec70af1aeb4f90e2": "packages/loot-core/src/server/migrate/migrations.test.ts:55"
+    },
+    "code-quality/no-historical-comments": {
+      "99d1fbb98a9a0478": "packages/loot-core/src/platform/client/backend-worker.ts:6",
+      "849f4abeaf85a27e": "packages/loot-core/src/platform/server/sqlite/index.ts:201",
+      "3e24882e8980d4ac": "packages/loot-core/src/server/budgetfiles/backups.ts:109",
+      "3e9ee69c805e27c8": "packages/loot-core/src/server/main.test.ts:946",
+      "6f5eec68c1f6b171": "packages/loot-core/src/server/transactions/transaction-rules.test.ts:2131",
+      "958aaf1e1bb9f308": "packages/loot-core/src/shared/transactions.test.ts:407"
+    },
+    "code-quality/no-pr-reference-comments": {
+      "d3d07e8269bac3c5": "packages/desktop-client/src/components/transactions/TransactionsTable.test.tsx:1670",
+      "e73ad08ffc05d783": "packages/desktop-client/src/components/transactions/TransactionsTable.test.tsx:1706",
+      "c7019de0e5577c21": "packages/desktop-client/src/components/transactions/TransactionsTable.tsx:1436",
+      "7f1c4268df1333bd": "packages/desktop-client/src/components/transactions/TransactionsTable.tsx:1438",
+      "378047a2a545e28f": "packages/desktop-client/src/components/transactions/applyRulesToTransaction.ts:12",
+      "2bd37ed2ffbb00e6": "packages/desktop-client/src/hooks/useDragRef.ts:3",
+      "bb3224e5314e5e26": "packages/desktop-client/src/util/reloadFromServer.test.ts:47",
+      "15f1c1bab9ef1249": "packages/desktop-client/src/util/reloadFromServer.ts:4",
+      "03944ba71d8ac2c5": "packages/loot-core/src/platform/server/sqlite/engine.sqljs.legacy.ts:231",
+      "646cb658eb6e1eee": "packages/loot-core/src/server/aql/compiler.ts:646",
+      "d3bc3ca1bc318716": "packages/loot-core/src/server/budget/app.test.ts:18",
+      "181108c089ef5f6d": "packages/loot-core/src/server/budget/app.ts:415",
+      "12fdcbc82079780d": "packages/loot-core/src/server/budget/goal-template.test.ts:885",
+      "956f27f5721fa0a2": "packages/loot-core/src/server/budget/schedule-template.db.test.ts:370",
+      "18effc6746367639": "packages/loot-core/src/server/budget/schedule-template.test.ts:984",
+      "418677a5248b6490": "packages/loot-core/src/server/budget/schedule-template.test.ts:1103",
+      "79f7240bf31e08a4": "packages/loot-core/src/server/db/index.test.ts:353",
+      "523ad805117d6d8a": "packages/loot-core/src/server/db/index.ts:410",
+      "bc7cdc3b4eda08d9": "packages/loot-core/src/server/main.test.ts:1003",
+      "2e7663d4bce10844": "packages/loot-core/src/server/transactions/export/export-to-csv.test.ts:106",
+      "042acd75401113c0": "packages/loot-core/src/server/transactions/split-parent-note-filter.test.ts:2",
+      "5b4cac7960f6275a": "packages/loot-core/src/server/transactions/split-parent-note-filter.test.ts:3",
+      "6e1e84418e77b6d6": "packages/loot-core/src/server/transactions/split-parent-note-filter.test.ts:168",
+      "37ab8b9b4da01a8d": "packages/loot-core/src/server/transactions/transaction-rules.ts:632",
+      "31c7eb24faa73f34": "packages/loot-core/src/shared/months.ts:61",
+      "9ce2287a2a2210bb": "packages/loot-core/src/shared/schedules.test.ts:384",
+      "9823c8c27cf79bd5": "packages/loot-core/src/shared/schedules.ts:112",
+      "d9dad637972aaf3d": "packages/loot-core/src/shared/transactions.test.ts:407",
+      "6e2afd3d0c703eb6": "packages/loot-core/src/shared/transactions.ts:311",
+      "2dd880c38c18bf8b": "packages/loot-core/src/shared/util.ts:383",
+      "252f8f85de0c32f2": "packages/loot-core/src/types/util.ts:15",
+      "ffde1e55d6b24a04": "packages/sync-server/src/app-enablebanking/services/tests/normalization.spec.ts:48",
+      "7978280798447bdc": "packages/sync-server/src/app-gocardless/services/gocardless-service.ts:321"
+    },
+    "code-quality/no-real-network-in-unit-tests": {
+      "5b21673412462075": "packages/desktop-electron/tests/server-certificates.test.ts:71",
+      "163448a9b244ca39": "packages/desktop-electron/tests/server-certificates.test.ts:126",
+      "c0c2ea8740e2dddd": "packages/sync-server/src/util/ssrf.test.ts:323",
+      "32cf0bbaa7b383c4": "packages/sync-server/src/util/ssrf.test.ts:326"
+    },
+    "code-quality/skipped-tests-need-tracking": {
+      "8961d72c8379255b": "packages/desktop-client/src/components/transactions/TransactionsTable.test.tsx:1178",
+      "93bdccdcb6c6afe8": "packages/loot-core/src/server/sync/sync.property.test.ts:314",
+      "3b31fe27cea288a2": "packages/loot-core/src/server/sync/sync.property.test.ts:337"
+    },
+    "contracts/fetch-must-check-ok": {
+      "759c5933a05e317f": "packages/desktop-client/src/util/versions.ts:66",
+      "c3c9b8c3cc9909e0": "packages/loot-core/src/server/auth/app.ts:143",
+      "59d9b379e36a7415": "packages/loot-core/src/server/cloud-storage.ts:73",
+      "5a90460ef10c0360": "packages/sync-server/src/app-gocardless/services/gocardless-api.ts:151",
+      "b2b7946cac35b8d4": "packages/sync-server/src/scripts/health-check.ts:24"
+    },
+    "contracts/no-direct-process-env": {
+      "3cc5cf5ca2c9ff6e": "packages/desktop-electron/afterSignHook.ts:9",
+      "203a687aff9d6892": "packages/desktop-electron/e2e/fixtures.ts:54",
+      "e54204ab6f6515b7": "packages/desktop-electron/index.ts:58",
+      "788a9dc4e961b897": "packages/desktop-electron/index.ts:72",
+      "f55e0ad11075ad25": "packages/desktop-electron/index.ts:72",
+      "8732143686835b4b": "packages/desktop-electron/index.ts:78",
+      "23cad2dd3c45c3e7": "packages/desktop-electron/index.ts:82",
+      "7ab6c05e45bd831d": "packages/desktop-electron/index.ts:172",
+      "72d752e19bb7c701": "packages/desktop-electron/index.ts:316",
+      "7f8cba6b290443a9": "packages/desktop-electron/index.ts:414",
+      "afb008c9c9f286da": "packages/desktop-electron/index.ts:418",
+      "5370e23ff5d141ee": "packages/desktop-electron/index.ts:423",
+      "7fa976fdd0f36f97": "packages/desktop-electron/index.ts:443",
+      "3e7159170fcb0ce5": "packages/desktop-electron/index.ts:555",
+      "2c7df7b725088ad0": "packages/desktop-electron/index.ts:836",
+      "9651a7038a139220": "packages/desktop-electron/server-certificates.ts:28",
+      "e4199c0a55b046e4": "packages/desktop-electron/server.ts:65",
+      "1cd58febf0cd9067": "packages/desktop-electron/server.ts:78",
+      "cce36f307e0dd1d1": "packages/desktop-electron/server.ts:118",
+      "eeb2573c77eb059d": "packages/desktop-electron/server.ts:119",
+      "2830cb123db578b7": "packages/desktop-electron/window-state.ts:14",
+      "2f618f8fc7e1a1d1": "packages/desktop-electron/window-state.ts:18",
+      "b78bffb080d4d771": "packages/desktop-electron/window-state.ts:134",
+      "116fe2b09f25ba81": "packages/loot-core/src/platform/server/fs/fs.legacy.ts:40",
+      "b3734319fecdc74a": "packages/loot-core/src/platform/server/fs/fs.legacy.ts:295",
+      "c3f1091991fc7ff0": "packages/loot-core/src/platform/server/fs/fs.legacy.ts:311",
+      "2bfad118b3c66f23": "packages/loot-core/src/platform/server/fs/fs.legacy.ts:355",
+      "83e2340c0e388a0c": "packages/loot-core/src/platform/server/fs/fs.web.ts:27",
+      "f88cc1ee08979384": "packages/loot-core/src/platform/server/fs/fs.web.ts:184",
+      "89610cd659efc545": "packages/loot-core/src/platform/server/fs/fs.web.ts:197",
+      "35c36f3f6c531d2c": "packages/loot-core/src/platform/server/fs/fs.web.ts:225",
+      "9ed0a7a958c06725": "packages/loot-core/src/platform/server/fs/index.electron.ts:25",
+      "387987fd3c0909ab": "packages/loot-core/src/platform/server/fs/index.electron.ts:28",
+      "c90a67e6a0c9db80": "packages/loot-core/src/platform/server/sqlite/engine.sqljs.legacy.ts:66",
+      "7bb12eb8bdeb609a": "packages/loot-core/src/platform/server/sqlite/wasm.ts:56",
+      "465257776fac831e": "packages/loot-core/src/server/aql/compiler.ts:448",
+      "8340433bb24a1e70": "packages/loot-core/src/server/budgetfiles/app.ts:954",
+      "a72b957463f96d21": "packages/loot-core/src/server/budgetfiles/app.ts:984",
+      "0d65d785b8ee82c5": "packages/loot-core/src/server/main.ts:161",
+      "e40ae82b636adc8a": "packages/loot-core/src/server/main.ts:336",
+      "da48299d23e3326d": "packages/loot-core/src/server/main.ts:337",
+      "a300a12280e13808": "packages/loot-core/src/server/mutators.ts:86",
+      "d0169f28caddc440": "packages/loot-core/src/server/mutators.ts:92",
+      "e00f57a6e9bc02e2": "packages/loot-core/src/server/prefs.ts:25",
+      "110fdcbb87a39200": "packages/loot-core/src/server/prefs.ts:75",
+      "e5dd9765759731bf": "packages/loot-core/src/server/sheet.ts:115",
+      "970189e1a56db0c5": "packages/loot-core/src/server/sync/index.ts:839",
+      "869cb9f97ebb7652": "packages/loot-core/src/shared/environment.ts:2",
+      "0451f104bdfd468f": "packages/loot-core/src/shared/environment.ts:6",
+      "921e03739a191fbf": "packages/sync-server/bin/actual-server.ts:65",
+      "0f1a28bd6eb88db7": "packages/sync-server/bin/actual-server.ts:84",
+      "07dc7804c2a316ca": "packages/sync-server/src/app.ts:38",
+      "4c6c6da07f57e30b": "packages/sync-server/src/app.ts:143",
+      "7febcf87b32e7a60": "packages/sync-server/src/config-file-env.ts:14",
+      "9701f079a90aaced": "packages/sync-server/src/config-file-env.ts:38",
+      "c63d0d6c7f71954f": "packages/sync-server/src/load-config.ts:19",
+      "ef92186ea299bc96": "packages/sync-server/src/load-config.ts:20",
+      "4a212b6d776a0e1a": "packages/sync-server/src/load-config.ts:90",
+      "edac9292c60610ce": "packages/sync-server/src/load-config.ts:100",
+      "30e29b986ba29033": "packages/sync-server/src/load-config.ts:106",
+      "839f4d3f738b1d39": "packages/sync-server/src/load-config.ts:106",
+      "28b75f95a0b38e9b": "packages/sync-server/src/load-config.ts:119",
+      "48d7ad3388054ec4": "packages/sync-server/src/load-config.ts:128",
+      "3ed373c3ba57b1e8": "packages/sync-server/src/load-config.ts:327",
+      "366b773c075ed438": "packages/sync-server/src/load-config.ts:329",
+      "3b83a778b37b5c51": "packages/sync-server/src/load-config.ts:331",
+      "7548b00c034fc2e1": "packages/sync-server/src/util/middlewares.ts:61"
+    },
+    "observability/no-error-detail-loss": {
+      "0f0b482a5add8675": "packages/desktop-electron/certificates.ts:28"
+    },
+    "react/no-prop-drilling": {
+      "23c8d03074c765f1": "packages/desktop-client/src/components/budget/ExpenseGroup.tsx:131",
+      "a470a71af575f4aa": "packages/desktop-client/src/components/budget/IncomeGroup.tsx:50",
+      "de47b28869ec4b6c": "packages/desktop-client/src/components/transactions/TransactionList.tsx:528",
+      "fea821bc8be7d216": "packages/desktop-client/src/components/transactions/TransactionsTable.tsx:1762",
+      "a8dd8b02ad4064d7": "packages/desktop-client/src/components/transactions/TransactionsTable.tsx:2561"
+    },
+    "react/require-effect-cancellation": {
+      "3199aea64f479b4e": "packages/desktop-client/src/hooks/useAkahuStatus.ts:18",
+      "99cc22d02b2d1d89": "packages/desktop-client/src/hooks/useEnableBankingStatus.ts:19",
+      "5739f0be290a7d0d": "packages/desktop-client/src/hooks/useGoCardlessStatus.ts:20",
+      "1cf195935acb1979": "packages/desktop-client/src/hooks/usePluggyAiStatus.ts:21",
+      "7cb922e682e21d21": "packages/desktop-client/src/hooks/useScheduleEdit.ts:328",
+      "7ffd2c2abc46ba17": "packages/desktop-client/src/hooks/useSendPlatformRequest.ts:20",
+      "a344fe7a9f34cce2": "packages/desktop-client/src/hooks/useSimpleFinStatus.ts:20",
+      "9f980aceb94a810d": "packages/desktop-client/src/hooks/useThemeCatalog.ts:34"
+    },
+    "security/no-user-controlled-fetch-url": {
+      "5368f6d1cf10236a": "packages/desktop-client/src/hooks/useMobileAppUrlOpen.ts:144",
+      "89d64cb3ccb8bef4": "packages/desktop-electron/tests/server-certificates.test.ts:71",
+      "08c12ec07d7ddb1f": "packages/desktop-electron/tests/server-certificates.test.ts:126",
+      "1bd7e246b03e4fe4": "packages/loot-core/src/platform/server/fs/fs.legacy.ts:295",
+      "7e1cb6e4cff9c9df": "packages/loot-core/src/platform/server/fs/fs.legacy.ts:301",
+      "324ae046d1607113": "packages/loot-core/src/platform/server/fs/fs.web.ts:173",
+      "2c371e1bb8353060": "packages/loot-core/src/server/auth/api-keys.ts:24",
+      "9226a8f891f12576": "packages/loot-core/src/server/auth/app.ts:142",
+      "af9b6f5bfbb3613e": "packages/loot-core/src/server/cloud-storage.ts:485",
+      "69e23d01636e3a50": "packages/loot-core/src/server/post.ts:70",
+      "769ce95db4ce2811": "packages/loot-core/src/server/post.ts:131",
+      "c2520a253a115f40": "packages/loot-core/src/server/post.ts:179",
+      "a8a8d9e8bed20ad3": "packages/loot-core/src/server/post.ts:222",
+      "6e5c052bfa76dcb3": "packages/loot-core/src/server/post.ts:247",
+      "938a0c4c75e319a0": "packages/sync-server/src/app-cors-proxy.ts:217",
+      "7fd90f7ef8fd9b2a": "packages/sync-server/src/app-enablebanking/services/enablebanking-service.ts:173",
+      "71a4ab24e6357eff": "packages/sync-server/src/app-simplefin/app-simplefin.ts:507",
+      "d1385fb2420fc01e": "packages/sync-server/src/app-simplefin/app-simplefin.ts:601",
+      "6409069f4b8b1175": "packages/sync-server/src/scripts/health-check.ts:23",
+      "1fdeea70eeee7d6f": "packages/sync-server/src/util/ssrf.test.ts:323",
+      "dfdc693f4e61796c": "packages/sync-server/src/util/ssrf.test.ts:326"
+    },
+    "security/no-user-controlled-redirect": {
+      "6189da1f47ac8c21": "packages/sync-server/src/app-openid.ts:112"
     }
   },
   "alan2207/bulletproof-react": {
@@ -1147,6 +1739,170 @@
     }
   },
   "javieraviles/node-typescript-koa-rest": {},
+  "langfuse/langfuse": {
+    "async-safety/no-leaky-race-timeout": {
+      "c4a22d56df0f6cad": "worker/src/__tests__/auditLogRelay.test.ts:156",
+      "007bf3d9ab7271b7": "worker/src/features/evaluation/codeBased/localCodeEvalDispatcher.test.ts:267",
+      "0e273f73d62256cc": "worker/src/features/health/index.ts:193"
+    },
+    "async-safety/require-fetch-timeout": {
+      "0a84b4d6a5378382": "web/src/features/auth/EnterpriseSsoRequiredPage.tsx:94",
+      "1bd62ebf8c5c909d": "web/src/features/auth/SignInPage.tsx:819",
+      "8377d80879b88104": "web/src/features/auth/SignUpPage.tsx:96",
+      "c428a19e29109869": "web/src/features/auth/SignUpPage.tsx:286",
+      "1b35d4782196808f": "web/src/features/auth/SignUpPage.tsx:560",
+      "82382f112c7c28e7": "web/src/features/auth/components/ResilientSessionProvider.tsx:53",
+      "2503638142971eb8": "worker/src/__tests__/analyticsIntegrationSsrfPinning.test.ts:359",
+      "e87e5102ee9262ac": "worker/src/__tests__/chatml/framework-traces/download_traces.js:119",
+      "de93e75a6628cff8": "worker/src/features/in-app-agent/runtime/sandbox/providers/lambdaMicrovm.ts:298",
+      "5d65cb6a7adb84da": "worker/src/features/in-app-agent/runtime/sandbox/providers/lambdaMicrovm.ts:491",
+      "cd29d453aaa0f39b": "worker/src/scripts/replayIngestionEventsV2/replay.ts:264"
+    },
+    "code-quality/no-conditional-expect": {
+      "c2874d0dd85d2ff6": "worker/src/__tests__/analyticsIntegrationUrlValidation.test.ts:33",
+      "8937b0389088c75a": "worker/src/__tests__/analyticsIntegrationUrlValidation.test.ts:51",
+      "c563f411c37d124a": "worker/src/__tests__/analyticsIntegrationUrlValidation.test.ts:54",
+      "5f4799cfb9046616": "worker/src/__tests__/analyticsIntegrationUrlValidation.test.ts:65",
+      "15f3ce0e7bf16e9b": "worker/src/__tests__/llmConnections.test.ts:1199",
+      "d8f47b57ca141eed": "worker/src/__tests__/llmConnections.test.ts:1201",
+      "5cd26b6d16253ab1": "worker/src/__tests__/llmConnections.test.ts:1204",
+      "f3b4c0f26d622d3c": "worker/src/__tests__/llmConnections.test.ts:1205",
+      "6a1a4b3bb54ebba3": "worker/src/__tests__/llmConnections.test.ts:1207",
+      "b53811b26393cfcb": "worker/src/__tests__/llmConnections.test.ts:1212",
+      "c45ff465278d2d1f": "worker/src/__tests__/llmConnections.test.ts:1213"
+    },
+    "code-quality/no-focused-tests": {
+      "8d058253a877dfd2": "worker/src/features/topics/processTopicsExecution.test.ts:2657",
+      "b994807bf9f88a82": "worker/src/features/topics/processTopicsExecution.ts:753",
+      "38530f977e65026d": "worker/src/features/topics/processTopicsExecution.ts:794"
+    },
+    "code-quality/no-historical-comments": {
+      "7e7da611109d1767": "worker/src/features/in-app-agent/runtime/agent.test.ts:1235"
+    },
+    "code-quality/no-pr-reference-comments": {
+      "12ad470c89215ab7": "web/src/features/public-api/server/RateLimitService.ts:67",
+      "fa937416bd6e3539": "web/src/pages/_app.tsx:42",
+      "922fafc763b9d64c": "web/src/pages/_app.tsx:56",
+      "4349612a1fed763f": "web/src/pages/api/auth/[...nextauth].ts:201",
+      "2f02fddb97c96ea6": "worker/src/__tests__/chatml/adapters/gemini.unit.test.ts:279",
+      "25926bcf8a1c87b7": "worker/src/__tests__/chatml/framework-traces/download_traces.js:104",
+      "109a6ca66f7de39d": "worker/src/__tests__/chatml/framework-traces/download_traces.js:111",
+      "aa4292f60690204c": "worker/src/__tests__/mixpanelIntegrationProjectJob.test.ts:3",
+      "43b28d1477f3dcbd": "worker/src/__tests__/posthogIntegrationProjectJob.test.ts:3",
+      "97d2be1a0edd1c55": "worker/src/__tests__/v4BackfillDdl.test.ts:13",
+      "8983c151fac785db": "worker/src/backgroundMigrations/utils/backfillBase.ts:301",
+      "69a552f96f1dca79": "worker/src/backgroundMigrations/utils/v4BackfillDdl.ts:85",
+      "1d76ba0d11651d1c": "worker/src/env.ts:250",
+      "406e3d0398d27c3a": "worker/src/env.ts:253",
+      "aa9abe46ee076f71": "worker/src/features/database-read-stream/event-stream.ts:62",
+      "5b83c205a3227ea2": "worker/src/features/database-read-stream/getDatabaseReadStream.ts:255",
+      "2019ce633c12e14c": "worker/src/features/database-read-stream/getDatabaseReadStream.ts:833",
+      "bd6c4b36164e51e4": "worker/src/features/database-read-stream/observation-stream.ts:102",
+      "21ad02a8daa45a16": "worker/src/features/database-read-stream/observation-stream.ts:466",
+      "5c4372d8bdc16f47": "worker/src/features/database-read-stream/trace-stream.ts:62",
+      "d54a4149e83cfe3c": "worker/src/features/mixpanel/handleMixpanelIntegrationProjectJob.ts:41",
+      "b3546af8170e144c": "worker/src/features/mixpanel/handleMixpanelIntegrationProjectJob.ts:406",
+      "dd6515c5270ace2d": "worker/src/services/IngestionService/index.ts:1428",
+      "77c6c96bfb26ab56": "worker/src/services/IngestionService/tests/calculateTokenCost.test.ts:1202",
+      "09cfed6323121d32": "worker/src/services/IngestionService/tests/scoreValidationDroppedMetric.test.ts:214"
+    },
+    "code-quality/skipped-tests-need-tracking": {
+      "2431fb2daaa7bc49": "worker/src/__tests__/llmConnections.test.ts:725"
+    },
+    "contracts/fetch-must-check-ok": {
+      "8922de84cc8f0aa9": "web/src/features/auth/EnterpriseSsoRequiredPage.tsx:120"
+    },
+    "contracts/no-direct-process-env": {
+      "0db698863fda1fb5": "web/src/pages/_app.tsx:139",
+      "abacf80b12754cc0": "web/src/pages/_app.tsx:306",
+      "29f327be09b9a8a7": "web/src/pages/_app.tsx:361",
+      "278cf076249ba67a": "web/src/pages/_app.tsx:362",
+      "7f8313bc93027566": "worker/src/__tests__/helpers/isolatedMonitorTable.ts:11",
+      "784657ad4eca2b1d": "worker/src/env.ts:956",
+      "602420e6b2d09760": "worker/src/env.ts:965",
+      "d4c40b871db1a04b": "worker/src/env.ts:966",
+      "54840a2f9ccc69f3": "worker/src/features/topics/llm/__tests__/topicsLlmCombinations.ts:123",
+      "e4174a8567728446": "worker/src/features/topics/llm/__tests__/topicsLlmCombinations.ts:236",
+      "dfe1c53a0d9a3e07": "worker/src/utils/hostId.ts:14",
+      "a8eff353006b6b8e": "worker/src/utils/hostId.ts:15",
+      "bd86c27b1c39a038": "worker/src/utils/hostId.ts:22"
+    },
+    "contracts/no-error-stringify": {
+      "4c05cb90a72548a2": "worker/src/__tests__/chatml/framework-traces/download_traces.js:129",
+      "0b3044559e573953": "worker/src/backgroundMigrations/backfillBillingCycleAnchors.ts:71",
+      "74c432cfc2407be0": "worker/src/features/blobstorage/exportWindow.ts:85",
+      "65addeed2dcc4a84": "worker/src/features/evaluation/observationEval/observationEvalProcessor.ts:321",
+      "3f575437ee46d59d": "worker/src/features/evaluation/observationEval/observationEvalProcessor.ts:330",
+      "7da997fe2c93c5d6": "worker/src/features/evaluation/observationEval/observationEvalProcessor.ts:464",
+      "352288e09b42b658": "worker/src/features/evaluation/observationEval/observationEvalProcessor.ts:469"
+    },
+    "contracts/schema-enum-field-consistency": {
+      "8b20abc186b5a63f": "web/src/features/public-api/types/blob-storage-integrations.ts:239",
+      "3aee6affe7413292": "web/src/features/public-api/types/evaluation/publicEvalsContract.ts:328",
+      "b5f222ffde9a100c": "web/src/features/public-api/types/evaluation/publicEvalsContract.ts:349",
+      "450214fda0ccca8f": "web/src/features/public-api/types/llm-connections.ts:21",
+      "b06112680642d61b": "web/src/features/public-api/types/models.ts:53",
+      "38c57f87ade7c1f0": "web/src/features/public-api/types/observations.ts:376",
+      "a352ff2b6794f45f": "web/src/features/public-api/types/structuredPublicApiErrorSchema.ts:29",
+      "7c5e2db36e30c9a7": "web/src/features/public-api/types/unstable-dashboard-widgets.ts:108",
+      "a40e7e3317e72b70": "web/src/features/public-api/types/unstable-dashboard-widgets.ts:109",
+      "09876e692c3068a7": "web/src/features/public-api/types/unstable-topics.ts:80",
+      "c605274557aaafd9": "web/src/features/public-api/types/unstable-topics.ts:141"
+    },
+    "nestjs/worker-must-listen-failed": {
+      "174ed5135d4847d8": "worker/src/__tests__/workerManager.test.ts:223"
+    },
+    "observability/no-error-detail-loss": {
+      "8430a6212a3edc88": "worker/src/backgroundMigrations/patchLLMToolAndLLLMSchemaAuditLogs.ts:65",
+      "f47602821b8f5849": "worker/src/backgroundMigrations/patchLLMToolAndLLLMSchemaAuditLogs.ts:79",
+      "11ea131973d6dbf5": "worker/src/features/entityChange/promptVersionProcessor.ts:112"
+    },
+    "prisma/prisma-write-in-transaction": {
+      "acd3ecd14c80b15b": "worker/src/backgroundMigrations/backgroundMigrationManager.ts:158",
+      "f166ba247bd29601": "worker/src/features/batchAction/processAddObservationsToDataset.ts:181",
+      "a9216949b4514392": "worker/src/features/blobstorage/terminalExportError.ts:68",
+      "cafd72cac89f74d6": "worker/src/features/evaluation/evalService.ts:885",
+      "e5f5299b8564e563": "worker/src/features/posthog/handlePostHogIntegrationProjectJob.ts:523",
+      "bea403e432a110de": "worker/src/queues/webhooks.ts:443",
+      "8c0d2e08ed4e9704": "worker/src/queues/webhooks.ts:914"
+    },
+    "react/props-must-be-visual": {
+      "2db39135515c6703": "web/src/features/public-api/server/dailyMetrics.ts:12",
+      "7bfbce73d1e2c488": "web/src/features/public-api/server/observations.ts:21"
+    },
+    "react/require-effect-cancellation": {
+      "40e268063f14f758": "web/src/features/auth/SignInPage.tsx:772"
+    },
+    "security/no-user-controlled-fetch-url": {
+      "ba0e38a606f69496": "web/src/features/auth/EnterpriseSsoRequiredPage.tsx:95",
+      "be2a84b7d301ff4d": "web/src/features/auth/SignInPage.tsx:820",
+      "0f50af3b20adebb2": "web/src/features/auth/SignUpPage.tsx:97",
+      "9ca1d124ea889bc8": "web/src/features/auth/SignUpPage.tsx:287",
+      "2b7ea4b0e0a9538d": "web/src/features/auth/SignUpPage.tsx:561",
+      "c2e16b9325a23419": "web/src/features/auth/components/ResilientSessionProvider.tsx:53",
+      "69713b755e5f0fc0": "web/src/features/auth/lib/signupSteps.ts:46",
+      "9b138d1ed860e952": "worker/src/__tests__/analyticsIntegrationSsrfPinning.test.ts:359",
+      "a9c1866e1d46e28f": "worker/src/__tests__/batchExportReadReplica.test.ts:64",
+      "74959c893b280b9e": "worker/src/__tests__/batchExportReadReplica.test.ts:65",
+      "3d77b086ee9d0f35": "worker/src/__tests__/batchExportReadReplica.test.ts:67",
+      "ae92b17d80af7a72": "worker/src/__tests__/chatml/framework-traces/download_traces.js:119",
+      "d05642d80deb4247": "worker/src/features/in-app-agent/runtime/sandbox/providers/lambdaMicrovm.ts:299",
+      "1a21ccb968168767": "worker/src/features/in-app-agent/runtime/sandbox/providers/lambdaMicrovm.ts:492",
+      "3a02a1d0c5f99be2": "worker/src/scripts/replayIngestionEventsV2/replay.ts:264"
+    },
+    "security/no-user-controlled-redirect": {
+      "1c9653ca78699f4a": "web/src/pages/api/ai-gateway/mcp/oauth/callback.ts:74",
+      "394ec2a5c2e23a4d": "web/src/pages/api/ai-gateway/mcp/oauth/callback.ts:110",
+      "9f809479163c4539": "web/src/pages/api/ai-gateway/mcp/oauth/callback.ts:119",
+      "54ee3e8a97ef6a23": "web/src/pages/api/auth/[...nextauth].ts:167",
+      "910322368a2b1ad6": "web/src/pages/demo/[[...path]].tsx:84",
+      "de9a140fba67c0f2": "web/src/pages/demo/[[...path]].tsx:98",
+      "f5ee639d7547c948": "web/src/pages/project/~/[[...path]].tsx:60",
+      "4004778d9c8141e4": "worker/src/__tests__/secureLlmFetch.test.ts:297",
+      "90feb3991b37e906": "worker/src/__tests__/secureLlmFetch.test.ts:419",
+      "4e847f854df88659": "worker/src/__tests__/secureLlmFetch.test.ts:555"
+    }
+  },
   "logto-io/logto": {
     "code-quality/no-conditional-expect": {
       "f4a261388d3b79df": "packages/core/src/utils/connectors/authorization-error.test.ts:22",
@@ -1474,6 +2230,54 @@
       "d1d1fe05eff3af35": "server/notification-providers/zoho-cliq.js:31"
     }
   },
+  "medusajs/medusa": {
+    "code-quality/no-historical-comments": {
+      "d45d6ada086549a3": "packages/medusa/src/api/admin/uploads/middlewares.ts:14"
+    },
+    "code-quality/no-pr-reference-comments": {
+      "525549ad5ff8ea64": "packages/medusa/src/commands/plugin/db/generate.ts:154",
+      "1f54d61284bd8560": "packages/medusa/src/commands/plugin/db/integration-tests/__tests__/plugin-generate.spec.ts:167"
+    },
+    "contracts/fetch-must-check-ok": {
+      "cdb23f76c4e2de69": "packages/modules/payment/src/providers/payment-medusa/services/medusa-payments.ts:122"
+    },
+    "contracts/no-direct-process-env": {
+      "70a574609edb19be": "packages/medusa/src/commands/build.ts:72",
+      "d44bbb1062063f2c": "packages/medusa/src/commands/build.ts:77",
+      "ba7eef3631790fe6": "packages/medusa/src/commands/build.ts:140",
+      "3ef20256ce0be59e": "packages/medusa/src/commands/db/migrate.ts:169",
+      "446d38ee62e78bbd": "packages/medusa/src/commands/develop.ts:169",
+      "b3f9669ee675080d": "packages/medusa/src/commands/mcloud.ts:21",
+      "fb4da34a2c76e6c4": "packages/medusa/src/commands/plugin/db/generate.ts:111",
+      "b91c14969b3a7b2d": "packages/medusa/src/commands/plugin/db/generate.ts:112",
+      "71dc35918dfcf2c6": "packages/medusa/src/commands/plugin/db/generate.ts:113",
+      "8c972739ffede02f": "packages/medusa/src/commands/plugin/db/generate.ts:114",
+      "c786559840b65208": "packages/medusa/src/commands/plugin/db/generate.ts:114",
+      "b5fc2129c3a827e2": "packages/medusa/src/commands/plugin/db/generate.ts:115",
+      "d668a2470f1f8579": "packages/medusa/src/commands/start.ts:183",
+      "ffbbc46ebbb0ddd1": "packages/medusa/src/commands/start.ts:341",
+      "1bbdf3dfb64e795b": "packages/medusa/src/commands/utils/bundle/collect.ts:92",
+      "c17fedc8844622f1": "packages/medusa/src/commands/utils/bundle/environment-values.ts:16",
+      "9bb3352a792804e8": "packages/medusa/src/commands/utils/license-check.ts:39"
+    },
+    "contracts/no-error-stringify": {
+      "077feff56f979831": "packages/medusa/src/commands/utils/dev-server/reloaders/subscribers.ts:98"
+    },
+    "observability/no-error-detail-loss": {
+      "e7f5b7d6a7b05482": "packages/medusa/src/commands/bundle-analyze.ts:42",
+      "90b76a0e35271663": "packages/medusa/src/commands/utils/dev-server/recovery-service.ts:65",
+      "4948dd11a3554c97": "packages/medusa/src/commands/utils/license-check.ts:53"
+    },
+    "security/no-shell-interpolation": {
+      "8ea9be70418b260e": "packages/medusa/src/commands/develop.ts:300",
+      "b05aef9604864b10": "packages/medusa/src/commands/mcloud.ts:63",
+      "cfb566034225e192": "packages/medusa/src/commands/mcloud.ts:88"
+    },
+    "security/no-user-controlled-fetch-url": {
+      "893e2769313f1e5c": "packages/medusa/src/commands/utils/license-check.ts:40",
+      "da42342ec075c29b": "packages/modules/payment/src/providers/payment-medusa/services/medusa-payments.ts:114"
+    }
+  },
   "mickasmt/next-saas-stripe-starter": {
     "async-safety/require-fetch-timeout": {
       "0e3ba1c3074e572c": "lib/github.ts:7"
@@ -1647,6 +2451,214 @@
     },
     "three/update-projection-matrix-after-camera-change": {
       "1e9bdb16178abdd5": "src/core/PerspectiveCamera.tsx:38"
+    }
+  },
+  "saleor/saleor-dashboard": {
+    "code-quality/no-historical-comments": {
+      "c22806aa562b097b": "src/utils/handlers/dialogActionHandlers.ts:47"
+    },
+    "code-quality/no-pr-reference-comments": {
+      "fc94d238198744e5": "src/orders/components/OrderListPage/OrderListPage.tsx:100"
+    },
+    "observability/no-error-detail-loss": {
+      "1148e3ad01f70daf": "src/utils/handlers/multiFileUploadHandler.ts:37"
+    },
+    "react/no-prop-drilling": {
+      "fe80b868e21036c1": "src/orders/components/OrderCustomerEditDialog/OrderCustomerEditDialog.tsx:107",
+      "39741b8a7e713fca": "src/orders/components/OrderDiscountModal/OrderDiscountModal.tsx:30",
+      "f56d90f7be7be7ae": "src/orders/components/OrderDiscountModal/OrderLineDiscountModal.tsx:93",
+      "27970f590d422b10": "src/orders/components/OrderDraftDetails/OrderDraftDetails.tsx:89",
+      "f4034923b46a2b87": "src/orders/components/OrderDraftDetailsProducts/OrderDraftDetailsProducts.tsx:62",
+      "533d4f300a4de11f": "src/orders/components/OrderDraftListPage/OrderDraftListPage.tsx:61",
+      "b3af242140053ec1": "src/orders/components/OrderTransactionRefundPage/components/OrderTransactionRefundTable/OrderTransactionRefundTable.tsx:63",
+      "7f5100abaff8a2a9": "src/orders/components/OrderUnfulfilledProductsCard/OrderUnfulfilledProductsCard.tsx:40"
+    },
+    "react/password-input-requires-autocomplete": {
+      "99c7246856393538": "src/auth/components/AuthField/AuthField.tsx:70"
+    }
+  },
+  "triggerdotdev/trigger.dev": {
+    "async-safety/no-leaky-race-timeout": {
+      "0b880987ace196a6": "apps/supervisor/src/services/dequeueDrain.test.ts:74",
+      "2a4aa941b45842c9": "apps/webapp/app/services/realtime/replayCursorStore.server.ts:125"
+    },
+    "async-safety/require-fetch-timeout": {
+      "4d7a29741155e211": "apps/supervisor/src/index.ts:1270",
+      "733b9f81796fc498": "apps/supervisor/src/workloadServer/workloadServer.attemptStart.test.ts:43",
+      "80d3d8fa171d3cc7": "apps/supervisor/src/workloadServer/workloadServer.auth.test.ts:96",
+      "a650cc5ec9edf84d": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts:63",
+      "aa0591ce113f0911": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts:79",
+      "dc3195e4849218b5": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts:94",
+      "0caa05ddc2f7e16d": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts:102",
+      "2fb8247cd0249b74": "apps/supervisor/src/workloadServer/workloadServer.continueCancel.test.ts:71",
+      "2b54deca347a4e86": "apps/supervisor/src/workloadServer/workloadServer.heartbeat.test.ts:47",
+      "ae22ebf0c011f327": "apps/supervisor/src/workloadServer/workloadServer.previousKeyCutoffLog.test.ts:79",
+      "ce8e01adc009c5ad": "apps/supervisor/src/workloadServer/workloadServer.reclaim.test.ts:130",
+      "3e3bbd01aacaee3b": "apps/supervisor/src/workloadServer/workloadServer.runnerIdentity.test.ts:56",
+      "1b159c14f17eff8b": "apps/supervisor/src/workloadServer/workloadServer.runnerIdentity.test.ts:339",
+      "d8d43a2c15365412": "apps/supervisor/src/workloadServer/workloadServer.sandbox.test.ts:97",
+      "9a5045fb9c6bbf3c": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:120",
+      "c48d10bf7c8344fb": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:136",
+      "cef53f6c1fcc2cb3": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:187",
+      "7b79771fbbf8835e": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:199",
+      "30cb9f0923d77067": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:229",
+      "55b90a70cdcd94d6": "apps/supervisor/src/workloadServer/workloadServer.workloadToken.test.ts:84",
+      "6b91c11a7ef2718a": "apps/webapp/app/hooks/useDashboardEditor.ts:277",
+      "1bf638d1ab764cd6": "apps/webapp/app/hooks/useDashboardEditor.ts:294",
+      "c8e42321f6ebc754": "apps/webapp/app/hooks/useRunStatusBackstop.ts:37",
+      "cec0b7f66080588b": "apps/webapp/app/services/attioClient.server.ts:71",
+      "7f9a0c1195ba6866": "apps/webapp/app/services/dashboardAgent.server.ts:272",
+      "1131268b7af124b7": "apps/webapp/app/services/loops.server.ts:51",
+      "46eee7e6d11ea502": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:403",
+      "9eb6e62fff49be2b": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:497",
+      "5fc5b585359742b4": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:1092",
+      "6414df66b761cebd": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:1169",
+      "199bc57c856d5b5a": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:79",
+      "9fe5d71b5d2be6b8": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:233",
+      "e0be7f92fe2fea50": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:257"
+    },
+    "code-quality/no-conditional-expect": {
+      "7e1949bd55709045": "apps/webapp/app/runEngine/services/triggerTask.server.parentReads.test.ts:1043",
+      "b383c84145d5e8d0": "apps/webapp/app/runEngine/services/triggerTask.server.parentReads.test.ts:1044"
+    },
+    "code-quality/no-pr-reference-comments": {
+      "01cfbd80e405fc65": "apps/webapp/app/utils/deferredLoaderData.server.ts:3",
+      "a25172e00ad07e55": "apps/webapp/app/utils/sse.ts:124"
+    },
+    "code-quality/no-real-network-in-unit-tests": {
+      "e9787178ec081988": "apps/supervisor/src/workloadServer/workloadServer.attemptStart.test.ts:43",
+      "09f09cec306668cd": "apps/supervisor/src/workloadServer/workloadServer.auth.test.ts:96",
+      "d809ee2abf733360": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts:63",
+      "59c6a09512dd7164": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts:79",
+      "69ec3f898678e775": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts:94",
+      "415460f9e1237367": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts:102",
+      "1de21142ab1136b4": "apps/supervisor/src/workloadServer/workloadServer.continueCancel.test.ts:71",
+      "65751dbd5447b625": "apps/supervisor/src/workloadServer/workloadServer.heartbeat.test.ts:47",
+      "454c5ed91a4585c8": "apps/supervisor/src/workloadServer/workloadServer.previousKeyCutoffLog.test.ts:79",
+      "eff4c7f1c9b4312e": "apps/supervisor/src/workloadServer/workloadServer.reclaim.test.ts:130",
+      "6870873754b6840f": "apps/supervisor/src/workloadServer/workloadServer.runnerIdentity.test.ts:56",
+      "c681050e00ecf0f2": "apps/supervisor/src/workloadServer/workloadServer.runnerIdentity.test.ts:339",
+      "a083dbd6f755d48c": "apps/supervisor/src/workloadServer/workloadServer.sandbox.test.ts:97",
+      "2c39a3419a081690": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:120",
+      "757fec564ff0bee9": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:136",
+      "ceab6db0ba1e8d62": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:187",
+      "44d0167c567edf56": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:199",
+      "8512d16ebef70941": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:229",
+      "e366ae7b5d57c1af": "apps/supervisor/src/workloadServer/workloadServer.workloadToken.test.ts:84",
+      "ae5bfda6771c7669": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:79",
+      "7d86bdcb957a9ea0": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:233",
+      "d217be365b812b5d": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:257"
+    },
+    "contracts/fetch-must-check-ok": {
+      "4442ac249ce1259f": "apps/webapp/app/hooks/useMetricResourceQuery.ts:200",
+      "90d7a1f8cb44d39f": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:722",
+      "56471a3fefa71370": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:773"
+    },
+    "contracts/no-direct-process-env": {
+      "3fe03d4746d02ace": "apps/supervisor/src/clients/kubernetes.ts:6",
+      "bb11c50f8eb24f3e": "apps/supervisor/src/services/fixtures/secretProxy.ts:34",
+      "cc6190dba16a87a4": "apps/supervisor/src/services/fixtures/secretProxy.ts:35",
+      "0fba7b0aed880f9a": "apps/supervisor/src/services/fixtures/secretProxy.ts:360",
+      "bbc816f7bc90edd2": "apps/supervisor/src/workloadManager/ecrAuth.ts:30",
+      "eab7d777f65aa19c": "apps/supervisor/src/workloadManager/ecrAuth.ts:30",
+      "c51f772b71005895": "apps/supervisor/src/workloadManager/ecrAuth.ts:35",
+      "a8dcbeff4c13d09b": "apps/supervisor/src/workloadManager/ecrAuth.ts:36",
+      "bef2e01e2cadaa7f": "apps/supervisor/src/workloadManager/ecrAuth.ts:37",
+      "5503bbbbb7ab9338": "apps/supervisor/src/workloadManager/testEnvironment.ts:2",
+      "39b9f98fee11611e": "apps/webapp/app/services/isCloud.server.ts:23",
+      "452382d2e2631d46": "apps/webapp/app/services/isCloud.server.ts:23",
+      "0d0fa7e42cd844d3": "apps/webapp/app/services/logger.server.ts:64",
+      "c98bd7f20862950e": "apps/webapp/app/services/logger.server.ts:78",
+      "b51c02f35356112a": "apps/webapp/app/services/logger.server.ts:79",
+      "109dbfe7dc6fa45c": "apps/webapp/app/services/platform.v3.server.ts:68",
+      "dcabf10356d60da5": "apps/webapp/app/services/platform.v3.server.ts:68",
+      "fb584b5182b77fc4": "apps/webapp/app/services/platform.v3.server.ts:70",
+      "99bc881f9c187a1b": "apps/webapp/app/services/platform.v3.server.ts:71",
+      "f3269b6453afb0f7": "apps/webapp/app/services/runsReplicationInstance.server.ts:342",
+      "60d39051db13997b": "apps/webapp/app/services/secretProxy/instance.server.ts:76",
+      "870ec4ea7007dffe": "apps/webapp/app/services/sessionsReplicationInstance.server.ts:16",
+      "081213d1a4e1b816": "apps/webapp/app/services/webhookDeliveriesReplicationInstance.server.ts:15",
+      "720c673df9f3935e": "apps/webapp/app/utils/apiKeys.ts:25"
+    },
+    "contracts/schema-enum-field-consistency": {
+      "fa38f550187bcb96": "apps/webapp/app/services/betterstack/betterstack.server.ts:26"
+    },
+    "observability/no-error-detail-loss": {
+      "76cbfc6683935aea": "apps/webapp/app/services/staffAccess.server.ts:165",
+      "87fd4d333f6434a5": "apps/webapp/app/services/staffAccess.server.ts:175"
+    },
+    "prisma/prisma-write-in-transaction": {
+      "1322c75212e127ba": "apps/webapp/app/services/deleteOrganization.server.ts:136",
+      "de92b1f1b4f7f655": "apps/webapp/app/services/environmentEncryption/service.server.ts:332",
+      "6ce7dc3ff2475eb0": "apps/webapp/app/services/environmentEncryption/service.server.ts:397",
+      "37a2363fad381fb3": "apps/webapp/app/services/mfa/multiFactorAuthentication.server.ts:91",
+      "f22cfaaa88f8ec7f": "apps/webapp/app/services/mfa/multiFactorAuthentication.server.ts:173",
+      "2817a9131a9288fe": "apps/webapp/app/services/mfa/multiFactorAuthentication.server.ts:249",
+      "42c4bf406cb91f8e": "apps/webapp/app/services/oauth/token.server.ts:100",
+      "4fababf8de947f12": "apps/webapp/app/services/oauth/token.server.ts:403",
+      "a4a787d23fa1ef4a": "apps/webapp/app/services/personalAccessToken.server.ts:1048",
+      "e522f2fc7ef58db0": "apps/webapp/app/services/realtime/sessionRunManager.server.ts:1139",
+      "804fe3dcb91462f2": "apps/webapp/app/services/supportAccess.server.ts:230",
+      "008e672b59695977": "apps/webapp/app/services/supportAccess.server.ts:282",
+      "dfe56bc98ccc5d43": "apps/webapp/app/services/trustedDeploys/settings.server.ts:92"
+    },
+    "react/require-effect-cancellation": {
+      "3b3b9502d1712d8a": "apps/webapp/app/hooks/usePostHog.ts:77"
+    },
+    "security/no-user-controlled-fetch-url": {
+      "f3f6cee861646de6": "apps/supervisor/src/index.ts:1270",
+      "884eafd98e8e17d8": "apps/supervisor/src/services/guestSnapshotCleaner.ts:210",
+      "0f614f64fea10cbb": "apps/supervisor/src/services/guestSnapshotCleaner.ts:248",
+      "63d474369ae9bf2d": "apps/supervisor/src/services/runnerIdentity.ts:78",
+      "234d6347ce754a73": "apps/supervisor/src/workloadManager/docker.test.ts:118",
+      "8838186be5fc5201": "apps/supervisor/src/workloadServer/workloadServer.reclaim.test.ts:131",
+      "9349ca99efe2185d": "apps/supervisor/src/workloadServer/workloadServer.sandbox.test.ts:97",
+      "41352ffa679e8881": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:120",
+      "9f094a041ac70c4b": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:136",
+      "47d11034dd8ead10": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:187",
+      "1f0ce16f2fee67c8": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:199",
+      "66a99795d2dbee19": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts:229",
+      "42b58ddf0ffb7594": "apps/supervisor/src/workloadServer/workloadServer.workloadToken.test.ts:84",
+      "932059a3d1bde132": "apps/webapp/app/hooks/useDashboardEditor.ts:277",
+      "f6736346ac6457b3": "apps/webapp/app/hooks/useDashboardEditor.ts:294",
+      "610261156707314e": "apps/webapp/app/hooks/useProgressiveTrace.ts:604",
+      "60d947a89d6cb3e9": "apps/webapp/app/hooks/useRunStatusBackstop.ts:37",
+      "c1e92f685db3e00c": "apps/webapp/app/services/aiGateway/bedrock.server.ts:50",
+      "4a8c2195064d7cea": "apps/webapp/app/services/attioClient.server.ts:71",
+      "33a1f60e50cc52f9": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:403",
+      "06ca5f81204015ec": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:498",
+      "94aca44201cdee4d": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:709",
+      "4c514a2910effc39": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:753",
+      "c3a98d4bd15f2d71": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:799",
+      "29794a99d839a578": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:810",
+      "c93bfbfd2377ccc0": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:824",
+      "1733c9ce293cd85a": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:1027",
+      "f17279903e08f017": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:1092",
+      "41b7f3fd69335354": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:1169",
+      "8511eec6b1c7d450": "apps/webapp/app/services/realtime/s2realtimeStreams.server.ts:1220",
+      "fc0c20b0916d7241": "apps/webapp/app/services/realtime/streamBasinProvisioner.server.ts:234",
+      "5e46364e9fe28272": "apps/webapp/app/services/realtime/streamBasinProvisioner.server.ts:266",
+      "1554c881ba69e82c": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:79",
+      "95b4fc3e009fa246": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:233",
+      "7ce7fb99869ff97d": "apps/webapp/app/services/realtime/transcriptDownload.server.test.ts:257",
+      "108ed186fac173f6": "apps/webapp/app/services/turnstile.server.ts:57",
+      "c78190701e10c45b": "apps/webapp/app/services/workloadIdentity.server.ts:262",
+      "89bf8c2dadd72d90": "apps/webapp/app/utils/loaderConnection.ts:53",
+      "72617e9ed2565cbb": "apps/webapp/app/utils/loaderConnection.ts:64"
+    },
+    "security/no-user-controlled-redirect": {
+      "24e8d251b38a8163": "apps/webapp/app/services/email.server.ts:81",
+      "8e45b5d7f45af3a7": "apps/webapp/app/services/freeCardStep.server.ts:121",
+      "03401a9b8371b047": "apps/webapp/app/services/oauth/authorizeRoute.server.ts:47",
+      "13e03e39a09cd254": "apps/webapp/app/services/oauth/authorizeRoute.server.ts:56",
+      "5284b9861cff1798": "apps/webapp/app/services/platform.v3.server.ts:779",
+      "1ac523ce3f156359": "apps/webapp/app/services/platform.v3.server.ts:784",
+      "298b2dc50e944bbc": "apps/webapp/app/services/routeBuilders/dashboardBuilder.server.ts:22",
+      "92340b233ce35d1b": "apps/webapp/app/services/routeBuilders/dashboardBuilder.server.ts:108",
+      "022c459f82303224": "apps/webapp/app/services/routeBuilders/dashboardBuilder.server.ts:115",
+      "250d774344118806": "apps/webapp/app/services/routeBuilders/dashboardBuilder.server.ts:170",
+      "d8c4d983d659320f": "apps/webapp/app/services/ssoSessionRevalidation.server.ts:173",
+      "16206eec76681524": "apps/webapp/app/services/staffAccessDecision.ts:336"
     }
   },
   "umami-software/umami": {
@@ -1957,6 +2969,177 @@
       "493b855648ef85ee": "packages/ui-components/public/mockServiceWorker.js:429",
       "cbe062a8876093db": "packages/ui-components/src/store/api.ts:72",
       "a4f564ef1d761b0b": "packages/ui-components/vitest/msw.spec.ts:119"
+    }
+  },
+  "wepublish/wepublish": {
+    "async-safety/require-fetch-timeout": {
+      "60e31c67ed686c7d": "apps/api-example/src/body-parsers.spec.ts:82",
+      "6e090b9debeceb63": "apps/api-example/src/nestapp/app.module.http.spec.ts:59",
+      "299c5b5782d7b7b9": "apps/api-example/src/nestapp/app.module.http.spec.ts:72",
+      "4e7b1c0328448450": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:211",
+      "4b177305b53ca930": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:229",
+      "e8bd1e0b7326660f": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:257",
+      "f60101e5134c9508": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:266",
+      "39fea409ec8e22e1": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:269",
+      "a889074cecdebe10": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:296",
+      "a8063ecaa6c04dcc": "libs/payment/api/src/lib/payment-provider/mollie-payment-provider.ts:408",
+      "238ff76e8caa743a": "libs/session/api/src/lib/wepublish-identity.service.ts:37",
+      "a57007068e382f44": "libs/session/api/src/lib/wepublish-identity.service.ts:65"
+    },
+    "code-quality/no-conditional-expect": {
+      "66d80eda4a949e96": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:1026",
+      "9924aac7ec58c56b": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2097",
+      "eac8bad49bc772a5": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2108",
+      "6ea55a4d5847c930": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2161",
+      "f888c48da0246927": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2201",
+      "7876606143ab1525": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2270",
+      "49b13325ff7e4547": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2313",
+      "33256d7a92c71105": "libs/membership/api/src/lib/periodic-job/periodic-job.service.spec.ts:2329",
+      "23568226ba24e8e3": "libs/membership/api/src/lib/periodic-job/subscription.service.spec.ts:547",
+      "522a600ba53daddb": "libs/membership/api/src/lib/periodic-job/subscription.service.spec.ts:602",
+      "e73aef597ea57348": "libs/membership/api/src/lib/periodic-job/subscription.service.spec.ts:614",
+      "50199b2c8500231e": "libs/membership/api/src/lib/periodic-job/subscription.service.spec.ts:634"
+    },
+    "code-quality/no-historical-comments": {
+      "3c4791ac1b62f1b4": "libs/print-issue/api/src/lib/print-issue.model.spec.ts:168"
+    },
+    "code-quality/no-pr-reference-comments": {
+      "b972675d9153ed34": "libs/authentication/website/src/lib/registration-form/registration-form.tsx:101",
+      "60fd926508f4df5e": "libs/membership/website/src/lib/subscribe/subscribe.tsx:273",
+      "33542e84fe74fb70": "libs/print-issue/api/src/lib/bexio/parse.ts:145",
+      "ab584714b62a770b": "libs/print-issue/api/src/lib/first-issue/first-print-issue.spec.ts:30"
+    },
+    "code-quality/no-real-network-in-unit-tests": {
+      "f075d0cfee761c65": "apps/api-example/src/body-parsers.spec.ts:82",
+      "9929bf92f4cc40fa": "apps/api-example/src/nestapp/app.module.http.spec.ts:59",
+      "b352c834ffd98719": "apps/api-example/src/nestapp/app.module.http.spec.ts:72",
+      "50c03d01159d844f": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:211",
+      "6a63013ccadf13a2": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:229",
+      "b8e5c0dde849aff7": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:257",
+      "6f62cfc8c93b22c4": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:266",
+      "2e3ed9e0606ee41f": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:269",
+      "c64e6a11136f2be9": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:296"
+    },
+    "contracts/fetch-must-check-ok": {
+      "12a24827493e735f": "apps/api-example/src/nestapp/app.module.http.spec.ts:75",
+      "10217c7b00518b24": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:223",
+      "b087e58216ede3b1": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:268",
+      "9d743e33b3bd58e1": "libs/payment/api/src/lib/payment-provider/payrexx-subscription-payment-provider.ts:298",
+      "12c76d3b035da804": "libs/payment/api/src/lib/payment-provider/payrexx-subscription-payment-provider.ts:337"
+    },
+    "contracts/no-direct-process-env": {
+      "27910cbac0dce50d": "apps/api-example/prisma/seed-runner.ts:10",
+      "4e943e39ea8a60cc": "apps/api-example/prisma/seed-runner.ts:12",
+      "66049a96dfbd5afd": "apps/api-example/prisma/seed.ts:94",
+      "acbda2868b017ea8": "apps/api-example/prisma/seed.ts:96",
+      "82e51bb701f49622": "apps/api-example/prisma/seed.ts:102",
+      "f5df3acc3f1a0ada": "apps/api-example/prisma/seed.ts:104",
+      "58a69df7f1e8001f": "apps/api-example/prisma/seed.ts:1572",
+      "2c5b6ff3e332de37": "apps/api-example/prisma/seed.ts:1576",
+      "a15089051abfe4c0": "apps/api-example/src/main.ts:22",
+      "a7e3f6cf011f7c28": "apps/api-example/src/main.ts:38",
+      "abda99f0f21b8c5b": "apps/api-example/src/main.ts:41",
+      "a74c1dbb862f6d04": "apps/api-example/src/main.ts:43",
+      "db4a91ce4a26ad56": "apps/api-example/src/nestapp/app.module.ts:143",
+      "6c134d8bb8a1031c": "apps/api-example/src/nestapp/app.module.ts:151",
+      "42cf43fa3badf65b": "apps/api-example/src/nestapp/app.module.ts:293",
+      "c44af8f6c8103118": "apps/api-example/src/nestapp/app.module.ts:377",
+      "1eb4ad171dcef340": "apps/api-example/src/readConfig.ts:187",
+      "ea707cdba37ec1a5": "libs/block-content/api/src/lib/timing/block-timing.ts:37",
+      "eb0bce61d144f501": "libs/mail/api/src/lib/mail-provider/smtp-mail-provider.ts:53",
+      "f5686acf1a8c291a": "libs/mail/api/src/lib/mail-provider/smtp-mail-provider.ts:56",
+      "1e75d7def7a630a9": "libs/mail/api/src/lib/mail-provider/smtp-mail-provider.ts:57",
+      "2501cd231d07a90d": "libs/mail/api/src/lib/mail-provider/smtp-mail-provider.ts:83",
+      "585b8572a3cbef63": "libs/membership/api/src/lib/mailchimp-sync/mailchimp-audience-webhook.service.ts:72",
+      "74dadc16e248a369": "libs/membership/api/src/lib/periodic-job/periodic-job.executor.ts:28",
+      "dc92a9074d4aa941": "libs/payment/api/src/lib/payment-provider/bexio/bexio-test-mailbox.ts:15",
+      "7c121aa7ac705a22": "libs/payment/api/src/lib/payment-provider/simulated-payment-provider.ts:182",
+      "94ad4412a30a09ed": "libs/session/api/src/lib/collab-ticket.resolver.ts:96",
+      "b7aec2e599b0d452": "libs/session/api/src/lib/session.service.ts:423",
+      "7c789a63d9ef3b22": "libs/session/api/src/lib/totp.service.ts:17",
+      "48525934ea998fae": "libs/session/api/src/lib/totp.service.ts:52",
+      "e026b285e37f712b": "libs/session/api/src/lib/wepublish-login.service.ts:50",
+      "fa9c2e56324f43d7": "libs/session/api/src/lib/wepublish-login.service.ts:63",
+      "156163bb9b4de610": "libs/settings/api/src/lib/integrations/secrets-crypto.ts:21",
+      "77c3a3f87be07ad6": "libs/settings/api/src/lib/integrations/secrets-crypto.ts:30",
+      "7fd59a0175c4b5b7": "libs/utils/api/src/lib/app-environment.ts:5",
+      "009784cde737865d": "libs/utils/api/src/lib/app-environment.ts:20",
+      "9c347d412fe9f3ec": "libs/utils/api/src/lib/sentry/instrumentation.ts:17",
+      "c3f160683d420b04": "libs/utils/api/src/lib/sentry/instrumentation.ts:24"
+    },
+    "contracts/no-error-stringify": {
+      "b1978e38eba0d606": "libs/membership/api/src/lib/mail-send/mail-send-job.service.spec.ts:1299",
+      "7773c7c455ac193f": "libs/settings/api/src/lib/integrations/provider-settings-changed.ts:30"
+    },
+    "nestjs/schedule-states-time-zone": {
+      "5f1ce0ce770ee965": "libs/membership/api/src/lib/periodic-job/periodic-job.executor.ts:116"
+    },
+    "observability/no-error-detail-loss": {
+      "a7216d8619bf8ec1": "apps/api-example/src/nestapp/reconcile-provider-registry.ts:56"
+    },
+    "prisma/prisma-write-in-transaction": {
+      "6c8ee947864ed490": "apps/api-example/prisma/seed.ts:261",
+      "41033a0ae6e19d5f": "apps/api-example/prisma/seed.ts:366",
+      "6386ac26f312ce59": "apps/api-example/prisma/seed.ts:930",
+      "69181012fe3a9371": "apps/api-example/prisma/seed.ts:1440",
+      "90700b8d85971a77": "apps/api-example/prisma/seed.ts:1915",
+      "061e660284cf2eb3": "apps/api-example/prisma/seed.ts:2176",
+      "7f108e3d3c43405a": "apps/api-example/src/nestapp/reconcile-provider-registry.ts:94",
+      "f545e0f607c378df": "libs/authentication/api/src/lib/authentication.service.ts:228",
+      "4897e873dc18fd86": "libs/membership/api/src/lib/delivery-mode/delivery-suggestion.service.ts:500",
+      "695416010e621f4d": "libs/membership/api/src/lib/delivery-mode/user-delivery-preference.service.ts:380",
+      "064c1c7b34a28493": "libs/membership/api/src/lib/invoice/invoice.service.ts:256",
+      "c3fed9f35cfbca36": "libs/membership/api/src/lib/legacy/member-context.ts:185",
+      "8f28675964212578": "libs/membership/api/src/lib/legacy/member-context.ts:367",
+      "2598bbeaea2aad51": "libs/membership/api/src/lib/legacy/member-context.ts:468",
+      "7546231f8f00b5f4": "libs/membership/api/src/lib/mail-send/mail-send-job.service.ts:313",
+      "617c9fed6aa0018f": "libs/membership/api/src/lib/mail-send/mail-send-job.service.ts:476",
+      "15a13deb84530b7d": "libs/membership/api/src/lib/mail-send/mail-send-job.service.ts:522",
+      "e9b5f902e9885df1": "libs/membership/api/src/lib/mail-template/mail-template.service.ts:589",
+      "252f21c39a12e4ee": "libs/membership/api/src/lib/payment-method-change/payment-method-change.service.ts:196",
+      "f6c476c5a045e600": "libs/membership/api/src/lib/payment-method-change/payment-method-change.service.ts:505",
+      "7db739391fa700f5": "libs/membership/api/src/lib/periodic-job/invoice-delivery.service.ts:222",
+      "809c54b21a7c3051": "libs/membership/api/src/lib/periodic-job/periodic-job.service.ts:1372",
+      "2bb54e9e9bbc12fa": "libs/membership/api/src/lib/periodic-job/subscription.service.ts:652",
+      "c6bba58da6ef09d0": "libs/membership/api/src/lib/subscription/subscription.service.ts:339",
+      "59d1814d77be6733": "libs/membership/api/src/lib/upgrade-subscription/upgrade-subscription.service.ts:392",
+      "f819d3859bd5131b": "libs/payment/api/src/lib/payment-provider/payment-provider.ts:483",
+      "8352b59bb5b01927": "libs/payment/api/src/lib/payment-provider/payrexx-subscription-payment-provider.ts:213",
+      "91aecc442e6557c2": "libs/payment/api/src/lib/payments.service.ts:595",
+      "3b02e12247466513": "libs/payment/api/src/lib/payments.service.ts:667",
+      "bcc177451468fa7b": "libs/session/api/src/lib/session.service.ts:361",
+      "e1c0c3ad359bc6ce": "libs/user/api/src/lib/user.service.ts:632"
+    },
+    "react/no-prop-drilling": {
+      "8538e85ad6d86240": "libs/membership/website/src/lib/subscription-list/subscription-list-item.tsx:228"
+    },
+    "react/props-must-be-visual": {
+      "2f20c4757df9746b": "libs/mail/api/src/lib/mail-provider/mailgun-mail-provider.ts:21",
+      "d5dfadc2c45f5e90": "libs/payment/api/src/lib/payrexx/payrexx-factory.ts:8"
+    },
+    "security/no-timing-unsafe-compare": {
+      "4a4177c347b4b873": "libs/mail/api/src/lib/mail-provider/mailchimp-mail-provider.ts:265",
+      "7bcd01e5891d2841": "libs/mail/api/src/lib/mail-provider/mailgun-mail-provider.ts:193"
+    },
+    "security/no-user-controlled-fetch-url": {
+      "8e23305453d1d4b8": "apps/api-example/src/body-parsers.spec.ts:82",
+      "d3faf0e661580d12": "apps/api-example/src/nestapp/app.module.http.spec.ts:59",
+      "6d7bfe64d79b8fcb": "apps/api-example/src/nestapp/app.module.http.spec.ts:72",
+      "e78b342b7173a07b": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:211",
+      "ed9b717639214fe8": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:229",
+      "34255adcb5e95d64": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:257",
+      "39117df06287f2c3": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:267",
+      "ce60ec2917dadec1": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:269",
+      "b41b92330243f846": "apps/api-example/src/nestapp/app.module.mcp.spec.ts:296",
+      "6b5333f3987cb8ff": "libs/mail/api/src/lib/mail-provider/slack-mail-provider.ts:45",
+      "d44e3544a2ff26c6": "libs/payment/api/src/lib/payrexx/payrexx-client.ts:47",
+      "180caf242b0aaf1c": "libs/payment/api/src/lib/payrexx/payrexx-client.ts:62",
+      "9b25afb5a7af8de8": "libs/session/api/src/lib/wepublish-identity.service.ts:37",
+      "d400039836d4fc1d": "libs/session/api/src/lib/wepublish-identity.service.ts:65",
+      "996bc759bf871b3c": "libs/settings/api/src/lib/seo-checklist/seo-checklist.service.ts:187"
+    },
+    "security/no-user-controlled-redirect": {
+      "7b42bca9e6ca49ee": "libs/payment/api/src/lib/payment.webhook.ts:87"
     }
   },
   "zulip/zulip-desktop": {

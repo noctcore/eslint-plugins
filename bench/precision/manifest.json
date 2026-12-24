@@ -167,6 +167,134 @@
       "ecosystems": ["electron", "react"],
       "paths": ["src"],
       "note": "Messaging client on Electron and React that hosts other web apps."
+    },
+    {
+      "repo": "actualbudget/actual",
+      "commit": "0b6656b02af50e52f31e2c7aae8e30463fb23368",
+      "license": "MIT",
+      "ecosystems": ["express", "react", "electron"],
+      "paths": [
+        "packages/loot-core/src",
+        "packages/sync-server",
+        "packages/desktop-electron",
+        "packages/desktop-client/src/hooks",
+        "packages/desktop-client/src/util",
+        "packages/desktop-client/src/accounts",
+        "packages/desktop-client/src/payees",
+        "packages/desktop-client/src/components/budget",
+        "packages/desktop-client/src/components/transactions"
+      ],
+      "note": "Personal finance app; its budget engine, Express sync server, Electron shell and part of its React client. A part of the monorepo, to keep the size down."
+    },
+    {
+      "repo": "Kong/insomnia",
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "license": "Apache-2.0",
+      "ecosystems": ["electron", "react"],
+      "paths": [
+        "packages/insomnia/src/main",
+        "packages/insomnia/src/network",
+        "packages/insomnia/src/common",
+        "packages/insomnia/src/routes",
+        "packages/insomnia/src/plugins",
+        "packages/insomnia/src/templating",
+        "packages/insomnia/src/sync",
+        "packages/insomnia/src/konnect",
+        "packages/insomnia/src/runtimes",
+        "packages/insomnia/src/scripting",
+        "packages/insomnia-inso/src"
+      ],
+      "note": "API client on Electron and React; its main process, networking, routes and command line tool."
+    },
+    {
+      "repo": "wepublish/wepublish",
+      "commit": "09b43fd75cf0b447f3c91d1882dbee89334b2ab9",
+      "license": "MIT",
+      "ecosystems": ["nest", "prisma", "next", "react"],
+      "paths": [
+        "libs/membership/api",
+        "libs/membership/website",
+        "libs/payment/api",
+        "libs/block-content/api",
+        "libs/session/api",
+        "libs/user/api",
+        "libs/mail/api",
+        "libs/settings/api",
+        "libs/utils/api",
+        "libs/authentication",
+        "libs/print-issue/api",
+        "apps/api-example",
+        "apps/website-example/src"
+      ],
+      "note": "Publishing and membership platform for news sites; NestJS and Prisma libraries for members and payments, the membership React components and the example apps. A part of the monorepo."
+    },
+    {
+      "repo": "activepieces/activepieces",
+      "commit": "09f35d7a47fdf82dcfc6932ae9aefb1717ffe869",
+      "license": "MIT",
+      "ecosystems": ["react"],
+      "paths": [
+        "packages/server/api/src",
+        "packages/server/api/test/unit",
+        "packages/server/worker/src",
+        "packages/web/src/features/flows",
+        "packages/web/src/features/connections",
+        "packages/web/src/features/pieces",
+        "packages/web/src/features/authentication"
+      ],
+      "exclude": [
+        "packages/server/api/src/app/ee",
+        "packages/server/api/src/app/database/migration",
+        "packages/server/api/test/unit/app/ee",
+        "packages/server/api/test/unit/ee",
+        "packages/server/worker/src/lib/execute/jobs/ee"
+      ],
+      "note": "Workflow automation; its Fastify server and worker and a few React features. The ee folders are under a commercial licence, and database migrations are left out."
+    },
+    {
+      "repo": "langfuse/langfuse",
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "license": "MIT",
+      "ecosystems": ["next", "react", "prisma", "express"],
+      "paths": ["worker/src", "web/src/pages", "web/src/features/public-api", "web/src/features/auth"],
+      "exclude": ["worker/src/ee"],
+      "note": "LLM observability; its Express and BullMQ worker and the Next.js pages and public API. The ee folders are under a commercial licence."
+    },
+    {
+      "repo": "medusajs/medusa",
+      "commit": "3d67b96e0491b29b73305696031ef396fc066db3",
+      "license": "MIT",
+      "ecosystems": ["express"],
+      "paths": [
+        "packages/medusa/src/api",
+        "packages/medusa/src/commands",
+        "packages/modules/payment/src",
+        "packages/modules/pricing/src",
+        "packages/modules/cart/src"
+      ],
+      "note": "Commerce backend on Express; its HTTP API, commands and the payment, pricing and cart modules. The Enterprise Edition modules (rbac, audit, auth-oidc) are outside these paths."
+    },
+    {
+      "repo": "saleor/saleor-dashboard",
+      "commit": "8c99bf172c21abf86785fa2b9e5829d0deef21ba",
+      "license": "BSD-3-Clause",
+      "ecosystems": ["react"],
+      "paths": ["src/orders", "src/giftCards", "src/auth", "src/utils"],
+      "note": "Commerce admin app in React; orders, gift cards, sign-in and shared helpers."
+    },
+    {
+      "repo": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "license": "Apache-2.0",
+      "ecosystems": ["prisma", "react"],
+      "paths": [
+        "apps/supervisor/src",
+        "apps/webapp/app/services",
+        "apps/webapp/app/runEngine",
+        "apps/webapp/app/utils",
+        "apps/webapp/app/hooks"
+      ],
+      "note": "Background job platform; its supervisor and the web app's services, run engine, helpers and hooks."
     }
   ]
 }
