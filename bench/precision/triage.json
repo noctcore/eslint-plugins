@@ -3288,6 +3288,51 @@
       ]
     },
     {
+      "key": "abc32b13df118c19",
+      "project": "TryGhost/Ghost",
+      "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
+      "rule": "code-quality/no-process-exit",
+      "path": "ghost/core/boot.js",
+      "line": 903,
+      "verdict": "false-alarm",
+      "reason": "This is the application boot function. The exit runs only when boot fails with no server object to shut down, after the error is logged and log transports are flushed, so no work is cut off.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "d1d984f743ede4cf",
+      "project": "TryGhost/Ghost",
+      "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
+      "rule": "code-quality/no-process-exit",
+      "path": "ghost/core/server/ghost-server.ts",
+      "line": 167,
+      "verdict": "false-alarm",
+      "reason": "This is the graceful shutdown method itself, called on SIGINT, SIGTERM or failed boot. It awaits stop() and a log flush before exiting, so the exit is the intended last step of teardown.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "d20d59bbc8e61a42",
+      "project": "louislam/uptime-kuma",
+      "commit": "b689c38f897586a93880792cc7e9b39c587a5e11",
+      "rule": "code-quality/no-process-exit",
+      "path": "server/uptime-kuma-server.ts",
+      "line": 116,
+      "verdict": "false-alarm",
+      "reason": "The singleton constructor is first run by server.js at load, before the server listens. A missing built index.html stops startup with a logged error, so no requests or cleanup are cut off.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "e566df9d875f9a48",
       "project": "hagopj13/node-express-boilerplate",
       "commit": "179ae84efec61b14206d0305d941daed6c6d07f9",
