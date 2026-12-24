@@ -17,7 +17,7 @@ Logs are an interface that nobody type-checks. An interpolated message string ca
 
 ## What it will yell at you about
 
-It will yell at you about **how you call your logger**: a static message plus a context object, never a template literal with values in it. The sensitive-field and PII rules match on names, so they catch `user.password` but not a secret hiding in a field called `data`. The rules recognise `<logger>.info/warn/error/debug(...)` calls on logger names you configure through `loggers`. **It is a bad fit** if you log through `console` by design, or your logger has no way to carry a context object, because the fix every rule asks for is to move values out of the message and into one.
+With `recommended` it yells about **lost error detail**: a catch block that reports only `e.message` or `String(e)`. The other checks are opt-in. `structured-log-arguments` asks for a static message plus a context object, never a template literal with values in it, so turn it on where your logger can carry that object. The sensitive-field and PII rules match on names, so they catch `user.password` but not a secret hiding in a field called `data`. The rules recognise `<logger>.info/warn/error/debug(...)` calls on logger names you configure through `loggers`. **It is a bad fit** for a codebase whose logger cannot carry a context object, if you turn on `structured-log-arguments`.
 
 ## Install and configure
 
