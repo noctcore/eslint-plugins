@@ -1474,15 +1474,6 @@
       "2d294bafd09602c4": "apps/web/modules/data-table/components/DataTableWrapper.tsx:141",
       "5a9ca93c9091aff4": "apps/web/modules/event-types/components/EventType.tsx:87"
     },
-    "react/no-unguarded-web-storage": {
-      "9b14af9c4d414a90": "apps/web/components/GTM.tsx:10",
-      "2fcb5c2ad5181b1a": "apps/web/components/GTM.tsx:28",
-      "9e75689ae21fae91": "apps/web/modules/onboarding/hooks/useSubmitPersonalOnboarding.ts:61",
-      "ac0d526de7673ef6": "apps/web/modules/onboarding/hooks/useSubmitPersonalOnboarding.ts:63",
-      "44a0390f44ab6abc": "apps/web/modules/signup-view.tsx:227",
-      "2401714f41b7b1f7": "apps/web/modules/signup-view.tsx:636",
-      "262555a61fed30f6": "apps/web/modules/signup-view.tsx:687"
-    },
     "react/password-input-requires-autocomplete": {
       "94d8ce991c936c2f": "apps/web/components/security/EnableTwoFactorModal.tsx:158",
       "5fcbe3b3e28dae5f": "apps/web/modules/signup-view.test.tsx:41"
@@ -2135,34 +2126,6 @@
       "904dff103b63a04d": "app/src/ui/welcome/welcome.tsx:142",
       "aef9178a40ffcc59": "app/src/ui/welcome/welcome.tsx:201"
     },
-    "react/no-unguarded-web-storage": {
-      "de21b00f4bf419fc": "app/src/lib/copilot/byok.ts:97",
-      "d397f129e3b362da": "app/src/lib/endpoint-capabilities.ts:96",
-      "1f1cf02ead8b874c": "app/src/lib/generic-git-auth.ts:19",
-      "2cd2cae5d2670eb0": "app/src/lib/hooks/config.ts:43",
-      "d5369e09e58c88ca": "app/src/lib/local-storage.ts:49",
-      "b093cafc4ed6ac93": "app/src/lib/local-storage.ts:118",
-      "42e180ce0cd17bc9": "app/src/lib/local-storage.ts:146",
-      "80d19efad31c08aa": "app/src/lib/local-storage.ts:187",
-      "9582261603069a95": "app/src/lib/local-storage.ts:239",
-      "801557a865c9729c": "app/src/lib/stores/app-store.ts:3126",
-      "978a29f6268dfc8c": "app/src/lib/stores/app-store.ts:9241",
-      "fb83ba2210ebd50f": "app/src/lib/stores/app-store.ts:9433",
-      "1d1b350360511518": "app/src/lib/stores/app-store.ts:9441",
-      "a0891adfbab6bb40": "app/src/lib/stores/app-store.ts:9450",
-      "ea38ec0a7b7067dc": "app/src/lib/stores/app-store.ts:9460",
-      "41fb8ede81986179": "app/src/lib/stores/app-store.ts:12585",
-      "541ebec37e5711d4": "app/src/lib/stores/app-store.ts:12713",
-      "d1a64f49c0c4f24d": "app/src/lib/stores/helpers/commit-mode-storage.ts:6",
-      "57358e43500dbb12": "app/src/lib/stores/helpers/commit-push-storage.ts:9",
-      "6adbeaf838b3fab3": "app/src/models/formatting-preferences.ts:305",
-      "4db32e54b78243df": "app/src/models/formatting-preferences.ts:310",
-      "6b92a368ab74d244": "app/src/models/formatting-preferences.ts:315",
-      "8cf6379622a0fcda": "app/src/models/formatting-preferences.ts:346",
-      "77d05ca11887e7c9": "app/src/ui/banners/update-available.tsx:154",
-      "90f4e37f46d46023": "app/src/ui/lib/application-theme.ts:108",
-      "75d4688b3f933a98": "app/src/ui/lib/default-dir.ts:15"
-    },
     "react/password-input-requires-autocomplete": {
       "bc53b656c8c551ce": "app/src/ui/copilot/edit-byok-provider-dialog.tsx:270"
     },
@@ -2681,11 +2644,6 @@
       "bcb90f3ab68f1acc": "src/i18n/translations.ts:12",
       "52c4c0a5039a8801": "src/models/Service.ts:449",
       "5da0a915699fdd0f": "src/preload-safe-debug.ts:23"
-    },
-    "react/no-unguarded-web-storage": {
-      "78d0445ad727921e": "src/stores/AppStore.ts:378",
-      "00593c995d09fb6d": "src/webview/contextMenuBuilder.ts:51",
-      "35ee9d9afb430312": "src/webview/lib/Userscript.ts:93"
     },
     "react/password-input-requires-autocomplete": {
       "f1c439c1f8de38e3": "src/components/settings/settings/EditSettingsForm.tsx:1041"
@@ -4295,13 +4253,6 @@
       "87e4740c4bb8dca7": "src/queries/prisma/website.ts:241",
       "1b380fcdfd190cbf": "src/queries/prisma/website.ts:304",
       "e2f28626ddc4e44f": "src/queries/sql/errors/store.ts:54"
-    },
-    "react/no-unguarded-web-storage": {
-      "b1d1f66a7ffa4da2": "src/app/login/LoginForm.tsx:28",
-      "f8832c56da0ae9b0": "src/app/login/two-factor/LoginTwoFactorPage.tsx:35",
-      "cbee0a4434053974": "src/app/login/two-factor/LoginTwoFactorPage.tsx:40",
-      "47e2f6971dfc47cb": "src/app/share/[slug]/[[...path]]/SharePage.tsx:64",
-      "127214916c80b834": "src/app/share/[slug]/[[...path]]/SharePage.tsx:68"
     },
     "react/require-effect-cancellation": {
       "084c9316ff61cd83": "src/app/(main)/websites/[websiteId]/settings/ShareEditForm.tsx:55",

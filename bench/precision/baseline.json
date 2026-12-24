@@ -4,8 +4,8 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 4170,
-    "production": 2777,
+    "findings": 4129,
+    "production": 2736,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -256,10 +256,6 @@
           "findings": 5,
           "production": 5
         },
-        "react/no-unguarded-web-storage": {
-          "findings": 7,
-          "production": 7
-        },
         "react/password-input-requires-autocomplete": {
           "findings": 2,
           "production": 1
@@ -386,10 +382,6 @@
         "observability/structured-log-arguments": {
           "findings": 277,
           "production": 277
-        },
-        "react/no-unguarded-web-storage": {
-          "findings": 26,
-          "production": 26
         },
         "react/password-input-requires-autocomplete": {
           "findings": 1,
@@ -588,10 +580,6 @@
         "observability/structured-log-arguments": {
           "findings": 6,
           "production": 6
-        },
-        "react/no-unguarded-web-storage": {
-          "findings": 3,
-          "production": 3
         },
         "react/password-input-requires-autocomplete": {
           "findings": 1,
@@ -1045,10 +1033,6 @@
         "prisma/prisma-write-in-transaction": {
           "findings": 10,
           "production": 10
-        },
-        "react/no-unguarded-web-storage": {
-          "findings": 5,
-          "production": 5
         },
         "react/require-effect-cancellation": {
           "findings": 2,
@@ -1819,19 +1803,6 @@
       "debatable": 3,
       "decided": 5,
       "precision": 0.8
-    },
-    "react/no-unguarded-web-storage": {
-      "findings": 41,
-      "production": 41,
-      "perThousandLines": 0.027,
-      "productionPerThousandLines": 0.037,
-      "projects": 4,
-      "crashes": 0,
-      "true": 14,
-      "falseAlarm": 2,
-      "debatable": 2,
-      "decided": 16,
-      "precision": 0.875
     },
     "react/password-input-requires-autocomplete": {
       "findings": 14,
