@@ -4,8 +4,8 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 4284,
-    "production": 2881,
+    "findings": 4275,
+    "production": 2873,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -27,10 +27,6 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "async-safety/forward-abort-signal": {
-          "findings": 2,
-          "production": 2
-        },
         "async-safety/require-fetch-timeout": {
           "findings": 14,
           "production": 11
@@ -437,10 +433,6 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "async-safety/forward-abort-signal": {
-          "findings": 2,
-          "production": 1
-        },
         "async-safety/require-fetch-timeout": {
           "findings": 2,
           "production": 1
@@ -510,10 +502,6 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "async-safety/forward-abort-signal": {
-          "findings": 4,
-          "production": 4
-        },
         "async-safety/require-fetch-timeout": {
           "findings": 6,
           "production": 6
@@ -1117,10 +1105,6 @@
       ],
       "crashes": [],
       "rules": {
-        "async-safety/forward-abort-signal": {
-          "findings": 1,
-          "production": 1
-        },
         "async-safety/require-fetch-timeout": {
           "findings": 7,
           "production": 2
@@ -1241,17 +1225,17 @@
   },
   "rules": {
     "async-safety/forward-abort-signal": {
-      "findings": 9,
-      "production": 8,
-      "perThousandLines": 0.006,
-      "productionPerThousandLines": 0.007,
-      "projects": 4,
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 9,
+      "falseAlarm": 0,
       "debatable": 0,
-      "decided": 9,
-      "precision": 0
+      "decided": 0,
+      "precision": null
     },
     "async-safety/no-concurrent-shared-mutation": {
       "findings": 0,
