@@ -12,6 +12,7 @@ function severityOf(entry: unknown): unknown {
 // Every rule that needs options (`meta.docs.requiresOptions`) must be here.
 const OMITTED_FROM_PRESETS: readonly string[] = [
   'audit-pii-declared',
+  'no-sensitive-fields-in-logs',
   'require-event-field',
   'structured-log-arguments',
   'typed-event-names',

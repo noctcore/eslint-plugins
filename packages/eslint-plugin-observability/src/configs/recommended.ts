@@ -5,9 +5,9 @@
  * House policy: every rule is `error` or `off`, never `warn`. A warning is a rule
  * nobody obeys. `tests/configs/recommended.test.ts` fails if a `warn` comes back.
  *
- * `no-sensitive-fields-in-logs` is a name-only heuristic, but it is segment-aware
- * and the cost of a miss (a credential in a long-lived log sink) outweighs the cost
- * of a false positive (a rename or an explicit `redact()`), so it ships at `error`.
+ * `no-sensitive-fields-in-logs` is left out because it judges by names, and a name
+ * such as `tokenKey` can hold a record id as well as a credential, so too many of
+ * its reports ask for no change.
  *
  * A rule that needs options to do anything (`meta.docs.requiresOptions`) is left
  * out, not listed at `error` or `off`: a preset entry that checks nothing
@@ -25,6 +25,5 @@
  * module.
  */
 export const recommended = {
-  'noctcore-observability/no-sensitive-fields-in-logs': 'error',
   'noctcore-observability/no-error-detail-loss': 'error',
 } as const;

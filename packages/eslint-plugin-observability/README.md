@@ -46,7 +46,8 @@ export default [
 
 ## Opt-in rules
 
-Four rules are left out of `recommended`. `structured-log-arguments` asks for a context object next to
+Five rules are left out of `recommended`. `no-sensitive-fields-in-logs` judges by names, so a record
+id under a name such as `tokenKey` is reported like a credential. `structured-log-arguments` asks for a context object next to
 the message, and whether your logger takes one is a fact about your project that the rule cannot see;
 set `loggers` to the names that do. `audit-pii-declared` is inert until `auditCallees` names
 your audit writes. `require-event-field` and `typed-event-names` enforce a convention (a declared
@@ -61,6 +62,7 @@ export default [
     files: ['**/*.{ts,tsx}'],
     languageOptions: { parser: tsParser },
     rules: {
+      'noctcore-observability/no-sensitive-fields-in-logs': 'error',
       'noctcore-observability/structured-log-arguments': ['error', {
         loggers: ['logger', 'log'],
       }],
@@ -88,7 +90,7 @@ export default [
 | --- | --- | :-: | :-: | :-: | :-: | :-: |
 | [`audit-pii-declared`](https://noctcore.github.io/eslint-plugins/rules/observability/audit-pii-declared/) | A PII-shaped key written into an audit payload must be declared, either registered for scrubbing on purge or declared non-PII. | 🔘 | ⚙️ |  |  |  |
 | [`no-error-detail-loss`](https://noctcore.github.io/eslint-plugins/rules/observability/no-error-detail-loss/) | A catch block that reports a failure must not reduce the error to only `e.message` / `String(e)` / `${e}`. Log the error itself so its stack and cause survive. | ✅ |  |  |  |  |
-| [`no-sensitive-fields-in-logs`](https://noctcore.github.io/eslint-plugins/rules/observability/no-sensitive-fields-in-logs/) | A logger call must not reference an identifier, property, or object key whose name matches a sensitive-field denylist (password, token, secret, ...). Redact it before logging. | ✅ |  |  |  |  |
+| [`no-sensitive-fields-in-logs`](https://noctcore.github.io/eslint-plugins/rules/observability/no-sensitive-fields-in-logs/) | A logger call must not reference an identifier, property, or object key whose name matches a sensitive-field denylist (password, token, secret, ...). Redact it before logging. | 🔘 |  |  |  |  |
 | [`require-event-field`](https://noctcore.github.io/eslint-plugins/rules/observability/require-event-field/) | A logger call must carry a stable event identifier in its structured payload, so log searches, dashboards and alerts do not match on message text. | 🔘 |  |  |  |  |
 | [`structured-log-arguments`](https://noctcore.github.io/eslint-plugins/rules/observability/structured-log-arguments/) | A logger call must not interpolate dynamic values into the message string (a template literal with expressions). Pass a static message and a structured context object instead. | 🔘 |  |  |  |  |
 | [`typed-event-names`](https://noctcore.github.io/eslint-plugins/rules/observability/typed-event-names/) | The event field of a logger call must be a name declared in the project event names module, so a typo or a stale name fails at lint time. | 🔘 | ⚙️ |  |  |  |

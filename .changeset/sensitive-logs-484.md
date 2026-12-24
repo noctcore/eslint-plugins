@@ -1,11 +1,15 @@
 ---
-'@noctcore/eslint-plugin-observability': patch
+'@noctcore/eslint-plugin-observability': minor
 ---
 
-`no-sensitive-fields-in-logs` skips keys over fixed values, lengths and other metadata reads, and token ids.
+`no-sensitive-fields-in-logs` leaves `recommended`, and skips fixed values, metadata reads and token ids.
+
+The rule judges by names, and on open-source projects too many of its reports were on names that held a record id and not a credential.
 
 These no longer report: `{ password: 'x' }`, `secret.length`, `accessToken.expires_at`, `tokenId` and `apiKeyId`. `secretId`, `cookieId` and `tokenKey` still report.
 
-Behaviour change: a credential typed into the log call, the length of a secret and a token id used as the credential are no longer reported. No option brings these back.
+Behaviour change: `recommended` no longer checks log calls for sensitive names. With the rule on, a credential typed into the log call, the length of a secret and a token id used as the credential are no longer reported, and no option brings those three back.
+
+Action needed: to keep the check, add `'noctcore-observability/no-sensitive-fields-in-logs': 'error'` to your config.
 
 Docs: /rules/observability/no-sensitive-fields-in-logs/

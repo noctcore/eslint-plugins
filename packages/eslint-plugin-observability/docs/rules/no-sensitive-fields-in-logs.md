@@ -1,10 +1,17 @@
 # `noctcore-observability/no-sensitive-fields-in-logs`
 
-> A name-heuristic guard against writing credentials and secrets into log sinks. Ships at `error`.
+> A name-heuristic guard against writing credentials and secrets into log sinks. Opt-in.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+🔘 Opt-in: not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
+
+It is opt-in because it judges by names, and on open-source projects too many of its reports were on
+names such as `tokenKey` that held a record id and not a credential. Turn it on with:
+
+```js
+'noctcore-observability/no-sensitive-fields-in-logs': 'error',
+```
 
 ## Why
 
@@ -13,8 +20,9 @@ Logs are long-lived, widely readable, and shipped to third-party aggregators. A 
 request by months. This rule catches the most common shape — a variable, property, or object key
 whose **name** matches a sensitive-field denylist appearing inside a logger call.
 
-It judges by **names** and does not know what a variable holds, so it is a heuristic. It still ships at `error`: a miss puts a
-credential in a long-lived log sink, while a false positive costs a rename or a `redact()` call.
+It judges by **names** and does not know what a variable holds, so it is a heuristic: a miss puts a
+credential in a long-lived log sink, while a false positive costs a rename, a `redact()` call or an
+`allowNames` entry.
 Tests that log a secret on purpose (to prove a redaction boundary works) should turn the rule off for
 those files in config.
 
@@ -176,4 +184,4 @@ The same matcher is exported for runtime use, see the package README ("Matching 
 ## When not to use it
 
 If your logging pipeline already redacts sensitive fields centrally (a serializer denylist), this
-rule is redundant. Otherwise keep it on at `error` as a second line of defence.
+rule is redundant. Otherwise turn it on at `error` as a second line of defence.
