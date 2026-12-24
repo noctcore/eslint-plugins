@@ -32,7 +32,7 @@ it('runs', () => {});
 layout.fit('contain'); // not a test runner
 ```
 
-```ts good filename=src/cluster.test.ts
+```ts good filename=src/example.test.ts
 function fit(points) {
   return model.cluster(points);
 }
