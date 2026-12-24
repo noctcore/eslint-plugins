@@ -157,17 +157,21 @@ function hasCancellableWork(fn: TSESTree.Node, keys: VisitorKeys): boolean {
 
 const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(['globalThis', 'window', 'self', 'global']);
 
-/** `fetch`, also read off a global object (`window['fetch']`) or under a type wrapper (`fetch!`). */
+/**
+ * `fetch`, also read off a global object (`window['fetch']`), under a type wrapper
+ * (`fetch!`) or run through `call` or `apply`.
+ */
 function isFetch(callee: TSESTree.Node): boolean {
   const node = unwrapTypeWrappers(callee);
   if (node.type !== AST_NODE_TYPES.MemberExpression) {
     return calleeText(node) === 'fetch';
   }
-  return (
-    node.object.type === AST_NODE_TYPES.Identifier &&
-    GLOBAL_OBJECTS.has(node.object.name) &&
-    keyName(node.property, node.computed) === 'fetch'
-  );
+  const name = keyName(node.property, node.computed);
+  if ((name === 'call' || name === 'apply') && isFetch(node.object)) {
+    return true;
+  }
+  const object = unwrapTypeWrappers(node.object);
+  return object.type === AST_NODE_TYPES.Identifier && GLOBAL_OBJECTS.has(object.name) && name === 'fetch';
 }
 
 function callsFetch(fn: TSESTree.Node, keys: VisitorKeys): boolean {

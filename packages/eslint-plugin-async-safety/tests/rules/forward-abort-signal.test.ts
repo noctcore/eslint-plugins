@@ -210,6 +210,13 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
       code: `async function load(o: { id: string; signal?: AbortSignal }) { ${body} }`,
       errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'o.signal' } }],
     })),
+    // A wrapped global object, and \`fetch\` through \`call\` or \`apply\`, is still \`fetch\`.
+    ...['(globalThis as any).fetch(u)', 'window!.fetch(u)', 'fetch.call(null, u)', 'window.fetch.apply(window, [u])'].map(
+      (call) => ({
+        code: `async function load(urls: string[], signal: AbortSignal) { for (const u of urls) { if (signal.aborted) return; await ${call}; } }`,
+        errors: [{ messageId: 'unforwardedSignal' as const, data: { name: 'signal' } }],
+      }),
+    ),
     // Every spelling of the global \`fetch\` is \`fetch\`.
     ...['global.fetch', "window['fetch']", 'globalThis[`fetch`]', 'fetch!', '(fetch as typeof fetch)'].map((callee) => ({
       code: `async function load(urls: string[], signal: AbortSignal) { for (const u of urls) { if (signal.aborted) return; await ${callee}(u); } }`,
