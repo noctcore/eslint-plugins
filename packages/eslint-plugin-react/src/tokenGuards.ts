@@ -13,7 +13,8 @@ import { stateSetterSource } from './utils';
  *    `setState((prev) => (prev.request === request ? next : prev))`.
  *
  * The guard must cover EVERY update that runs late (after an `await`, or inside
- * a function of the effect), and must sit after the last `await` before it. A
+ * a function of the effect), and no `await` may run between the two: not one in
+ * the arguments of the update, and not one in a loop the guard is outside of. A
  * setter handed on as a value (`.catch(setError)`) cannot be guarded.
  */
 
@@ -21,6 +22,13 @@ type Test = (node: TSESTree.BinaryExpression) => boolean;
 type Variables = ReadonlyMap<TSESLint.Scope.Variable, string>;
 
 const CALLBACK_METHODS: ReadonlySet<string> = new Set(['then', 'catch', 'finally']);
+const LOOPS: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.DoWhileStatement,
+  AST_NODE_TYPES.ForInStatement,
+  AST_NODE_TYPES.ForOfStatement,
+  AST_NODE_TYPES.ForStatement,
+  AST_NODE_TYPES.WhileStatement,
+]);
 
 /** True when `test` evaluating to `when` means that a comparison `matches` accepts found its two sides equal. */
 function implies(test: TSESTree.Expression, when: boolean, matches: Test): boolean {
@@ -113,7 +121,7 @@ export function isTokenGuarded(
   const awaits: number[] = [];
   let firstAsync = Infinity;
   for (const node of nodes) {
-    if (node.type === AST_NODE_TYPES.AwaitExpression) {
+    if (node.type === AST_NODE_TYPES.AwaitExpression || (node.type === AST_NODE_TYPES.ForOfStatement && node.await)) {
       awaits.push(node.range[0]);
       firstAsync = Math.min(firstAsync, node.range[0]);
     } else if (
@@ -179,9 +187,11 @@ export function isTokenGuarded(
     }
     return answer;
   };
-  /** The counter check that must have held for `call` to run, after the last `await` before it. */
+  /** The counter check that must have held for `call` to run, with no `await` between it and the update. */
   const behindCounter = (call: TSESTree.CallExpression): boolean => {
-    const lastAwait = lastBefore(awaits, call.range[0], (start) => start) ?? -1;
+    // Up to the end of the call: an `await` in its arguments runs before the update.
+    const lastAwaitBefore = (end: number): number => lastBefore(awaits, end, (start) => start) ?? -1;
+    const lastAwait = lastAwaitBefore(call.range[1]);
     const holds = (test: TSESTree.Expression, when: boolean): boolean =>
       test.range[0] > lastAwait && counterImplied(test, when);
     let child: TSESTree.Node = call;
@@ -205,6 +215,8 @@ export function isTokenGuarded(
         const guard = lastBefore(guards, child.range[0], (statement) => statement.range[0]);
         if (guard !== undefined && guard.range[0] > lastAwait) return true;
       }
+      // A later round of a loop that awaits runs the update after an `await` no outer check sees.
+      if (LOOPS.has(parent.type) && lastAwaitBefore(parent.range[1]) >= parent.range[0]) return false;
       child = parent;
     }
     return false;

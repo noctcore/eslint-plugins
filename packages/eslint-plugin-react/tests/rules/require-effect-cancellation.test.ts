@@ -18,6 +18,10 @@ const TOKEN_GUARDED: readonly string[] = [
   `${TICKET} search(query).then((found) => { if (latest.current !== ticket) return; setRows(found); }, () => { if (ticket !== latest.current) { return; } setRows([]); });`,
   `${TICKET} const timer = setTimeout(() => { search(query).then((found) => { if (ticket !== latest.current || !found) return; setRows(found); }); }, 300); return () => clearTimeout(timer);`,
   `${TICKET} search(query).then((found) => ticket === latest.current && setRows(found));`,
+  // The check is in the loop, or the loop has no `await`.
+  `(async () => { ${TICKET} for (const part of parts) { const rows = await search(part); if (ticket !== latest.current) return; setRows(rows); } })();`,
+  `(async () => { ${TICKET} const found = await search(query); if (ticket !== latest.current) return; for (const row of found) setRows(row); })();`,
+  `(async () => { ${TICKET} for await (const chunk of search(query)) { if (ticket !== latest.current) return; setRows(chunk); } })();`,
   `${TICKET} search(query).then((found) => { if (ticket !== latest.current) {} else { setRows(found); } });`,
   `(async () => { ${TICKET} const found = await search(query); if (ticket !== latest.current) return; setRows(found); })();`,
   `const key = query; search(query).then(() => setRows((prev) => (prev.key === key ? { ...prev, done: true } : prev)));`,
@@ -29,6 +33,14 @@ const TOKEN_GUARDED: readonly string[] = [
 const NOT_TOKEN_GUARDED: readonly string[] = [
   `${TICKET} search(query).then((found) => setRows(found));`,
   `${TICKET} search(query).then((found) => { if (query === found.query) setRows(found); });`,
+  // An `await` between the check and the update: the argument, or a later round of a loop.
+  `(async () => { ${TICKET} const res = await search(query); if (ticket !== latest.current) return; setRows(await res.json()); })();`,
+  `${TICKET} search(query).then(async (res) => { if (ticket === latest.current) { setRows(await res.json()); } });`,
+  `(async () => { ${TICKET} await ready(); if (ticket === latest.current) setRows(await search(query)); })();`,
+  `(async () => { ${TICKET} let page = await search(query); if (ticket !== latest.current) return; while (page) { setRows(page.rows); page = await search(query, page.next); } })();`,
+  `(async () => { ${TICKET} const pages = await search(query); if (ticket !== latest.current) return; for (const page of pages) { setRows(page); await delay(); } })();`,
+  `(async () => { ${TICKET} const stream = await search(query); if (ticket !== latest.current) return; for await (const chunk of stream) { setRows(chunk); } })();`,
+  `(async () => { ${TICKET} const stream = await search(query); if (ticket !== latest.current) return; for await (const chunk of stream) log(chunk); setRows([]); })();`,
   `${TICKET} search(query).then((found) => { if (ticket === found.ticket) setRows(found); });`,
   `${TICKET} search(query).then((ticket) => { if (ticket === latest.current) setRows(ticket); });`,
   `${TICKET} search(query).then((found) => { if (ticket === latest.current) log(); setRows(found); });`,

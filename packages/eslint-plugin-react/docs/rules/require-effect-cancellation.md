@@ -127,7 +127,9 @@ function Loader({ request }) {
 }
 ```
 
-The check has to cover **every** update that runs late, after the last `await` before it. One
+The check has to cover **every** update that runs late, and no `await` may run between the check and
+the update. That rules out an `await` in the update's own arguments
+(`setRows(await response.json())`), and a check outside a loop that awaits or is a `for await`. One
 unguarded update, in a reject callback for example, or a setter passed on as a value
 (`.catch(setError)`), keeps the report. Comparing the token with something in the reply is not a
 check.
