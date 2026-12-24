@@ -667,9 +667,14 @@ export function status(name: string) {
 }
 ```
 
-This is read only in the `-Command` argument of `powershell` or `pwsh` started without a shell,
-for a command that begins with the cmdlet (an opening `(` may come first), with the verb `Get`,
-`Test`, `Stop` or `Restart` and written as `Verb-Noun`, and only for the first value in it. Other
+This is read only in the `-Command` argument of `powershell` or `pwsh` started without a shell: a
+shell in between would remove the single quotes. The call must show that, so it has no options, or
+an object literal written in the call with no spread, computed key or type cast. Options held in a
+variable (`execFile('pwsh', args, options)`) keep the report. A callback may follow when it is a
+function written in the call.
+
+The command must begin with the cmdlet (an opening `(` may come first), written as `Verb-Noun` with
+the verb `Get`, `Test`, `Stop` or `Restart`, and only the first value in it is read this way. Other
 parameters before it may have a plain word as their value. Other verbs keep the report, since some
 of those cmdlets start another program with the text (`Start-Process git -ArgumentList '-x'`). So
 does a native program, which reads a quoted `-x` as an option:

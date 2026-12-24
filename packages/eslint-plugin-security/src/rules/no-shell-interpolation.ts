@@ -3,6 +3,7 @@ import { posix, win32 } from 'node:path';
 import {
   AST_NODE_TYPES,
   findVariable,
+  isFunctionNode,
   unwrapTypeWrappers,
   type TSESLint,
   type TSESTree,
@@ -678,6 +679,23 @@ function argsRequestShell(args: readonly TSESTree.Node[]): boolean {
           isShellEnabled(prop.value),
       ),
   );
+}
+
+/**
+ * True when {@link argsRequestShell} can see every option of the call: what
+ * follows the args array is a callback written here or an object literal with
+ * plain keys. Options from anywhere else (a binding, a spread, a call) may
+ * hold `shell`.
+ */
+function optionsAreInline(args: readonly TSESTree.Node[]): boolean {
+  return args
+    .slice(2)
+    .every(
+      (arg) =>
+        isFunctionNode(arg) ||
+        (arg.type === AST_NODE_TYPES.ObjectExpression &&
+          arg.properties.every((prop) => prop.type === AST_NODE_TYPES.Property && !prop.computed)),
+    );
 }
 
 /**
@@ -2188,7 +2206,7 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
       readonly builds: readonly CommandBuild[];
       /** Text the shell reads after the command: a joined args array, the rest of a `cmd.exe` line. */
       readonly tail: Segments;
-      /** PowerShell reads the command itself (see {@link ShellProgram}). */
+      /** PowerShell reads the command itself (see {@link ShellProgram}), with no shell in between. */
       readonly powershell?: boolean;
       /** The expression that is the command. */
       readonly command: TSESTree.Node | null;
@@ -2235,7 +2253,9 @@ export const noShellInterpolationRule = createRule<RuleOptions, MessageIds>({
           if (builds.length === 0 && hasRuntime(tail)) {
             builds.push(exactly(head, node));
           }
-          return { reportAt: program.reportAt, unknown: false, builds, tail, powershell: program.powershell, command: head };
+          // A shell in between removes the quotes PowerShell would read.
+          const powershell = program.powershell && optionsAreInline(args);
+          return { reportAt: program.reportAt, unknown: false, builds, tail, powershell, command: head };
         });
       }
       const shellArgs = CONDITIONAL_SHELL.has(info.name) ? shellArgSegments(args, sourceCode) : null;

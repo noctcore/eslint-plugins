@@ -2444,6 +2444,7 @@ ruleTester.run('no-shell-interpolation: runners in another module', noShellInter
 
 // A helper that only this file can call, and every call hands it fixed text.
 const HAS = 'function has(tool: string) { execSync(`${tool} --version`); }';
+const manyCalls = (count: number): string => Array.from({ length: count }, (_, index) => `has('a${index}');`).join(' ');
 const COMMONJS = { filename: 'check.js', languageOptions: { parserOptions: { sourceType: 'commonjs' } } } as const;
 const SCRIPT = { filename: 'check.js', languageOptions: { parserOptions: { sourceType: 'script' } } } as const;
 const HAS_JS = "const { execSync } = require('child_process'); function has(tool) { execSync(`${tool} --version`); }";
@@ -2458,6 +2459,8 @@ ruleTester.run('no-shell-interpolation: helpers whose callers all pass fixed tex
       "const has = function (tool: string) { execSync(`${tool} --version`); }; has('docker');",
       "function has(tool: string) { spawn('which', [tool], { shell: true }); } has('docker');",
       "function outer() { function has(tool: string) { execSync(`${tool} -v`); } has('docker'); }",
+      // The limit counts different texts: a text passed again adds none.
+      `${HAS} ${manyCalls(64)} has('a0');`,
       // Fixed text that is not a literal at the call.
       `const BIN = 'docker'; ${HAS} has(BIN); has(BIN + '-compose');`,
       // A name set to fixed text by the statement right before the call.
@@ -2513,6 +2516,7 @@ ruleTester.run('no-shell-interpolation: helpers whose callers all pass fixed tex
       // The fixed text is read: `sudo` runs the word after it.
       "function under(tool: string, arg: string) { if (!/^[a-z]+$/.test(arg)) return; exec(`${tool} ${arg}`); } under('sudo', name);",
       `${HAS} has('${'a'.repeat(300)}');`,
+      `${HAS} ${manyCalls(65)}`,
       // Only the parameter the callers fix is trusted.
       "function log(tool: string, arg: string) { exec(`${tool} ${arg}`); } log('git', name);",
     ].map((code) => ({ code, filename: TS, errors: error })),
@@ -2534,6 +2538,9 @@ const service = (command: string, check = '^[A-Za-z0-9._-]+$', program = "'power
   `export function status(name: string) { if (!/${check}/.test(name)) throw new Error('bad'); execFile(${program}\`${command}\`]); }`;
 const ESCAPED = '${name.replaceAll("\'", "\'\'")}';
 const NO_DASH = '^[a-z][a-z0-9-]*$';
+/** The accepted cmdlet call with something after its args, and code before the call. */
+const started = (rest: string, before = ''): string =>
+  `export function stop(name: string, given: SpawnOptions) { if (!/^[A-Za-z0-9._-]+$/.test(name)) return; ${before} execFile('pwsh', ['-Command', \`Stop-Service -Name '\${name}'\`], ${rest}); }`;
 ruleTester.run('no-shell-interpolation: a checked value in a quoted cmdlet parameter', noShellInterpolationRule, {
   valid: [
     ...[
@@ -2542,6 +2549,10 @@ ruleTester.run('no-shell-interpolation: a checked value in a quoted cmdlet param
       service("Get-Service -Name '${name}'"),
       service("Get-Service -ErrorAction SilentlyContinue -Name '${name}' | Format-List"),
       service("Restart-Service -Force -Name '${name}'", undefined, "'pwsh', ['-c', "),
+      // Options that are written in the call and hold no shell, and a callback.
+      started('{ timeout: 5000 }, (error) => { done(error); }'),
+      started("{ shell: false, 'windowsHide': true }"),
+      started('function (error) { done(error); }'),
       // The replacement alone, wherever the regex proves the value on its own.
       service(`git log ${ESCAPED}`, NO_DASH),
       service("ls ${name.replace(' ', '_')}", NO_DASH, "'sh', ['-c', "),
@@ -2577,6 +2588,19 @@ ruleTester.run('no-shell-interpolation: a checked value in a quoted cmdlet param
       service("Get-Service -Name '${name} -Force"),
       service(`Get-Service -Name '${ESCAPED}'`, undefined, "'sh', ['-c', "),
       `function f(name: string) { if (!/^[a-z-]+$/.test(name)) return; exec(\`Get-Service -Name '${ESCAPED}'\`); }`,
+      // A shell may start the program, and it removes the single quotes.
+      started('{ shell: true }'),
+      started('options', 'const options = { shell: true };'),
+      started('options', 'const options: SpawnOptions = {}; options.shell = true;'),
+      started('given'),
+      started('...rest', 'const rest = [{ shell: true }];'),
+      started('{ shell: true } as ExecFileOptions'),
+      started("{ shell: '/bin/bash' } satisfies object"),
+      started("{ ...base, stdio: 'inherit' }", 'const base = { shell: true };'),
+      started('{ ...{ shell: true } }'),
+      started("{ ['shell']: true }"),
+      started('win ? { shell: true } : {}'),
+      started('shellOptions()'),
       // A folder in double quotes, and arguments quoted for Windows.
       "function open(dir: string) { spawn('code', [`\"${dir}\"`], { shell: true }); }",
       "export function run(cmd: string, args: string[]) { const win = process.platform === 'win32'; if (win && args.some((a) => /[\"%\\r\\n]/.test(a))) return; spawn(cmd, win ? args.map((a) => `\"${a}\"`) : args, { shell: win }); }",

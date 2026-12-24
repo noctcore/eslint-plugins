@@ -111,10 +111,9 @@ function readCallerTexts(
       return null;
     }
     const text = fixedText(argument) ?? justAssignedText(call, position, sourceCode, fixedText);
-    if (text === null || text.length > MAX_TEXT || texts.size >= most) {
+    if (text === null || text.length > MAX_TEXT || texts.add(text).size > most) {
       return null;
     }
-    texts.add(text);
   }
   return texts.size > 0 ? [...texts] : null;
 }
