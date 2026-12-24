@@ -53,17 +53,20 @@ Request data is:
   name: `app.get('/', (incoming, res) => ...)`;
 - the request fields of `ctx`, `context`, `c` or `event`: `ctx.query`, `ctx.request.body`,
   `c.req.query('u')`, `event.queryStringParameters`;
-- a first parameter taken apart in the parameter list: `({ query, params }, res) => ...` of a
-  registered handler, `url` and `params` of a SvelteKit `load`, endpoint (`GET`, `POST`, ...) or
-  action in `export const actions = { ... }`, and in any function `searchParams` (Next), `nextUrl`,
-  `queryStringParameters` and `pathParameters`;
+- a first parameter taken apart in the parameter list. In **any** function, also one that has nothing to
+  do with a request, the names `query`, `params`, `body`, `headers`, `cookies`, `file`, `files`,
+  `request`, `searchParams` (Next), `nextUrl`, `queryStringParameters`,
+  `multiValueQueryStringParameters` and `pathParameters` count: `({ params }) => ...`. Other request
+  fields, such as `url` and `hostname`, count in a registered handler and in a SvelteKit `load`,
+  endpoint (`GET`, `POST`, ...) or action in `export const actions = { ... }`;
 - a Nest parameter with `@Body()`, `@Query()`, `@Param()`, `@Headers()`, `@Cookies()` or `@Req()`.
 
 A handler is registered when this file passes it, itself or by its name, to `createServer(...)`,
 `app.use(...)`, `server.on('request', ...)`, or a route method whose first argument is a literal path
 (`app.get('/users', ...)`). A handler inside a wrapper (`asyncHandler(...)`), after a path held in a
 variable or an array, or in `router.route('/users').get(...)` is not registered in this sense: there a
-first parameter counts only by its name (`req`, `ctx.query`) or its type (`incoming: Request`).
+first parameter counts only by its name (`req`, `ctx.query`), its type (`incoming: Request`) or the
+field names above that count in any function.
 
 Request data is followed through the variables of a function (not one that is written more than 100
 times), and one step into a function or a class method of the same file. A parameter, also one that is
@@ -76,6 +79,12 @@ taken apart (`send({ url })`), counts when a call passes request data in its pla
   called on `this` or on a variable, parameter or field that is declared with the class as its type
   (`mailer: Mailer`). That name is matched over the whole file, so two classes that are held under the
   same name and have a method of the same name are not told apart.
+
+What `+=` appends to a variable is judged after each value the variable is assigned. After
+`` let url = `http://${ip}` `` the host is open, so `` url += `:${req.query.port}` `` is reported, and
+`url += '/a/' + req.query.id` is not. An earlier `+=` is not taken into account: after `url = base` and
+`url += '/search?a=1'`, the append `url += '&page=' + req.query.page` is reported. Write such a URL in one
+template.
 
 A call that is given request data or the whole request (`targetOf(req)`) counts as request data itself,
 whatever it returns.
@@ -145,6 +154,10 @@ A `new URL(...)` on a configured base is not trusted when the file writes the `h
 `port`, `protocol` or `href` of any object but the page's `location`, or writes under a name that
 cannot be read (`target[key] = value`). The rule does not check what is written.
 
+By default, request data that is written to the `host`, `hostname`, `port`, `protocol` or `href` of a
+URL object is seen only when the URL is built on a configured value, as above. On any other runtime base
+(`new URL('/x', base)`, or a base with a fallback) it is left to `strict`.
+
 An **empty** base turns `` `${BASE_PATH}/${slug}` `` into `/${slug}`, and a slug that starts with
 `/` then makes `//evil.com`: keep the base non-empty, or put text after the slash (`/items/${slug}`).
 
@@ -171,8 +184,8 @@ export function create(req, res) {
 
 ### The check
 
-What follows, up to Options, describes the check itself. By default its reports are limited to targets
-that request data reaches, as above.
+What follows, apart from Options, describes the check itself. By default its reports are limited to
+targets that request data reaches, as above.
 
 The URL argument of each configured redirect callee goes through the same fixed-origin analysis as
 `no-user-controlled-fetch-url`: author-written text, in-file `const` resolution, `+`, `new URL(input,
@@ -647,7 +660,8 @@ them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `scr
 The rule reads at most 5,000 pieces of one target (templates that repeat each other many times reach
 that quickly). A piece is a value or a constant, counted each time it is read; the text around it in
 a template does not count. The rest is unknown, so such a target is reported unless text with a `/`,
-`?` or `#` before that point already fixes the origin or the target is proven some other way.
+`?` or `#` before that point already fixes the origin or the target is proven some other way. By default, a target of more than 500
+pieces is reported when request data is anywhere in it.
 
 The header name and the headers holder are read in the same file: a name imported from another
 module, a receiver under another name (`const r = res`), a destructured method
@@ -667,7 +681,8 @@ other method call, since a method name alone says nothing about the receiver. Ko
 and `ctx.set('Location', ...)` are read once `ctx` is configured (see `redirectCallees` above, and
 add `ctx` to `responseObjects`).
 
-Checks the rule does not read, so the redirect after them is still reported:
+Checks the rule does not read. With `strict` the redirect after them is still reported, and by default it
+is when request data reaches the target:
 
 - a check made by a function the rule cannot read as a check: one imported from another module
   (`if (!isLoginRedirectAllowed(target)) throw ...`), or a local one that returns a boolean
@@ -721,8 +736,8 @@ reaching the read, so these report even when the builder cannot actually be ther
 
 ## When not to use it
 
-If your redirects are all to external identity providers built from discovery documents, the rule
-will flag each one; list the builder in `trustedOrigins` rather than turning the rule off.
+If your redirects are all to external identity providers built from discovery documents, `strict` reports
+each one: list the builder in `trustedOrigins`, or leave `strict` off.
 
 ## Credits
 

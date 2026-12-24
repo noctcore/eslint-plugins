@@ -58,17 +58,20 @@ Request data is:
   name: `app.get('/', (incoming, res) => ...)`;
 - the request fields of `ctx`, `context`, `c` or `event`: `ctx.query`, `ctx.request.body`,
   `c.req.query('u')`, `event.queryStringParameters`;
-- a first parameter taken apart in the parameter list: `({ query, params }, res) => ...` of a
-  registered handler, `url` and `params` of a SvelteKit `load`, endpoint (`GET`, `POST`, ...) or
-  action in `export const actions = { ... }`, and in any function `searchParams` (Next), `nextUrl`,
-  `queryStringParameters` and `pathParameters`;
+- a first parameter taken apart in the parameter list. In **any** function, also one that has nothing to
+  do with a request, the names `query`, `params`, `body`, `headers`, `cookies`, `file`, `files`,
+  `request`, `searchParams` (Next), `nextUrl`, `queryStringParameters`,
+  `multiValueQueryStringParameters` and `pathParameters` count: `({ params }) => ...`. Other request
+  fields, such as `url` and `hostname`, count in a registered handler and in a SvelteKit `load`,
+  endpoint (`GET`, `POST`, ...) or action in `export const actions = { ... }`;
 - a Nest parameter with `@Body()`, `@Query()`, `@Param()`, `@Headers()`, `@Cookies()` or `@Req()`.
 
 A handler is registered when this file passes it, itself or by its name, to `createServer(...)`,
 `app.use(...)`, `server.on('request', ...)`, or a route method whose first argument is a literal path
 (`app.get('/users', ...)`). A handler inside a wrapper (`asyncHandler(...)`), after a path held in a
 variable or an array, or in `router.route('/users').get(...)` is not registered in this sense: there a
-first parameter counts only by its name (`req`, `ctx.query`) or its type (`incoming: Request`).
+first parameter counts only by its name (`req`, `ctx.query`), its type (`incoming: Request`) or the
+field names above that count in any function.
 
 Request data is followed through the variables of a function (not one that is written more than 100
 times), and one step into a function or a class method of the same file. A parameter, also one that is
@@ -81,6 +84,12 @@ taken apart (`send({ url })`), counts when a call passes request data in its pla
   called on `this` or on a variable, parameter or field that is declared with the class as its type
   (`mailer: Mailer`). That name is matched over the whole file, so two classes that are held under the
   same name and have a method of the same name are not told apart.
+
+What `+=` appends to a variable is judged after each value the variable is assigned. After
+`` let url = `http://${ip}` `` the host is open, so `` url += `:${req.query.port}` `` is reported, and
+`url += '/a/' + req.query.id` is not. An earlier `+=` is not taken into account: after `url = base` and
+`url += '/search?a=1'`, the append `url += '&page=' + req.query.page` is reported. Write such a URL in one
+template.
 
 A call that is given request data or the whole request (`targetOf(req)`) counts as request data itself,
 whatever it returns.
@@ -174,10 +183,20 @@ target.hostname = `${req.query.region}.example.com`;
 fetch(target);
 ```
 
+By default, request data that is written to the `host`, `hostname`, `port`, `protocol` or `href` of a
+URL object is seen only when the URL is built on a configured value, as above. On any other runtime base
+(`new URL('/x', base)`, or a base with a fallback) it is left to `strict`:
+
+```ts bad options={"strict":true}
+const target = new URL('/v1/items', baseUrl);
+target.hostname = `${req.query.region}.example.com`;
+fetch(target);
+```
+
 ### The check
 
-What follows, up to Options, describes the check itself. By default its reports are limited to targets
-that request data reaches, as above.
+What follows, apart from Options, describes the check itself. By default its reports are limited to
+targets that request data reaches, as above.
 
 The URL argument is flattened into author-written text and runtime parts: template quasis, `+`
 operands, `new URL(input, base)`, `url.toString()` / `url.href`, and `const` bindings declared in the
@@ -427,7 +446,8 @@ them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `scr
   (templates that repeat each other many times reach that quickly). A piece is a value or a constant,
   counted each time it is read; the text around it in a template does not count. The rest is unknown,
   so such a URL is reported unless text with a `/`, `?` or `#` before that point already fixes the
-  origin or the URL is proven some other way.
+  origin or the URL is proven some other way. By default, a URL of more than 500 pieces is reported when
+  request data is anywhere in it.
 - **Redirects are followed.** The rule checks where the request starts. `fetch` and axios follow
   redirects by default, so an allowed host that answers with a `3xx` to an internal address takes
   the request there. Node's `http` / `https` do not follow redirects, but a wrapper that does
@@ -456,7 +476,8 @@ them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `scr
   `got`'s and `ky`'s `prefixUrl`, undici's `dispatcher`, and instances made with `got.extend`,
   `ky.create` or `ky.extend`. undici's `Client` and `Pool` are checked (see above); `BalancedPool`
   and an `Agent`'s `connect` option are not.
-- **Checks the rule does not read.** The request after them is still reported:
+- **Checks the rule does not read.** With `strict` the request after them is still reported, and by
+  default it is when request data reaches the URL:
   - a check made by a function, whether imported or local: `assertValidRegion(region)` before
     `` fetch(`https://oidc.${region}.example.com/token`) ``, `validateServerUrl(url)`,
     `if (isBlockedUrl(url)) return`. A name is never taken as proof, and a function in another
@@ -649,9 +670,10 @@ The option applies to URLs only, not to `hostname` and `port` request options.
 
 ## When not to use it
 
-In code where every outbound URL is deliberately runtime (a proxy, a webhook dispatcher, a crawler),
-this rule is the wrong tool: validate against an allowlist at the call site and turn the rule off for
-that directory.
+Where every outbound URL is meant to be runtime and a helper checks it (a webhook dispatcher, a crawler),
+`strict` reports every request, because it cannot see the check: leave `strict` off for that directory.
+Turn the rule off there when the URLs also come straight from the incoming request, since the default
+reports those too.
 
 ## Credits
 
