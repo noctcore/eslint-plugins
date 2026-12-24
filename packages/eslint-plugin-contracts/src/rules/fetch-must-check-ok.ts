@@ -992,24 +992,50 @@ function checkedRead(
     : undefined;
 }
 
-/** Where the last write of the response that runs before `parse` takes effect,
- *  or -1. The value lands after its right side, so `res = await res.json()`
- *  does not count against the parse it holds. */
-function lastWriteBefore(
+/** How far into the file a check has to reach to still describe the response
+ *  `parse` reads: past every write that can run before it. Source order settles
+ *  straight-line code. A loop that holds the parse and a write comes round again,
+ *  so the check has to sit inside it. A function that does not hold the parse can
+ *  be called from anywhere, so no check outlasts a write in one. A write lands
+ *  after its right side, so `res = await res.json()` does not count against the
+ *  parse it holds. */
+function staleBefore(
   response: TSESLint.Scope.Variable | null,
   parse: TSESTree.Node
 ): number {
-  let last = -1;
+  let bound = -1;
 
   for (const reference of response?.references ?? []) {
-    const end = (reference.writeExpr ?? reference.identifier).range[1];
-
-    if (reference.isWrite() && end <= parse.range[0]) {
-      last = Math.max(last, end);
+    if (!reference.isWrite()) {
+      continue;
     }
+
+    const write: TSESTree.Node = reference.identifier;
+    const owner = enclosingFunction(write);
+
+    if (owner !== null && !contains(owner, parse)) {
+      return Number.POSITIVE_INFINITY;
+    }
+
+    let loop: TSESTree.Node | undefined = write.parent;
+
+    while (
+      loop !== undefined &&
+      !(LOOP_TYPES.has(loop.type) && contains(loop, parse))
+    ) {
+      // `parent` is null on the Program node at runtime.
+      loop = loop.parent ?? undefined;
+    }
+
+    const end = (reference.writeExpr ?? write).range[1];
+    bound = Math.max(
+      bound,
+      loop?.range[0] ?? -1,
+      end <= parse.range[0] ? end : -1
+    );
   }
 
-  return last;
+  return bound;
 }
 
 /** True when some check in `root` protects this parse. */
@@ -1020,7 +1046,7 @@ function isProtected(
   aliases: Map<string, TSESTree.MemberExpression>,
   parse: TSESTree.MemberExpression,
   dead: ReturnType<typeof deadEnds>,
-  lastWrite: number
+  staleBound: number
 ): boolean {
   return walkSome(root, keys, (node) => {
     const read = checkedRead(node, name, aliases);
@@ -1043,7 +1069,7 @@ function isProtected(
     // A response written after it was checked is not the one that failed.
     return (
       protects(verdict, parse) ||
-      (lastWrite < read.range[1] && readsFailureOnly(verdict, parse, dead))
+      (staleBound < read.range[1] && readsFailureOnly(verdict, parse, dead))
     );
   });
 }
@@ -1138,9 +1164,9 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
       const aliases = statusAliases(root, keys, name);
 
       for (const read of findJsonReads(root, keys, name)) {
-        const lastWrite = lastWriteBefore(response, read);
+        const bound = staleBefore(response, read);
 
-        if (!isProtected(root, keys, name, aliases, read, dead, lastWrite)) {
+        if (!isProtected(root, keys, name, aliases, read, dead, bound)) {
           context.report({ node: read, messageId: 'missingOkCheck' });
         }
       }

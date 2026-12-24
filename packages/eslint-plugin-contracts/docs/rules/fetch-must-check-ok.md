@@ -130,8 +130,11 @@ An error body that is not JSON still throws a parse error there and hides the st
 `.catch` or a `try`. A body that is stored, or passed to a function, before the `throw` or `return` is
 not followed, even when that `throw` is caught in the same function.
 
-A response assigned again between the check and the parse, to fetch again for example, is a new
-response that the check says nothing about, so that parse is reported.
+This allowance does not hold for a response that may be assigned again between the check and the
+parse, to fetch again for example: the check says nothing about the new one, so the parse is
+reported. That covers an assignment written between the two, one in a loop that holds the parse but
+not the check, and one in a nested function that does not hold the parse, wherever it is written and
+whether or not it runs there.
 
 ### A status matcher
 
@@ -151,6 +154,8 @@ export async function loadFlags() {
 
 Purely syntactic, no type information. A response assigned later (`let res; res = await fetch(...)`),
 passed to another function, or returned from a wrapper that is not in `fetchCallees` is not tracked.
+A response assigned again after a check that passed, as in `if (!res.ok) throw ...; res = await
+fetch(next); return res.json();`, is still treated as checked.
 A nested function that reuses the response's name is treated as the same binding. Clients whose
 `.json()` already throws on a bad status (ky, for example) do not belong in `fetchCallees`.
 
