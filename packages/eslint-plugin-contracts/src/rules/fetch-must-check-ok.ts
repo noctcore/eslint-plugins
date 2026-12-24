@@ -595,8 +595,13 @@ function alwaysExits(node: TSESTree.Node): boolean {
 function scopeOfCheck(node: TSESTree.Node): TSESTree.Node {
   let current: TSESTree.Node = node;
 
-  // Program has no parent, so the walk already stops there.
-  while (current.parent !== undefined && !current.type.endsWith('Statement')) {
+  // Program has no parent, so the walk already stops there. A declaration is a
+  // statement of its block too: `const note = res.ok ? '' : 'failed';`.
+  while (
+    current.parent !== undefined &&
+    current.type !== AST_NODE_TYPES.VariableDeclaration &&
+    !current.type.endsWith('Statement')
+  ) {
     current = current.parent;
   }
 
@@ -1159,15 +1164,13 @@ function fallsBack(
   return caught;
 }
 
-/** The functions in which an `if` or ternary tells every failed response from
- *  every good one. Only a read of the response's own binding counts, and it
- *  speaks for the function it stands in: a callback's check runs when the
- *  callback does, if at all. */
-function functionsTellingFailureApart(
+/** The blocks that hold an `if` or ternary telling every failed response from
+ *  every good one. Only a read of the response's own binding counts. */
+function blocksTellingFailureApart(
   response: TSESLint.Scope.Variable,
   parse: TSESTree.Node
-): Set<TSESTree.Node | null> {
-  const found = new Set<TSESTree.Node | null>();
+): Set<TSESTree.Node> {
+  const found = new Set<TSESTree.Node>();
 
   for (const { identifier } of response.references) {
     const node = (identifier as TSESTree.Identifier).parent;
@@ -1188,11 +1191,28 @@ function functionsTellingFailureApart(
       !check.underAnd &&
       !check.underOr
     ) {
-      found.add(enclosingFunction(node));
+      found.add(scopeOfCheck(check.owner));
     }
   }
 
   return found;
+}
+
+/** True when one of `blocks` holds `node` in the same function: a check in another
+ *  branch or a `catch` is not on the way the node takes, and a callback's check
+ *  runs when the callback does, if at all. */
+function standsIn(node: TSESTree.Node, blocks: Set<TSESTree.Node>): boolean {
+  for (
+    let current: TSESTree.Node | undefined = node.parent;
+    current !== undefined && !isFunctionNode(current);
+    current = current.parent
+  ) {
+    if (blocks.has(current)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /** Where to look: the nearest enclosing block or function body. */
@@ -1285,8 +1305,8 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
       const response = variableOf(id, context.sourceCode);
       const settled = isAssignedOnce(id, response);
 
-      // Asked once for the binding: the answer does not depend on which parse asks.
-      let told: Set<TSESTree.Node | null> | undefined;
+      // Found once for the binding, then each parse is held against them.
+      let told: Set<TSESTree.Node> | undefined;
 
       for (const read of findJsonReads(root, keys, name)) {
         if (
@@ -1294,9 +1314,7 @@ export const fetchMustCheckOkRule = createRule<RuleOptions, MessageIds>({
           !(
             settled &&
             fallsBack(read, keys) &&
-            (told ??= functionsTellingFailureApart(response!, read)).has(
-              enclosingFunction(read)
-            )
+            standsIn(read, (told ??= blocksTellingFailureApart(response!, read)))
           )
         ) {
           context.report({ node: read, messageId: 'missingOkCheck' });

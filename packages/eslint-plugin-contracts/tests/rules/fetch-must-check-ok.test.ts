@@ -571,6 +571,11 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       "async function f() { const res = await fetch('/a'); const body = await res.json().catch(fail); if (!res.ok) throw new Error('x'); return body; }",
       "async function load() { for (const url of urls) { const res = await fetch(url); let body; try { body = await res.json(); } catch { continue; } if (!res.ok) { throw new Error(body.message); } } }",
       "async function load() { const res = await fetch('/a'); const body = await res.json().catch(() => { return fail(); }); if (!res.ok) throw new Error('x'); return body; }",
+      // The check stands on a path the parse never takes, so the status is not asked for there.
+      "async function load() { const res = await fetch('/a'); if (asFile) { if (!res.ok) { throw new Error('x'); } return res.blob(); } const report = await res.json().catch(() => null); setReport(report); }",
+      "async function load() { const res = await fetch('/a'); switch (kind) { case 'blob': { if (!res.ok) { throw new Error('x'); } return res.blob(); } default: { const body = await res.json().catch(() => null); setUser(body); } } }",
+      "async function load() { const res = await fetch('/a'); let user = null; try { user = await res.json(); } catch { if (!res.ok) { toast('x'); } } setUser(user); }",
+      "async function load() { const res = await fetch('/a'); if (asFile) { const note = res.ok ? '' : 'failed'; return save(res, note); } else { const report = await res.json().catch(() => null); setReport(report); } }",
     ].map((code) => ({
       code,
       filename: FILE,

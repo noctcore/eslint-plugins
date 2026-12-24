@@ -146,8 +146,9 @@ A parse is also quiet when both of these hold:
   contains no `throw` and returns only a literal, a name, an object or an array.
 - An `if` or ternary in the same function as the parse tells every failed response of that same
   variable from every good one: `ok`, or a status split such as `!== 200` or `>= 400`. It may stand
-  after the parse. A check inside a callback or another nested function does not count for a parse
-  outside it.
+  after the parse, in a block that holds the parse. A check inside another branch, a `switch` case,
+  the `catch` of the parse, a callback or another nested function does not count for a parse outside
+  it.
 
 ```ts good
 export async function loadUser(id: string) {
@@ -158,8 +159,9 @@ export async function loadUser(id: string) {
 }
 ```
 
-This holds only for a response that is assigned once. A status that is never asked for still reports, and so does a test of one code (`res.status === 404`),
-a parse without a fallback, and a parse that is returned as it stands.
+This holds only for a response that is assigned once. A status that is never asked for still reports,
+and so does a test of one code (`res.status === 404`), a parse without a fallback, and a parse that is
+returned as it stands.
 
 ```ts bad reports=2
 export async function loadTag() {
