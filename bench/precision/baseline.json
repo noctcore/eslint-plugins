@@ -1,11 +1,11 @@
 {
   "totals": {
-    "projects": 21,
-    "files": 11060,
-    "lines": 1493755,
-    "productionLines": 1113158,
-    "findings": 1675,
-    "production": 1519,
+    "projects": 29,
+    "files": 18059,
+    "lines": 2633760,
+    "productionLines": 1807851,
+    "findings": 2632,
+    "production": 2188,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -15,6 +15,87 @@
     "monorepo"
   ],
   "projects": {
+    "Kong/insomnia": {
+      "commit": "8278e2f0a0e4973ad3ae0011dfc51ab17a4aa16d",
+      "files": 730,
+      "lines": 135464,
+      "productionLines": 83803,
+      "skipped": {
+        "built-or-vendored": 3
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/no-leaky-race-timeout": {
+          "findings": 1,
+          "production": 1
+        },
+        "async-safety/require-fetch-timeout": {
+          "findings": 19,
+          "production": 4
+        },
+        "code-quality/fake-timers-must-be-restored": {
+          "findings": 6,
+          "production": 0
+        },
+        "code-quality/no-conditional-expect": {
+          "findings": 7,
+          "production": 0
+        },
+        "code-quality/no-historical-comments": {
+          "findings": 4,
+          "production": 0
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 47,
+          "production": 34
+        },
+        "code-quality/no-real-network-in-unit-tests": {
+          "findings": 2,
+          "production": 0
+        },
+        "code-quality/skipped-tests-need-tracking": {
+          "findings": 3,
+          "production": 0
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 52,
+          "production": 52
+        },
+        "contracts/no-error-stringify": {
+          "findings": 22,
+          "production": 20
+        },
+        "electron/webpreferences-locked": {
+          "findings": 5,
+          "production": 5
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 9,
+          "production": 9
+        },
+        "react/require-effect-cancellation": {
+          "findings": 2,
+          "production": 2
+        },
+        "security/no-shell-interpolation": {
+          "findings": 3,
+          "production": 0
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 27,
+          "production": 10
+        },
+        "security/no-user-controlled-redirect": {
+          "findings": 56,
+          "production": 53
+        }
+      }
+    },
     "TryGhost/Ghost": {
       "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
       "files": 2008,
@@ -66,6 +147,142 @@
         "security/no-user-controlled-redirect": {
           "findings": 25,
           "production": 25
+        }
+      }
+    },
+    "activepieces/activepieces": {
+      "commit": "09f35d7a47fdf82dcfc6932ae9aefb1717ffe869",
+      "files": 846,
+      "lines": 114932,
+      "productionLines": 86402,
+      "skipped": {
+        "excluded": 900
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/require-fetch-timeout": {
+          "findings": 4,
+          "production": 4
+        },
+        "code-quality/no-conditional-expect": {
+          "findings": 1,
+          "production": 0
+        },
+        "code-quality/no-focused-tests": {
+          "findings": 5,
+          "production": 0
+        },
+        "code-quality/no-historical-comments": {
+          "findings": 2,
+          "production": 2
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 7,
+          "production": 7
+        },
+        "contracts/no-error-stringify": {
+          "findings": 1,
+          "production": 1
+        },
+        "nestjs/schedule-states-time-zone": {
+          "findings": 1,
+          "production": 1
+        },
+        "react/no-prop-drilling": {
+          "findings": 1,
+          "production": 1
+        },
+        "react/password-input-requires-autocomplete": {
+          "findings": 3,
+          "production": 3
+        },
+        "react/props-must-be-visual": {
+          "findings": 3,
+          "production": 3
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 5,
+          "production": 3
+        },
+        "security/no-user-controlled-redirect": {
+          "findings": 5,
+          "production": 5
+        }
+      }
+    },
+    "actualbudget/actual": {
+      "commit": "0b6656b02af50e52f31e2c7aae8e30463fb23368",
+      "files": 938,
+      "lines": 176631,
+      "productionLines": 103701,
+      "skipped": {},
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/no-leaky-race-timeout": {
+          "findings": 1,
+          "production": 1
+        },
+        "async-safety/require-fetch-timeout": {
+          "findings": 19,
+          "production": 13
+        },
+        "code-quality/no-conditional-expect": {
+          "findings": 16,
+          "production": 0
+        },
+        "code-quality/no-historical-comments": {
+          "findings": 6,
+          "production": 3
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 33,
+          "production": 16
+        },
+        "code-quality/no-real-network-in-unit-tests": {
+          "findings": 4,
+          "production": 0
+        },
+        "code-quality/skipped-tests-need-tracking": {
+          "findings": 3,
+          "production": 0
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 5,
+          "production": 4
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 67,
+          "production": 66
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 1,
+          "production": 1
+        },
+        "react/no-prop-drilling": {
+          "findings": 5,
+          "production": 5
+        },
+        "react/require-effect-cancellation": {
+          "findings": 8,
+          "production": 8
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 21,
+          "production": 16
+        },
+        "security/no-user-controlled-redirect": {
+          "findings": 1,
+          "production": 1
         }
       }
     },
@@ -492,6 +709,92 @@
       "crashes": [],
       "rules": {}
     },
+    "langfuse/langfuse": {
+      "commit": "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b",
+      "files": 938,
+      "lines": 240559,
+      "productionLines": 103715,
+      "skipped": {
+        "built-or-vendored": 1,
+        "excluded": 18
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/no-leaky-race-timeout": {
+          "findings": 3,
+          "production": 1
+        },
+        "async-safety/require-fetch-timeout": {
+          "findings": 11,
+          "production": 8
+        },
+        "code-quality/no-conditional-expect": {
+          "findings": 11,
+          "production": 0
+        },
+        "code-quality/no-focused-tests": {
+          "findings": 3,
+          "production": 2
+        },
+        "code-quality/no-historical-comments": {
+          "findings": 1,
+          "production": 0
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 25,
+          "production": 17
+        },
+        "code-quality/skipped-tests-need-tracking": {
+          "findings": 1,
+          "production": 0
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 13,
+          "production": 10
+        },
+        "contracts/no-error-stringify": {
+          "findings": 7,
+          "production": 6
+        },
+        "contracts/schema-enum-field-consistency": {
+          "findings": 11,
+          "production": 11
+        },
+        "nestjs/worker-must-listen-failed": {
+          "findings": 1,
+          "production": 0
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 3,
+          "production": 3
+        },
+        "prisma/prisma-write-in-transaction": {
+          "findings": 7,
+          "production": 7
+        },
+        "react/props-must-be-visual": {
+          "findings": 2,
+          "production": 2
+        },
+        "react/require-effect-cancellation": {
+          "findings": 1,
+          "production": 1
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 15,
+          "production": 9
+        },
+        "security/no-user-controlled-redirect": {
+          "findings": 10,
+          "production": 7
+        }
+      }
+    },
     "logto-io/logto": {
       "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
       "files": 1063,
@@ -553,6 +856,49 @@
         "security/no-user-controlled-fetch-url": {
           "findings": 168,
           "production": 168
+        }
+      }
+    },
+    "medusajs/medusa": {
+      "commit": "3d67b96e0491b29b73305696031ef396fc066db3",
+      "files": 883,
+      "lines": 66937,
+      "productionLines": 60692,
+      "skipped": {},
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "code-quality/no-historical-comments": {
+          "findings": 1,
+          "production": 1
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 2,
+          "production": 1
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 17,
+          "production": 17
+        },
+        "contracts/no-error-stringify": {
+          "findings": 1,
+          "production": 1
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 3,
+          "production": 3
+        },
+        "security/no-shell-interpolation": {
+          "findings": 3,
+          "production": 3
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 2,
+          "production": 2
         }
       }
     },
@@ -676,6 +1022,100 @@
         }
       }
     },
+    "saleor/saleor-dashboard": {
+      "commit": "8c99bf172c21abf86785fa2b9e5829d0deef21ba",
+      "files": 886,
+      "lines": 98508,
+      "productionLines": 63962,
+      "skipped": {},
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "code-quality/no-historical-comments": {
+          "findings": 1,
+          "production": 1
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 1,
+          "production": 1
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 1,
+          "production": 1
+        },
+        "react/no-prop-drilling": {
+          "findings": 8,
+          "production": 8
+        },
+        "react/password-input-requires-autocomplete": {
+          "findings": 1,
+          "production": 1
+        }
+      }
+    },
+    "triggerdotdev/trigger.dev": {
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "files": 797,
+      "lines": 141418,
+      "productionLines": 110247,
+      "skipped": {},
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/no-leaky-race-timeout": {
+          "findings": 2,
+          "production": 1
+        },
+        "async-safety/require-fetch-timeout": {
+          "findings": 33,
+          "production": 11
+        },
+        "code-quality/no-conditional-expect": {
+          "findings": 2,
+          "production": 0
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 2,
+          "production": 2
+        },
+        "code-quality/no-real-network-in-unit-tests": {
+          "findings": 22,
+          "production": 0
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 3,
+          "production": 3
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 24,
+          "production": 21
+        },
+        "contracts/schema-enum-field-consistency": {
+          "findings": 1,
+          "production": 1
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 2,
+          "production": 2
+        },
+        "prisma/prisma-write-in-transaction": {
+          "findings": 13,
+          "production": 13
+        },
+        "react/require-effect-cancellation": {
+          "findings": 1,
+          "production": 1
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 39,
+          "production": 27
+        },
+        "security/no-user-controlled-redirect": {
+          "findings": 12,
+          "production": 12
+        }
+      }
+    },
     "umami-software/umami": {
       "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
       "files": 1349,
@@ -793,6 +1233,83 @@
         }
       }
     },
+    "wepublish/wepublish": {
+      "commit": "09b43fd75cf0b447f3c91d1882dbee89334b2ab9",
+      "files": 981,
+      "lines": 165556,
+      "productionLines": 82171,
+      "skipped": {
+        "built-or-vendored": 1
+      },
+      "parseFailures": [],
+      "crashes": [],
+      "rules": {
+        "async-safety/require-fetch-timeout": {
+          "findings": 12,
+          "production": 3
+        },
+        "code-quality/no-conditional-expect": {
+          "findings": 12,
+          "production": 0
+        },
+        "code-quality/no-historical-comments": {
+          "findings": 1,
+          "production": 0
+        },
+        "code-quality/no-pr-reference-comments": {
+          "findings": 4,
+          "production": 3
+        },
+        "code-quality/no-real-network-in-unit-tests": {
+          "findings": 9,
+          "production": 0
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 5,
+          "production": 2
+        },
+        "contracts/no-direct-process-env": {
+          "findings": 38,
+          "production": 38
+        },
+        "contracts/no-error-stringify": {
+          "findings": 2,
+          "production": 1
+        },
+        "nestjs/schedule-states-time-zone": {
+          "findings": 1,
+          "production": 1
+        },
+        "observability/no-error-detail-loss": {
+          "findings": 1,
+          "production": 1
+        },
+        "prisma/prisma-write-in-transaction": {
+          "findings": 31,
+          "production": 31
+        },
+        "react/no-prop-drilling": {
+          "findings": 1,
+          "production": 1
+        },
+        "react/props-must-be-visual": {
+          "findings": 2,
+          "production": 2
+        },
+        "security/no-timing-unsafe-compare": {
+          "findings": 2,
+          "production": 2
+        },
+        "security/no-user-controlled-fetch-url": {
+          "findings": 15,
+          "production": 6
+        },
+        "security/no-user-controlled-redirect": {
+          "findings": 1,
+          "production": 1
+        }
+      }
+    },
     "zulip/zulip-desktop": {
       "commit": "4a5471e967047fd30325a1f4c865710af7287629",
       "files": 56,
@@ -853,56 +1370,56 @@
       "precision": null
     },
     "async-safety/no-leaky-race-timeout": {
-      "findings": 0,
-      "production": 0,
-      "perThousandLines": 0,
-      "productionPerThousandLines": 0,
-      "projects": 0,
+      "findings": 7,
+      "production": 4,
+      "perThousandLines": 0.003,
+      "productionPerThousandLines": 0.002,
+      "projects": 4,
       "crashes": 0,
-      "true": 0,
+      "true": 7,
       "falseAlarm": 0,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 7,
+      "precision": 1
     },
     "async-safety/require-fetch-timeout": {
-      "findings": 123,
-      "production": 114,
-      "perThousandLines": 0.082,
-      "productionPerThousandLines": 0.102,
-      "projects": 15,
+      "findings": 221,
+      "production": 157,
+      "perThousandLines": 0.084,
+      "productionPerThousandLines": 0.087,
+      "projects": 21,
       "crashes": 0,
-      "true": 26,
+      "true": 35,
       "falseAlarm": 4,
       "debatable": 0,
-      "decided": 30,
-      "precision": 0.8667
+      "decided": 39,
+      "precision": 0.8974
     },
     "code-quality/fake-timers-must-be-restored": {
-      "findings": 0,
+      "findings": 6,
       "production": 0,
-      "perThousandLines": 0,
+      "perThousandLines": 0.002,
       "productionPerThousandLines": 0,
-      "projects": 0,
+      "projects": 1,
       "crashes": 0,
-      "true": 0,
+      "true": 6,
       "falseAlarm": 0,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 6,
+      "precision": 1
     },
     "code-quality/no-conditional-expect": {
-      "findings": 17,
+      "findings": 66,
       "production": 0,
-      "perThousandLines": 0.011,
+      "perThousandLines": 0.025,
       "productionPerThousandLines": 0,
-      "projects": 5,
+      "projects": 11,
       "crashes": 0,
       "true": 14,
-      "falseAlarm": 3,
+      "falseAlarm": 26,
       "debatable": 0,
-      "decided": 17,
-      "precision": 0.8235
+      "decided": 40,
+      "precision": 0.35
     },
     "code-quality/no-elided-code-comments": {
       "findings": 0,
@@ -918,56 +1435,56 @@
       "precision": null
     },
     "code-quality/no-focused-tests": {
-      "findings": 0,
-      "production": 0,
-      "perThousandLines": 0,
-      "productionPerThousandLines": 0,
-      "projects": 0,
+      "findings": 8,
+      "production": 2,
+      "perThousandLines": 0.003,
+      "productionPerThousandLines": 0.001,
+      "projects": 2,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 0,
+      "falseAlarm": 8,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 8,
+      "precision": 0
     },
     "code-quality/no-historical-comments": {
-      "findings": 23,
-      "production": 11,
+      "findings": 39,
+      "production": 18,
       "perThousandLines": 0.015,
       "productionPerThousandLines": 0.01,
-      "projects": 6,
+      "projects": 13,
       "crashes": 0,
-      "true": 19,
-      "falseAlarm": 3,
+      "true": 29,
+      "falseAlarm": 9,
       "debatable": 1,
-      "decided": 22,
-      "precision": 0.8636
+      "decided": 38,
+      "precision": 0.7632
     },
     "code-quality/no-pr-reference-comments": {
-      "findings": 329,
-      "production": 299,
-      "perThousandLines": 0.22,
-      "productionPerThousandLines": 0.269,
-      "projects": 14,
+      "findings": 444,
+      "production": 374,
+      "perThousandLines": 0.169,
+      "productionPerThousandLines": 0.207,
+      "projects": 22,
       "crashes": 0,
-      "true": 21,
-      "falseAlarm": 1,
-      "debatable": 8,
-      "decided": 22,
-      "precision": 0.9545
+      "true": 23,
+      "falseAlarm": 2,
+      "debatable": 10,
+      "decided": 25,
+      "precision": 0.92
     },
     "code-quality/no-real-network-in-unit-tests": {
-      "findings": 1,
+      "findings": 38,
       "production": 0,
-      "perThousandLines": 0.001,
+      "perThousandLines": 0.014,
       "productionPerThousandLines": 0,
-      "projects": 1,
+      "projects": 5,
       "crashes": 0,
       "true": 1,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 1,
-      "precision": 1
+      "falseAlarm": 3,
+      "debatable": 13,
+      "decided": 4,
+      "precision": 0.25
     },
     "code-quality/no-swallowed-assertion": {
       "findings": 0,
@@ -983,81 +1500,81 @@
       "precision": null
     },
     "code-quality/skipped-tests-need-tracking": {
-      "findings": 42,
+      "findings": 49,
       "production": 0,
-      "perThousandLines": 0.028,
+      "perThousandLines": 0.019,
       "productionPerThousandLines": 0,
-      "projects": 3,
-      "crashes": 0,
-      "true": 13,
-      "falseAlarm": 0,
-      "debatable": 0,
-      "decided": 13,
-      "precision": 1
-    },
-    "contracts/fetch-must-check-ok": {
-      "findings": 33,
-      "production": 32,
-      "perThousandLines": 0.022,
-      "productionPerThousandLines": 0.029,
       "projects": 6,
       "crashes": 0,
       "true": 19,
-      "falseAlarm": 0,
+      "falseAlarm": 1,
       "debatable": 0,
-      "decided": 19,
-      "precision": 1
+      "decided": 20,
+      "precision": 0.95
+    },
+    "contracts/fetch-must-check-ok": {
+      "findings": 50,
+      "production": 45,
+      "perThousandLines": 0.019,
+      "productionPerThousandLines": 0.025,
+      "projects": 13,
+      "crashes": 0,
+      "true": 26,
+      "falseAlarm": 10,
+      "debatable": 0,
+      "decided": 36,
+      "precision": 0.7222
     },
     "contracts/no-direct-process-env": {
-      "findings": 605,
-      "production": 594,
-      "perThousandLines": 0.405,
-      "productionPerThousandLines": 0.534,
-      "projects": 17,
+      "findings": 823,
+      "production": 805,
+      "perThousandLines": 0.312,
+      "productionPerThousandLines": 0.445,
+      "projects": 24,
       "crashes": 0,
-      "true": 27,
-      "falseAlarm": 2,
+      "true": 47,
+      "falseAlarm": 12,
       "debatable": 1,
-      "decided": 29,
-      "precision": 0.931
+      "decided": 59,
+      "precision": 0.7966
     },
     "contracts/no-error-stringify": {
-      "findings": 43,
-      "production": 43,
+      "findings": 76,
+      "production": 72,
       "perThousandLines": 0.029,
-      "productionPerThousandLines": 0.039,
-      "projects": 10,
+      "productionPerThousandLines": 0.04,
+      "projects": 15,
       "crashes": 0,
-      "true": 25,
-      "falseAlarm": 5,
+      "true": 32,
+      "falseAlarm": 9,
       "debatable": 0,
-      "decided": 30,
-      "precision": 0.8333
+      "decided": 41,
+      "precision": 0.7805
     },
     "contracts/schema-enum-field-consistency": {
-      "findings": 2,
-      "production": 2,
-      "perThousandLines": 0.001,
-      "productionPerThousandLines": 0.002,
-      "projects": 2,
+      "findings": 14,
+      "production": 14,
+      "perThousandLines": 0.005,
+      "productionPerThousandLines": 0.008,
+      "projects": 4,
       "crashes": 0,
-      "true": 0,
-      "falseAlarm": 2,
+      "true": 4,
+      "falseAlarm": 10,
       "debatable": 0,
-      "decided": 2,
-      "precision": 0
+      "decided": 14,
+      "precision": 0.2857
     },
     "electron/webpreferences-locked": {
-      "findings": 9,
-      "production": 9,
-      "perThousandLines": 0.006,
+      "findings": 14,
+      "production": 14,
+      "perThousandLines": 0.005,
       "productionPerThousandLines": 0.008,
-      "projects": 3,
+      "projects": 4,
       "crashes": 0,
-      "true": 9,
+      "true": 14,
       "falseAlarm": 0,
       "debatable": 0,
-      "decided": 9,
+      "decided": 14,
       "precision": 1
     },
     "llm/no-llm-output-to-sink": {
@@ -1139,17 +1656,17 @@
       "precision": null
     },
     "nestjs/schedule-states-time-zone": {
-      "findings": 1,
-      "production": 1,
+      "findings": 3,
+      "production": 3,
       "perThousandLines": 0.001,
-      "productionPerThousandLines": 0.001,
-      "projects": 1,
+      "productionPerThousandLines": 0.002,
+      "projects": 3,
       "crashes": 0,
-      "true": 1,
-      "falseAlarm": 0,
+      "true": 2,
+      "falseAlarm": 1,
       "debatable": 0,
-      "decided": 1,
-      "precision": 1
+      "decided": 3,
+      "precision": 0.6667
     },
     "nestjs/worker-extends-job-host": {
       "findings": 0,
@@ -1178,29 +1695,29 @@
       "precision": null
     },
     "nestjs/worker-must-listen-failed": {
-      "findings": 0,
+      "findings": 1,
       "production": 0,
       "perThousandLines": 0,
       "productionPerThousandLines": 0,
-      "projects": 0,
+      "projects": 1,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 0,
+      "falseAlarm": 1,
       "debatable": 0,
-      "decided": 0,
-      "precision": null
+      "decided": 1,
+      "precision": 0
     },
     "observability/no-error-detail-loss": {
-      "findings": 57,
-      "production": 53,
-      "perThousandLines": 0.038,
-      "productionPerThousandLines": 0.048,
-      "projects": 9,
+      "findings": 77,
+      "production": 73,
+      "perThousandLines": 0.029,
+      "productionPerThousandLines": 0.04,
+      "projects": 16,
       "crashes": 0,
-      "true": 26,
+      "true": 37,
       "falseAlarm": 0,
       "debatable": 4,
-      "decided": 26,
+      "decided": 37,
       "precision": 1
     },
     "prisma/no-audit-write-in-transaction": {
@@ -1269,17 +1786,17 @@
       "precision": null
     },
     "prisma/prisma-write-in-transaction": {
-      "findings": 6,
-      "production": 6,
-      "perThousandLines": 0.004,
-      "productionPerThousandLines": 0.005,
-      "projects": 3,
+      "findings": 57,
+      "production": 57,
+      "perThousandLines": 0.022,
+      "productionPerThousandLines": 0.032,
+      "projects": 6,
       "crashes": 0,
-      "true": 5,
-      "falseAlarm": 1,
+      "true": 7,
+      "falseAlarm": 15,
       "debatable": 0,
-      "decided": 6,
-      "precision": 0.8333
+      "decided": 22,
+      "precision": 0.3182
     },
     "query/effect-fired-mutation-must-bind-callbacks": {
       "findings": 0,
@@ -1334,30 +1851,30 @@
       "precision": null
     },
     "react/no-prop-drilling": {
-      "findings": 8,
-      "production": 8,
-      "perThousandLines": 0.005,
-      "productionPerThousandLines": 0.007,
-      "projects": 3,
+      "findings": 23,
+      "production": 23,
+      "perThousandLines": 0.009,
+      "productionPerThousandLines": 0.013,
+      "projects": 7,
       "crashes": 0,
-      "true": 4,
-      "falseAlarm": 1,
+      "true": 16,
+      "falseAlarm": 4,
       "debatable": 3,
-      "decided": 5,
+      "decided": 20,
       "precision": 0.8
     },
     "react/password-input-requires-autocomplete": {
-      "findings": 14,
-      "production": 13,
-      "perThousandLines": 0.009,
-      "productionPerThousandLines": 0.012,
-      "projects": 6,
+      "findings": 18,
+      "production": 17,
+      "perThousandLines": 0.007,
+      "productionPerThousandLines": 0.009,
+      "projects": 8,
       "crashes": 0,
-      "true": 14,
-      "falseAlarm": 0,
+      "true": 17,
+      "falseAlarm": 1,
       "debatable": 0,
-      "decided": 14,
-      "precision": 1
+      "decided": 18,
+      "precision": 0.9444
     },
     "react/prefer-lazy-state-init": {
       "findings": 0,
@@ -1373,30 +1890,30 @@
       "precision": null
     },
     "react/props-must-be-visual": {
-      "findings": 16,
-      "production": 16,
-      "perThousandLines": 0.011,
-      "productionPerThousandLines": 0.014,
-      "projects": 1,
+      "findings": 23,
+      "production": 23,
+      "perThousandLines": 0.009,
+      "productionPerThousandLines": 0.013,
+      "projects": 4,
       "crashes": 0,
       "true": 13,
-      "falseAlarm": 3,
+      "falseAlarm": 10,
       "debatable": 0,
-      "decided": 16,
-      "precision": 0.8125
+      "decided": 23,
+      "precision": 0.5652
     },
     "react/require-effect-cancellation": {
-      "findings": 11,
-      "production": 11,
-      "perThousandLines": 0.007,
-      "productionPerThousandLines": 0.01,
-      "projects": 5,
+      "findings": 23,
+      "production": 23,
+      "perThousandLines": 0.009,
+      "productionPerThousandLines": 0.013,
+      "projects": 9,
       "crashes": 0,
-      "true": 8,
-      "falseAlarm": 1,
+      "true": 18,
+      "falseAlarm": 3,
       "debatable": 2,
-      "decided": 9,
-      "precision": 0.8889
+      "decided": 21,
+      "precision": 0.8571
     },
     "rsc/no-navigation-throw-in-try": {
       "findings": 0,
@@ -1412,37 +1929,37 @@
       "precision": null
     },
     "security/no-shell-interpolation": {
-      "findings": 11,
-      "production": 11,
-      "perThousandLines": 0.007,
-      "productionPerThousandLines": 0.01,
-      "projects": 2,
+      "findings": 17,
+      "production": 14,
+      "perThousandLines": 0.006,
+      "productionPerThousandLines": 0.008,
+      "projects": 4,
       "crashes": 0,
-      "true": 5,
-      "falseAlarm": 1,
-      "debatable": 5,
-      "decided": 6,
-      "precision": 0.8333
+      "true": 6,
+      "falseAlarm": 5,
+      "debatable": 6,
+      "decided": 11,
+      "precision": 0.5455
     },
     "security/no-timing-unsafe-compare": {
-      "findings": 1,
-      "production": 1,
+      "findings": 3,
+      "production": 3,
       "perThousandLines": 0.001,
-      "productionPerThousandLines": 0.001,
-      "projects": 1,
+      "productionPerThousandLines": 0.002,
+      "projects": 2,
       "crashes": 0,
-      "true": 1,
+      "true": 3,
       "falseAlarm": 0,
       "debatable": 0,
-      "decided": 1,
+      "decided": 3,
       "precision": 1
     },
     "security/no-user-controlled-fetch-url": {
-      "findings": 271,
-      "production": 243,
-      "perThousandLines": 0.181,
-      "productionPerThousandLines": 0.218,
-      "projects": 15,
+      "findings": 395,
+      "production": 316,
+      "perThousandLines": 0.15,
+      "productionPerThousandLines": 0.175,
+      "projects": 22,
       "crashes": 0,
       "true": 1,
       "falseAlarm": 24,
@@ -1451,11 +1968,11 @@
       "precision": 0.04
     },
     "security/no-user-controlled-redirect": {
-      "findings": 51,
-      "production": 51,
-      "perThousandLines": 0.034,
-      "productionPerThousandLines": 0.046,
-      "projects": 7,
+      "findings": 136,
+      "production": 130,
+      "perThousandLines": 0.052,
+      "productionPerThousandLines": 0.072,
+      "projects": 13,
       "crashes": 0,
       "true": 0,
       "falseAlarm": 14,
@@ -1557,7 +2074,7 @@
     "three/update-projection-matrix-after-camera-change": {
       "findings": 1,
       "production": 1,
-      "perThousandLines": 0.001,
+      "perThousandLines": 0,
       "productionPerThousandLines": 0.001,
       "projects": 1,
       "crashes": 0,
