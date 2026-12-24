@@ -26,12 +26,13 @@ const RUNNER_MODULES = new Set([
   '@playwright/test',
   'bun:test',
   'jasmine',
+  'jasmine-core',
   'mocha',
   'node:test',
   'vitest',
 ]);
 
-/** Names a value can be read from and still be a runner's function: `it.only`, `globalThis.fit`. */
+/** Names a call can start at and hand back a runner's function: `it.skip.bind(it)`, `jasmine.x()`. */
 const RUNNER_SOURCES = new Set([...FOCUSABLE_RUNNERS, ...FOCUSED_CALL_NAMES, 'globalThis', 'jasmine']);
 
 /** True for `require('vitest')` and `await import('vitest')`, or a member or call of one of these. */
@@ -60,11 +61,48 @@ function isRunnerModule(source: TSESTree.Node | undefined): boolean {
 }
 
 /**
+ * True for a function written here, and for what a call or an `import()` that reads from no runner
+ * hands back. A value that is only read from somewhere else (`j.fit`, `global`, a reassigned `let`)
+ * can be the runner's own function.
+ */
+function isOwnResult(node: TSESTree.Expression | null | undefined): boolean {
+  if (node === null || node === undefined) {
+    return false;
+  }
+  let value = unwrapTypeWrappers(node);
+  if (value.type === AST_NODE_TYPES.AwaitExpression) {
+    value = unwrapTypeWrappers(value.argument);
+  }
+  switch (value.type) {
+    case AST_NODE_TYPES.ArrowFunctionExpression:
+    case AST_NODE_TYPES.FunctionExpression:
+      return true;
+    case AST_NODE_TYPES.CallExpression:
+    case AST_NODE_TYPES.ImportExpression:
+      return !readsFromRunner(value);
+    default:
+      return false;
+  }
+}
+
+/**
+ * True when the file writes the function's body. A declaration that is only signatures is ambient,
+ * and the overloads of a written function come with an implementation.
+ */
+function declaresFunction(variable: TSESLint.Scope.Variable | null | undefined): boolean {
+  return (
+    variable?.defs[0]?.type === 'FunctionName' &&
+    !variable.defs.every((definition) => definition.node.type === AST_NODE_TYPES.TSDeclareFunction)
+  );
+}
+
+/**
  * False for a `fit` or `fdescribe` that is some other function: one the file declares, or imports
  * from a module that is no test runner. A global, declared or not, is the runner's.
  */
 function isRunnerFunction(name: TSESTree.Identifier, sourceCode: TSESLint.SourceCode): boolean {
-  const definition = variableOf(name, sourceCode)?.defs[0];
+  const variable = variableOf(name, sourceCode);
+  const definition = variable?.defs[0];
   switch (definition?.type) {
     case undefined:
       return true;
@@ -74,30 +112,22 @@ function isRunnerFunction(name: TSESTree.Identifier, sourceCode: TSESLint.Source
         isRunnerModule(definition.parent.source)
       );
     case 'FunctionName':
-      return definition.node.type === AST_NODE_TYPES.TSDeclareFunction;
+      return !declaresFunction(variable);
     case 'Variable':
-      return (
-        definition.parent?.declare === true ||
-        (definition.node.init !== null &&
-          definition.node.init !== undefined &&
-          readsFromRunner(definition.node.init))
-      );
+      return definition.parent?.declare === true || !isOwnResult(definition.node.init);
     default:
       return false;
   }
 }
 
 /**
- * True for an `it`, `test` or `describe` that is the file's own function, class or parameter. A
- * variable or an import is trusted as a runner: fixture modules and `base.extend()` hand one on.
+ * True for an `it`, `test` or `describe` that is the file's own function or class. A variable, an
+ * import or a parameter is trusted as a runner: fixture modules, `base.extend()`, suite callbacks
+ * and shared suites hand one on.
  */
 function isOwnValue(name: TSESTree.Identifier, sourceCode: TSESLint.SourceCode): boolean {
-  const definition = variableOf(name, sourceCode)?.defs[0];
-  return (
-    definition?.type === 'ClassName' ||
-    definition?.type === 'Parameter' ||
-    (definition?.type === 'FunctionName' && definition.node.type !== AST_NODE_TYPES.TSDeclareFunction)
-  );
+  const variable = variableOf(name, sourceCode);
+  return variable?.defs[0]?.type === 'ClassName' || declaresFunction(variable);
 }
 
 /**
