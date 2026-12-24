@@ -4,7 +4,8 @@
  * at commit 75100ffd54fafc4874375e28f6865198dcb91839.
  * Copyright (c) 2026 Aleksandar Grbic. See THIRD_PARTY_NOTICES.md for the license text.
  */
-import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
+import { variableOf } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -174,8 +175,32 @@ function alwaysFails(node: TSESTree.Node): boolean {
   );
 }
 
+/**
+ * True for a class the file imports or declares, also as a member of an import. A variable or a
+ * parameter is not one: an alias or a test table row can hold `Error` itself.
+ */
+function isOwnClass(node: TSESTree.Node, sourceCode: TSESLint.SourceCode): boolean {
+  const name = calleeMatchText(node)?.split('.').at(-1);
+  if (name === undefined || FAILURE_CLASSES.has(name)) {
+    return false;
+  }
+  let root = node;
+  while (root.type === AST_NODE_TYPES.MemberExpression) {
+    root = root.object;
+  }
+  if (root.type !== AST_NODE_TYPES.Identifier) {
+    return false;
+  }
+  const definition = variableOf(root, sourceCode)?.defs[0]?.type;
+  return definition === 'ImportBinding' || definition === 'ClassName';
+}
+
 /** `expect(error).toBeInstanceOf(LoadError)` on the caught value, for a class of the code's own. */
-function requiresOwnClass(node: TSESTree.Node, caught: string): boolean {
+function requiresOwnClass(
+  node: TSESTree.Node,
+  caught: string,
+  sourceCode: TSESLint.SourceCode,
+): boolean {
   if (
     node.type !== AST_NODE_TYPES.CallExpression ||
     node.callee.type !== AST_NODE_TYPES.MemberExpression ||
@@ -192,7 +217,7 @@ function requiresOwnClass(node: TSESTree.Node, caught: string): boolean {
     value?.type === AST_NODE_TYPES.Identifier &&
     value.name === caught &&
     expected !== undefined &&
-    !FAILURE_CLASSES.has((calleeMatchText(expected) ?? 'Error').split('.').at(-1) ?? 'Error')
+    isOwnClass(expected, sourceCode)
   );
 }
 
@@ -207,7 +232,7 @@ const STRAIGHT_STATEMENTS = new Set<AST_NODE_TYPES>([
  * failure, so the `catch` runs either way, and it first requires an error class that the failure
  * is not.
  */
-function cannotBeSkipped(clause: TSESTree.CatchClause): boolean {
+function cannotBeSkipped(clause: TSESTree.CatchClause, sourceCode: TSESLint.SourceCode): boolean {
   const last = clause.parent.block.body?.at(-1);
   const first = clause.body.body?.[0];
   return (
@@ -216,7 +241,7 @@ function cannotBeSkipped(clause: TSESTree.CatchClause): boolean {
     alwaysFails(last.expression) &&
     clause.parent.block.body.every(({ type }) => STRAIGHT_STATEMENTS.has(type)) &&
     first?.type === AST_NODE_TYPES.ExpressionStatement &&
-    requiresOwnClass(first.expression, clause.param.name)
+    requiresOwnClass(first.expression, clause.param.name, sourceCode)
   );
 }
 
@@ -258,7 +283,7 @@ export const noConditionalExpectRule = createRule<RuleOptions, MessageIds>({
       }
       let safe = unskippable.get(node);
       if (safe === undefined) {
-        safe = cannotBeSkipped(node);
+        safe = cannotBeSkipped(node, context.sourceCode);
         unskippable.set(node, safe);
       }
       return !safe;

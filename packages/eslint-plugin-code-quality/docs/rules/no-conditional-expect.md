@@ -63,12 +63,14 @@ it('returns the value', () => {
 - A `catch` that cannot be skipped: the last statement of the `try` fails the test on purpose
   (`expect.unreachable()`, `expect.fail()`, `assert.fail()`, `fail()` or `expect(true).toBe(false)`),
   every statement of the `try` is an expression or a declaration (an `if`, a loop, a `return` or a
-  `continue` could leave it early), and the first statement of the `catch` requires a class of your own with
-  `expect(error).toBeInstanceOf(ParseError)`. The runner's failure is not a `ParseError`, so the
-  test fails when nothing else throws. With `Error`, `Object` or `AssertionError` as the class, also
-  as `assert.AssertionError` or `globalThis.Error`, or with another first assertion, the `catch`
-  could accept that failure and is reported. So are `TypeError` and `ReferenceError`: where the
-  runner has no `expect.unreachable` or global `fail`, the call itself throws one of them.
+  `continue` could leave it early), and the first statement of the `catch` requires a class of your own
+  with `expect(error).toBeInstanceOf(ParseError)`, where the file imports or declares `ParseError`. The
+  runner's failure is not a `ParseError`, so the test fails when nothing else throws. With `Error`,
+  `Object` or `AssertionError` as the class, also as `assert.AssertionError` or `globalThis.Error`, or
+  with another first assertion, the `catch` could accept that failure and is reported. So are `TypeError`
+  and `ReferenceError`: where the runner has no `expect.unreachable` or global `fail`, the call itself
+  throws one of them. A class held in a variable or a test table row is reported too, since it can be
+  `Error` itself, and so is a global such as `RangeError`.
 - Loop bodies, unless `checkLoops` is on.
 - A `.catch((error) => expect(error)...)` handler on a promise: it is a call, not a `catch` clause.
 - Expects inside tests that a suite-level loop or `if` generates: the search stops at the enclosing
