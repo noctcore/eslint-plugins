@@ -5,9 +5,10 @@ in logs, no error-detail loss, and declared event identifiers.
 
 **Docs:** [noctcore.github.io/eslint-plugins/packages/observability](https://noctcore.github.io/eslint-plugins/packages/observability/)
 
-`recommended` turns on `no-error-detail-loss`, which works with any logger. The check for values
-interpolated into a message, `structured-log-arguments`, is opt-in and not a good fit for a codebase
-whose logger cannot carry a context object.
+`recommended` turns on `no-error-detail-loss`, which does not need your logger to carry a context
+object. It checks calls on `console`, `logger` and `log` unless you set `loggers`. The check for
+values interpolated into a message, `structured-log-arguments`, is opt-in and not a good fit for a
+codebase whose logger cannot carry a context object.
 
 ## Requirements
 
@@ -66,6 +67,7 @@ export default [
       'noctcore-observability/no-sensitive-fields-in-logs': 'error',
       'noctcore-observability/structured-log-arguments': ['error', {
         loggers: ['logger', 'log'],
+        methods: ['info', 'warn', 'error', 'debug'],
       }],
       'noctcore-observability/audit-pii-declared': ['error', {
         auditCallees: ['auditService.log'],
@@ -122,7 +124,7 @@ single-word pattern matches a segment, a multi-word pattern matches the compacte
 of a single-word pattern (`s`, `es` after s, x, z, ch or sh, and `ies`). Pass the same `denyNames`
 and `matchPlurals` the lint rule gets and the matcher agrees with its name test. The rule also
 exempts names that read as a flag, count, timestamp or record id (`hasPassword`, `tokenCount`,
-`tokenId`), object keys over a fixed value (`{ password: 'x' }`), the object a length or other
+`tokenId`), object keys over a fixed value that no later spread writes over (`{ password: 'x' }`), the object a length or other
 metadata is read from (`secret.length`) and anything in `allowNames`; the matcher does not, so a
 runtime redactor built on it redacts a superset of what the rule reports.
 
