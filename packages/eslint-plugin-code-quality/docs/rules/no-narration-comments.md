@@ -38,7 +38,8 @@ construction: `here we`, `now we`, `first[,] we`, `then[,] we`, `next[,] we`, `f
 - "Let's" followed by `imagine`, `say`, `assume`, `suppose` or `pretend`, which sets up a premise.
 - A first sentence that gives its reason with `because`, `since`, `to avoid` or `what makes`.
 - A line that carries on the sentence of the line comment above it. The sentence carries on when
-  that line has text and does not end with `.`, `!`, `?` or `:`.
+  that line has text, does not end with `.`, `!`, `?` or `:`, and is not a tool directive or a
+  region marker (`eslint-disable`, `@ts-expect-error`, `#region` and the like).
 
 ```ts good
 // Let's assume every visitor is in the same time zone.

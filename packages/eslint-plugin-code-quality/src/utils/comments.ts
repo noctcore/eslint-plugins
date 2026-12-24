@@ -28,7 +28,8 @@ function isOwnLine(comment: TSESTree.Comment, lines: readonly string[]): boolean
 // Ends with `.`, `!`, `?` or `:`, before any closing quote or bracket.
 const SENTENCE_END = /[.!?:]["'`)\]]*$/u;
 // Tool directives are not prose, so the line below one starts afresh.
-const DIRECTIVE = /^(?:eslint|@ts-|prettier-|biome-|istanbul|c8\s)/u;
+const DIRECTIVE =
+  /^(?:eslint|oxlint-|tslint:|deno-lint-|@ts-|prettier-|biome-|istanbul|c8\s|v8\s+ignore|#(?:end)?region)/u;
 
 /** True when the comment's sentence goes on: prose with no end mark. */
 function isOpenSentence(text: string): boolean {
