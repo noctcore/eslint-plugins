@@ -17,17 +17,12 @@
       "2e85eb3cbeb3a408": "ghost/core/server/services/activitypub/activity-pub-service.ts:213"
     },
     "code-quality/no-historical-comments": {
-      "be16abfab71a7d3c": "ghost/core/frontend/services/sitemap/base-site-map-generator.js:225",
       "68d8db51e63b9c4f": "ghost/core/server/data/importer/importers/data/posts-importer.js:39",
       "f16b2eb315f69660": "ghost/core/server/data/migrations/versions/5.0/2022-05-13-11-38-drop-none-email-recipient-filter.ts:6",
       "f25a31ddf40005a5": "ghost/core/server/lib/mail/format-address-for-delivery.ts:12",
       "3a22539a3e2f6301": "ghost/core/server/models/post.js:791",
       "3fc6d591a76a1b2e": "ghost/core/server/models/settings.js:470",
       "c3a1b4bbcb7199ee": "ghost/core/shared/max-limit-cap.ts:47"
-    },
-    "code-quality/no-narration-comments": {
-      "73e41c057fc8d931": "ghost/core/server/services/route-settings/yaml-parser.js:28",
-      "ea316b8c5eb171ea": "ghost/core/shared/config/loader.ts:58"
     },
     "code-quality/no-pr-reference-comments": {
       "aadb48d236b16c47": "ghost/core/frontend/helpers/ghost_head.js:423",
@@ -82,15 +77,6 @@
       "13496b0a9da6c4c2": "ghost/core/server/services/url/routable-resources.js:49",
       "79d5582121a05c8c": "ghost/core/server/web/admin/app.js:33",
       "091e3d3bb303bb7e": "ghost/core/server/web/shared/dynamic-redirect-manager.js:82"
-    },
-    "code-quality/no-process-exit": {
-      "370ca432f70fef95": "ghost/core/boot.js:770",
-      "2ccefe8dd8115304": "ghost/core/boot.js:869",
-      "abc32b13df118c19": "ghost/core/boot.js:903",
-      "50d41dba31407b59": "ghost/core/frontend/apps/private-blogging/index.js:33",
-      "6acc3bc9c684edf4": "ghost/core/server/data/seeders/data-generator.js:228",
-      "d1d984f743ede4cf": "ghost/core/server/ghost-server.ts:167",
-      "332fffcbb1aa804f": "ghost/core/server/ghost-server.ts:171"
     },
     "contracts/fetch-must-check-ok": {
       "bac585c1ad938ad7": "ghost/core/server/data/tinybird/scripts/docker-analytics-manager.js:757"
@@ -242,11 +228,6 @@
       "3df9565498f2a62a": "apps/nextjs-pages/public/mockServiceWorker.js:193",
       "adc479733c47e05c": "apps/react-vite/public/mockServiceWorker.js:193"
     },
-    "code-quality/no-narration-comments": {
-      "beb06b1684ce6274": "apps/nextjs-app/src/types/api.ts:1",
-      "4547cc5557d6ae50": "apps/nextjs-pages/src/types/api.ts:1",
-      "1dde0c1e1621c2e8": "apps/react-vite/src/types/api.ts:1"
-    },
     "contracts/no-direct-process-env": {
       "ba34b182aa774868": "apps/nextjs-app/mock-server.ts:13",
       "9cf19799c5df5c4a": "apps/nextjs-app/mock-server.ts:36",
@@ -274,25 +255,6 @@
       "926da0c3f383996a": "apps/nextjs-app/mock-server.ts:38",
       "378a429f46e50494": "apps/nextjs-pages/mock-server.ts:26",
       "989e9a91ffb8dd83": "apps/react-vite/mock-server.ts:27"
-    },
-    "react/context-value-must-be-memoized": {
-      "e17cdbcbfb0acdd7": "apps/nextjs-app/src/components/ui/form/form.tsx:43",
-      "bf2addac28b1ca34": "apps/nextjs-app/src/components/ui/form/form.tsx:87",
-      "bbfc08124fca219f": "apps/nextjs-pages/src/components/ui/form/form.tsx:41",
-      "07d0bc9f1c978fdd": "apps/nextjs-pages/src/components/ui/form/form.tsx:85",
-      "4a03ef619367a941": "apps/react-vite/src/components/ui/form/form.tsx:41",
-      "591c7ea213c211bc": "apps/react-vite/src/components/ui/form/form.tsx:85"
-    },
-    "react/no-unguarded-web-storage": {
-      "2669711941b2f00e": "apps/nextjs-app/src/testing/mocks/db.ts:66",
-      "2391d3303fc3bf7e": "apps/nextjs-app/src/testing/mocks/db.ts:77",
-      "3848898dfb63bcc2": "apps/nextjs-app/src/testing/mocks/db.ts:101",
-      "02b0ce805c9cf8ee": "apps/nextjs-pages/src/testing/mocks/db.ts:66",
-      "42355a967b46032f": "apps/nextjs-pages/src/testing/mocks/db.ts:77",
-      "1b0b83afe9405a3a": "apps/nextjs-pages/src/testing/mocks/db.ts:101",
-      "918302bad98a3759": "apps/react-vite/src/testing/mocks/db.ts:65",
-      "bdb58afa1135ae31": "apps/react-vite/src/testing/mocks/db.ts:76",
-      "dfa6cc0294f7dc3e": "apps/react-vite/src/testing/mocks/db.ts:100"
     },
     "react/password-input-requires-autocomplete": {
       "d5641c64a65f8bf3": "apps/nextjs-app/src/features/auth/components/login-form.tsx:39",
@@ -427,12 +389,6 @@
       "0ddcaddf496f1444": "apps/web/lib/app-providers-app-dir.tsx:18",
       "32b49d78f401d3ab": "apps/web/lib/app-providers.tsx:36",
       "3fdd45b2dfd22883": "apps/web/modules/onboarding/store/onboarding-store.ts:219"
-    },
-    "code-quality/no-process-exit": {
-      "27e7ef5e93537dfa": "apps/api/v2/src/main.ts:58",
-      "f94e4443e227044f": "apps/api/v2/src/modules/slots/slots-2024-04-15/workers/slots.worker.ts:31",
-      "9d4718ea464c51f0": "apps/api/v2/src/swagger/generate-swagger-script.ts:10",
-      "07e889e90de0148b": "apps/api/v2/src/swagger/generate-swagger-script.ts:14"
     },
     "code-quality/skipped-tests-need-tracking": {
       "a7172c30440c0059": "apps/api/v2/src/modules/destination-calendars/controllers/destination-calendars.controller.e2e-spec.ts:153",
@@ -711,27 +667,12 @@
       "327936a77e06f165": "apps/web/app/api/cron/changeTimeZone/route.ts:143",
       "918083adcb4ab3e7": "apps/web/lib/pages/auth/verify-email.ts:127"
     },
-    "react/context-value-must-be-memoized": {
-      "9ba5e08494048678": "apps/web/app/(use-page-wrapper)/(main-nav)/event-types/EventTypesWrapper.tsx:36",
-      "793262bff0856264": "apps/web/app/GeoContext.tsx:12"
-    },
     "react/no-prop-drilling": {
       "1a611cb8e8cb90f4": "apps/web/modules/bookings/components/BookingDetailsSheet.tsx:88",
       "df8767f68a950659": "apps/web/modules/bookings/components/BookingList.tsx:41",
       "c2ea00f2c7cb1c29": "apps/web/modules/d/[link]/d-type-view.tsx:27",
-      "ee2dd2fca3d52134": "apps/web/modules/data-table/DataTableProvider.tsx:152",
       "2d294bafd09602c4": "apps/web/modules/data-table/components/DataTableWrapper.tsx:141",
-      "ccecc6996db1a0ea": "apps/web/modules/embed/components/Embed.tsx:1425",
       "5a9ca93c9091aff4": "apps/web/modules/event-types/components/EventType.tsx:87"
-    },
-    "react/no-unguarded-web-storage": {
-      "9b14af9c4d414a90": "apps/web/components/GTM.tsx:10",
-      "2fcb5c2ad5181b1a": "apps/web/components/GTM.tsx:28",
-      "9e75689ae21fae91": "apps/web/modules/onboarding/hooks/useSubmitPersonalOnboarding.ts:61",
-      "ac0d526de7673ef6": "apps/web/modules/onboarding/hooks/useSubmitPersonalOnboarding.ts:63",
-      "44a0390f44ab6abc": "apps/web/modules/signup-view.tsx:227",
-      "2401714f41b7b1f7": "apps/web/modules/signup-view.tsx:636",
-      "262555a61fed30f6": "apps/web/modules/signup-view.tsx:687"
     },
     "react/password-input-requires-autocomplete": {
       "94d8ce991c936c2f": "apps/web/components/security/EnableTwoFactorModal.tsx:158",
@@ -740,29 +681,18 @@
     "react/props-must-be-visual": {
       "a75c8d6a38855578": "apps/web/app/(use-page-wrapper)/payment/[uid]/PaymentPage.tsx:23",
       "83a0126ca3bc1f83": "apps/web/app/(use-page-wrapper)/payment/[uid]/page.tsx:20",
-      "524fccd6f0cb9566": "apps/web/components/apps/MultiDisconnectIntegration.tsx:21",
       "60ab8c34f84f94f9": "apps/web/components/apps/alby/AlbyPaymentComponent.tsx:26",
       "9f37fecb28064aa9": "apps/web/components/apps/btcpayserver/BtcpayPaymentComponent.tsx:24",
-      "e6374805d8a2c433": "apps/web/components/apps/installation/ConfigureStepCard.tsx:38",
       "14116803da323f5b": "apps/web/components/booking/CancelBooking.tsx:99",
       "6e599ad89d8f5eb3": "apps/web/components/ui/UsernameAvailability/PremiumTextfield.tsx:32",
       "baf9ca85516d7fa2": "apps/web/components/ui/UsernameAvailability/UsernameTextfield.tsx:23",
       "d8fc986ed8e8e27c": "apps/web/components/ui/UsernameAvailability/index.tsx:19",
-      "68bdce8b8d5447f1": "apps/web/modules/apps/components/AppCard.tsx:27",
-      "4aea8dbd101cc471": "apps/web/modules/apps/components/CredentialActionsDropdown.tsx:20",
-      "cf6b91f9319a575f": "apps/web/modules/apps/components/CredentialActionsDropdown.tsx:22",
-      "7cd6c542f7692bf5": "apps/web/modules/apps/installation/[[...step]]/step-view.tsx:89",
       "2e9d6716b8506f36": "apps/web/modules/auth/forgot-password/forgot-password-view.tsx:16",
       "b7bece78a6385a2d": "apps/web/modules/bookings/components/AvailableTimeSlots.tsx:49",
       "9bce6f93fb322e2c": "apps/web/modules/bookings/components/AvailableTimes.tsx:73",
       "9e965ed42090fe27": "apps/web/modules/bookings/components/BookingDetailsSheet.tsx:58",
       "795f9ece5421936f": "apps/web/modules/bookings/components/BookingDetailsSheet.tsx:104",
       "33f61108455b9136": "apps/web/modules/bookings/views/bookings-view.tsx:24",
-      "81216f0a14a6bd59": "apps/web/modules/event-types/components/EventTypeLayout.tsx:37",
-      "7326887aaf4a65b6": "apps/web/modules/settings/developer/api-keys-view.tsx:42",
-      "0af7cef17d1980dc": "apps/web/modules/shell/banners/LayoutBanner.tsx:18",
-      "04eedf2d48f3cefb": "apps/web/modules/shell/banners/LayoutBanner.tsx:19",
-      "f7017fbf1a1353ed": "apps/web/modules/videos/views/videos-single-view.tsx:301",
       "827b2ecb46287fab": "apps/web/modules/webhooks/views/webhook-edit-view.tsx:20",
       "4584bb4eef3e13d3": "apps/web/modules/webhooks/views/webhook-edit-view.tsx:26"
     },
@@ -772,6 +702,9 @@
       "2989be9ff13609b5": "apps/web/components/ui/UsernameAvailability/UsernameTextfield.tsx:63",
       "97ec5dcbd48f1208": "apps/web/modules/bookings/hooks/useSkipConfirmStep.ts:34",
       "3989e27ffde756f8": "apps/web/modules/notifications/components/WebPushContext.tsx:44"
+    },
+    "security/no-shell-interpolation": {
+      "da101b4129bc92a7": "apps/api/v2/scripts/docker-start.ts:5"
     },
     "security/no-timing-unsafe-compare": {
       "7234265e94330496": "apps/web/app/api/sync/helpscout/route.ts:46"
@@ -902,24 +835,8 @@
       "c580bf1533d750f2": "app/src/ui/lib/update-store.ts:275"
     },
     "code-quality/no-historical-comments": {
-      "6f8ec5326045252f": "app/src/lib/assisted-commit/selection-display.ts:201",
       "e3088e5e9ac8c0fd": "app/src/lib/git/environment.ts:33",
-      "3ddcae9557ca6cfe": "app/src/lib/git/log.ts:187",
-      "11f1fe86ffbce027": "app/src/lib/stores/app-store.ts:10251"
-    },
-    "code-quality/no-narration-comments": {
-      "106aea9ee636eda4": "app/src/lib/git/for-each-ref.ts:101",
-      "b26ffc9b4d4f20a3": "app/src/lib/git/update-index.ts:146",
-      "50768f71b860215f": "app/src/lib/git/update-index.ts:166",
-      "f4fee957d786b079": "app/src/lib/stores/app-store.ts:6562",
-      "648c38f0d4a0b0e4": "app/src/lib/stores/app-store.ts:6567",
-      "f711939d822f9bc1": "app/src/lib/stores/git-store.ts:853",
-      "0f6170a4c6d5441a": "app/src/lib/stores/git-store.ts:856",
-      "be8a1439109c8178": "app/src/lib/stores/git-store.ts:890",
-      "2ac17abb1d9965e9": "app/src/main-process/alive-origin-filter.ts:11",
-      "11c741e3d58a3d3a": "app/src/ui/lib/avatar.tsx:536",
-      "331668cf05dbccca": "app/src/ui/lib/list/list.tsx:1044",
-      "f9d1177ff5d148d5": "app/src/ui/lib/list/section-list.tsx:1109"
+      "3ddcae9557ca6cfe": "app/src/lib/git/log.ts:187"
     },
     "code-quality/no-pr-reference-comments": {
       "a748bfb1275a5786": "app/src/lib/api.ts:1901",
@@ -1339,98 +1256,8 @@
       "904dff103b63a04d": "app/src/ui/welcome/welcome.tsx:142",
       "aef9178a40ffcc59": "app/src/ui/welcome/welcome.tsx:201"
     },
-    "react/context-value-must-be-memoized": {
-      "e3737a951d0651ec": "app/src/ui/app.tsx:1559"
-    },
-    "react/no-unguarded-web-storage": {
-      "16e43ec866b9439c": "app/src/lib/copilot/byok.ts:73",
-      "48feb5214e751171": "app/src/lib/copilot/byok.ts:94",
-      "de21b00f4bf419fc": "app/src/lib/copilot/byok.ts:97",
-      "9efa90789e63c42b": "app/src/lib/databases/issues-database.ts:63",
-      "4f58218417a8feba": "app/src/lib/endpoint-capabilities.ts:78",
-      "d397f129e3b362da": "app/src/lib/endpoint-capabilities.ts:96",
-      "8393f169483e2388": "app/src/lib/generic-git-auth.ts:13",
-      "1f1cf02ead8b874c": "app/src/lib/generic-git-auth.ts:19",
-      "6891926ae584709a": "app/src/lib/generic-git-auth.ts:47",
-      "2bf3a6712027331a": "app/src/lib/get-renderer-guid.ts:21",
-      "260fe481d12f0ea5": "app/src/lib/git/authentication.ts:9",
-      "c6966a0f7e3fc05b": "app/src/lib/hooks/config.ts:21",
-      "2cd2cae5d2670eb0": "app/src/lib/hooks/config.ts:43",
-      "159f37df9eabc7be": "app/src/lib/local-storage.ts:16",
-      "d5369e09e58c88ca": "app/src/lib/local-storage.ts:49",
-      "80c5be07fd6b8975": "app/src/lib/local-storage.ts:66",
-      "a6e72e9ac4e6b91c": "app/src/lib/local-storage.ts:94",
-      "b093cafc4ed6ac93": "app/src/lib/local-storage.ts:118",
-      "e23b6f4e94cd5866": "app/src/lib/local-storage.ts:130",
-      "42e180ce0cd17bc9": "app/src/lib/local-storage.ts:146",
-      "7e7f1d76d7354ba7": "app/src/lib/local-storage.ts:158",
-      "80d19efad31c08aa": "app/src/lib/local-storage.ts:187",
-      "a92137a69599a238": "app/src/lib/local-storage.ts:205",
-      "6b225dbedea8866f": "app/src/lib/local-storage.ts:216",
-      "9582261603069a95": "app/src/lib/local-storage.ts:239",
-      "f33288247c58892a": "app/src/lib/stats/stats-store.ts:901",
-      "0029f453f8c83810": "app/src/lib/stats/stats-store.ts:938",
-      "290514143dfdd932": "app/src/lib/stats/stats-store.ts:942",
-      "4e1f384d3054a406": "app/src/lib/stats/stats-store.ts:1256",
-      "7fc89c6a5bd0a96e": "app/src/lib/stats/stats-store.ts:1611",
-      "45a337e403770d65": "app/src/lib/stores/app-store.ts:2832",
-      "2fda25e0213ad595": "app/src/lib/stores/app-store.ts:2837",
-      "a399aeef716759c0": "app/src/lib/stores/app-store.ts:2878",
-      "7aaed02b34d54605": "app/src/lib/stores/app-store.ts:2924",
-      "8de5471025b3ec1a": "app/src/lib/stores/app-store.ts:3117",
-      "801557a865c9729c": "app/src/lib/stores/app-store.ts:3126",
-      "52d924f684f35549": "app/src/lib/stores/app-store.ts:7307",
-      "833138b129624679": "app/src/lib/stores/app-store.ts:7328",
-      "d3fa6836a5fa25ed": "app/src/lib/stores/app-store.ts:7677",
-      "ac8cda88b01b7aa4": "app/src/lib/stores/app-store.ts:7698",
-      "706c4799d87562df": "app/src/lib/stores/app-store.ts:7719",
-      "61a173fa1d900dfe": "app/src/lib/stores/app-store.ts:9239",
-      "978a29f6268dfc8c": "app/src/lib/stores/app-store.ts:9241",
-      "fb83ba2210ebd50f": "app/src/lib/stores/app-store.ts:9433",
-      "1d1b350360511518": "app/src/lib/stores/app-store.ts:9441",
-      "a0891adfbab6bb40": "app/src/lib/stores/app-store.ts:9450",
-      "ea38ec0a7b7067dc": "app/src/lib/stores/app-store.ts:9460",
-      "8fdf9ea7745b1af4": "app/src/lib/stores/app-store.ts:11170",
-      "f8b6d7cd4f2b06ee": "app/src/lib/stores/app-store.ts:12525",
-      "41fb8ede81986179": "app/src/lib/stores/app-store.ts:12585",
-      "b591309cb82079d5": "app/src/lib/stores/app-store.ts:12674",
-      "22ef06385243ecd0": "app/src/lib/stores/app-store.ts:12690",
-      "a259c48534eb5299": "app/src/lib/stores/app-store.ts:12709",
-      "541ebec37e5711d4": "app/src/lib/stores/app-store.ts:12713",
-      "953ba007df905b60": "app/src/lib/stores/app-store.ts:12733",
-      "d1a64f49c0c4f24d": "app/src/lib/stores/helpers/commit-mode-storage.ts:6",
-      "0d2d3c7e95b7ae65": "app/src/lib/stores/helpers/commit-mode-storage.ts:11",
-      "57358e43500dbb12": "app/src/lib/stores/helpers/commit-push-storage.ts:9",
-      "d6cec78c5c5c4b3b": "app/src/lib/stores/helpers/commit-push-storage.ts:20",
-      "6332f56314ec4d5a": "app/src/lib/stores/helpers/tags-to-push-storage.ts:36",
-      "d37aa3de2fb2add1": "app/src/lib/stores/helpers/tutorial-assessor.ts:163",
-      "158f2861a603d071": "app/src/lib/stores/helpers/tutorial-assessor.ts:165",
-      "ee3ce687a5327a33": "app/src/lib/stores/helpers/tutorial-assessor.ts:167",
-      "011904cdfc32d254": "app/src/models/formatting-preferences.ts:285",
-      "6a9f275ea20961fb": "app/src/models/formatting-preferences.ts:292",
-      "333b86e0a7c1cbaa": "app/src/models/formatting-preferences.ts:299",
-      "6adbeaf838b3fab3": "app/src/models/formatting-preferences.ts:305",
-      "4db32e54b78243df": "app/src/models/formatting-preferences.ts:310",
-      "6b92a368ab74d244": "app/src/models/formatting-preferences.ts:315",
-      "27c9d579f96b3712": "app/src/models/formatting-preferences.ts:342",
-      "8cf6379622a0fcda": "app/src/models/formatting-preferences.ts:346",
-      "77d05ca11887e7c9": "app/src/ui/banners/update-available.tsx:154",
-      "b47dee662843bdb3": "app/src/ui/lib/application-theme.ts:53",
-      "6d2f0656f4e5d5bc": "app/src/ui/lib/application-theme.ts:71",
-      "90f4e37f46d46023": "app/src/ui/lib/application-theme.ts:108",
-      "0907b25ffc83e9a5": "app/src/ui/lib/default-dir.ts:9",
-      "75d4688b3f933a98": "app/src/ui/lib/default-dir.ts:15",
-      "56245a813a2e8c83": "app/src/ui/lib/update-store.ts:321"
-    },
     "react/password-input-requires-autocomplete": {
       "bc53b656c8c551ce": "app/src/ui/copilot/edit-byok-provider-dialog.tsx:270"
-    },
-    "react/props-must-be-visual": {
-      "b0226b3a9aa76c86": "app/src/ui/preferences/advanced.tsx:11",
-      "4065db5f6407b61e": "app/src/ui/preferences/advanced.tsx:15",
-      "2ef522e4d41749bb": "app/src/ui/preferences/preferences.tsx:100",
-      "2d88ad5464804bce": "app/src/ui/secret-scanning/bypass-push-protection-dialog.tsx:20",
-      "b225b1d6b893ec09": "app/src/ui/secret-scanning/push-protection-error-location.tsx:13"
     },
     "security/no-shell-interpolation": {
       "935ae987fe4e48ba": "app/src/lib/shells/win32.ts:493",
@@ -1512,14 +1339,8 @@
       "ca01c152aa9ba661": "packages/app/src/renderer/shell/ErrorBoundary.tsx:25",
       "d369a05d74ba9efe": "packages/app/src/renderer/shell/TitleBar.tsx:145"
     },
-    "react/context-value-must-be-memoized": {
-      "8c4cfaf62a1f77f4": "packages/app/src/renderer/features/settings/SettingsPage.tsx:209"
-    },
     "react/password-input-requires-autocomplete": {
       "f695b9997aca203d": "packages/app/src/renderer/features/gists/SignInDialog.tsx:122"
-    },
-    "react/require-effect-cancellation": {
-      "d0ff0b80daae4c32": "packages/app/src/renderer/features/packages/PackagesSection.tsx:81"
     },
     "security/no-shell-interpolation": {
       "87f08244f5cbb106": "packages/app/src/fiddle/modules.ts:222"
@@ -1544,23 +1365,11 @@
       "7d3973126e5cc477": "packages/excalidraw/tests/history.test.tsx:298"
     },
     "code-quality/no-historical-comments": {
-      "3e2abd7f29d99203": "packages/excalidraw/components/App.duplicate.ts:373",
-      "e6424a0018edeeed": "packages/excalidraw/components/App.tsx:3800",
-      "d5c98f17dad6e018": "packages/excalidraw/components/TopPicksDnD/topPicksDnD.tsx:522",
       "6f8b313936587133": "packages/excalidraw/data/library.ts:536",
       "a8d5419143246562": "packages/excalidraw/renderer/interactiveScene.ts:123",
       "5159ce2c899ba5f2": "packages/excalidraw/tests/element/bucketFill.test.ts:207",
       "f85f479c952aafc0": "packages/excalidraw/tests/element/bucketFill.test.ts:2167",
       "5a7e9d713098ec85": "packages/excalidraw/tests/scrollConstraints.test.tsx:1065"
-    },
-    "code-quality/no-narration-comments": {
-      "f7e9273e10353675": "packages/excalidraw/tests/history.test.tsx:578",
-      "744735866a8bd41c": "packages/excalidraw/tests/history.test.tsx:597",
-      "b5cc12869ad5bed9": "packages/excalidraw/tests/history.test.tsx:2958",
-      "a9a2cc3b09575bbc": "packages/excalidraw/tests/history.test.tsx:3411",
-      "7486afc4eb5dbd6c": "packages/excalidraw/tests/history.test.tsx:5045",
-      "642fca120ef0ef1f": "packages/excalidraw/tests/history.test.tsx:5120",
-      "f0930f9580bb8917": "packages/excalidraw/tests/history.test.tsx:5129"
     },
     "code-quality/no-pr-reference-comments": {
       "610906a588de7a5d": "packages/excalidraw/actions/actionFinalize.tsx:164",
@@ -1605,9 +1414,6 @@
       "244da81b45ef7e41": "packages/excalidraw/tests/history.test.tsx:3940",
       "0b289b6882f02e86": "packages/excalidraw/tests/history.test.tsx:4613",
       "a2110122609659e7": "packages/excalidraw/tests/scene/export.test.ts:225"
-    },
-    "code-quality/no-process-exit": {
-      "2af0f9278ee40298": "packages/excalidraw/subset/woff2/woff2-bindings.ts:122"
     },
     "code-quality/skipped-tests-need-tracking": {
       "5e120dd633c08070": "packages/excalidraw/tests/element/binding.test.tsx:575",
@@ -1699,24 +1505,12 @@
       "4482b8b188e024f6": "packages/excalidraw/subset/woff2/woff2-bindings.ts:2937",
       "bfaf7ad11574ceac": "packages/excalidraw/tests/element/sortElements.test.ts:442"
     },
-    "react/context-value-must-be-memoized": {
-      "cee8363949082faa": "packages/excalidraw/components/PngExportButton.tsx:277",
-      "faec0c357f323d88": "packages/excalidraw/components/dropdownMenu/DropdownMenuContent.tsx:98"
-    },
     "react/no-prop-drilling": {
-      "970e435e450bdf07": "packages/excalidraw/components/ColorPicker/ColorPicker.tsx:486",
-      "5d21c67914cbb367": "packages/excalidraw/components/FontPicker/FontPicker.tsx:365",
       "6c99799a39509cdf": "packages/excalidraw/components/TTDDialog/TTDPreviewPanel.tsx:44",
       "e796cf2add8288e7": "packages/excalidraw/components/dropdownMenu/DropdownMenuItemContentRadio.tsx:37"
     },
-    "react/props-must-be-visual": {
-      "e2b7ec50535e3964": "packages/excalidraw/components/LayerUI.tsx:127",
-      "5a7e6cba51e3f0b3": "packages/excalidraw/components/UserList.tsx:123",
-      "3382b86cbb7c723b": "packages/excalidraw/types.ts:1182"
-    },
     "react/require-effect-cancellation": {
       "b5b8dc86b686c1c1": "packages/excalidraw/components/InitializeApp.tsx:23",
-      "44710d8ee0f12d17": "packages/excalidraw/components/TTDDialog/TTDDialog.tsx:172",
       "c5dea644eb68ae8d": "packages/excalidraw/hooks/useLibraryItemSvg.ts:52"
     },
     "security/no-user-controlled-fetch-url": {
@@ -1795,18 +1589,6 @@
       "52c4c0a5039a8801": "src/models/Service.ts:449",
       "5da0a915699fdd0f": "src/preload-safe-debug.ts:23"
     },
-    "react/no-unguarded-web-storage": {
-      "b118cf9dde224744": "src/components/services/tabs/TabItem.tsx:31",
-      "19dddcb6a0347eaf": "src/components/settings/navigation/SettingsNavigation.tsx:69",
-      "38ba4a72b8613d03": "src/models/Service.ts:277",
-      "24fcbf798d54858f": "src/models/Service.ts:278",
-      "f16b42dfd54076b6": "src/stores/AppStore.ts:357",
-      "78d0445ad727921e": "src/stores/AppStore.ts:378",
-      "6093de2771ce879d": "src/stores/UserStore.ts:252",
-      "00593c995d09fb6d": "src/webview/contextMenuBuilder.ts:51",
-      "35ee9d9afb430312": "src/webview/lib/Userscript.ts:93",
-      "b6ab4df1e00c8ad5": "src/webview/lib/Userscript.ts:104"
-    },
     "react/password-input-requires-autocomplete": {
       "f1c439c1f8de38e3": "src/components/settings/settings/EditSettingsForm.tsx:1041"
     },
@@ -1826,25 +1608,11 @@
     }
   },
   "hagopj13/node-express-boilerplate": {
-    "code-quality/no-process-exit": {
-      "e566df9d875f9a48": "src/index.js:18",
-      "37894405f27eed37": "src/index.js:21"
-    },
     "observability/structured-log-arguments": {
       "16e9b92e03e01d3a": "src/index.js:10"
     }
   },
   "hoppscotch/hoppscotch": {
-    "code-quality/no-process-exit": {
-      "df853ed8e82552a7": "packages/hoppscotch-backend/prod_run.mjs:16",
-      "31441320e4504a6e": "packages/hoppscotch-backend/prod_run.mjs:20",
-      "40c5d605fe8261e3": "packages/hoppscotch-backend/prod_run.mjs:38",
-      "f7646880d487320f": "packages/hoppscotch-backend/prod_run.mjs:42",
-      "77883bb837b9d559": "packages/hoppscotch-backend/prod_run.mjs:92",
-      "5078b2ebb65bd8db": "packages/hoppscotch-backend/prod_run.mjs:99",
-      "78228121e03fe69f": "packages/hoppscotch-backend/prod_run.mjs:108",
-      "be013624e1313b74": "packages/hoppscotch-backend/src/main.ts:124"
-    },
     "contracts/no-direct-process-env": {
       "cc90d964b79ab775": "packages/hoppscotch-backend/prod_run.mjs:34",
       "cd8500e59128c6b2": "packages/hoppscotch-backend/prod_run.mjs:47",
@@ -1912,9 +1680,6 @@
       "f4a261388d3b79df": "packages/core/src/utils/connectors/authorization-error.test.ts:22",
       "840a94c00a0f1c8c": "packages/core/src/utils/connectors/authorization-error.test.ts:30"
     },
-    "code-quality/no-narration-comments": {
-      "55980ca7c2332b5a": "packages/core/src/routes/admin-user/personal-access-token.ts:89"
-    },
     "code-quality/no-pr-reference-comments": {
       "f9912e58efba0859": "packages/core/src/caches/well-known.ts:68",
       "fd5612bf94c3306e": "packages/core/src/libraries/hook/utils.ts:45",
@@ -1926,9 +1691,6 @@
       "8aa8545f081207ba": "packages/core/src/utils/i18n.ts:25",
       "d9c12771856aaf4c": "packages/core/src/utils/outbound-request.ts:219",
       "f59e7a62e28afcb8": "packages/core/src/utils/zod.ts:65"
-    },
-    "code-quality/no-process-exit": {
-      "abaa7fe0bd4a2833": "packages/core/src/utils/console.ts:15"
     },
     "contracts/no-direct-process-env": {
       "aff81a92c5f89e10": "packages/core/src/middleware/koa-security-headers.ts:33",
@@ -1944,9 +1706,6 @@
     "async-safety/require-fetch-timeout": {
       "2329ce1ec6f64214": "server/model/domain_expiry.js:54",
       "b8b9d330ec826d1e": "server/model/domain_expiry.js:121"
-    },
-    "code-quality/no-narration-comments": {
-      "22b1b73c1aa0cc9a": "server/notification-providers/notification-provider.js:83"
     },
     "code-quality/no-pr-reference-comments": {
       "eca2d731ce140029": "server/better-auth.ts:23",
@@ -1978,15 +1737,6 @@
       "ae3c1640318de1c6": "server/server.js:894",
       "d2305fd2e726a985": "server/util.ts:949",
       "7a8df404279f8da9": "server/utils/simple-migration-server.js:42"
-    },
-    "code-quality/no-process-exit": {
-      "95825e6b3a1bd848": "server/database.js:648",
-      "17e14f5526092f37": "server/database.js:692",
-      "1ea99a18a8f25e2c": "server/server.js:53",
-      "7ee45e69eb5c88d5": "server/server.js:230",
-      "bb16f5a1b2437f80": "server/server.js:241",
-      "12bde49d6bf2ea9a": "server/server.js:1456",
-      "d20d59bbc8e61a42": "server/uptime-kuma-server.ts:116"
     },
     "contracts/no-direct-process-env": {
       "19390282261b6e1c": "server/better-auth.ts:38",
@@ -2230,6 +1980,10 @@
       "5b6cbcc3e92fc832": "server/util.ts:929",
       "bdcdcc479f2675f4": "server/util.ts:934",
       "a6c98bc853a896d1": "server/utils/knex/lib/dialects/mysql2/schema/mysql2-columncompiler.js:13"
+    },
+    "security/no-shell-interpolation": {
+      "5cbc2903b310f6bf": "server/monitor-types/real-browser-monitor-type.js:162",
+      "2fa9432737743f10": "server/monitor-types/system-service.js:88"
     },
     "security/no-user-controlled-fetch-url": {
       "1ea68272b4223dfe": "server/docker.js:87",
@@ -2481,10 +2235,6 @@
       "6454f5d6c8ea8d7d": "src/Adapters/Auth/weibo.js:96",
       "63d65e686a8dc5de": "src/Adapters/Auth/weibo.js:131"
     },
-    "code-quality/no-narration-comments": {
-      "5b75a537909b4eb0": "src/RestWrite.js:676",
-      "74cfea09cde230b9": "src/RestWrite.js:780"
-    },
     "code-quality/no-pr-reference-comments": {
       "0187f323eb125b02": "src/Adapters/Storage/Mongo/MongoCollection.js:183",
       "6323b6f1dd9cc5f8": "src/ParseServer.ts:228",
@@ -2492,10 +2242,6 @@
       "04ec823d14ba9cb5": "src/Routers/SessionsRouter.js:66",
       "7daef2c6a0bcc975": "src/Routers/UsersRouter.js:52",
       "5aef9c04075221e5": "src/middlewares.js:124"
-    },
-    "code-quality/no-process-exit": {
-      "1d1a35a81d444c04": "src/ParseServer.ts:356",
-      "7ffae7abebc46977": "src/ParseServer.ts:366"
     },
     "contracts/fetch-must-check-ok": {
       "db9b6e9dca035836": "src/Adapters/Auth/wechat.js:85",
@@ -2605,9 +2351,6 @@
       "f702cb9751f61fa0": "src/core/useFont.tsx:27",
       "202c34d4baf83a01": "src/core/useSpriteLoader.tsx:429"
     },
-    "code-quality/no-narration-comments": {
-      "cfe63b908069c404": "src/core/RenderTexture.tsx:68"
-    },
     "code-quality/no-pr-reference-comments": {
       "8f44718670c1a4ce": "src/core/ArcballControls.tsx:70",
       "c67c718a1a1ab300": "src/core/DeviceOrientationControls.tsx:46",
@@ -2669,9 +2412,6 @@
       "d67375784701b579": "src/lib/prisma.test.ts:120",
       "5090f8262b4e0ffc": "src/queries/sql/getWebsiteStats.test.ts:122",
       "515ca3504d7278d9": "src/queries/sql/revenue/revenueFilters.test.ts:189"
-    },
-    "code-quality/no-process-exit": {
-      "eceda1f26151df5f": "packages/mcp/src/cli.ts:8"
     },
     "contracts/fetch-must-check-ok": {
       "cf6445b37b5c5738": "src/lib/fetch.ts:34",
@@ -2845,19 +2585,6 @@
     "prisma/prisma-write-in-transaction": {
       "8800fd40211d0d44": "src/lib/two-factor/replay-prevention.ts:13"
     },
-    "react/context-value-must-be-memoized": {
-      "c5a22be82796fdbb": "src/app/(main)/boards/BoardProvider.tsx:150",
-      "8f4f1cdfa4928179": "src/app/(main)/dashboard/DashboardProvider.tsx:108",
-      "c8dc1693dd7894fc": "src/app/share/ShareProvider.tsx:97",
-      "0da54ba42309ebf8": "src/test/render.tsx:53"
-    },
-    "react/no-unguarded-web-storage": {
-      "b1d1f66a7ffa4da2": "src/app/login/LoginForm.tsx:28",
-      "f8832c56da0ae9b0": "src/app/login/two-factor/LoginTwoFactorPage.tsx:35",
-      "cbee0a4434053974": "src/app/login/two-factor/LoginTwoFactorPage.tsx:40",
-      "47e2f6971dfc47cb": "src/app/share/[slug]/[[...path]]/SharePage.tsx:64",
-      "127214916c80b834": "src/app/share/[slug]/[[...path]]/SharePage.tsx:68"
-    },
     "react/require-effect-cancellation": {
       "084c9316ff61cd83": "src/app/(main)/websites/[websiteId]/settings/ShareEditForm.tsx:55",
       "bb3a78fcb078804e": "src/components/share/SimpleShareEditForm.tsx:44"
@@ -2892,8 +2619,7 @@
       "de551cacf6d33cf7": "packages/plugins/memory/test/memory-handler.spec.ts:205"
     },
     "code-quality/no-historical-comments": {
-      "6eddd031d2b2691e": "packages/logger/test/logger.spec.ts:192",
-      "8395f5d627131af7": "packages/ui-components/src/components/Versions/Versions.test.tsx:148"
+      "6eddd031d2b2691e": "packages/logger/test/logger.spec.ts:192"
     },
     "code-quality/no-pr-reference-comments": {
       "40b31cfe285232ee": "packages/auth/src/utils.ts:123",
@@ -2911,11 +2637,6 @@
       "44410872a057224e": "packages/ui-components/vitest.config.mjs:57",
       "1d30f705ce82be6c": "packages/verdaccio/test/disabled_test/sanity/incomplete.ts:33",
       "33f7a10c74d83a5f": "packages/verdaccio/test/disabled_test/uplinks/cache.ts:25"
-    },
-    "code-quality/no-process-exit": {
-      "19bf1355fdbcbb03": "packages/admin-cli/src/cli.ts:46",
-      "091fbb154592a972": "packages/node-api/src/server.ts:150",
-      "3b3aa19e5e544f92": "packages/ui-components/tools/generate-github-markdown.mjs:61"
     },
     "code-quality/skipped-tests-need-tracking": {
       "23bc4621b3ec83a1": "packages/core/core/test/validation-utilts.spec.ts:189",
@@ -2979,13 +2700,6 @@
       "6f8c73f03b19e138": "packages/plugins/local-storage/src/local-database.ts:308",
       "cd37bb2ff601ee2b": "packages/plugins/ui-theme/tools/verdaccio.js:20",
       "1965abb455167050": "packages/ui-components/tools/generate-github-markdown.mjs:56"
-    },
-    "react/context-value-must-be-memoized": {
-      "66207848242f0a16": "packages/ui-components/src/Theme/ThemeProvider.tsx:36",
-      "2f2d452420e07fff": "packages/ui-components/src/providers/AuthProvider/AuthProvider.tsx:63",
-      "5fe8c76236efa5de": "packages/ui-components/src/providers/DownloadProvider/DownloadProvider.tsx:46",
-      "65ff507eac5349d6": "packages/ui-components/src/providers/ManifestsProvider/ManifestsProvider.tsx:54",
-      "c32c4510eeb48476": "packages/ui-components/src/providers/TranslatorProvider/TranslatorProvider.tsx:42"
     },
     "react/no-prop-drilling": {
       "e47317d6d740eb46": "packages/ui-components/src/components/Search/AutoComplete/AutoComplete.tsx:69"

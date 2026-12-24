@@ -9,11 +9,13 @@ import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
+import { nearestPackageDeclares } from '../utils';
 
 const RULE_NAME = 'no-unguarded-web-storage';
 
 export interface NoUnguardedWebStorageOptions {
   readonly allowIn?: readonly string[];
+  readonly detectElectron?: boolean;
 }
 
 type RuleOptions = [NoUnguardedWebStorageOptions];
@@ -43,8 +45,13 @@ type MessageIds = 'unguarded' | 'wrapInTry';
  *
  * It stays silent for a wrapper (`safeStorage.get(...)`), for a bare reference
  * to the object (`createJSONStorage(() => localStorage)`), for a locally
- * declared `localStorage`, and in files matched by `allowIn` (tests and specs
- * by default, where storage runs under jsdom and cannot throw). Not autofixed,
+ * declared `localStorage`, and in files matched by `allowIn` (tests and mocks
+ * by default, where storage runs under jsdom and cannot throw).
+ *
+ * In an Electron window the user cannot switch storage off, so in Electron code
+ * only a write (`setItem`, or a member that is written to) is reported: it can
+ * still run out of quota. A file is Electron code when it loads `electron`, or
+ * when its nearest `package.json` depends on it. Not autofixed,
  * since wrapping changes control flow; a suggestion wraps the statement in
  * `try { ... } catch { ... }` where that is a plain expression or return
  * statement.
@@ -55,6 +62,8 @@ const DEFAULT_ALLOW_IN: readonly string[] = [
   '**/__tests__/**',
   '**/tests/**',
   '**/e2e/**',
+  '**/testing/mocks/**',
+  '**/__mocks__/**',
 ];
 
 const STORAGE_GLOBALS = new Set(['localStorage', 'sessionStorage']);
@@ -69,7 +78,12 @@ const optionSchema: JSONSchema4 = {
       items: { type: 'string' },
       uniqueItems: true,
       description:
-        'File-path globs where a bare storage access is allowed. Replaces the default list of test globs.',
+        'File-path globs where a bare storage access is allowed. Replaces the default list of test and mock globs.',
+    },
+    detectElectron: {
+      type: 'boolean',
+      description:
+        'In a file that loads `electron`, or whose nearest `package.json` depends on it, report only writes. Default `true`; `false` reports every access there too.',
     },
   },
 };
@@ -103,6 +117,71 @@ function storageObjectRoot(node: TSESTree.Node): TSESTree.Identifier | null {
     return node.object;
   }
   return null;
+}
+
+function isElectronSpecifier(node: TSESTree.Node | null | undefined): boolean {
+  return (
+    node?.type === AST_NODE_TYPES.Literal &&
+    typeof node.value === 'string' &&
+    /^electron(?:\/|$)/u.test(node.value)
+  );
+}
+
+/** `import ... from 'electron'`, `require('electron')` or `import('electron')`, at the top level of the file. */
+function loadsElectron(program: TSESTree.Program): boolean {
+  return program.body.some((statement) => {
+    if (statement.type === AST_NODE_TYPES.ImportDeclaration) {
+      return isElectronSpecifier(statement.source);
+    }
+    if (statement.type !== AST_NODE_TYPES.VariableDeclaration) {
+      return false;
+    }
+    return statement.declarations.some((declaration) => {
+      let init: TSESTree.Node | null | undefined = declaration.init;
+      if (init?.type === AST_NODE_TYPES.AwaitExpression) init = init.argument;
+      if (init?.type === AST_NODE_TYPES.ImportExpression) return isElectronSpecifier(init.source);
+      return (
+        init?.type === AST_NODE_TYPES.CallExpression &&
+        calleePath(init.callee) === 'require' &&
+        isElectronSpecifier(init.arguments[0])
+      );
+    });
+  });
+}
+
+const TYPE_WRAPPERS: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.TSAsExpression,
+  AST_NODE_TYPES.TSNonNullExpression,
+  AST_NODE_TYPES.TSSatisfiesExpression,
+  AST_NODE_TYPES.TSTypeAssertion,
+]);
+
+/** True when `node` is written to: assigned, counted up or a destructuring target. */
+function isTarget(node: TSESTree.Node): boolean {
+  const parent = node.parent!;
+  switch (parent.type) {
+    case AST_NODE_TYPES.AssignmentExpression:
+    case AST_NODE_TYPES.AssignmentPattern:
+      return parent.left === node;
+    case AST_NODE_TYPES.UpdateExpression:
+    case AST_NODE_TYPES.ArrayPattern:
+    case AST_NODE_TYPES.RestElement:
+      return true;
+    case AST_NODE_TYPES.Property:
+      return parent.value === node && parent.parent.type === AST_NODE_TYPES.ObjectPattern;
+    default:
+      return TYPE_WRAPPERS.has(parent.type) && isTarget(parent);
+  }
+}
+
+/** True for `setItem(...)` and for a member that is written to: the steps that can run out of quota. */
+function isStorageWrite(member: TSESTree.MemberExpression): boolean {
+  const { property } = member;
+  let name: unknown;
+  if (property.type === AST_NODE_TYPES.Literal) name = property.value;
+  else if (property.type === AST_NODE_TYPES.TemplateLiteral) name = property.quasis[0]?.value.cooked;
+  else if (!member.computed && property.type === AST_NODE_TYPES.Identifier) name = property.name;
+  return name === 'setItem' || isTarget(member);
 }
 
 /** Array methods that call their callback before they return. */
@@ -231,7 +310,7 @@ export const noUnguardedWebStorageRule = createRule<RuleOptions, MessageIds>({
       wrapInTry: 'Wrap this statement in `try { ... } catch { ... }`.',
     },
   },
-  defaultOptions: [{ allowIn: [...DEFAULT_ALLOW_IN] }],
+  defaultOptions: [{ allowIn: [...DEFAULT_ALLOW_IN], detectElectron: true }],
   create(context, [options]) {
     const allowIn = options.allowIn ?? DEFAULT_ALLOW_IN;
 
@@ -240,6 +319,15 @@ export const noUnguardedWebStorageRule = createRule<RuleOptions, MessageIds>({
     }
 
     const sourceCode = context.sourceCode;
+
+    let electron: boolean | undefined;
+    /** Read once, and only for a file that has an unguarded access. */
+    function isElectronCode(): boolean {
+      electron ??=
+        options.detectElectron !== false &&
+        (loadsElectron(sourceCode.ast) || nearestPackageDeclares(context.filename, context.cwd, 'electron'));
+      return electron;
+    }
 
     /** True unless the identifier resolves to a declaration in this file (a local `localStorage` shim). */
     function isGlobalReference(identifier: TSESTree.Identifier): boolean {
@@ -311,7 +399,7 @@ export const noUnguardedWebStorageRule = createRule<RuleOptions, MessageIds>({
           member.parent.type === AST_NODE_TYPES.CallExpression && member.parent.callee === member
             ? member.parent
             : member;
-        if (isGuarded(node)) {
+        if (isGuarded(node) || (!isStorageWrite(member) && isElectronCode())) {
           return;
         }
 

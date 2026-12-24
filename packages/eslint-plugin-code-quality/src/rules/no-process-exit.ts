@@ -1,7 +1,8 @@
 import { fileMatchesAnyGlob } from '@noctcore/eslint-utils';
-import { type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
+import { declaredFunctionNames, hasEsmExport, runsAtModuleLoad } from '../utils/entryPoint';
 import { isStaticMemberAccess } from '../utils/ast';
 import { createRule } from '../createRule';
 
@@ -17,14 +18,16 @@ type MessageIds = 'processExit';
 /*
  * `process.exit()` belongs only to bootstrap/shutdown paths and standalone
  * CLIs, never to request-scoped or renderer code where it would kill the whole
- * process mid-flight. Scripts, CLI entrypoints, and config files are the
- * legitimate exit sites; consumers override `allowIn` (a list of globs matched
- * against the file path) to express their own boundary.
+ * process mid-flight. Three things mark a legitimate exit site: a path in
+ * `allowIn`, an exit that runs while the module loads, and a file that nothing
+ * imports from and that starts itself. Consumers override `allowIn` (a list of
+ * globs matched against the file path) to express their own boundary.
  */
 const DEFAULT_ALLOW_IN: readonly string[] = [
   '**/scripts/**',
   '**/bin/**',
   '**/cli/**',
+  '**/cli.{ts,js,mjs,cjs,cts,mts}',
   '**/*.config.{ts,js,mjs,cjs,cts,mts}',
 ];
 
@@ -44,6 +47,17 @@ const optionSchema: JSONSchema4 = {
 // callee cannot bypass the rule.
 function isProcessExit(node: TSESTree.CallExpression): boolean {
   return isStaticMemberAccess(node.callee, 'process', 'exit');
+}
+
+function isProcessListener(node: TSESTree.CallExpression): boolean {
+  return (
+    isStaticMemberAccess(node.callee, 'process', 'on') ||
+    isStaticMemberAccess(node.callee, 'process', 'once')
+  );
+}
+
+function isCallOf(node: TSESTree.CallExpression, names: ReadonlySet<string>): boolean {
+  return node.callee.type === AST_NODE_TYPES.Identifier && names.has(node.callee.name);
 }
 
 export const noProcessExitRule = createRule<RuleOptions, MessageIds>({
@@ -68,10 +82,37 @@ export const noProcessExitRule = createRule<RuleOptions, MessageIds>({
       return {};
     }
 
+    const program = context.sourceCode.ast;
+    const declared = declaredFunctionNames(program);
+    const exits: TSESTree.CallExpression[] = [];
+    // A shebang, a process handler or a call of an own function, all at load.
+    let startsItself = context.sourceCode.text.startsWith('#!');
+    let exportsSomething = hasEsmExport(program);
+
+    // Any use of the name, so that a cast or an alias of the CommonJS exports counts.
+    const markExports = (): void => {
+      exportsSomething = true;
+    };
+
     return {
-      CallExpression(node): void {
+      'Identifier[name="exports"]': markExports,
+      'Literal[value="exports"]': markExports,
+      CallExpression(node: TSESTree.CallExpression): void {
         if (isProcessExit(node)) {
-          context.report({ node, messageId: 'processExit' });
+          exits.push(node);
+        }
+        if (!startsItself && (isProcessListener(node) || isCallOf(node, declared))) {
+          startsItself = runsAtModuleLoad(node);
+        }
+      },
+      'Program:exit'(): void {
+        if (startsItself && !exportsSomething) {
+          return;
+        }
+        for (const node of exits) {
+          if (!runsAtModuleLoad(node)) {
+            context.report({ node, messageId: 'processExit' });
+          }
         }
       },
     };

@@ -90,6 +90,112 @@ function Feed() {
 }
 ```
 
+### A token that drops a stale result
+
+Two ways of ignoring an older reply count as a guard, without a cancel flag.
+
+A counter: a `const` taken from a `useRef` ref the effect bumps, compared with the ref before the
+update. A plain object or a `createRef()` can be a new one in each run, so it does not count, and
+neither does a ref that arrives from a prop or a custom hook.
+**Every run of the effect has to bump it**, so the bump comes before any early return: a run that
+leaves first keeps the older reply current. It is read in the effect body, or in a function called on
+the spot there (`(async () => { ... })()`, with or without a `.catch` behind it). A bump inside an `if`, a timer or a function that is
+called by name does not count.
+
+```tsx good
+function Search({ query }) {
+  const [rows, setRows] = useState([]);
+  const latest = useRef(0);
+  useEffect(() => {
+    const ticket = ++latest.current;
+    search(query).then((found) => {
+      if (ticket !== latest.current) return;
+      setRows(found);
+    });
+  }, [query]);
+  return <List rows={rows} />;
+}
+```
+
+A state updater that keeps the previous state unless a member of it still equals a `const` bound in
+the effect before the async step.
+
+```tsx good
+function Loader({ request }) {
+  const [state, setState] = useState({ request, done: false });
+  useEffect(() => {
+    const current = request;
+    current.then(() => {
+      setState((prev) => (prev.request === current ? { ...prev, done: true } : prev));
+    });
+  }, [request]);
+  return <Status done={state.done} />;
+}
+```
+
+```tsx bad
+// an empty query returns before the bump, so the reply still in flight fills the list again
+function Search({ query }) {
+  const [rows, setRows] = useState([]);
+  const latest = useRef(0);
+  useEffect(() => {
+    if (!query) {
+      setRows([]);
+      return;
+    }
+    const ticket = ++latest.current;
+    search(query).then((found) => {
+      if (ticket === latest.current) setRows(found);
+    });
+  }, [query]);
+  return <List rows={rows} />;
+}
+```
+
+An update runs late after an `await`, in a loop that awaits, or inside a function. The one
+exception is an unnamed function called on the spot: what it does before the first `await` runs at
+once. The same update in a function that is called by name (`const load = async () => { ... };
+load()`) is still reported, so set such state in the effect body, above or below that function.
+
+The check has to cover **every** update that runs late, and no `await` may run between the check and
+the update. That rules out an `await` in the update's own arguments
+(`setRows(await response.json())`), and a check outside a loop that awaits or is a `for await`. One
+unguarded update, in a reject callback for example, or a setter passed on as a value
+(`.catch(setError)`), keeps the report. Comparing the token with something in the reply is not a
+check.
+
+```tsx bad
+// the failure path still overwrites a newer result
+function Search({ query }) {
+  const [rows, setRows] = useState([]);
+  const latest = useRef(0);
+  useEffect(() => {
+    const ticket = ++latest.current;
+    search(query).then(
+      (found) => {
+        if (ticket === latest.current) setRows(found);
+      },
+      () => setRows([]),
+    );
+  }, [query]);
+  return <List rows={rows} />;
+}
+```
+
+Only the updates written inside the effect are checked: one made by a function declared outside it
+(`.catch(fail)`, where `fail` calls `setRows`) is not seen, so guard it yourself.
+
+A token drops stale replies, not replies that arrive after an unmount. The rule also cannot tell
+whether the member an updater compares identifies the request.
+
+### Effects with `[]`
+
+An effect with an empty dependency list is checked like any other, on purpose, and a token check
+counts there too. It does not run again,
+but its component can unmount before the promise settles, and a late reply can overwrite what an
+event handler has set since. One file cannot show that a component stays mounted: in one that does,
+disable the rule on that line.
+
 ## What it does not flag
 
 The rule is intentionally conservative: any recognisable guard — an `AbortController`/`AbortSignal`,

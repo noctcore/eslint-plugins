@@ -3288,6 +3288,51 @@
       ]
     },
     {
+      "key": "abc32b13df118c19",
+      "project": "TryGhost/Ghost",
+      "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
+      "rule": "code-quality/no-process-exit",
+      "path": "ghost/core/boot.js",
+      "line": 903,
+      "verdict": "false-alarm",
+      "reason": "This is the application boot function. The exit runs only when boot fails with no server object to shut down, after the error is logged and log transports are flushed, so no work is cut off.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "d1d984f743ede4cf",
+      "project": "TryGhost/Ghost",
+      "commit": "038cee1b70e25553eb307fb64452d48bb0554ddb",
+      "rule": "code-quality/no-process-exit",
+      "path": "ghost/core/server/ghost-server.ts",
+      "line": 167,
+      "verdict": "false-alarm",
+      "reason": "This is the graceful shutdown method itself, called on SIGINT, SIGTERM or failed boot. It awaits stop() and a log flush before exiting, so the exit is the intended last step of teardown.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "d20d59bbc8e61a42",
+      "project": "louislam/uptime-kuma",
+      "commit": "b689c38f897586a93880792cc7e9b39c587a5e11",
+      "rule": "code-quality/no-process-exit",
+      "path": "server/uptime-kuma-server.ts",
+      "line": 116,
+      "verdict": "false-alarm",
+      "reason": "The singleton constructor is first run by server.js at load, before the server listens. A missing built index.html stops startup with a logged error, so no requests or cleanup are cut off.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "e566df9d875f9a48",
       "project": "hagopj13/node-express-boilerplate",
       "commit": "179ae84efec61b14206d0305d941daed6c6d07f9",
@@ -9724,6 +9769,36 @@
       ]
     },
     {
+      "key": "1d1b350360511518",
+      "project": "desktop/desktop",
+      "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
+      "rule": "react/no-unguarded-web-storage",
+      "path": "app/src/lib/stores/app-store.ts",
+      "line": 9441,
+      "verdict": "true",
+      "reason": "The settings save calls this quota-limited write outside any try. If setItem throws, emitUpdate and the menu label refresh are skipped and the remaining preferences are not saved.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "1f1cf02ead8b874c",
+      "project": "desktop/desktop",
+      "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
+      "rule": "react/no-unguarded-web-storage",
+      "path": "app/src/lib/generic-git-auth.ts",
+      "line": 19,
+      "verdict": "false-alarm",
+      "reason": "The only used path is the credential helper's store command, which awaits this write inside a try whose catch logs the error. The other caller, saveGenericGitCredentials, is never called.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "2391d3303fc3bf7e",
       "project": "alan2207/bulletproof-react",
       "commit": "9506629ed003a561c6627735480cce4994244bb4",
@@ -9801,6 +9876,21 @@
       ]
     },
     {
+      "key": "2cd2cae5d2670eb0",
+      "project": "desktop/desktop",
+      "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
+      "rule": "react/no-unguarded-web-storage",
+      "path": "app/src/lib/hooks/config.ts",
+      "line": 43,
+      "verdict": "false-alarm",
+      "reason": "The only caller, the preferences save handler, runs this setter synchronously inside a try whose catch closes the dialog and posts the error, so a failed write is already handled.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "2fcb5c2ad5181b1a",
       "project": "calcom/cal.diy",
       "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
@@ -9862,6 +9952,36 @@
       ]
     },
     {
+      "key": "41fb8ede81986179",
+      "project": "desktop/desktop",
+      "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
+      "rule": "react/no-unguarded-web-storage",
+      "path": "app/src/lib/stores/app-store.ts",
+      "line": 12585,
+      "verdict": "true",
+      "reason": "A dropdown change handler reaches this write through the dispatcher with no try on the way. If the quota is full, setItem throws and emitUpdate never runs, so the choice is not shown.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "42e180ce0cd17bc9",
+      "project": "desktop/desktop",
+      "commit": "562197e57fb7aba8451a734a0a11ad19fe5f51f7",
+      "rule": "react/no-unguarded-web-storage",
+      "path": "app/src/lib/local-storage.ts",
+      "line": 146,
+      "verdict": "true",
+      "reason": "The helper writes with no try, and updateRecentRepositories calls it unguarded while a repository is being selected. A quota error there skips the recent list update and the rest of the selection.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "44a0390f44ab6abc",
       "project": "calcom/cal.diy",
       "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
@@ -9885,6 +10005,21 @@
       "line": 64,
       "verdict": "true",
       "reason": "The useState initializer reads localStorage during render with only a typeof window check, so blocked storage throws and breaks the share page.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "78d0445ad727921e",
+      "project": "ferdium/ferdium-app",
+      "commit": "2abc3f06f186930f5b99df9c9e3fbe58208062b7",
+      "rule": "react/no-unguarded-web-storage",
+      "path": "src/stores/AppStore.ts",
+      "line": 378,
+      "verdict": "true",
+      "reason": "The write runs bare in the async store setup, and no try surrounds it. If the quota is full, setup rejects and the _initializeSandboxes call after it never runs.",
       "reviewer": "agent",
       "judged": [
         "true",
@@ -10302,6 +10437,36 @@
       ]
     },
     {
+      "key": "4584bb4eef3e13d3",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/webhooks/views/webhook-edit-view.tsx",
+      "line": 26,
+      "verdict": "true",
+      "reason": "The stored webhook secret is passed as a prop into a client form that shows only whether one exists and lets the user replace it. A hasSecret flag would serve the display.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "4aea8dbd101cc471",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/apps/components/CredentialActionsDropdown.tsx",
+      "line": 20,
+      "verdict": "false-alarm",
+      "reason": "credentialId is a numeric record id sent to the delete mutation when the user removes an app. It is neither a secret nor the identity of the acting user.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "5a7e6cba51e3f0b3",
       "project": "excalidraw/excalidraw",
       "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
@@ -10314,6 +10479,157 @@
       "judged": [
         "false-alarm",
         "false-alarm"
+      ]
+    },
+    {
+      "key": "60ab8c34f84f94f9",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/components/apps/alby/AlbyPaymentComponent.tsx",
+      "line": 26,
+      "verdict": "true",
+      "reason": "The payment component's props accept a clientSecret string that nothing in the component reads or renders. The props contract carries a credential with no visual purpose.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "6e599ad89d8f5eb3",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/components/ui/UsernameAvailability/PremiumTextfield.tsx",
+      "line": 32,
+      "verdict": "false-alarm",
+      "reason": "currentUsername is the saved username, shown in the confirm dialog and compared with the input. It is display text that only matches because the name starts with currentUser.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "795f9ece5421936f",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/bookings/components/BookingDetailsSheet.tsx",
+      "line": 104,
+      "verdict": "true",
+      "reason": "The signed-in user's id is taken as a prop and only forwarded as loggedInUser to the actions dropdown. It says who is acting, and the sheet never displays it.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "7cd6c542f7692bf5",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/apps/installation/[[...step]]/step-view.tsx",
+      "line": 89,
+      "verdict": "false-alarm",
+      "reason": "credentialId is an optional numeric record id forwarded to the configure step to link app settings to an installed app. It holds no secret value and no user identity.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "827b2ecb46287fab",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/webhooks/views/webhook-edit-view.tsx",
+      "line": 20,
+      "verdict": "true",
+      "reason": "The webhook owner's userId reaches the view as a prop and is used only in the duplicate subscriber URL check on submit. It is business identity, not anything rendered.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "83a0126ca3bc1f83",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/app/(use-page-wrapper)/payment/[uid]/page.tsx",
+      "line": 20,
+      "verdict": "true",
+      "reason": "The type for the props spread into PaymentPage declares a clientSecret string, which the page data never sets and no component reads. A credential sits in the props contract without a visual use.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "9bce6f93fb322e2c",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/bookings/components/AvailableTimes.tsx",
+      "line": 73,
+      "verdict": "true",
+      "reason": "The slot item receives the raw captcha token but only checks whether it is empty to disable two buttons. The token value is never needed, so a derived boolean should be passed.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "9e965ed42090fe27",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/bookings/components/BookingDetailsSheet.tsx",
+      "line": 58,
+      "verdict": "true",
+      "reason": "Both parent containers pass the signed-in user's id, and the sheet only hands it down to the actions dropdown. It is the acting user's identity, not a display value.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "9f37fecb28064aa9",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/components/apps/btcpayserver/BtcpayPaymentComponent.tsx",
+      "line": 24,
+      "verdict": "true",
+      "reason": "The payment component's props accept a clientSecret string that nothing in the component reads or renders. The props contract carries a credential with no visual purpose.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "a75c8d6a38855578",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/app/(use-page-wrapper)/payment/[uid]/PaymentPage.tsx",
+      "line": 23,
+      "verdict": "true",
+      "reason": "PaymentPage declares a clientSecret string prop that it never renders and only spreads on with the other props to children that ignore it. A credential sits in the props contract without a visual use.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
       ]
     },
     {
@@ -10347,6 +10663,67 @@
       ]
     },
     {
+      "key": "b7bece78a6385a2d",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/bookings/components/AvailableTimeSlots.tsx",
+      "line": 49,
+      "verdict": "true",
+      "reason": "The slot list takes the raw captcha token and only forwards it to slot items, which test it for presence to disable buttons. A derived boolean would do, as the docs advise.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "baf9ca85516d7fa2",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/components/ui/UsernameAvailability/UsernameTextfield.tsx",
+      "line": 23,
+      "verdict": "false-alarm",
+      "reason": "currentUsername is the saved username, shown in the confirm dialog and compared with the input. It is display text that only matches because the name starts with currentUser.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "cf6b91f9319a575f",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/modules/apps/components/CredentialActionsDropdown.tsx",
+      "line": 22,
+      "verdict": "false-alarm",
+      "reason": "delegationCredentialId is a record id used only as a presence check to hide the remove action. It is not a secret value and does not say who is acting.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "d8fc986ed8e8e27c",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/components/ui/UsernameAvailability/index.tsx",
+      "line": 19,
+      "verdict": "false-alarm",
+      "reason": "currentUsername is the saved value of the username field being edited. The text field compares it with the input, restores it on cancel and shows it in the dialog, so it is display data.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "e2b7ec50535e3964",
       "project": "excalidraw/excalidraw",
       "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
@@ -10355,6 +10732,21 @@
       "line": 127,
       "verdict": "false-alarm",
       "reason": "The prop reuses the type of a React node or render function for extra UI in the user list, so it is visual content and not identity.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "e6374805d8a2c433",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "react/props-must-be-visual",
+      "path": "apps/web/components/apps/installation/ConfigureStepCard.tsx",
+      "line": 38,
+      "verdict": "false-alarm",
+      "reason": "credentialId is a numeric record id, not a secret or the acting user. It identifies the installed app connection and is only passed down to the app data setter.",
       "reviewer": "agent",
       "judged": [
         "false-alarm",
