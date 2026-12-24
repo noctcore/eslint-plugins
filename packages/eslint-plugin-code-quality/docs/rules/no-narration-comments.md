@@ -3,7 +3,7 @@
 > Ban step-by-step "Now we… / First we…" narration comments.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+☑️ In `strict` at `error`, not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
 
 ## Why
@@ -61,6 +61,9 @@ sentence does not count:
 - `since` may mean time, and a plain restatement that happens to hold one of the words is quiet.
 - A step comment written under a comment line with no end mark is taken for its continuation.
 - A note that adds a fact without naming a reason is still reported.
+
+**In `recommended`:** no. It is in `strict`, because the opening words do not show whether a step
+comment adds a fact the code does not.
 
 ## When not to use it
 

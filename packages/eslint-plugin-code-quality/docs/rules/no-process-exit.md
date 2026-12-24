@@ -3,7 +3,7 @@
 > `process.exit()` belongs to bootstrap/shutdown and CLIs — not application code.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+☑️ In `strict` at `error`, not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
 
 ## Why
@@ -137,6 +137,9 @@ repo-relative glob such as `apps/server/**` works like a flat-config `files` glo
 ```js
 'noctcore-code-quality/no-process-exit': ['error', { allowIn: ['**/scripts/**', '**/*.cli.ts'] }]
 ```
+
+**In `recommended`:** no. It is in `strict`, because one file does not show who calls a function
+that exits, so startup and shutdown code is often reported.
 
 ## When not to use it
 
