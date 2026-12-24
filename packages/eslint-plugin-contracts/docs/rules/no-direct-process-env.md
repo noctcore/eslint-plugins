@@ -120,9 +120,9 @@ const config = schema.parse(process.env);
 
 - Files matched by the `allowIn` glob allowlist are skipped entirely. The default covers config
   files (`*.config.{ts,js,mjs,cjs,mts,cts}`, and files named `config`, `configs`, `env` or
-  `environment`, whether or not they validate anything), tests in every module flavour, and repo tooling under
-  `scripts/` and `tools/`: a CLI's environment is its input, and it boots no app whose config module
-  it could read through.
+  `environment`, whether or not they validate anything), tests in every module flavour, and repo
+  tooling under `scripts/` and `tools/`: a CLI's environment is its input, and it boots no app whose
+  config module it could read through.
 - `import.meta.env`, unless `sources` includes it. Under it, Vite's build constants `MODE`, `DEV`,
   `PROD`, `SSR` and `BASE_URL` are never reported (property reads, and destructures that take only
   those keys).

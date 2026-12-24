@@ -1099,8 +1099,8 @@ function givesValue(
 
 /** True when a body that is not JSON cannot keep the code from going on: the call
  *  has its own `.catch` that settles with a value, or its statement is all a
- *  `try` holds whose `catch` does not leave. A parse returned from the function
- *  hands the body on, fallback or not. */
+ *  `try` holds whose `catch` and `finally` do not leave. A parse returned from
+ *  the function hands the body on, fallback or not. */
 function fallsBack(
   parse: TSESTree.MemberExpression,
   keys: VisitorKeys
@@ -1146,14 +1146,17 @@ function fallsBack(
       parent.type === AST_NODE_TYPES.BlockStatement ||
       parent.type === AST_NODE_TYPES.Program
     ) {
+      const { parent: owner } = parent;
+
       return (
         caught ||
         (parent.body.length === 1 &&
-          parent.parent?.type === AST_NODE_TYPES.TryStatement &&
-          parent.parent.block === parent &&
-          !!parent.parent.handler &&
-          !walkSome(parent.parent.handler.body, keys, (node) =>
-            LEAVES.has(node.type)
+          owner?.type === AST_NODE_TYPES.TryStatement &&
+          owner.block === parent &&
+          !!owner.handler &&
+          ![owner.handler.body, owner.finalizer].some(
+            (block) =>
+              block && walkSome(block, keys, (node) => LEAVES.has(node.type))
           ))
       );
     }
@@ -1232,8 +1235,8 @@ function asksOnTheWay(
   ifs: Set<TSESTree.Node>,
   name: string
 ): boolean {
-  // Only the parse's own statement, or the `try` that holds nothing else, is
-  // known to reach the statement after it.
+  // Only the parse's own statement, or the `try` that holds nothing else, runs
+  // on into the statement after it, unless it throws on the fallback value.
   let ownStatement = true;
 
   for (

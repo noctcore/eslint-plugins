@@ -568,6 +568,7 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       "async function f() { const res = await fetch('/a'); const body = await res.json().catch((e) => { throw e; }); if (!res.ok) throw new Error('x'); return body; }",
       "async function f() { const res = await fetch('/a'); const body = await res.json().catch((e) => Promise.reject(e)); if (!res.ok) throw new Error('x'); return body; }",
       "async function f() { const res = await fetch('/a'); let body; try { body = await res.json(); } catch { return null; } if (!res.ok) { throw new Error(body.message); } return body; }",
+      "async function f() { const res = await fetch('/a'); let body; try { body = await res.json(); } catch {} finally { return body; } if (!res.ok) { throw new Error('x'); } }",
       "async function f() { const res = await fetch('/a'); const body = await res.json().catch(fail); if (!res.ok) throw new Error('x'); return body; }",
       "async function load() { for (const url of urls) { const res = await fetch(url); let body; try { body = await res.json(); } catch { continue; } if (!res.ok) { throw new Error(body.message); } } }",
       "async function load() { const res = await fetch('/a'); const body = await res.json().catch(() => { return fail(); }); if (!res.ok) throw new Error('x'); return body; }",

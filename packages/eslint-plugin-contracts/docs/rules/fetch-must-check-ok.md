@@ -142,7 +142,7 @@ A parse is also quiet when both of these hold:
 
 - A body that is not JSON does not stop the code. Either the call has its own `.catch(...)` with an
   inline handler that gives back a value, or its statement is all that a `try` holds and the `catch`
-  does not `throw`, `return`, `break` or `continue`. An inline handler gives back a value when it
+  and its `finally` do not `throw`, `return`, `break` or `continue`. An inline handler gives back a value when it
   contains no `throw` and returns only a literal, a name, an object or an array.
 - The status of that same variable is asked for on the way to the parse, in the same function:
   - the parse stands in a branch of an `if` that tells every failed response from every good one
@@ -185,7 +185,9 @@ export async function loadOrder(id: string) {
 A handler that hides a failure in this way is trusted as far as the check, no further: the rule does
 not follow what happens to the body, and the check does not have to leave or guard it. So a check that
 only logs or counts the failure is accepted, and so is an error body kept in a variable and returned
-later.
+later. A statement that throws on the fallback value itself is missed as well, although the check after
+it is never reached: `Schema.parse(await res.json().catch(() => null))`, or
+`const { id } = await res.json().catch(() => null)`.
 
 A fallback that throws again, or leaves the function, keeps the status from being read, so it reports:
 
