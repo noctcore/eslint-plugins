@@ -36,8 +36,8 @@ import { BUN_IMAGE, CONTAINER_REPO, hostUser, offlineContainerArgs, runDocker } 
 import { benchRuleId } from '../score';
 import { buildRecord, locations, serialize, type Location, type PrecisionBaseline, type PrecisionRecord, type RecordedFindings } from './baseline';
 import { changedRules, verdictsByKey } from './changes';
-import { fetchedFile, fetchProjects, readIndex, type ProjectFailure, type ProjectIndex } from './fetch';
-import { pathClass, printable, sourceLines } from './files';
+import { fetchedFile, fetchedLine, fetchProjects, readIndex, type ProjectFailure, type ProjectIndex } from './fetch';
+import { pathClass } from './files';
 import { lintProject, materialize, type FilesResult, type ProjectResult } from './lint';
 import { PrecisionManifestError, readPrecisionManifest, type PrecisionProject } from './manifest';
 import { comparePrecision, judgePrecision } from './ratchet';
@@ -368,7 +368,7 @@ async function checkRules(flags: Flags): Promise<number> {
 
   const textOf = (l: Location): string => {
     const project = manifest.find((p) => p.repo === l.project);
-    return project === undefined ? '' : printable(sourceLines(readFileSync(fetchedFile(CACHE, project, l.path), 'utf8'))[l.line - 1] ?? '');
+    return project === undefined ? '' : fetchedLine(CACHE, project, l);
   };
   if (knownUnparsed > 0) console.log(`Files that do not parse, as the record says: ${knownUnparsed}.`);
   console.log(`Linted ${linted} files${full ? '' : ' where a finding is known; --all lints every file and shows new findings elsewhere'}.`);

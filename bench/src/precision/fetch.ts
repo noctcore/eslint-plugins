@@ -18,7 +18,7 @@ import { fetchArchive, withoutTopFolder, type ArchiveOptions } from '../archive'
 import { RefusedDownload, runLimited } from '../download';
 import { isCommitSha, isRepo } from '../replay/manifest';
 import type { TarHandlers } from '../tar';
-import { isWritablePath, printable, sameFileKey, selectFile, SELECTION_RULES, type SkipReason } from './files';
+import { isWritablePath, printable, sameFileKey, selectFile, SELECTION_RULES, sourceLines, type SkipReason } from './files';
 import type { PrecisionProject } from './manifest';
 
 const CONCURRENCY = 3;
@@ -63,6 +63,12 @@ export function pathInside(base: string, path: string): string {
 export function fetchedFile(root: string, project: Pick<PrecisionProject, 'repo' | 'commit'>, path: string): string {
   // The path is checked without the suffix, as it was when it was selected.
   return `${pathInside(projectRoot(root, project), path)}.fetched`;
+}
+
+/** One line of a cached file, ready to print. The file is not there when the manifest no longer selects it. */
+export function fetchedLine(root: string, project: Pick<PrecisionProject, 'repo' | 'commit'>, { path, line }: { readonly path: string; readonly line: number }): string {
+  const file = fetchedFile(root, project, path);
+  return existsSync(file) ? printable(sourceLines(readFileSync(file, 'utf8'))[line - 1] ?? '') : '(not in the cache)';
 }
 
 function indexFile(root: string, project: Pick<PrecisionProject, 'repo' | 'commit'>): string {

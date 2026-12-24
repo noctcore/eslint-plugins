@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildRecord, type Location, type PrecisionRecord } from '../src/precision/baseline';
 import { verdictsByKey } from '../src/precision/changes';
-import { readIndex } from '../src/precision/fetch';
+import { fetchedLine, readIndex } from '../src/precision/fetch';
 import { lintFiles, lintProject, materialize, type FilesResult, type ProjectResult } from '../src/precision/lint';
 import { canSample, checkCoverage, dealFiles, findingsOfResults, knownFindings, lintTasks, MAX_PROCESSES, processesFor, renderProblems, renderRuleCheck, type CheckCoverage, type CoverageInput, type FileTask, type RuleCheckRun } from '../src/precision/rule-check';
 import { loadSelectedRules, precisionRules, RuleSelectionError } from '../src/precision/rules';
@@ -188,6 +188,14 @@ describe('the report of a check', () => {
     expect(text).toContain(`New findings (2):\n    ${fresh.key} owner/demo/src/a.ts:5  line 5`);
     expect(text).toContain(`False alarms that stayed (1):\n    ${alarm.key}`);
     expect(text).not.toContain('Under the 80%');
+  });
+
+  it('still names a finding whose file is no longer in the cache', async () => {
+    const root = await cached({ 'src/a.ts': 'one;\n  two;\n' });
+    const [here, gone] = [location(1), location(2, DEMO.repo, 'src/gone.ts')];
+    const lines = renderRuleCheck({ run: runOf([]), recorded: new Set(), before: [here, gone], verdicts: new Map(), textOf: (l) => fetchedLine(root, DEMO, l) });
+    expect(lines).toContain(`    ${here.key} owner/demo/src/a.ts:2  two;`);
+    expect(lines).toContain(`    ${gone.key} owner/demo/src/gone.ts:3  (not in the cache)`);
   });
 
   it('says when the rule is under the floor', () => {
