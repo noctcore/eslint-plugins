@@ -143,6 +143,10 @@ describe('the URL rules: many functions between requests and URLs', () => {
       code: `function h(req, res) { const a = req.query.a; fetch(\`${'${a}:'.repeat(count)}\`); fetch(\`https://a.example/${'${a} '.repeat(count)}\`); }`,
       reports: 1,
     }),
+    'names with several values, each appended to the one before': (count) => ({
+      code: numbers(count).map((n) => `app.get('/${n}', (req, res) => { let e = '.' + req.query.t; ${['de', 'cd', 'bc', 'ab'].map(([to, from]) => `let ${to} = f(); ${`${to} = f(); `.repeat(9)}${to} += ${from};`).join(' ')} fetch(a); });`).join('\n'),
+      reports: count,
+    }),
     'names that are written from each other': (count) => ({
       code: `function h(x) { let a = x, b = x; ${'a = b + a; b = a + b;'.repeat(count)} fetch(a); }`,
       reports: 0,

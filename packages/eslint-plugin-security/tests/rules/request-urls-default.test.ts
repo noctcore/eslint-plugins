@@ -14,6 +14,12 @@ const option = { messageId: 'userControlledRequestOption' } as const;
 const redirectUrl = { messageId: 'userControlledRedirect' } as const;
 const strict = [{ strict: true }] as const;
 
+/** A handler with `names` variables, each given `values` values and then the next variable behind them. */
+const nested = (names: number, values: number): string =>
+  `app.get("/", (req, res) => { let u${names} = "." + req.query.t; ${Array.from({ length: names }, (_, n) => names - 1 - n)
+    .map((n) => `let u${n} = f(); ${`u${n} = f(); `.repeat(values - 1)}u${n} += u${n + 1};`)
+    .join(' ')} U(u0); });`;
+
 /** Request data in the host part, seen in the function that reads it or one call away: both levels report. */
 const REPORTED: readonly string[] = [
   'app.get("/", (req, res) => { U(req.query.u); });',
@@ -152,6 +158,15 @@ const REPORTED: readonly string[] = [
   'class C { @Post() go(@Body() dto: Dto) { return this.send(dto); } private send({ url }: Dto) { return U(url); } }',
   'class C { constructor(private s: S) {} @Post() go(@Body() dto: Dto) { return this.s.send(dto); } } class S { async send({ url, id }: Dto) { return U(url); } }',
   'function send(...urls) { U(urls[0]); } app.post("/", (req, res) => { send(req.body.u); });',
+  'function send(...parts) { U(parts.join("")); } app.get("/", (req, res) => send("https://", req.query.host, "/x"));',
+  'function send(id, ...urls) { for (const u of urls) U(u); } app.get("/", (req, res) => send(1, "https://a.example/x", req.query.b));',
+  // A function expression with a name of its own is called by the name it is stored under.
+  'const send = async function post(url) { return U(url); }; app.get("/", async (req, res) => { res.json(await send(req.query.u)); });',
+  'const call = function call(host) { return U(`https://${host}/x`); }; app.get("/", (req, res) => call(req.query.h));',
+  'export const actions = { login: async function login({ url }) { U(url.searchParams.get("u")); } };',
+  // Many values of names that are appended to each other: the whole URL is taken.
+  nested(8, 4),
+  nested(3, 50),
 ];
 
 /** Request data that takes a way the default does not follow: another call, a returned value, a field, a listener, an options object. */
@@ -198,6 +213,8 @@ const NOT_FOLLOWED: readonly string[] = [
   'const svc = { run: (u) => { U(u); } }; app.get("/", (req, res) => svc.run(req.query.u));',
   'class S { run(u) { U(u); } } app.get("/", (req, res) => new S().run(req.query.u));',
   'class S { static run(u) { U(u); } } app.get("/", (req, res) => S.run(req.query.u));',
+  // The method called on `this` stands in another class.
+  'class B { send(u) { U(u); } } class C extends B { @Get() go(@Query("u") u: string) { this.send(u); } }',
   'class S { run(u) { U(u); } } const s = new S(); app.get("/", (req, res) => s.run(req.query.u));',
   'class C { s = new S(); go(req) { this.s.run(req.query.u); } } class S { run(u) { U(u); } }',
   'const actions = { open({ url }) { U(url); } };',
@@ -212,6 +229,7 @@ const NOT_FOLLOWED: readonly string[] = [
   'const API = process.env.API || "https://a.example"; app.get("/", (req, res) => { const u = new URL("/x", API); u.hostname = `${req.query.region}.a.example`; U(u); });',
   'app.get("/", (req, res) => { const u = new URL("/x", base()); u.host += req.query.h; U(u); });',
   'app.get("/", (req, res) => { const u = other.clone(); u.hostname = req.query.h; U(u.href); });',
+  'import { A, B } from "./config"; app.get("/", (req, res) => { const u = live ? new URL(A) : new URL(B); u.host = req.query.h; U(u); });',
 ];
 
 /** Fields and settings this file fills outside a constructor: no configuration. */
@@ -283,6 +301,11 @@ const UNKNOWN: readonly string[] = [
   'app.get("/", (req, res) => { let u = `${base()}/search?`; u += "page=" + req.query.p; U(u); });',
   'app.get("/", (req, res) => { let u = `${base()}/items/`; u += req.query.p; U(u); });',
   'app.get("/", (req, res) => { let u = "https://a.example/search?"; u += "page=" + req.query.p; U(u); });',
+  // Request data behind a choice of fixed hosts, also when the URL has a name.
+  'app.get("/", (req, res) => { const url = `${process.env.API_URL || "http://localhost:3000"}/items/${req.params.id}`; U(url); });',
+  'app.get("/", (req, res) => { const url = new URL(`/items/${req.params.id}`, process.env.API_URL || "http://localhost:3000"); U(url); });',
+  'app.get("/", (req, res) => { const url = `${secure ? "https" : "http"}://a.example/items/${req.params.id}`; U(url); });',
+  'app.get("/", (req, res) => { const url = `http://localhost:${process.env.PORT || 3000}/items/${req.params.id}`; U(url); });',
   // Request data after a choice, or in an argument, that closes the host.
   'app.get("/", (req, res) => { U(`${baseUrl()}${req.query.p ? "/items/" + req.query.p : ""}`); });',
   'app.get("/", (req, res) => { U(`${baseUrl()}/${req.query.p ? `items-${req.query.p}` : ""}`); });',

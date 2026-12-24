@@ -40,7 +40,9 @@ function parameterOf(variable: Variable | null) {
   }
   const fn = def.node as TSESTree.FunctionLike;
   const index = fn.params.findIndex(({ range }) => range[0] <= def.name.range[0] && range[1] >= def.name.range[1]);
-  return { fn, index, name: fn.id ?? nameNode(fn), param: fn.params[index] };
+  // `const send = function post(url) {}` is called as `send`.
+  const name = nameNode(fn);
+  return { fn, index, name: name === fn ? (fn.id ?? fn) : name, param: fn.params[index] };
 }
 
 /** Whether request data reaches a value used at `sink`, and whether it reaches the part of a URL that picks the host. */
@@ -121,8 +123,10 @@ export function requestReach(trust: UrlTrust, sourceCode: Readonly<TSESLint.Sour
     return keys.some((key) => {
       const at = `${key}/${from.index}`;
       // The parameter may be a whole URL, or stand in the middle of a host.
-      const passes = ({ arguments: { [from.index]: arg } }: TSESTree.CallExpression): boolean =>
-        arg !== undefined && arg.type !== AST_NODE_TYPES.ObjectExpression && ['', 'https://x'].some((before) => direct.picksHost(arg, arg, before));
+      const passes = ({ arguments: args }: TSESTree.CallExpression): boolean =>
+        args
+          .slice(from.index, from.param!.type === AST_NODE_TYPES.RestElement ? undefined : from.index + 1)
+          .some((arg) => arg.type !== AST_NODE_TYPES.ObjectExpression && ['', 'https://x'].some((before) => direct.picksHost(arg, arg, before)));
       return passed.set(at, passed.get(at) ?? calls.get(key)?.some(passes) === true).get(at)!;
     });
   };
