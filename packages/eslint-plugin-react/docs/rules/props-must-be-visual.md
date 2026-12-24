@@ -31,7 +31,8 @@ A name alone says little, so the declared type is read too:
 - An **identity** name (`userId`, `userIds`, `currentUser...`, `sessionId`), and any pattern of your
   own, reports on every type that can carry the value, a named type or an object included
   (`currentUser: User`). A pattern of your own that matches a secret name, such as `^credentials$`,
-  brings back the reports on its named and object types.
+  brings back the reports on its named and object types. A pattern spelled exactly like a default one
+  (`credential`, `secret$`) keeps the built-in reading, so write yours differently.
 
 ```ts bad reports=2
 // identity / credential props
