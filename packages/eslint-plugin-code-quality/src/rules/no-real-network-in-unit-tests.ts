@@ -6,6 +6,7 @@
  */
 import path from 'node:path';
 
+import { unwrapTypeWrappers } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
@@ -72,6 +73,11 @@ const GLOBAL_RECEIVERS = new Set(['globalThis', 'window', 'self', 'global']);
 const MODULE_MOCKERS = new Set(['mock', 'doMock', 'unstable_mockModule']);
 const GLOBAL_STUBBERS = new Set(['stubGlobal', 'spyOn', 'replaceProperty']);
 
+/** Modules whose `createServer` makes a server the test can be calling. */
+const SERVER_MODULES = new Set(['http', 'https', 'http2', 'node:http', 'node:https', 'node:http2']);
+
+const LOOPBACK_HOST = /^(?:(?:[\w-]+\.)*localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1?\])$/iu;
+
 const stringList: JSONSchema4 = {
   type: 'array',
   items: { type: 'string', minLength: 1 },
@@ -110,6 +116,66 @@ function stringArgument(node: TSESTree.CallExpression, index: number): string | 
   return argument?.type === AST_NODE_TYPES.Literal && typeof argument.value === 'string'
     ? argument.value
     : null;
+}
+
+/** A URL that names a host, and that host with its port and credentials. */
+const AUTHORITY = /^(?:https?:)?\/\/([^/?#]+)/iu;
+
+/**
+ * The text a URL starts with, as written: also in `'https://a.test/' + id`, `new Request(...)`,
+ * `new URL(...).href`, and in the base of `new URL('/x', ...)`.
+ */
+function writtenStart(wrapped: TSESTree.Node | undefined): string | null | undefined {
+  const node = wrapped && unwrapTypeWrappers(wrapped);
+  switch (node?.type) {
+    case AST_NODE_TYPES.Literal:
+      return typeof node.value === 'string' ? node.value : null;
+    case AST_NODE_TYPES.TemplateLiteral:
+      return node.quasis[0]?.value.cooked;
+    case AST_NODE_TYPES.BinaryExpression:
+      return node.operator === '+' ? writtenStart(node.left) : null;
+    case AST_NODE_TYPES.MemberExpression:
+      return staticPropertyName(node) === 'href' ? writtenStart(node.object) : null;
+    case AST_NODE_TYPES.NewExpression: {
+      const name = node.callee.type === AST_NODE_TYPES.Identifier ? node.callee.name : '';
+      if (name !== 'URL' && name !== 'Request') {
+        return null;
+      }
+      const url = writtenStart(node.arguments[0]);
+      return name === 'URL' && !AUTHORITY.test(url ?? '') ? (writtenStart(node.arguments[1]) ?? url) : url;
+    }
+    default:
+      return null;
+  }
+}
+
+/** True for a URL written with a host that is not this machine: no server of the test answers it. */
+function namesOutsideHost(node: TSESTree.CallExpression): boolean {
+  const authority = AUTHORITY.exec(writtenStart(node.arguments[0]) ?? '')?.[1];
+  const host = authority?.replace(/^.*@/u, '').replace(/:\d*$/u, '');
+  return host !== undefined && host !== '' && !LOOPBACK_HOST.test(host);
+}
+
+/**
+ * `server.listen(0)` or `app.listen({ port })`. Only a written port says that a server starts: an
+ * event emitter, a history and MSW have a `listen` of their own.
+ */
+function isServerListen(node: TSESTree.CallExpression): boolean {
+  const [first] = node.arguments;
+  if (
+    node.callee.type !== AST_NODE_TYPES.MemberExpression ||
+    staticPropertyName(node.callee) !== 'listen'
+  ) {
+    return false;
+  }
+  return first?.type === AST_NODE_TYPES.ObjectExpression
+    ? (first.properties ?? []).some(
+        (property) =>
+          property.type === AST_NODE_TYPES.Property &&
+          property.key.type === AST_NODE_TYPES.Identifier &&
+          property.key.name === 'port',
+      )
+    : first?.type === AST_NODE_TYPES.Literal && typeof first.value === 'number';
 }
 
 export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>({
@@ -157,6 +223,21 @@ export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>(
     const importSources = new Map<string, string>();
     /** True once the file imports a mock server, which answers `fetch` and every HTTP client. */
     let usesMockServer = false;
+    /** True once the file starts a server, which its requests can be going to. */
+    let startsServer = false;
+
+    /** `createServer(...)` or `http.createServer(...)` from one of Node's server modules. */
+    function createsServer(node: TSESTree.CallExpression): boolean {
+      const { callee } = node;
+      const member = callee.type === AST_NODE_TYPES.MemberExpression;
+      const binding = member ? callee.object : callee;
+      const name = member ? staticPropertyName(callee) : callee.type === AST_NODE_TYPES.Identifier && callee.name;
+      return (
+        name === 'createServer' &&
+        binding.type === AST_NODE_TYPES.Identifier &&
+        SERVER_MODULES.has(importSources.get(binding.name) ?? '')
+      );
+    }
 
     /**
      * True when `name` resolves to a local declaration (not an import, not a
@@ -242,6 +323,7 @@ export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>(
       },
       CallExpression(node: TSESTree.CallExpression): void {
         recordMock(node);
+        startsServer ||= isServerListen(node) || createsServer(node);
         const callee = networkCallee(node);
         if (callee !== null) {
           findings.push({ node, callee });
@@ -268,7 +350,11 @@ export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>(
         for (const { node, callee } of findings) {
           const root = callee.split('.')[0] ?? callee;
           const source = importSources.get(root);
-          if (mocked.has(root) || (source !== undefined && mocked.has(source))) {
+          if (
+            mocked.has(root) ||
+            (source !== undefined && mocked.has(source)) ||
+            (startsServer && !namesOutsideHost(node))
+          ) {
             continue;
           }
           context.report({ node, messageId: 'realNetworkInUnitTest', data: { callee } });

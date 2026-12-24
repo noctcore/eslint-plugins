@@ -46,6 +46,8 @@ Line and block comments matching narrow past-framing phrases:
 - `used to be` when it is a position: `where` and the start of a subject come before it in the
   sentence, the phrase ends the clause, and no `as`, `than`, `like`, `unlike`, `how` or `way` stands between
   them.
+- `kept for backwards compatibility` (or `legacy`, `compat`) in a sentence that says `deprecated`: it
+  gives the status of something that is still there.
 - `historical` as a domain word (`// Historical exchange rates are cached for a day.`).
 
 ```ts good
