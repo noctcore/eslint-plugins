@@ -32,6 +32,16 @@ export class PieceBudget {
     return result;
   }
 
+  /** How many pieces can still be read, for {@link rewind}. */
+  get remaining(): number {
+    return this.left;
+  }
+
+  /** Uncounts what was read since `remaining` was taken, for an answer that is dropped and read another way. */
+  rewind(remaining: number): void {
+    this.left = remaining;
+  }
+
   /** True when some piece was left unread. */
   get spent(): boolean {
     return this.refused;

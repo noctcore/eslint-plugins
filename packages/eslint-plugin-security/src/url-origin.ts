@@ -1134,11 +1134,15 @@ function flatten(
     return [{ kind: 'unknown' }];
   }
   // A piece left unread is unknown: only text before it can fix the origin (`hasFixedOrigin` asks for a `/`, `?` or `#` there).
-  const next = (child: TSESTree.Expression): Part[] =>
-    budget.read(() => flatten(child, trust, sourceCode, depth + 1, seen, budget), [{ kind: 'unknown' }]);
+  let lastRead: TSESTree.Expression | undefined;
+  const next = (child: TSESTree.Expression): Part[] => {
+    lastRead = child;
+    return budget.read(() => flatten(child, trust, sourceCode, depth + 1, seen, budget), [{ kind: 'unknown' }]);
+  };
   if (isNumberExpression(node, sourceCode)) {
     return [{ kind: 'number' }];
   }
+  const unread = budget.remaining;
   const parts = flattenNode(node, sourceCode, seen, next);
   if (parts.length !== 1 || parts[0]?.kind !== 'unknown') {
     return parts;
@@ -1146,7 +1150,13 @@ function flatten(
   // The value it holds exactly: a helper's argument, an object property or
   // array element, a callback's value (`./value-flow`).
   const step = flowStep(node, node, sourceCode);
-  return step === null || seen.has(step.node) ? parts : next(step.node as TSESTree.Expression);
+  // For a `const` that is the initializer `flattenNode` has just read: a second read gives the same answer.
+  if (step === null || seen.has(step.node) || step.node === lastRead) {
+    return parts;
+  }
+  // The answer dropped here (the object of `o.href`, when `o` is an object literal) is no piece of the value.
+  budget.rewind(unread);
+  return next(step.node as TSESTree.Expression);
 }
 
 function flattenNode(

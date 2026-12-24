@@ -103,6 +103,31 @@ describe('text below the limit is read to its end', () => {
   }, 60_000);
 });
 
+describe.each<RuleName>(['fetch', 'redirect'])('%s: a runtime value counts once per read, whatever holds it', (rule) => {
+  it.each<[string, string, string]>([
+    ['one const', 'const a = req.query.id;', 'a'],
+    ['two consts', 'const a = req.query.id; const b = a;', 'b'],
+    ['three consts', 'const a = String(req.query.id); const b = a; const c = b;', 'c'],
+    [
+      'six consts',
+      'const a = req.query.id; const b = a; const c = b; const d = c; const e = d; const f = e;',
+      'f',
+    ],
+    ['an object property', 'const o = { id: req.query.id }; const a = o.id;', 'a'],
+    ['an `href` property', 'const o = { href: req.query.id }; const a = o.href;', 'a'],
+    ['a helper', 'const id = (x) => x; const a = id(req.query.id); const b = a;', 'b'],
+  ])('through %s', (_name, before, name) => {
+    const sink = (url: string): string => wrap(`${before} ${SINKS[rule](url)}`);
+    const path = (reads: number): string => `\`/items/${`\${${name}}`.repeat(reads)}\``;
+    const inUrl = (reads: number): string => `new URL(${path(reads)}, 'https://api.example.com/')`;
+    const bare = (reads: number): string => `\`myapp${`\${${name}}`.repeat(reads)}\``;
+    expect(reports(rule, sink(path(4900)))).toBe(0);
+    expect(reports(rule, sink(inUrl(4900)))).toBe(0);
+    expect(reports(rule, sink(bare(4900)))).toBe(0);
+    expect(reports(rule, sink(bare(5100)))).toBe(1);
+  }, 60_000);
+});
+
 describe('text past the limit is unknown, not absent', () => {
   const many = (name: string): string => template(name, 6000);
 
