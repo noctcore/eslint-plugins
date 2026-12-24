@@ -47,7 +47,7 @@ export default [
 ### Test files only
 
 `configs.tests` holds the test-discipline rules of `recommended` (`no-focused-tests`,
-`skipped-tests-need-tracking`, `no-vacuous-expect`, `no-conditional-expect`,
+`skipped-tests-need-tracking`, `no-conditional-expect`,
 `no-swallowed-assertion`, `fake-timers-must-be-restored`, `no-real-network-in-unit-tests`) with
 `files` already set to `**/*.{test,spec}.*` and `**/__tests__/**` in every JS and TS extension, so
 the test rules need no hand-written globs. Spread it where you turn the test rules on one by one
@@ -63,12 +63,14 @@ export default [
 
 ## Strict preset
 
-`configs.strict` is `recommended` plus the house rules: `no-bare-date-now`, `prefer-early-return`. A house rule holds in a codebase
-that follows the same convention and reports widely in one that does not, so it is one spread away
-instead of on by default.
+`configs.strict` is `recommended` plus the house rules: `no-bare-date-now`, `no-vacuous-expect`,
+`prefer-early-return`. A house rule holds in a codebase that follows the same convention and reports
+widely in one that does not, so it is one spread away instead of on by default.
 
 `prefer-early-return` is a style preference with no fix, and `no-bare-date-now` asks for a project
-clock seam (`nowMs()` / `now()`) that a codebase without one does not have.
+clock seam (`nowMs()` / `now()`) that a codebase without one does not have. `no-vacuous-expect` is
+here because a presence or `typeof` check is sometimes the outcome a test is about, and the syntax
+does not show which.
 
 ```js
 // eslint.config.js
@@ -154,10 +156,10 @@ export default [
 
 | Rule | Description | Preset | ⚙️ | 🔧 | 💡 | 💭 |
 | --- | --- | :-: | :-: | :-: | :-: | :-: |
-| [`fake-timers-must-be-restored`](https://noctcore.github.io/eslint-plugins/rules/code-quality/fake-timers-must-be-restored/) | A test file that calls `useFakeTimers()` must also call `useRealTimers()`, so fake timers do not leak into later tests. | ✅ |  |  |  |  |
+| [`fake-timers-must-be-restored`](https://noctcore.github.io/eslint-plugins/rules/code-quality/fake-timers-must-be-restored/) | Require `useRealTimers()` where a later test could inherit a fake clock from `useFakeTimers()`. | ✅ |  |  |  |  |
 | [`interface-prefix-i`](https://noctcore.github.io/eslint-plugins/rules/code-quality/interface-prefix-i/) | Interface names must be prefixed with `I` followed by an uppercase letter. Module/global augmentations are exempt. | 🔘 |  |  |  |  |
 | [`no-bare-date-now`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-bare-date-now/) | Disallow bare `Date.now()` / `new Date()` in business logic. Read wall-clock time through a shared `clock` util (`nowMs()` / `now()`) so time is mockable. | ☑️ |  |  |  |  |
-| [`no-conditional-expect`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-conditional-expect/) | Disallow `expect()` inside a branch, `catch` or loop that may not run: a skipped assertion lets a broken test pass. | ✅ |  |  |  |  |
+| [`no-conditional-expect`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-conditional-expect/) | Disallow `expect()` inside a `catch` that may not run (branches and loops by option): a skipped assertion lets a broken test pass. | ✅ |  |  |  |  |
 | [`no-double-assertion`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-double-assertion/) | Disallow `x as unknown as T` (and `as any as T`, `as never as T`, `<T><unknown>x`) outside test code: the double assertion switches type checking off for that value. | 🔘 |  |  |  |  |
 | [`no-dynamic-import-of-static-specifier`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-dynamic-import-of-static-specifier/) | Disallow `import('x')` in a file that also imports or re-exports `x` statically: the static import already puts the module in the chunk, so the dynamic import splits nothing. | 🔘 |  |  |  |  |
 | [`no-elided-code-comments`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-elided-code-comments/) | Disallow comments that stand in for elided code ('// ... existing code ...', '// rest of the function unchanged', '// your code here'). They are what an agent leaves when it rewrites a file from an abbreviated draft, and the code they replaced has usually been deleted. | ✅ |  |  |  |  |
@@ -173,7 +175,7 @@ export default [
 | [`no-swallowed-assertion`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-swallowed-assertion/) | Disallow assertions inside a `try` whose `catch` neither rethrows nor asserts, and `.catch()` handlers that swallow an `expect(...).rejects`/`.resolves` failure: the assertion fails, the error is dropped, and the test passes. | ✅ |  |  |  |  |
 | [`no-template-trim-empty-ternary`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-template-trim-empty-ternary/) | Disallow inline `<template>.trim() === '' ? fallback : <template>.trim()` patterns. Extract to a named utility so the expression is built once and is unit-testable in one place. | 🔘 |  |  |  |  |
 | [`no-todo-comment`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-todo-comment/) | Ban TODO, FIXME, HACK and XXX comment markers, or in `owner-and-expiry` mode require `TODO(@owner, YYYY-MM-DD)` and report it once the date has passed. | 🔘 |  |  |  |  |
-| [`no-vacuous-expect`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-vacuous-expect/) | Disallow vacuous expects (`typeof` checks, literal tautologies, a sole `toBeDefined`/`toBeTruthy`, a sole presence check on the render root): a test must assert behaviour that a real regression would break. | ✅ |  |  |  |  |
+| [`no-vacuous-expect`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-vacuous-expect/) | Disallow vacuous expects (`typeof` checks, literal tautologies, a sole `toBeDefined`, a sole presence check on the render root): a test must assert behaviour that a real regression would break. | ☑️ |  |  |  |  |
 | [`prefer-early-return`](https://noctcore.github.io/eslint-plugins/rules/code-quality/prefer-early-return/) | Prefer guard clauses (early return) over wrapping the whole function body in a multi-statement `if` without an `else`. | ☑️ |  |  |  |  |
 | [`prefer-web-first-page-assertions`](https://noctcore.github.io/eslint-plugins/rules/code-quality/prefer-web-first-page-assertions/) | Disallow asserting on a one-shot Playwright page read (`expect(page.url())`, `expect(await page.title())`): the check runs once, possibly before the navigation lands. Use the retrying `toHaveURL` / `toHaveTitle`. | 🔘 |  |  | 💡 |  |
 | [`skipped-tests-need-tracking`](https://noctcore.github.io/eslint-plugins/rules/code-quality/skipped-tests-need-tracking/) | Skipped tests (`.skip` / `.fixme` / `xit` / `xdescribe`, and unconditional `node:test` `{ skip }` / `{ todo }` / `t.skip()`) must carry a tracking marker (an issue URL or `TODO(@owner)`) on or above the line, so the debt has an owner instead of rotting silently. | ✅ |  |  | 💡 |  |

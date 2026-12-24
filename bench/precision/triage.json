@@ -827,6 +827,21 @@
       ]
     },
     {
+      "key": "042e5b5691f289fa",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 289,
+      "verdict": "true",
+      "reason": "Nothing in the test requires authenticate to throw an HttpException. If it resolves or throws another error, this message check is skipped and the test passes.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "04a02b4287e4d7a2",
       "project": "logto-io/logto",
       "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
@@ -1113,6 +1128,21 @@
       ]
     },
     {
+      "key": "279d79cfee98af40",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/ui-components/src/store/api.test.ts",
+      "line": 122,
+      "verdict": "false-alarm",
+      "reason": "The try ends with expect(true).toBe(false). If the request does not reject, that failure lands in the catch and fails this CustomError check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "2f1025bf597d08ef",
       "project": "logto-io/logto",
       "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
@@ -1136,6 +1166,381 @@
       "line": 25,
       "verdict": "false-alarm",
       "reason": "The branch follows the hasDockButton argument set by the caller, and the other path asserts the opposite, so one dock button check always runs.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "4c1e4c0f699081f7",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/ui-components/src/store/api.test.ts",
+      "line": 142,
+      "verdict": "false-alarm",
+      "reason": "The try ends with expect(true).toBe(false). If the request does not reject, that failure lands in the catch and fails the CustomError check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "4ee2d36bf8b30e80",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/app/src/fiddle/package-json.test.ts",
+      "line": 162,
+      "verdict": "false-alarm",
+      "reason": "expect.unreachable() follows the call in the try. If nothing is thrown, its own error reaches the catch and fails the FiddleError check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "5d072f0cfb8fe659",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/plugins/htpasswd/tests/utils.test.ts",
+      "line": 292,
+      "verdict": "true",
+      "reason": "The try has no failing statement after changePasswordToHTPasswd. If it stops rejecting for an unknown user, the catch never runs and the test passes with nothing asserted.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "6e1257103d413850",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/ui-components/src/store/api.test.ts",
+      "line": 124,
+      "verdict": "false-alarm",
+      "reason": "The try ends with expect(true).toBe(false). If the request does not reject, that failure lands in the catch and fails the CustomError check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "7376d221ed875d06",
+      "project": "excalidraw/excalidraw",
+      "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/excalidraw/tests/history.test.tsx",
+      "line": 278,
+      "verdict": "true",
+      "reason": "The test never requires undo to throw. If it swallowed the error, this check would be skipped, and the later stack and element checks do not test for a throw.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "760b73c17de8503e",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/app/src/fiddle/files.test.ts",
+      "line": 265,
+      "verdict": "false-alarm",
+      "reason": "expect.unreachable() follows the call in the try. If nothing is thrown, its own error reaches the catch and fails the FiddleError check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "7af221a89043ff58",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 265,
+      "verdict": "true",
+      "reason": "Nothing in the test requires authenticate to throw an HttpException. If it resolves or throws another error, this status check is skipped and the test passes.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "7d3973126e5cc477",
+      "project": "excalidraw/excalidraw",
+      "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/excalidraw/tests/history.test.tsx",
+      "line": 298,
+      "verdict": "true",
+      "reason": "The test never requires redo to throw. If it swallowed the error, this check would be skipped, and the later stack and element checks do not test for a throw.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "840a94c00a0f1c8c",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/core/src/utils/connectors/authorization-error.test.ts",
+      "line": 30,
+      "verdict": "false-alarm",
+      "reason": "The same call with the same input is asserted with toThrow(ConnectorError) just before, and the function is deterministic. If it stopped throwing, the test would already fail.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "92a41976f30c2de9",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 288,
+      "verdict": "true",
+      "reason": "Nothing in the test requires authenticate to throw an HttpException. If it resolves or throws another error, this status check is skipped and the test passes.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "974a806815c2bcbc",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 337,
+      "verdict": "true",
+      "reason": "Nothing in the test requires authenticate to throw an HttpException. If it resolves or throws another error, this status check is skipped and the test passes.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "9e56c93449c87e62",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 266,
+      "verdict": "true",
+      "reason": "Nothing in the test requires authenticate to throw an HttpException. If it resolves or throws another error, this message check is skipped and the test passes.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "b4c2a952ec389cff",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/ui-components/src/store/api.test.ts",
+      "line": 141,
+      "verdict": "false-alarm",
+      "reason": "The try ends with expect(true).toBe(false). If the request does not reject, that failure lands in the catch and fails the CustomError check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "bb4fed8115de5bf8",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/app/src/fiddle/files.test.ts",
+      "line": 264,
+      "verdict": "false-alarm",
+      "reason": "The try calls expect.unreachable() after the validator. If nothing throws, that error reaches the catch and the FiddleError check just above fails, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "c3f97a9f02112ed9",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 313,
+      "verdict": "true",
+      "reason": "Nothing fails the test if authenticate resolves, and the instanceof HttpException check also skips other errors. The 401 assertion can be skipped and the test still passes.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "c54b51dec7e40572",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/plugins/local-storage/tests/utils.test.ts",
+      "line": 69,
+      "verdict": "true",
+      "reason": "The only assertion is in the catch and nothing follows the findPackages call in the try. If the wrong path stopped rejecting, the test would pass with nothing asserted.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "ccfb69450ec44773",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/ui-components/src/store/api.test.ts",
+      "line": 123,
+      "verdict": "false-alarm",
+      "reason": "The try ends with expect(true).toBe(false). If the request resolves, that failure lands in the catch and is not a CustomError, so the test fails instead of passing silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "cf758046f5bea963",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/app/src/fiddle/files.test.ts",
+      "line": 263,
+      "verdict": "false-alarm",
+      "reason": "The try calls expect.unreachable() after the validator. If nothing throws, that error reaches the catch and fails this FiddleError instance check, so the test still goes red.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "d3ea539560c3d4be",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 356,
+      "verdict": "true",
+      "reason": "The only assertion sits in the catch behind an instanceof HttpException check. If authenticate resolves or throws another error type, the test passes with nothing asserted.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "d5c6c88949ebc404",
+      "project": "calcom/cal.diy",
+      "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.e2e-spec.ts",
+      "line": 243,
+      "verdict": "true",
+      "reason": "Nothing in the try fails the test when authenticate accepts the bad key, and errors other than HttpException are ignored. The test can pass without checking the 401.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "d8bfa60f670ef06d",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/app/src/fiddle/package-json.test.ts",
+      "line": 163,
+      "verdict": "false-alarm",
+      "reason": "The try calls expect.unreachable() after parsePackageJson. If parsing does not throw, that error reaches the catch and fails the FiddleError check just above, so the test goes red.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "de551cacf6d33cf7",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/plugins/memory/test/memory-handler.spec.ts",
+      "line": 205,
+      "verdict": "false-alarm",
+      "reason": "The try throws its own error if readTarball resolves, and that message fails this match. The outer handler check is always met because getPackageStorage always returns a handler.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "f096e4ed93878aff",
+      "project": "electron/fiddle",
+      "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/app/src/fiddle/package-json.test.ts",
+      "line": 164,
+      "verdict": "false-alarm",
+      "reason": "The try calls expect.unreachable() after parsePackageJson. If parsing does not throw, that error reaches the catch and fails the earlier FiddleError check, so the test goes red.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "f35da9180348e994",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/ui-components/src/store/api.test.ts",
+      "line": 140,
+      "verdict": "false-alarm",
+      "reason": "The try ends with expect(true).toBe(false). If the request resolves, that failure lands in the catch and fails this CustomError instance check, so the test cannot pass silently.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "f4a261388d3b79df",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "code-quality/no-conditional-expect",
+      "path": "packages/core/src/utils/connectors/authorization-error.test.ts",
+      "line": 22,
+      "verdict": "false-alarm",
+      "reason": "The test first asserts with toThrow that the same call on the same input throws. The function is a pure check, so if it stopped throwing that earlier assertion would fail the test.",
       "reviewer": "agent",
       "judged": [
         "false-alarm",
@@ -3169,6 +3574,36 @@
       ]
     },
     {
+      "key": "109354a4625c104d",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/loaders/test/utils.spec.ts",
+      "line": 181,
+      "verdict": "false-alarm",
+      "reason": "The loader returns null when it cannot load the plugin, so a function on default shows the entry point loaded. A path that fails to resolve would break this check.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "1395afba5b410ba1",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/plugins/audit/tests/audit.spec.ts",
+      "line": 28,
+      "verdict": "true",
+      "reason": "The only assertion checks that the result of new ProxyAudit is defined. A constructor call always yields an object, so this cannot fail unless construction throws.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
       "key": "1ca6aab6682674fd",
       "project": "electron/fiddle",
       "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
@@ -3181,6 +3616,37 @@
       "judged": [
         "false-alarm",
         "false-alarm"
+      ]
+    },
+    {
+      "key": "1de01ef4625a8e26",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/loaders/test/utils.spec.ts",
+      "line": 51,
+      "verdict": "false-alarm",
+      "reason": "The loader returns null or throws when loading fails, and the fixture has one module. A function on default shows that the plugin loaded, which is the outcome under test.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "1e33d1c39c2f0276",
+      "project": "verdaccio/verdaccio",
+      "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/logger/test/index.spec.ts",
+      "line": 13,
+      "verdict": "true",
+      "reason": "The test asks for stdout at level info but only checks that a logger exists and has info, error and warn functions. A logger that ignores both options passes, so the setup is not tested.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "true",
+        "true"
       ]
     },
     {
@@ -3257,6 +3723,22 @@
         "false-alarm",
         "true",
         "true"
+      ]
+    },
+    {
+      "key": "297e230e8d09d083",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/core/src/libraries/connector.test.ts",
+      "line": 99,
+      "verdict": "false-alarm",
+      "reason": "The messaging client is passed only for service connectors. Expecting a function in this call and undefined for the custom connector tests that condition, so dropping or widening it fails the test.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "false-alarm",
+        "false-alarm"
       ]
     },
     {
@@ -3344,6 +3826,38 @@
       "line": 359,
       "verdict": "true",
       "reason": "The line checks only that attendee.name is a string although the test data sets a known name, so a response with the wrong name would still pass this test.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "3b66a2abeb9ee50f",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/core/src/libraries/saml-sso-connector-signing-key.test.ts",
+      "line": 53,
+      "verdict": "true",
+      "reason": "This is the only check on the generated id, and any string passes, including an empty or constant one. The other assertions pin different fields, so a wrong id would go unnoticed.",
+      "reviewer": "agent",
+      "judged": [
+        "debatable",
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "3ecdd7ebe0bfc647",
+      "project": "logto-io/logto",
+      "commit": "86a50ad9bc13b7497814613f67a7360d62a4f723",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/core/src/routes/admin-user/basics.test.ts",
+      "line": 487,
+      "verdict": "true",
+      "reason": "This is the only check on passwordUpdatedAt, and any number passes, including zero or a stale time. The test bounds nothing around the current time, so a wrong timestamp would go unnoticed.",
       "reviewer": "agent",
       "judged": [
         "debatable",
@@ -3469,6 +3983,112 @@
       "judged": [
         "false-alarm",
         "false-alarm"
+      ]
+    },
+    {
+      "key": "732e4a26a4e6361a",
+      "project": "hoppscotch/hoppscotch",
+      "commit": "f690151d3f262c97305f87ddf141c6c39699b21e",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/hoppscotch-backend/src/team-request/team-request.service.spec.ts",
+      "line": 108,
+      "verdict": "true",
+      "reason": "updateTeamRequest catches errors and resolves to a left value, which is also defined. The sole toBeDefined therefore passes on both success and failure.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "7445a94f2fd91498",
+      "project": "excalidraw/excalidraw",
+      "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/excalidraw/tests/element/duplicate.test.tsx",
+      "line": 431,
+      "verdict": "false-alarm",
+      "reason": "The next line requires the cloned group id to differ from the original. The type check stops a missing id from passing that comparison, so the pair pins a regenerated id.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "8a778899c638cdb5",
+      "project": "hoppscotch/hoppscotch",
+      "commit": "f690151d3f262c97305f87ddf141c6c39699b21e",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/hoppscotch-backend/src/team-request/team-request.service.spec.ts",
+      "line": 170,
+      "verdict": "true",
+      "reason": "searchRequest always returns a mapped array, so toBeDefined passes for an empty or wrong list. The test title promises the correct info, but nothing checks it.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "94ddbabacabed932",
+      "project": "excalidraw/excalidraw",
+      "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/excalidraw/tests/crossDocument.test.tsx",
+      "line": 292,
+      "verdict": "false-alarm",
+      "reason": "The check guards the handler lookup, and the next assertion calls that handler and requires it not to throw. The handler is exercised, not only shown to exist.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "b37d170e7da1e83c",
+      "project": "umami-software/umami",
+      "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "packages/api-client/src/client.test.ts",
+      "line": 41,
+      "verdict": "false-alarm",
+      "reason": "The loop compares the operations table with the methods on the client. A missing method for any operation fails, and that completeness is the behavior under test.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "c174c599e002b1ba",
+      "project": "umami-software/umami",
+      "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "src/lib/date.test.ts",
+      "line": 724,
+      "verdict": "true",
+      "reason": "With the length check beside it, the test accepts any non-empty text from getTimezone, such as a locale name. The value is never compared or passed to isValidTimezone, which the same file tests.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "true",
+        "true"
+      ]
+    },
+    {
+      "key": "ddc58b843de38b7f",
+      "project": "notiz-dev/nestjs-prisma-starter",
+      "commit": "225e5a906865df237a681c1ad228a3ecf2909326",
+      "rule": "code-quality/no-vacuous-expect",
+      "path": "src/auth/password.service.spec.ts",
+      "line": 18,
+      "verdict": "true",
+      "reason": "The only assertion is that the service from the test module is defined. No password behavior is exercised, so wrong hashing or validation would leave it green.",
+      "reviewer": "agent",
+      "judged": [
+        "true",
+        "true"
       ]
     },
     {

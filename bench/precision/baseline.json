@@ -4,8 +4,8 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 3840,
-    "production": 2447,
+    "findings": 3120,
+    "production": 2879,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -52,16 +52,24 @@
           "production": 7
         },
         "contracts/fetch-must-check-ok": {
-          "findings": 1,
-          "production": 0
+          "findings": 2,
+          "production": 1
+        },
+        "contracts/money-must-be-decimal": {
+          "findings": 14,
+          "production": 14
         },
         "contracts/no-direct-process-env": {
-          "findings": 49,
-          "production": 49
+          "findings": 51,
+          "production": 51
         },
         "contracts/no-error-stringify": {
           "findings": 3,
           "production": 3
+        },
+        "contracts/require-error-cause": {
+          "findings": 69,
+          "production": 68
         },
         "contracts/schema-enum-field-consistency": {
           "findings": 1,
@@ -103,6 +111,10 @@
         "code-quality/no-narration-comments": {
           "findings": 3,
           "production": 3
+        },
+        "contracts/fetch-must-check-ok": {
+          "findings": 1,
+          "production": 1
         },
         "contracts/no-direct-process-env": {
           "findings": 21,
@@ -151,9 +163,17 @@
           "findings": 3,
           "production": 3
         },
+        "contracts/fetch-must-check-ok": {
+          "findings": 1,
+          "production": 1
+        },
         "contracts/no-direct-process-env": {
           "findings": 18,
           "production": 18
+        },
+        "contracts/require-error-cause": {
+          "findings": 4,
+          "production": 4
         },
         "security/no-user-controlled-fetch-url": {
           "findings": 3,
@@ -177,7 +197,7 @@
           "production": 40
         },
         "code-quality/no-conditional-expect": {
-          "findings": 585,
+          "findings": 8,
           "production": 0
         },
         "code-quality/no-historical-comments": {
@@ -192,25 +212,29 @@
           "findings": 4,
           "production": 4
         },
-        "code-quality/no-vacuous-expect": {
-          "findings": 17,
-          "production": 0
-        },
         "code-quality/skipped-tests-need-tracking": {
           "findings": 3,
           "production": 0
         },
         "contracts/fetch-must-check-ok": {
-          "findings": 19,
-          "production": 19
+          "findings": 21,
+          "production": 21
+        },
+        "contracts/money-must-be-decimal": {
+          "findings": 3,
+          "production": 3
         },
         "contracts/no-direct-process-env": {
-          "findings": 125,
-          "production": 119
+          "findings": 133,
+          "production": 120
         },
         "contracts/no-error-stringify": {
           "findings": 5,
           "production": 5
+        },
+        "contracts/require-error-cause": {
+          "findings": 45,
+          "production": 44
         },
         "contracts/schema-enum-field-consistency": {
           "findings": 1,
@@ -297,6 +321,10 @@
           "findings": 12,
           "production": 12
         },
+        "contracts/require-error-cause": {
+          "findings": 1,
+          "production": 1
+        },
         "observability/no-error-detail-loss": {
           "findings": 2,
           "production": 2
@@ -339,13 +367,21 @@
           "findings": 80,
           "production": 80
         },
+        "contracts/money-must-be-decimal": {
+          "findings": 2,
+          "production": 2
+        },
         "contracts/no-direct-process-env": {
-          "findings": 37,
-          "production": 37
+          "findings": 59,
+          "production": 59
         },
         "contracts/no-error-stringify": {
           "findings": 7,
           "production": 7
+        },
+        "contracts/require-error-cause": {
+          "findings": 23,
+          "production": 23
         },
         "electron/webpreferences-locked": {
           "findings": 4,
@@ -405,25 +441,25 @@
           "findings": 2,
           "production": 1
         },
-        "code-quality/fake-timers-must-be-restored": {
-          "findings": 2,
-          "production": 0
-        },
         "code-quality/no-conditional-expect": {
-          "findings": 19,
+          "findings": 1,
           "production": 0
         },
         "code-quality/no-real-network-in-unit-tests": {
           "findings": 1,
           "production": 0
         },
-        "code-quality/no-vacuous-expect": {
-          "findings": 6,
-          "production": 0
+        "contracts/money-must-be-decimal": {
+          "findings": 1,
+          "production": 1
         },
         "contracts/no-direct-process-env": {
-          "findings": 25,
-          "production": 25
+          "findings": 28,
+          "production": 28
+        },
+        "contracts/require-error-cause": {
+          "findings": 7,
+          "production": 7
         },
         "observability/structured-log-arguments": {
           "findings": 18,
@@ -471,8 +507,8 @@
           "production": 6
         },
         "code-quality/no-conditional-expect": {
-          "findings": 76,
-          "production": 1
+          "findings": 2,
+          "production": 0
         },
         "code-quality/no-historical-comments": {
           "findings": 8,
@@ -490,17 +526,21 @@
           "findings": 1,
           "production": 1
         },
-        "code-quality/no-vacuous-expect": {
-          "findings": 8,
-          "production": 0
-        },
         "code-quality/skipped-tests-need-tracking": {
           "findings": 29,
           "production": 0
         },
+        "contracts/fetch-must-check-ok": {
+          "findings": 1,
+          "production": 1
+        },
         "contracts/no-error-stringify": {
           "findings": 4,
           "production": 4
+        },
+        "contracts/require-error-cause": {
+          "findings": 18,
+          "production": 18
         },
         "observability/no-error-detail-loss": {
           "findings": 11,
@@ -554,8 +594,8 @@
           "production": 3
         },
         "contracts/no-direct-process-env": {
-          "findings": 14,
-          "production": 14
+          "findings": 23,
+          "production": 23
         },
         "contracts/no-error-stringify": {
           "findings": 5,
@@ -604,6 +644,14 @@
           "findings": 2,
           "production": 2
         },
+        "contracts/no-direct-process-env": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/require-error-cause": {
+          "findings": 3,
+          "production": 3
+        },
         "observability/structured-log-arguments": {
           "findings": 1,
           "production": 1
@@ -621,21 +669,17 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "code-quality/no-conditional-expect": {
-          "findings": 105,
-          "production": 0
-        },
         "code-quality/no-process-exit": {
           "findings": 8,
           "production": 8
         },
-        "code-quality/no-vacuous-expect": {
-          "findings": 14,
-          "production": 0
-        },
         "contracts/no-direct-process-env": {
-          "findings": 16,
-          "production": 16
+          "findings": 18,
+          "production": 18
+        },
+        "contracts/require-error-cause": {
+          "findings": 17,
+          "production": 17
         },
         "nestjs/schedule-states-time-zone": {
           "findings": 1,
@@ -672,6 +716,10 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
+        "contracts/no-direct-process-env": {
+          "findings": 4,
+          "production": 4
+        },
         "observability/structured-log-arguments": {
           "findings": 1,
           "production": 1
@@ -689,13 +737,9 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "code-quality/fake-timers-must-be-restored": {
-          "findings": 5,
-          "production": 0
-        },
         "code-quality/no-conditional-expect": {
-          "findings": 127,
-          "production": 1
+          "findings": 2,
+          "production": 0
         },
         "code-quality/no-narration-comments": {
           "findings": 1,
@@ -709,13 +753,17 @@
           "findings": 1,
           "production": 1
         },
-        "code-quality/no-vacuous-expect": {
-          "findings": 45,
-          "production": 0
+        "contracts/money-must-be-decimal": {
+          "findings": 6,
+          "production": 6
         },
         "contracts/no-direct-process-env": {
           "findings": 2,
           "production": 2
+        },
+        "contracts/require-error-cause": {
+          "findings": 66,
+          "production": 66
         },
         "security/no-user-controlled-fetch-url": {
           "findings": 3,
@@ -749,12 +797,16 @@
           "production": 7
         },
         "contracts/no-direct-process-env": {
-          "findings": 58,
-          "production": 58
+          "findings": 80,
+          "production": 80
         },
         "contracts/no-error-stringify": {
           "findings": 3,
           "production": 3
+        },
+        "contracts/require-error-cause": {
+          "findings": 36,
+          "production": 36
         },
         "observability/no-error-detail-loss": {
           "findings": 26,
@@ -814,13 +866,13 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "code-quality/no-vacuous-expect": {
-          "findings": 1,
-          "production": 0
-        },
         "contracts/no-direct-process-env": {
           "findings": 1,
           "production": 1
+        },
+        "contracts/require-error-cause": {
+          "findings": 3,
+          "production": 3
         }
       }
     },
@@ -868,6 +920,10 @@
         "contracts/no-error-stringify": {
           "findings": 2,
           "production": 2
+        },
+        "contracts/require-error-cause": {
+          "findings": 16,
+          "production": 16
         },
         "observability/no-error-detail-loss": {
           "findings": 4,
@@ -942,10 +998,6 @@
           "findings": 6,
           "production": 6
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 1,
-          "production": 0
-        },
         "code-quality/no-historical-comments": {
           "findings": 8,
           "production": 0
@@ -958,19 +1010,23 @@
           "findings": 1,
           "production": 1
         },
-        "code-quality/no-vacuous-expect": {
-          "findings": 4,
-          "production": 0
-        },
         "contracts/fetch-must-check-ok": {
           "findings": 2,
           "production": 2
         },
+        "contracts/money-must-be-decimal": {
+          "findings": 2,
+          "production": 2
+        },
         "contracts/no-direct-process-env": {
-          "findings": 160,
-          "production": 160
+          "findings": 168,
+          "production": 168
         },
         "contracts/no-error-stringify": {
+          "findings": 1,
+          "production": 1
+        },
+        "contracts/require-error-cause": {
           "findings": 1,
           "production": 1
         },
@@ -1026,7 +1082,7 @@
           "production": 2
         },
         "code-quality/no-conditional-expect": {
-          "findings": 39,
+          "findings": 4,
           "production": 0
         },
         "code-quality/no-historical-comments": {
@@ -1041,25 +1097,29 @@
           "findings": 3,
           "production": 2
         },
-        "code-quality/no-real-network-in-unit-tests": {
-          "findings": 5,
-          "production": 0
-        },
-        "code-quality/no-vacuous-expect": {
-          "findings": 122,
-          "production": 0
-        },
         "code-quality/skipped-tests-need-tracking": {
           "findings": 10,
           "production": 0
         },
+        "contracts/fetch-must-check-ok": {
+          "findings": 1,
+          "production": 0
+        },
+        "contracts/money-must-be-decimal": {
+          "findings": 1,
+          "production": 1
+        },
         "contracts/no-direct-process-env": {
-          "findings": 13,
-          "production": 13
+          "findings": 26,
+          "production": 26
         },
         "contracts/no-error-stringify": {
           "findings": 1,
           "production": 1
+        },
+        "contracts/require-error-cause": {
+          "findings": 2,
+          "production": 2
         },
         "observability/no-error-detail-loss": {
           "findings": 4,
@@ -1113,8 +1173,8 @@
           "production": 6
         },
         "contracts/no-direct-process-env": {
-          "findings": 3,
-          "production": 3
+          "findings": 6,
+          "production": 6
         },
         "electron/webpreferences-locked": {
           "findings": 2,
@@ -1181,30 +1241,30 @@
       "precision": 0.8667
     },
     "code-quality/fake-timers-must-be-restored": {
-      "findings": 7,
+      "findings": 0,
       "production": 0,
-      "perThousandLines": 0.005,
+      "perThousandLines": 0,
       "productionPerThousandLines": 0,
-      "projects": 2,
+      "projects": 0,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 7,
+      "falseAlarm": 0,
       "debatable": 0,
-      "decided": 7,
-      "precision": 0
+      "decided": 0,
+      "precision": null
     },
     "code-quality/no-conditional-expect": {
-      "findings": 952,
-      "production": 2,
-      "perThousandLines": 0.637,
-      "productionPerThousandLines": 0.002,
-      "projects": 7,
+      "findings": 17,
+      "production": 0,
+      "perThousandLines": 0.011,
+      "productionPerThousandLines": 0,
+      "projects": 5,
       "crashes": 0,
-      "true": 2,
-      "falseAlarm": 28,
+      "true": 14,
+      "falseAlarm": 3,
       "debatable": 0,
-      "decided": 30,
-      "precision": 0.0667
+      "decided": 17,
+      "precision": 0.8235
     },
     "code-quality/no-elided-code-comments": {
       "findings": 0,
@@ -1285,17 +1345,17 @@
       "precision": 0.25
     },
     "code-quality/no-real-network-in-unit-tests": {
-      "findings": 6,
+      "findings": 1,
       "production": 0,
-      "perThousandLines": 0.004,
+      "perThousandLines": 0.001,
       "productionPerThousandLines": 0,
-      "projects": 2,
+      "projects": 1,
       "crashes": 0,
       "true": 1,
-      "falseAlarm": 5,
+      "falseAlarm": 0,
       "debatable": 0,
-      "decided": 6,
-      "precision": 0.1667
+      "decided": 1,
+      "precision": 1
     },
     "code-quality/no-swallowed-assertion": {
       "findings": 0,
@@ -1309,19 +1369,6 @@
       "debatable": 0,
       "decided": 0,
       "precision": null
-    },
-    "code-quality/no-vacuous-expect": {
-      "findings": 217,
-      "production": 0,
-      "perThousandLines": 0.145,
-      "productionPerThousandLines": 0,
-      "projects": 8,
-      "crashes": 0,
-      "true": 11,
-      "falseAlarm": 19,
-      "debatable": 0,
-      "decided": 30,
-      "precision": 0.3667
     },
     "code-quality/skipped-tests-need-tracking": {
       "findings": 42,
@@ -1337,30 +1384,43 @@
       "precision": 1
     },
     "contracts/fetch-must-check-ok": {
-      "findings": 33,
-      "production": 32,
-      "perThousandLines": 0.022,
-      "productionPerThousandLines": 0.029,
-      "projects": 6,
+      "findings": 40,
+      "production": 38,
+      "perThousandLines": 0.027,
+      "productionPerThousandLines": 0.034,
+      "projects": 10,
       "crashes": 0,
-      "true": 19,
-      "falseAlarm": 0,
+      "true": 18,
+      "falseAlarm": 6,
       "debatable": 0,
-      "decided": 19,
-      "precision": 1
+      "decided": 24,
+      "precision": 0.75
+    },
+    "contracts/money-must-be-decimal": {
+      "findings": 29,
+      "production": 29,
+      "perThousandLines": 0.019,
+      "productionPerThousandLines": 0.026,
+      "projects": 7,
+      "crashes": 0,
+      "true": 0,
+      "falseAlarm": 29,
+      "debatable": 0,
+      "decided": 29,
+      "precision": 0
     },
     "contracts/no-direct-process-env": {
-      "findings": 605,
-      "production": 594,
-      "perThousandLines": 0.405,
-      "productionPerThousandLines": 0.534,
-      "projects": 17,
+      "findings": 702,
+      "production": 684,
+      "perThousandLines": 0.47,
+      "productionPerThousandLines": 0.614,
+      "projects": 19,
       "crashes": 0,
-      "true": 27,
-      "falseAlarm": 2,
+      "true": 19,
+      "falseAlarm": 10,
       "debatable": 1,
       "decided": 29,
-      "precision": 0.931
+      "precision": 0.6552
     },
     "contracts/no-error-stringify": {
       "findings": 43,
@@ -1374,6 +1434,19 @@
       "debatable": 0,
       "decided": 30,
       "precision": 0.8333
+    },
+    "contracts/require-error-cause": {
+      "findings": 311,
+      "production": 309,
+      "perThousandLines": 0.208,
+      "productionPerThousandLines": 0.278,
+      "projects": 15,
+      "crashes": 0,
+      "true": 15,
+      "falseAlarm": 7,
+      "debatable": 8,
+      "decided": 22,
+      "precision": 0.6818
     },
     "contracts/schema-enum-field-consistency": {
       "findings": 2,
