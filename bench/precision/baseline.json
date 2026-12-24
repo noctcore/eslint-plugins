@@ -4,8 +4,8 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 2618,
-    "production": 2406,
+    "findings": 2546,
+    "production": 2343,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -32,20 +32,12 @@
           "production": 11
         },
         "code-quality/no-historical-comments": {
-          "findings": 7,
-          "production": 7
-        },
-        "code-quality/no-narration-comments": {
-          "findings": 2,
-          "production": 2
+          "findings": 6,
+          "production": 6
         },
         "code-quality/no-pr-reference-comments": {
           "findings": 52,
           "production": 52
-        },
-        "code-quality/no-process-exit": {
-          "findings": 7,
-          "production": 7
         },
         "contracts/fetch-must-check-ok": {
           "findings": 1,
@@ -95,10 +87,6 @@
         "async-safety/require-fetch-timeout": {
           "findings": 4,
           "production": 4
-        },
-        "code-quality/no-narration-comments": {
-          "findings": 3,
-          "production": 3
         },
         "contracts/no-direct-process-env": {
           "findings": 21,
@@ -179,10 +167,6 @@
         "code-quality/no-pr-reference-comments": {
           "findings": 3,
           "production": 3
-        },
-        "code-quality/no-process-exit": {
-          "findings": 4,
-          "production": 4
         },
         "code-quality/skipped-tests-need-tracking": {
           "findings": 3,
@@ -316,12 +300,8 @@
           "production": 3
         },
         "code-quality/no-historical-comments": {
-          "findings": 4,
-          "production": 4
-        },
-        "code-quality/no-narration-comments": {
-          "findings": 12,
-          "production": 12
+          "findings": 2,
+          "production": 2
         },
         "code-quality/no-pr-reference-comments": {
           "findings": 80,
@@ -447,20 +427,12 @@
           "production": 0
         },
         "code-quality/no-historical-comments": {
-          "findings": 8,
-          "production": 5
-        },
-        "code-quality/no-narration-comments": {
-          "findings": 7,
-          "production": 0
+          "findings": 5,
+          "production": 2
         },
         "code-quality/no-pr-reference-comments": {
           "findings": 42,
           "production": 27
-        },
-        "code-quality/no-process-exit": {
-          "findings": 1,
-          "production": 1
         },
         "code-quality/skipped-tests-need-tracking": {
           "findings": 29,
@@ -568,10 +540,6 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "code-quality/no-process-exit": {
-          "findings": 2,
-          "production": 2
-        },
         "observability/structured-log-arguments": {
           "findings": 1,
           "production": 1
@@ -589,10 +557,6 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "code-quality/no-process-exit": {
-          "findings": 8,
-          "production": 8
-        },
         "contracts/no-direct-process-env": {
           "findings": 16,
           "production": 16
@@ -649,17 +613,9 @@
           "findings": 2,
           "production": 0
         },
-        "code-quality/no-narration-comments": {
-          "findings": 1,
-          "production": 1
-        },
         "code-quality/no-pr-reference-comments": {
           "findings": 10,
           "production": 9
-        },
-        "code-quality/no-process-exit": {
-          "findings": 1,
-          "production": 1
         },
         "contracts/no-direct-process-env": {
           "findings": 2,
@@ -684,17 +640,9 @@
           "findings": 2,
           "production": 2
         },
-        "code-quality/no-narration-comments": {
-          "findings": 1,
-          "production": 1
-        },
         "code-quality/no-pr-reference-comments": {
           "findings": 29,
           "production": 29
-        },
-        "code-quality/no-process-exit": {
-          "findings": 7,
-          "production": 7
         },
         "contracts/no-direct-process-env": {
           "findings": 58,
@@ -789,17 +737,9 @@
           "findings": 24,
           "production": 24
         },
-        "code-quality/no-narration-comments": {
-          "findings": 2,
-          "production": 2
-        },
         "code-quality/no-pr-reference-comments": {
           "findings": 6,
           "production": 6
-        },
-        "code-quality/no-process-exit": {
-          "findings": 2,
-          "production": 2
         },
         "contracts/fetch-must-check-ok": {
           "findings": 4,
@@ -848,10 +788,6 @@
           "findings": 5,
           "production": 5
         },
-        "code-quality/no-narration-comments": {
-          "findings": 1,
-          "production": 1
-        },
         "code-quality/no-pr-reference-comments": {
           "findings": 16,
           "production": 16
@@ -893,10 +829,6 @@
         "code-quality/no-pr-reference-comments": {
           "findings": 8,
           "production": 2
-        },
-        "code-quality/no-process-exit": {
-          "findings": 1,
-          "production": 1
         },
         "contracts/fetch-must-check-ok": {
           "findings": 2,
@@ -958,16 +890,12 @@
           "production": 0
         },
         "code-quality/no-historical-comments": {
-          "findings": 2,
+          "findings": 1,
           "production": 0
         },
         "code-quality/no-pr-reference-comments": {
           "findings": 15,
           "production": 7
-        },
-        "code-quality/no-process-exit": {
-          "findings": 3,
-          "production": 2
         },
         "code-quality/skipped-tests-need-tracking": {
           "findings": 10,
@@ -1153,30 +1081,17 @@
       "precision": null
     },
     "code-quality/no-historical-comments": {
-      "findings": 30,
-      "production": 17,
-      "perThousandLines": 0.02,
-      "productionPerThousandLines": 0.015,
+      "findings": 23,
+      "production": 11,
+      "perThousandLines": 0.015,
+      "productionPerThousandLines": 0.01,
       "projects": 6,
       "crashes": 0,
       "true": 19,
-      "falseAlarm": 10,
+      "falseAlarm": 3,
       "debatable": 1,
-      "decided": 29,
-      "precision": 0.6552
-    },
-    "code-quality/no-narration-comments": {
-      "findings": 29,
-      "production": 22,
-      "perThousandLines": 0.019,
-      "productionPerThousandLines": 0.02,
-      "projects": 8,
-      "crashes": 0,
-      "true": 10,
-      "falseAlarm": 19,
-      "debatable": 0,
-      "decided": 29,
-      "precision": 0.3448
+      "decided": 22,
+      "precision": 0.8636
     },
     "code-quality/no-pr-reference-comments": {
       "findings": 329,
@@ -1190,19 +1105,6 @@
       "debatable": 8,
       "decided": 22,
       "precision": 0.9545
-    },
-    "code-quality/no-process-exit": {
-      "findings": 36,
-      "production": 35,
-      "perThousandLines": 0.024,
-      "productionPerThousandLines": 0.031,
-      "projects": 10,
-      "crashes": 0,
-      "true": 7,
-      "falseAlarm": 21,
-      "debatable": 1,
-      "decided": 28,
-      "precision": 0.25
     },
     "code-quality/no-real-network-in-unit-tests": {
       "findings": 1,
