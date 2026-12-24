@@ -71,6 +71,10 @@ ruleTester.run('no-raw-sql-outside-allowlist', noRawSqlOutsideAllowlistRule, {
     { code: 'const d = vi.mocked(db.$queryRawTyped);', filename: SERVICE },
   ],
   invalid: [
+    // Calling what `vi.mocked` or `jest.mocked` returns runs the method when nothing mocks it.
+    { code: `await vi.mocked(db.$queryRawUnsafe)(sql);`, errors: [{ messageId: 'rawSqlUnsafe' }] },
+    { code: `await (jest.mocked(db.$executeRawUnsafe) as any)(sql);`, errors: [{ messageId: 'rawSqlUnsafe' }] },
+    { code: 'await vi.mocked(db.$queryRaw)`SELECT 1`;', errors: [{ messageId: 'rawSqlUnreadable' }] },
     // Setting `allowIn` replaces the default list.
     {
       code: 'const rows = await tx.$queryRaw`SELECT id FROM "Employee"`;',

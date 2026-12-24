@@ -52,7 +52,8 @@ const rows = await prisma.invoice.findMany({ where: { accountId } });
 - A raw method that a test only uses as a mock, in any file: the object of a `.mock` or `.mockXxx`
   property (`db.$executeRaw.mockResolvedValueOnce(0)`, `db.$queryRawUnsafe.mock.calls`), or an
   argument of `expect`, `vi.mocked` or `jest.mocked`, through TypeScript casts too. A call that
-  runs the method (`expect(await db.$queryRawUnsafe(sql))`), and a method saved to a variable,
+  runs the method (`expect(await db.$queryRawUnsafe(sql))`, or calling the result of `vi.mocked`,
+  which only changes the type), and a method saved to a variable,
   destructured or passed to any other function, is still reported.
 - Any raw SQL in an `allowIn` file, except the `*Unsafe` variants. Allowlisted files skip
   everything except the `*Unsafe` report.

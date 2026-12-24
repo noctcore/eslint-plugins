@@ -131,27 +131,45 @@ const MOCK_WRAPPERS: ReadonlySet<string> = new Set(['expect', 'vi.mocked', 'jest
 /**
  * True when the method is not called here and is only read as a mock: the
  * object of a `.mock` or `.mockXxx` property, or an argument of `expect`,
- * `vi.mocked` or `jest.mocked`, through any TypeScript casts.
+ * `vi.mocked` or `jest.mocked`, through any TypeScript casts. A wrapper whose
+ * result is called or tagged runs the method when nothing mocks it, since
+ * `vi.mocked` only changes the type.
  */
 function isUsedAsMock(node: TSESTree.MemberExpression): boolean {
-  let current: TSESTree.Node = node;
-  let parent = node.parent;
-  while (
-    parent.type === AST_NODE_TYPES.TSAsExpression ||
-    parent.type === AST_NODE_TYPES.TSNonNullExpression ||
-    parent.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-    parent.type === AST_NODE_TYPES.TSTypeAssertion
-  ) {
-    current = parent;
-    parent = parent.parent;
-  }
+  const current = outermostCast(node);
+  const parent = current.parent as TSESTree.Node;
   if (parent.type === AST_NODE_TYPES.MemberExpression) {
     return parent.object === current && /^mock($|[A-Z])/u.test(rawMethodName(parent) ?? '');
   }
   return (
     parent.type === AST_NODE_TYPES.CallExpression &&
     parent.callee !== current &&
-    MOCK_WRAPPERS.has(calleePath(parent.callee) ?? '')
+    MOCK_WRAPPERS.has(calleePath(parent.callee) ?? '') &&
+    !isInvoked(parent)
+  );
+}
+
+/** The node itself, or the outermost TypeScript cast around it. */
+function outermostCast(node: TSESTree.Node): TSESTree.Node {
+  let current = node;
+  while (
+    current.parent?.type === AST_NODE_TYPES.TSAsExpression ||
+    current.parent?.type === AST_NODE_TYPES.TSNonNullExpression ||
+    current.parent?.type === AST_NODE_TYPES.TSSatisfiesExpression ||
+    current.parent?.type === AST_NODE_TYPES.TSTypeAssertion
+  ) {
+    current = current.parent;
+  }
+  return current;
+}
+
+/** True when the value is called, or used as a template tag. */
+function isInvoked(node: TSESTree.Node): boolean {
+  const current = outermostCast(node);
+  const parent = current.parent;
+  return (
+    (parent?.type === AST_NODE_TYPES.CallExpression && parent.callee === current) ||
+    (parent?.type === AST_NODE_TYPES.TaggedTemplateExpression && parent.tag === current)
   );
 }
 
