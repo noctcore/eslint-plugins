@@ -30,4 +30,14 @@ describe('providers over content that came from outside', () => {
     }`;
     expectLinearScaling(file(250), file(2000), lint);
   }, 60_000);
+
+  it('stays near-linear in callbacks over one list and writes of it', () => {
+    const file = (count: number): string => `function P({ children }) {
+      let rows = [];
+      ${repeat(count, () => 'rows = rows.concat(other);')}
+      rows = Children.toArray(children);
+      return <Ctx.Provider value={{ a: 1 }}>${repeat(count, () => '{rows.map((row) => <li>{row}</li>)}')}</Ctx.Provider>;
+    }`;
+    expectLinearScaling(file(250), file(2000), lint);
+  }, 60_000);
 });

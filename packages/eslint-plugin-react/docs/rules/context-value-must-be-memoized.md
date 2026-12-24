@@ -37,6 +37,10 @@ and only when the provider's subtree renders something passed in from outside, a
   in a variable, a `useMemo` or a local function and rendered under the provider;
 - a call of a render function from outside (`{children(api)}`, `{props.render()}`), and
   `cloneElement` or `Children.map` over outside content;
+- a list made from `children`, which keeps the elements it was given:
+  `Children.toArray(children)`, and `map`, `filter`, `slice` and the like on it or on `children`;
+- a provider around each of those children, since the first argument of such a callback came from
+  outside;
 - anything spread onto a host element (`<div {...props} />`).
 
 ```tsx bad filename=src/tasks/TaskStream.tsx
@@ -50,6 +54,19 @@ function TaskStream({ a, b, children }: TaskStreamProps) {
 // stable, memoized reference
 const value = useMemo(() => ({ a, b }), [a, b]);
 <TaskStreamContext.Provider value={value}>{children}</TaskStreamContext.Provider>
+```
+
+```tsx bad filename=src/steps/Stepper.tsx
+// each child was made by the parent, so only the context value is new
+function Stepper({ children }: StepperProps) {
+  return (
+    <ol>
+      {Children.map(children, (child, index) => (
+        <StepContext.Provider value={{ index }}>{child}</StepContext.Provider>
+      ))}
+    </ol>
+  );
+}
 ```
 
 ## What it does not flag
@@ -69,7 +86,8 @@ function Toolbar({ size }: ToolbarProps) {
   `{this.renderBody()}`, and custom elements that only receive props, a props spread included
   (`<Field {...props} />`).
 - A list built from data with a callback, `items.map((item) => <li>{item.name}</li>)`, written in
-  place or held in a variable: its elements are new in every render.
+  place or held in a variable: its elements are new in every render. This holds too when the
+  callback renders the provider itself around that data.
 - A test file (see `allowIn`).
 - A `value` that is an identifier, a call (`value={store.snapshot()}`, which may return a stable
   reference) or any other expression that is not an inline literal or function, on either provider
@@ -91,6 +109,9 @@ would flag unrelated library providers.
   (`{this.renderBody()}`), what a local function takes as an argument (`{frame(children)}`), a
   function declared below the JSX that calls it, `React.createElement('div', null, children)`, and
   the `children` of a component written inside JSX (`component={({ children }) => ...}`).
+- A list is known to hold outside elements only when it is made from `children` (or `props.children`,
+  or `Children` over outside content). Elements that arrive in a list of data,
+  `tabs.map((tab) => <li>{tab.content}</li>)`, are not seen.
 - One file cannot show how often the parents render either. A provider at the root of an app is
   reported although it may only render when the value really changes.
 

@@ -73,12 +73,18 @@ const BUILT_HERE: readonly string[] = [
     `function P() { const [items] = useState([]); ${rows} return <Ctx.Provider value={{ a }}><ul>{rows}</ul></Ctx.Provider>; }`,
     `function P({ items }) { ${rows} return <Ctx.Provider value={{ a: 1 }}><ul>{rows}</ul></Ctx.Provider>; }`,
   ]),
+  // A callback of a data list that renders the provider itself is not a component.
+  'function P({ items }) { const rows = items.map((item) => <Row.Provider value={{ item }}><li>{item.name}</li></Row.Provider>); return <ul>{rows}</ul>; }',
+  'function P({ items }) { return <ul>{items.map((item) => <Row.Provider value={{ item }}>{item.name}</Row.Provider>)}</ul>; }',
+  provide('<ul>{node.children.map((child) => <li key={child.id}>{child.name}</li>)}</ul>', '{ node }'),
   `function P() { const [data] = useState(); const body = <Body />; return <Ctx.Provider value={{ data }}>{body}{data}</Ctx.Provider>; }`,
 ];
 
 /** Something made elsewhere sits under the provider and could be skipped. */
 const FROM_OUTSIDE: readonly string[] = [
   provide('{children}'),
+  provide('<ol>{Children.toArray(children).map((c) => <li>{c}</li>)}</ol>'),
+  provide('<ol>{Children.toArray(children).slice(0, 3)}</ol>'),
   provide('<main><Frame>{children}</Frame></main>'),
   provide('{props.children}', 'props'),
   provide('{header}<Body />'),
@@ -99,6 +105,24 @@ const FROM_OUTSIDE: readonly string[] = [
   `const P = forwardRef(({ children }, ref) => <Ctx.Provider value={{ a: 1 }}>{children}</Ctx.Provider>);`,
   `const P = memo(({ children }) => <Ctx.Provider value={{ a: 1 }}>{children}</Ctx.Provider>);`,
 ];
+
+/** One provider around each child the parent passed in. */
+const PER_CHILD: readonly string[] = [
+  'return <ol>{React.Children.map(children, (child, i) => <Step.Provider value={{ i }}>{child}</Step.Provider>)}</ol>;',
+  'return <ol>{React.Children.map(children, (child, i) => { if (!isValidElement(child)) return null; return <Step.Provider value={{ i }}>{child}</Step.Provider>; })}</ol>;',
+  'return <ol>{React.Children.map(children, (child, i) => <StepContext value={{ i }}>{child}</StepContext>)}</ol>;',
+  'return <ol>{Children.toArray(children).map((child, i) => <Step.Provider value={{ i }}>{child}</Step.Provider>)}</ol>;',
+  'const steps = Children.toArray(children).filter(isValidElement); return <ol>{steps.map((child, i) => <Step.Provider value={{ i }}>{child}</Step.Provider>)}</ol>;',
+].map((body) => `function Stepper({ children }) { ${body} }`);
+
+/** A list made from `children` keeps the elements it was given. */
+const CHILD_LISTS: readonly string[] = [
+  'const rows = Children.toArray(children).map((c) => <li>{c}</li>);',
+  'const rows = Children.toArray(children).filter(Boolean).map((c) => <li>{c}</li>);',
+  'const rows = Children.toArray(children).filter(isValidElement);',
+  'const all = Children.toArray(children); const rows = all.slice(1);',
+  'const rows = children.map((c) => <li>{c}</li>);',
+].map((body) => `function P({ children }) { ${body} return <Ctx.Provider value={{ a: 1 }}><ul>{rows}</ul></Ctx.Provider>; }`);
 
 /** Outside content inside JSX that is built first and rendered under the provider. */
 const HELD: readonly string[] = [
@@ -127,6 +151,7 @@ ruleTester.run('context-value-must-be-memoized', contextValueMustBeMemoizedRule,
     { code: `export function P({ children }) { return <ThemeContext.Provider value={store.snapshot()}>{children}</ThemeContext.Provider>; }`, filename: TSX },
   ],
   invalid: [
+    ...[...PER_CHILD, ...CHILD_LISTS].map((code) => ({ code, filename: TSX, errors: [{ messageId: 'inlineValue' as const }] })),
     ...HELD.map((code) => ({ code, filename: TSX, errors: [{ messageId: 'inlineValue' as const }] })),
     ...FROM_OUTSIDE.map((code) => ({ code, filename: TSX, errors: [{ messageId: 'inlineValue' as const }] })),
     // The same wrapper in source code, and in a test file once the list is replaced.
