@@ -4,8 +4,8 @@
     "files": 18059,
     "lines": 2633760,
     "productionLines": 1807851,
-    "findings": 2615,
-    "production": 2174,
+    "findings": 2501,
+    "production": 2170,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -38,10 +38,6 @@
           "findings": 6,
           "production": 0
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 7,
-          "production": 0
-        },
         "code-quality/no-historical-comments": {
           "findings": 4,
           "production": 0
@@ -49,10 +45,6 @@
         "code-quality/no-pr-reference-comments": {
           "findings": 47,
           "production": 34
-        },
-        "code-quality/no-real-network-in-unit-tests": {
-          "findings": 2,
-          "production": 0
         },
         "code-quality/skipped-tests-need-tracking": {
           "findings": 3,
@@ -161,18 +153,6 @@
           "findings": 4,
           "production": 4
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 1,
-          "production": 0
-        },
-        "code-quality/no-focused-tests": {
-          "findings": 5,
-          "production": 0
-        },
-        "code-quality/no-historical-comments": {
-          "findings": 2,
-          "production": 2
-        },
         "code-quality/no-pr-reference-comments": {
           "findings": 1,
           "production": 1
@@ -232,10 +212,6 @@
           "findings": 19,
           "production": 13
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 16,
-          "production": 0
-        },
         "code-quality/no-historical-comments": {
           "findings": 6,
           "production": 3
@@ -243,10 +219,6 @@
         "code-quality/no-pr-reference-comments": {
           "findings": 33,
           "production": 16
-        },
-        "code-quality/no-real-network-in-unit-tests": {
-          "findings": 4,
-          "production": 0
         },
         "code-quality/skipped-tests-need-tracking": {
           "findings": 3,
@@ -352,10 +324,6 @@
         "async-safety/require-fetch-timeout": {
           "findings": 40,
           "production": 40
-        },
-        "code-quality/no-conditional-expect": {
-          "findings": 8,
-          "production": 0
         },
         "code-quality/no-historical-comments": {
           "findings": 1,
@@ -518,14 +486,6 @@
           "findings": 2,
           "production": 1
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 1,
-          "production": 0
-        },
-        "code-quality/no-real-network-in-unit-tests": {
-          "findings": 1,
-          "production": 0
-        },
         "contracts/no-direct-process-env": {
           "findings": 25,
           "production": 25
@@ -554,10 +514,6 @@
         "async-safety/require-fetch-timeout": {
           "findings": 6,
           "production": 6
-        },
-        "code-quality/no-conditional-expect": {
-          "findings": 2,
-          "production": 0
         },
         "code-quality/no-historical-comments": {
           "findings": 5,
@@ -717,14 +673,6 @@
           "findings": 11,
           "production": 8
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 11,
-          "production": 0
-        },
-        "code-quality/no-focused-tests": {
-          "findings": 3,
-          "production": 2
-        },
         "code-quality/no-historical-comments": {
           "findings": 1,
           "production": 0
@@ -794,10 +742,6 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "code-quality/no-conditional-expect": {
-          "findings": 2,
-          "production": 0
-        },
         "code-quality/no-pr-reference-comments": {
           "findings": 10,
           "production": 9
@@ -1054,17 +998,9 @@
           "findings": 33,
           "production": 11
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 2,
-          "production": 0
-        },
         "code-quality/no-pr-reference-comments": {
           "findings": 2,
           "production": 2
-        },
-        "code-quality/no-real-network-in-unit-tests": {
-          "findings": 22,
-          "production": 0
         },
         "contracts/fetch-must-check-ok": {
           "findings": 3,
@@ -1171,10 +1107,6 @@
           "findings": 7,
           "production": 2
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 4,
-          "production": 0
-        },
         "code-quality/no-historical-comments": {
           "findings": 1,
           "production": 0
@@ -1232,10 +1164,6 @@
           "findings": 12,
           "production": 3
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 12,
-          "production": 0
-        },
         "code-quality/no-historical-comments": {
           "findings": 1,
           "production": 0
@@ -1243,10 +1171,6 @@
         "code-quality/no-pr-reference-comments": {
           "findings": 4,
           "production": 3
-        },
-        "code-quality/no-real-network-in-unit-tests": {
-          "findings": 9,
-          "production": 0
         },
         "contracts/fetch-must-check-ok": {
           "findings": 5,
@@ -1392,19 +1316,6 @@
       "decided": 6,
       "precision": 1
     },
-    "code-quality/no-conditional-expect": {
-      "findings": 66,
-      "production": 0,
-      "perThousandLines": 0.025,
-      "productionPerThousandLines": 0,
-      "projects": 11,
-      "crashes": 0,
-      "true": 14,
-      "falseAlarm": 26,
-      "debatable": 0,
-      "decided": 40,
-      "precision": 0.35
-    },
     "code-quality/no-elided-code-comments": {
       "findings": 0,
       "production": 0,
@@ -1419,30 +1330,30 @@
       "precision": null
     },
     "code-quality/no-focused-tests": {
-      "findings": 8,
-      "production": 2,
-      "perThousandLines": 0.003,
-      "productionPerThousandLines": 0.001,
-      "projects": 2,
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 8,
+      "falseAlarm": 0,
       "debatable": 0,
-      "decided": 8,
-      "precision": 0
+      "decided": 0,
+      "precision": null
     },
     "code-quality/no-historical-comments": {
-      "findings": 39,
-      "production": 18,
-      "perThousandLines": 0.015,
-      "productionPerThousandLines": 0.01,
-      "projects": 13,
+      "findings": 37,
+      "production": 16,
+      "perThousandLines": 0.014,
+      "productionPerThousandLines": 0.009,
+      "projects": 12,
       "crashes": 0,
       "true": 29,
-      "falseAlarm": 9,
+      "falseAlarm": 7,
       "debatable": 1,
-      "decided": 38,
-      "precision": 0.7632
+      "decided": 36,
+      "precision": 0.8056
     },
     "code-quality/no-pr-reference-comments": {
       "findings": 444,
@@ -1456,19 +1367,6 @@
       "debatable": 10,
       "decided": 25,
       "precision": 0.92
-    },
-    "code-quality/no-real-network-in-unit-tests": {
-      "findings": 38,
-      "production": 0,
-      "perThousandLines": 0.014,
-      "productionPerThousandLines": 0,
-      "projects": 5,
-      "crashes": 0,
-      "true": 1,
-      "falseAlarm": 3,
-      "debatable": 13,
-      "decided": 4,
-      "precision": 0.25
     },
     "code-quality/no-swallowed-assertion": {
       "findings": 0,
