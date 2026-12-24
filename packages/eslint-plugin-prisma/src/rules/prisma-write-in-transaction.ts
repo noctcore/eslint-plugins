@@ -39,9 +39,10 @@ type MessageIds = 'multiWriteNotTransactional';
  *
  * A write lexically inside a call that opens a transaction is not counted. A
  * write on a parameter that holds a transaction client (a typed one, the
- * callback's of a transaction helper) is counted but cannot be reported alone: a path is reported only when it also writes through the root
- * client, which commits on its own (`createTransactionClients`). Writes on paths
- * that cannot both run are not added up (`createWritePaths`).
+ * callback's of a transaction helper) is counted but cannot be reported alone:
+ * a path is reported only when it also writes through the root client, which
+ * commits on its own (`createTransactionClients`). Writes on paths that cannot
+ * both run are not added up (`createWritePaths`).
  *
  * A call counts as a Prisma write when its method is a Prisma write method and
  * its receiver chain looks like a Prisma client (`receiverLooksLikePrisma`):
