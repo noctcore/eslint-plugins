@@ -128,6 +128,11 @@ const MONEY_SIBLING_WORDS: ReadonlySet<string> = new Set([
   'vat',
   'vats',
   'currencies',
+  'charge',
+  'charges',
+  'usd',
+  'eur',
+  'gbp',
 ]);
 
 /** True when the words name money. Two of them may spell one money word: `subTotal`, `sub_total`, `grandTotal`. */

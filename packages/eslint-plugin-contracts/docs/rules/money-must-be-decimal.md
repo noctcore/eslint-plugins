@@ -25,7 +25,8 @@ with `| null` / `| undefined`), in the positions that carry real precision risk:
 
 A bare `total` says nothing by itself, so it is reported only beside a sibling field or parameter that
 is clearly money (`currency`, `price`, `amount`, `tax`, `subtotal`, `grandTotal`, `cost`, `fee`,
-`discount`, `balance`, `vat`, their plurals, and `sub_total` or `subTotal` spelled as two words). A
+`discount`, `balance`, `vat`, `charge`, their plurals, the currency codes `usd`, `eur` and `gbp`,
+and `sub_total` or `subTotal` spelled as two words). A
 bare `total` on a pagination-shaped class or type (its name contains `Page`, `Paginat`, `Pager` or
 `Cursor`, as in `PageMetaDto`) is the item count and is always skipped.
 
@@ -51,7 +52,8 @@ regress for projects that have not asked for them.
 - Counts and pagination totals: `class PageMetaDto { total: number; totalPages: number }`. A name with
   a counter word is a count (`totalCount`, `priceIndex`, `total_items`; see `counterWords`).
 - A `total` of something else: `totalUsage`, `totalHeight`, `totaltime`, `totalConflicts`, `totalSize`.
-  A name that also has a money word still reports (`totalUsageFee`, `total_usage_tax`).
+  A name that also has one of the money words listed above still reports (`totalUsageFee`,
+  `total_usage_tax`, `totalUsageUsd`). Other words, such as another currency code, do not count.
 - A lone `total`, such as `let total: number = 0` or a `{ completed, total }` progress object.
 - A field marked as a whole number: `z.number().int()`, or a property with `@IsInt()`.
 - The names `amount_paid`, `amount_total`, `amount_off` and `unit_amount`, which hold minor units.
