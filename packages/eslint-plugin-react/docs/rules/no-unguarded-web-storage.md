@@ -189,7 +189,7 @@ statement in `try { ... } catch { ... }` when the statement is a plain expressio
 sitting directly in a block. A `const x = localStorage.getItem(...)` gets no suggestion, since a `try`
 around the declaration would scope `x` to it.
 
-## Electron
+### Electron
 
 In an Electron window the user cannot switch storage off, so a read or a `removeItem` does not throw.
 A write can still run out of quota. In Electron code the rule therefore reports only writes:

@@ -77,7 +77,7 @@ Custom wrapper components (`<FooProvider value={...}>`) are intentionally **not*
 they forward is memoized at their single call site, and matching every `*Provider`-named element
 would flag unrelated library providers.
 
-## Limits
+### Limits
 
 - One file cannot show whether an imported child is memoized. A `memo` component created under the
   provider would be skipped with a stable value, and is not reported.

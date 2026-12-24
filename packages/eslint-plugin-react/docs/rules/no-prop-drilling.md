@@ -72,7 +72,7 @@ function Picker({ value, a, b, c }: PickerProps) {
   lowercase DOM element.
 - A component whose first parameter is not annotated with a `*Props` type.
 
-## Limits
+### Limits
 
 A wrapper around a library component that hands several of its own props to the library's extension
 points is reported. One file does not reliably tell a library import from a path alias, so disable
