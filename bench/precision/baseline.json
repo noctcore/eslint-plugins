@@ -4,8 +4,8 @@
     "files": 18059,
     "lines": 2633760,
     "productionLines": 1807851,
-    "findings": 2561,
-    "production": 2122,
+    "findings": 2380,
+    "production": 2051,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -38,10 +38,6 @@
           "findings": 6,
           "production": 0
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 7,
-          "production": 0
-        },
         "code-quality/no-historical-comments": {
           "findings": 4,
           "production": 0
@@ -49,10 +45,6 @@
         "code-quality/no-pr-reference-comments": {
           "findings": 47,
           "production": 34
-        },
-        "code-quality/no-real-network-in-unit-tests": {
-          "findings": 2,
-          "production": 0
         },
         "code-quality/skipped-tests-need-tracking": {
           "findings": 3,
@@ -153,18 +145,6 @@
           "findings": 4,
           "production": 4
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 1,
-          "production": 0
-        },
-        "code-quality/no-focused-tests": {
-          "findings": 5,
-          "production": 0
-        },
-        "code-quality/no-historical-comments": {
-          "findings": 2,
-          "production": 2
-        },
         "code-quality/no-pr-reference-comments": {
           "findings": 1,
           "production": 1
@@ -190,10 +170,6 @@
           "production": 1
         },
         "react/password-input-requires-autocomplete": {
-          "findings": 3,
-          "production": 3
-        },
-        "react/props-must-be-visual": {
           "findings": 3,
           "production": 3
         },
@@ -224,10 +200,6 @@
           "findings": 19,
           "production": 13
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 16,
-          "production": 0
-        },
         "code-quality/no-historical-comments": {
           "findings": 6,
           "production": 3
@@ -235,10 +207,6 @@
         "code-quality/no-pr-reference-comments": {
           "findings": 33,
           "production": 16
-        },
-        "code-quality/no-real-network-in-unit-tests": {
-          "findings": 4,
-          "production": 0
         },
         "code-quality/skipped-tests-need-tracking": {
           "findings": 3,
@@ -345,10 +313,6 @@
           "findings": 40,
           "production": 40
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 8,
-          "production": 0
-        },
         "code-quality/no-historical-comments": {
           "findings": 1,
           "production": 1
@@ -377,10 +341,6 @@
           "findings": 3,
           "production": 3
         },
-        "prisma/prisma-write-in-transaction": {
-          "findings": 3,
-          "production": 3
-        },
         "react/no-prop-drilling": {
           "findings": 5,
           "production": 5
@@ -390,8 +350,8 @@
           "production": 1
         },
         "react/props-must-be-visual": {
-          "findings": 16,
-          "production": 16
+          "findings": 13,
+          "production": 13
         },
         "react/require-effect-cancellation": {
           "findings": 5,
@@ -506,14 +466,6 @@
           "findings": 2,
           "production": 1
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 1,
-          "production": 0
-        },
-        "code-quality/no-real-network-in-unit-tests": {
-          "findings": 1,
-          "production": 0
-        },
         "contracts/no-direct-process-env": {
           "findings": 23,
           "production": 23
@@ -542,10 +494,6 @@
         "async-safety/require-fetch-timeout": {
           "findings": 6,
           "production": 6
-        },
-        "code-quality/no-conditional-expect": {
-          "findings": 2,
-          "production": 0
         },
         "code-quality/no-historical-comments": {
           "findings": 5,
@@ -665,10 +613,6 @@
           "findings": 1,
           "production": 1
         },
-        "prisma/prisma-write-in-transaction": {
-          "findings": 2,
-          "production": 2
-        },
         "security/no-user-controlled-redirect": {
           "findings": 1,
           "production": 1
@@ -705,14 +649,6 @@
           "findings": 11,
           "production": 8
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 11,
-          "production": 0
-        },
-        "code-quality/no-focused-tests": {
-          "findings": 3,
-          "production": 2
-        },
         "code-quality/no-historical-comments": {
           "findings": 1,
           "production": 0
@@ -741,14 +677,6 @@
           "findings": 3,
           "production": 3
         },
-        "prisma/prisma-write-in-transaction": {
-          "findings": 7,
-          "production": 7
-        },
-        "react/props-must-be-visual": {
-          "findings": 2,
-          "production": 2
-        },
         "react/require-effect-cancellation": {
           "findings": 1,
           "production": 1
@@ -774,10 +702,6 @@
       "parseFailures": [],
       "crashes": [],
       "rules": {
-        "code-quality/no-conditional-expect": {
-          "findings": 2,
-          "production": 0
-        },
         "code-quality/no-pr-reference-comments": {
           "findings": 10,
           "production": 9
@@ -1030,17 +954,9 @@
           "findings": 33,
           "production": 11
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 2,
-          "production": 0
-        },
         "code-quality/no-pr-reference-comments": {
           "findings": 2,
           "production": 2
-        },
-        "code-quality/no-real-network-in-unit-tests": {
-          "findings": 22,
-          "production": 0
         },
         "contracts/fetch-must-check-ok": {
           "findings": 1,
@@ -1053,10 +969,6 @@
         "observability/no-error-detail-loss": {
           "findings": 2,
           "production": 2
-        },
-        "prisma/prisma-write-in-transaction": {
-          "findings": 13,
-          "production": 13
         },
         "react/require-effect-cancellation": {
           "findings": 1,
@@ -1108,10 +1020,6 @@
           "findings": 1,
           "production": 1
         },
-        "prisma/prisma-write-in-transaction": {
-          "findings": 1,
-          "production": 1
-        },
         "react/require-effect-cancellation": {
           "findings": 2,
           "production": 2
@@ -1142,10 +1050,6 @@
         "async-safety/require-fetch-timeout": {
           "findings": 7,
           "production": 2
-        },
-        "code-quality/no-conditional-expect": {
-          "findings": 4,
-          "production": 0
         },
         "code-quality/no-historical-comments": {
           "findings": 1,
@@ -1204,10 +1108,6 @@
           "findings": 12,
           "production": 3
         },
-        "code-quality/no-conditional-expect": {
-          "findings": 12,
-          "production": 0
-        },
         "code-quality/no-historical-comments": {
           "findings": 1,
           "production": 0
@@ -1215,10 +1115,6 @@
         "code-quality/no-pr-reference-comments": {
           "findings": 4,
           "production": 3
-        },
-        "code-quality/no-real-network-in-unit-tests": {
-          "findings": 9,
-          "production": 0
         },
         "contracts/fetch-must-check-ok": {
           "findings": 5,
@@ -1240,17 +1136,9 @@
           "findings": 1,
           "production": 1
         },
-        "prisma/prisma-write-in-transaction": {
-          "findings": 31,
-          "production": 31
-        },
         "react/no-prop-drilling": {
           "findings": 1,
           "production": 1
-        },
-        "react/props-must-be-visual": {
-          "findings": 2,
-          "production": 2
         },
         "security/no-timing-unsafe-compare": {
           "findings": 2,
@@ -1364,19 +1252,6 @@
       "decided": 6,
       "precision": 1
     },
-    "code-quality/no-conditional-expect": {
-      "findings": 66,
-      "production": 0,
-      "perThousandLines": 0.025,
-      "productionPerThousandLines": 0,
-      "projects": 11,
-      "crashes": 0,
-      "true": 14,
-      "falseAlarm": 26,
-      "debatable": 0,
-      "decided": 40,
-      "precision": 0.35
-    },
     "code-quality/no-elided-code-comments": {
       "findings": 0,
       "production": 0,
@@ -1391,30 +1266,30 @@
       "precision": null
     },
     "code-quality/no-focused-tests": {
-      "findings": 8,
-      "production": 2,
-      "perThousandLines": 0.003,
-      "productionPerThousandLines": 0.001,
-      "projects": 2,
+      "findings": 0,
+      "production": 0,
+      "perThousandLines": 0,
+      "productionPerThousandLines": 0,
+      "projects": 0,
       "crashes": 0,
       "true": 0,
-      "falseAlarm": 8,
+      "falseAlarm": 0,
       "debatable": 0,
-      "decided": 8,
-      "precision": 0
+      "decided": 0,
+      "precision": null
     },
     "code-quality/no-historical-comments": {
-      "findings": 39,
-      "production": 18,
-      "perThousandLines": 0.015,
-      "productionPerThousandLines": 0.01,
-      "projects": 13,
+      "findings": 37,
+      "production": 16,
+      "perThousandLines": 0.014,
+      "productionPerThousandLines": 0.009,
+      "projects": 12,
       "crashes": 0,
       "true": 29,
-      "falseAlarm": 9,
+      "falseAlarm": 7,
       "debatable": 1,
-      "decided": 38,
-      "precision": 0.7632
+      "decided": 36,
+      "precision": 0.8056
     },
     "code-quality/no-pr-reference-comments": {
       "findings": 444,
@@ -1428,19 +1303,6 @@
       "debatable": 10,
       "decided": 25,
       "precision": 0.92
-    },
-    "code-quality/no-real-network-in-unit-tests": {
-      "findings": 38,
-      "production": 0,
-      "perThousandLines": 0.014,
-      "productionPerThousandLines": 0,
-      "projects": 5,
-      "crashes": 0,
-      "true": 1,
-      "falseAlarm": 3,
-      "debatable": 13,
-      "decided": 4,
-      "precision": 0.25
     },
     "code-quality/no-swallowed-assertion": {
       "findings": 0,
@@ -1728,19 +1590,6 @@
       "decided": 0,
       "precision": null
     },
-    "prisma/prisma-write-in-transaction": {
-      "findings": 57,
-      "production": 57,
-      "perThousandLines": 0.022,
-      "productionPerThousandLines": 0.032,
-      "projects": 6,
-      "crashes": 0,
-      "true": 7,
-      "falseAlarm": 15,
-      "debatable": 0,
-      "decided": 22,
-      "precision": 0.3182
-    },
     "query/effect-fired-mutation-must-bind-callbacks": {
       "findings": 0,
       "production": 0,
@@ -1833,17 +1682,17 @@
       "precision": null
     },
     "react/props-must-be-visual": {
-      "findings": 23,
-      "production": 23,
-      "perThousandLines": 0.009,
-      "productionPerThousandLines": 0.013,
-      "projects": 4,
+      "findings": 13,
+      "production": 13,
+      "perThousandLines": 0.005,
+      "productionPerThousandLines": 0.007,
+      "projects": 1,
       "crashes": 0,
       "true": 13,
-      "falseAlarm": 10,
+      "falseAlarm": 0,
       "debatable": 0,
-      "decided": 23,
-      "precision": 0.5652
+      "decided": 13,
+      "precision": 1
     },
     "react/require-effect-cancellation": {
       "findings": 23,
