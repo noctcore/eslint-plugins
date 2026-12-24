@@ -21,15 +21,20 @@ type MessageIds = 'nonVisualProp';
  * legitimate visual input (a strength meter must receive it), so it is not on
  * the denylist.
  *
+ * A name alone is a weak signal, so the declared type is read too. A secret name
+ * (`token`, `secret`, ...) reports only for a `string`, `number`, `unknown`,
+ * `any` or untyped member: a flag, a callback or a named object type is not
+ * taken for the secret. An identity name, and any custom pattern, reports on
+ * every type that can carry the value: not a boolean, a function, a React node
+ * or element, another `*Props` object or an indexed access.
+ *
  * `denyPropNames` entries are matched as case-insensitive regular expressions
  * against each member of any `*Props` interface / object-type-literal. The rule
  * keys off the `*Props` naming convention and is layout-independent.
  */
-const DEFAULT_DENY_PROP_NAMES: readonly string[] = [
-  '^userId$',
-  '^userIds$',
-  '^currentUser',
-  '^sessionId$',
+const IDENTITY_PROP_NAMES: readonly string[] = ['^userId$', '^userIds$', '^currentUser', '^sessionId$'];
+
+const SECRET_PROP_NAMES: readonly string[] = [
   // Anchored at the end so a design `tokens` list, a `tokenCount` or a
   // `showSecretField` flag is not taken for the secret itself.
   'token$',
@@ -38,6 +43,8 @@ const DEFAULT_DENY_PROP_NAMES: readonly string[] = [
   'apiKey',
   'credential',
 ];
+
+const DEFAULT_DENY_PROP_NAMES: readonly string[] = [...IDENTITY_PROP_NAMES, ...SECRET_PROP_NAMES];
 
 const optionSchema: JSONSchema4 = {
   type: 'object',
@@ -80,6 +87,62 @@ export function compileDenyPropNames(sources: readonly string[]): RegExp[] {
   });
 }
 
+const IDENTITY_PATTERNS = compileDenyPropNames(IDENTITY_PROP_NAMES);
+const SECRET_PATTERNS = compileDenyPropNames(SECRET_PROP_NAMES);
+
+/** Types that may hold a secret as it is. */
+const SECRET_CARRIERS: ReadonlySet<AST_NODE_TYPES> = new Set([
+  AST_NODE_TYPES.TSStringKeyword,
+  AST_NODE_TYPES.TSNumberKeyword,
+  AST_NODE_TYPES.TSUnknownKeyword,
+  AST_NODE_TYPES.TSAnyKeyword,
+]);
+
+/** React and JSX types of things to render or to call, matched by spelling. */
+const RENDER_TYPE_RE =
+  /^(?:(?:React\.)?(?:ReactNode|ReactElement|ReactPortal|JSX\.Element|ComponentType|ElementType|FC|FunctionComponent|ComponentClass|Dispatch)|VoidFunction|Function|(?:React\.)?\w+EventHandler)$|Props$/;
+
+function typeNameText(name: TSESTree.EntityName): string {
+  if (name.type === AST_NODE_TYPES.Identifier) return name.name;
+  return name.type === AST_NODE_TYPES.TSQualifiedName ? `${typeNameText(name.left)}.${name.right.name}` : '';
+}
+
+/** The members of a union, without `null` and `undefined`. */
+function typeMembers(type: TSESTree.TypeNode): TSESTree.TypeNode[] {
+  if (type.type === AST_NODE_TYPES.TSUnionType) return type.types.flatMap(typeMembers);
+  return type.type === AST_NODE_TYPES.TSNullKeyword || type.type === AST_NODE_TYPES.TSUndefinedKeyword ? [] : [type];
+}
+
+/** True when a member of this type cannot be the identity value itself. */
+function cannotCarry(type: TSESTree.TypeNode): boolean {
+  switch (type.type) {
+    case AST_NODE_TYPES.TSBooleanKeyword:
+    case AST_NODE_TYPES.TSNeverKeyword:
+    case AST_NODE_TYPES.TSFunctionType:
+    case AST_NODE_TYPES.TSConstructorType:
+    case AST_NODE_TYPES.TSIndexedAccessType:
+      return true;
+    case AST_NODE_TYPES.TSLiteralType:
+      return type.literal.type === AST_NODE_TYPES.Literal && typeof type.literal.value === 'boolean';
+    case AST_NODE_TYPES.TSTypeReference:
+      return RENDER_TYPE_RE.test(typeNameText(type.typeName));
+    default:
+      return false;
+  }
+}
+
+/** Whether the declared type of a denied member leaves the name standing. */
+function typeCanCarry(name: string, type: TSESTree.TypeNode | undefined): boolean {
+  if (type === undefined) return true;
+  const members = typeMembers(type);
+  if (members.length === 0) return true;
+  const secretOnly =
+    SECRET_PATTERNS.some((pattern) => pattern.test(name)) && !IDENTITY_PATTERNS.some((pattern) => pattern.test(name));
+  return secretOnly
+    ? members.every((member) => SECRET_CARRIERS.has(member.type))
+    : !members.every(cannotCarry);
+}
+
 export const propsMustBeVisualRule = createRule<RuleOptions, MessageIds>({
   name: RULE_NAME,
   meta: {
@@ -105,7 +168,8 @@ export const propsMustBeVisualRule = createRule<RuleOptions, MessageIds>({
     function checkMembers(members: readonly TSESTree.TypeElement[]): void {
       for (const member of members) {
         const name = propertyName(member);
-        if (name !== null && isDenied(name)) {
+        const type = (member as TSESTree.TSPropertySignature).typeAnnotation?.typeAnnotation;
+        if (name !== null && isDenied(name) && typeCanCarry(name, type)) {
           context.report({ node: member, messageId: 'nonVisualProp', data: { prop: name } });
         }
       }

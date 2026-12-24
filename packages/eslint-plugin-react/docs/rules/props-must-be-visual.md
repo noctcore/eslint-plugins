@@ -22,6 +22,15 @@ names (`^userId$`) and end-anchored suffixes (`token$` matches `resetToken`, not
 list or a `tokenCount`; `secret$` matches `clientSecret`, not `showSecretField`). The rule keys off the `*Props`
 naming convention and is layout-independent.
 
+A name alone says little, so the declared type is read too:
+
+- A **secret** name (`token`, `jwt`, `secret`, `apiKey`, `credential`) reports only when the member is
+  typed `string`, `number`, `unknown` or `any`, or has no type. `null` and `undefined` in a union do
+  not change that.
+- An **identity** name (`userId`, `userIds`, `currentUser...`, `sessionId`), and any pattern of your
+  own, reports on every type that can carry the value, a named type or an object included
+  (`currentUser: User`).
+
 ```ts bad reports=2
 // identity / credential props
 interface LoginFormProps {
@@ -40,6 +49,24 @@ interface LoginFormProps {
 
 ## What it does not flag
 
+```ts good
+// none of these types is the value the name suggests
+interface SettingsProps {
+  useCredentialStore: boolean;
+  onCredentialChange: (credential: string) => void;
+  currentUserMenu?: React.ReactNode;
+  credentialNotice: CredentialNoticeProps;
+}
+```
+
+- A member typed as a `boolean`, a function, a React node, element or component type (matched by
+  name, such as `React.ReactNode`, `JSX.Element` or `ComponentType`), another `*Props` type, or an
+  indexed access such as `LayoutProps['menu']`. A callback stays quiet even when it passes the value
+  on (`onCredentialChange: (credential: string) => void`).
+- A secret name with any other type, such as `secret: ScanHit` or `credentials: Credential[]`. The
+  rule reads one file, so it cannot see what a named type holds: a branded `AccessToken` type is
+  missed too.
+- A method signature, `onToken(value: string): void`.
 - Members of interfaces and type aliases not named `*Props`.
 - A live `password` prop: it is not on the default denylist.
 - Names that match no `denyPropNames` pattern (`label`, `variant`).
