@@ -82,6 +82,15 @@ ruleTester.run('fake-timers-must-be-restored', fakeTimersMustBeRestoredRule, {
     { code: "beforeEach(() => jest.useFakeTimers());\ncases.forEach((c) => { it(c.name, () => {}); });" },
   ],
   invalid: [
+    // A block that runs again: its earlier test runs after the fake clock of the round before.
+    { code: "describe.each([['a'], ['b']])('%s', () => { it('real', () => {}); it('fake', () => { vi.useFakeTimers(); }); });", errors: [{ messageId: 'timersNotRestored' }] },
+    { code: "for (const v of versions) { describe(v, () => { it('real', () => {}); describe('n', () => { beforeEach(() => vi.useFakeTimers()); it('fake', () => {}); }); }); }", errors: [{ messageId: 'timersNotRestored' }] },
+    { code: "versions.forEach((v) => { it(`real ${v}`, () => {}); it(`fake ${v}`, () => { vi.useFakeTimers(); }); });", errors: [{ messageId: 'timersNotRestored' }] },
+    { code: "describe.for([1, 2])('%s', () => { it('real', () => {}); it('fake', () => { vi.useFakeTimers(); }); });", errors: [{ messageId: 'timersNotRestored' }] },
+    { code: "for (let i = 0; i < 2; i++) { test('real', () => {}); test('fake', () => { jest.useFakeTimers(); }); }", errors: [{ messageId: 'timersNotRestored' }] },
+    // Mocha's `specify` is a test too, and a runner made by `extend` hides the order.
+    { code: "test('fake', () => { vi.useFakeTimers(); });\nspecify('real', () => {});\ntest('fake again', () => { vi.useFakeTimers(); });", errors: [{ messageId: 'timersNotRestored' }] },
+    { code: "const authTest = test.extend({});\ntest('fake', () => { vi.useFakeTimers(); });\nauthTest('real', () => {});", errors: [{ messageId: 'timersNotRestored' }] },
     // No test declared: a helper or setup module.
     {
       code: 'beforeEach(() => { jest.useFakeTimers(); });',

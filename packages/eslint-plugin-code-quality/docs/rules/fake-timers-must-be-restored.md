@@ -57,7 +57,24 @@ It also reports every fake timer call without a restore where it cannot tell wha
 
 - a file that declares no test, such as a helper or a setup module;
 - a call in a helper function, in an `afterEach` / `afterAll`, or in a callback at module level;
-- a file that declares a test inside a function it calls later, so source order is not run order.
+- a file that declares a test inside a function it calls later, so source order is not run order;
+- a file that calls `test.extend` or `it.extend`, since tests declared through the new runner are
+  not seen.
+
+In a loop, a callback such as `forEach`, or a `.each` / `.for` suite, the block may run again, so a
+test placed before the fake clock in that block counts as a later one.
+
+```ts bad filename=src/store.test.ts
+describe.each(['redis', 'memory'])('%s store', (name) => {
+  it('keeps a value for its ttl', async () => {
+    await expiry(name);
+  });
+
+  it('refreshes on read', () => {
+    vi.useFakeTimers();
+  });
+});
+```
 
 ```ts bad filename=test/clock.ts
 export function freezeClock(): void {
@@ -82,7 +99,7 @@ export function thawClock(): void {
   rule for every fake-timer call in the file.
 - A clock faked for the whole file: at module level, or in a top-level `beforeAll` / `beforeEach`.
 - A clock faked in a `describe` hook or in a test, when every later test fakes it too or there is no
-  later test.
+  later test. Inside a block that may run again, every test of the block counts as later.
 
 ```ts good filename=src/session.test.ts
 beforeEach(() => {
@@ -100,7 +117,9 @@ The quiet cases rest on two facts the rule cannot read from the runner config: t
 order, and each test file gets its own globals. With a shuffled test order, Vitest with `isolate`
 off, or another runner that shares globals between files, a fake clock can still leak; turn
 `requireRestore` on there. Tests that an imported suite declares are not seen, so a clock faked
-before such a suite runs is judged by this file's own tests.
+before such a suite runs is judged by this file's own tests. The same holds for tests declared
+through a runner renamed any other way than by `test.extend` or `it.extend`, such as an aliased
+import.
 
 ### Shared suites
 

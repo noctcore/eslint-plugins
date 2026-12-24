@@ -12,7 +12,7 @@ import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
 import { matchesAny } from '../utils/allowMatch';
-import { calleePath, isFunctionNode, runnerName } from '../utils/ast';
+import { calleePath, isFunctionNode, LOOP_TYPES, runnerName } from '../utils/ast';
 
 const RULE_NAME = 'fake-timers-must-be-restored';
 
@@ -49,10 +49,12 @@ const DEFAULT_SHARED_SUITE_MODULES: readonly string[] = [];
 /** Extensions tried, in order, when resolving a relative import to a file. */
 const RESOLVE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 
-const TESTS = new Set(['it', 'test']);
+const TESTS = new Set(['it', 'test', 'specify']);
 const SUITES = new Set(['describe', 'suite', 'context']);
 const SETUP_HOOKS = new Set(['beforeAll', 'beforeEach', 'before']);
 const NOT_TESTS = new Set(['step', 'afterEach', 'afterAll', 'use']);
+/** Calls that make a runner under a name of the file's choice, whose tests are then not seen. */
+const RUNNER_MAKERS = new Set(['it.extend', 'test.extend']);
 
 const methodList: JSONSchema4 = {
   type: 'array',
@@ -211,17 +213,51 @@ function declaredOutOfOrder(node: TSESTree.CallExpression): boolean {
   return false;
 }
 
+/** True for a loop, a callback of a call that is not a runner's, or a `.each` / `.for` suite or test. */
+function mayRepeat(node: TSESTree.Node): boolean {
+  if (LOOP_TYPES.has(node.type)) {
+    return true;
+  }
+  if (isFunctionNode(node)) {
+    return node.parent.type === AST_NODE_TYPES.CallExpression && runnerKind(node.parent) === null;
+  }
+  if (node.type !== AST_NODE_TYPES.CallExpression) {
+    return false;
+  }
+  const { callee } = node;
+  const table =
+    callee.type === AST_NODE_TYPES.CallExpression
+      ? callee.callee
+      : callee.type === AST_NODE_TYPES.TaggedTemplateExpression
+        ? callee.tag
+        : null;
+  return table !== null && /\.(?:each|for)$/u.test(calleePath(table) ?? '');
+}
+
+/** Where the outermost block that may run `node` again starts, or null when it runs once. */
+function repeatStart(node: TSESTree.Node): number | null {
+  let start: number | null = null;
+  for (let current: TSESTree.Node = node; current.parent; current = current.parent) {
+    if (mayRepeat(current)) {
+      start = current.range[0];
+    }
+  }
+  return start;
+}
+
 /**
  * The fake timer calls a later test can inherit: one that runs after the call, outside the
- * tests the clock is meant for, with no fake clock of its own. Source order is run order. A
- * file that declares no test (a helper, a setup module) or declares one out of order keeps
- * every call.
+ * tests the clock is meant for, with no fake clock of its own. Source order is run order,
+ * except in a block that may run again, where every test of the block counts as later. A file
+ * that declares no test (a helper, a setup module) or declares one out of order keeps every
+ * call.
  */
 function inheritedCalls<T extends { readonly node: TSESTree.CallExpression }>(
   fakeCalls: readonly T[],
   tests: readonly TSESTree.CallExpression[],
+  hiddenRunner: boolean,
 ): readonly T[] {
-  if (tests.length === 0 || tests.some(declaredOutOfOrder)) {
+  if (hiddenRunner || tests.length === 0 || tests.some(declaredOutOfOrder)) {
     return fakeCalls;
   }
   const scoped = fakeCalls.map((fake) => ({ fake, scope: fakeScope(fake.node) }));
@@ -249,7 +285,8 @@ function inheritedCalls<T extends { readonly node: TSESTree.CallExpression }>(
       if (!scope?.call) {
         return true;
       }
-      return lastOnRealClock >= (scope.atCollection ? 0 : scope.call.range[1]);
+      const after = scope.atCollection ? 0 : scope.call.range[1];
+      return lastOnRealClock >= (repeatStart(scope.call) ?? after);
     })
     .map(({ fake }) => fake);
 }
@@ -308,6 +345,7 @@ export const fakeTimersMustBeRestoredRule = createRule<RuleOptions, MessageIds>(
     const tests: TSESTree.CallExpression[] = [];
     const requireRestore = options.requireRestore ?? false;
     let hasRestore = false;
+    let hiddenRunner = false;
 
     /** True when a called import is a declared shared suite, or its source restores timers. */
     function restoredByImportedSuite(): boolean {
@@ -338,6 +376,7 @@ export const fakeTimersMustBeRestoredRule = createRule<RuleOptions, MessageIds>(
         if (runnerKind(node) === 'test') {
           tests.push(node);
         }
+        hiddenRunner ||= RUNNER_MAKERS.has(calleePath(node.callee) ?? '');
         const method = calledMethodName(node);
         if (method === null) {
           return;
@@ -353,7 +392,10 @@ export const fakeTimersMustBeRestoredRule = createRule<RuleOptions, MessageIds>(
         if (fakeCalls.length === 0 || hasRestore || restoredByImportedSuite()) {
           return;
         }
-        for (const { node, method } of requireRestore ? fakeCalls : inheritedCalls(fakeCalls, tests)) {
+        const reported = requireRestore
+          ? fakeCalls
+          : inheritedCalls(fakeCalls, tests, hiddenRunner);
+        for (const { node, method } of reported) {
           context.report({ node, messageId: 'timersNotRestored', data: { method } });
         }
       },
