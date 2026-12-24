@@ -34,7 +34,7 @@ and only when the provider's subtree renders something passed in from outside, a
 
 - `{children}`, `{props.children}`, `{this.props.children}`, or another parameter or prop of the
   component rendered as a child, also through a variable taken from one, or inside JSX that is held
-  in a variable or a `useMemo` and rendered under the provider;
+  in a variable, a `useMemo` or a local function and rendered under the provider;
 - a call of a render function from outside (`{children(api)}`, `{props.render()}`), and
   `cloneElement` or `Children.map` over outside content;
 - anything spread onto a host element (`<div {...props} />`).
@@ -68,6 +68,8 @@ function Toolbar({ size }: ToolbarProps) {
 - A provider whose whole subtree is built in the same render: elements, calls such as
   `{this.renderBody()}`, and custom elements that only receive props, a props spread included
   (`<Field {...props} />`).
+- A list built from data with a callback, `items.map((item) => <li>{item.name}</li>)`, written in
+  place or held in a variable: its elements are new in every render.
 - A test file (see `allowIn`).
 - A `value` that is an identifier, a call (`value={store.snapshot()}`, which may return a stable
   reference) or any other expression that is not an inline literal or function, on either provider
@@ -83,8 +85,12 @@ would flag unrelated library providers.
 - One file cannot show whether an imported child is memoized. A `memo` component created under the
   provider would be skipped with a stable value, and is not reported.
 - Content that reaches the subtree another way, such as a router outlet component, or `children`
-  spread onto a custom component, is not seen. Neither is outside content that a local function or a
-  `useMemo` callback returns without any JSX around it (`useMemo(() => children, [children])`).
+  spread onto a custom component, is not seen.
+- Some content built here is not followed either: what a local function or a `useMemo` callback
+  returns without any JSX around it (`useMemo(() => children, [children])`), what a method returns
+  (`{this.renderBody()}`), what a local function takes as an argument (`{frame(children)}`), a
+  function declared below the JSX that calls it, `React.createElement('div', null, children)`, and
+  the `children` of a component written inside JSX (`component={({ children }) => ...}`).
 - One file cannot show how often the parents render either. A provider at the root of an app is
   reported although it may only render when the value really changes.
 

@@ -65,6 +65,14 @@ const BUILT_HERE: readonly string[] = [
   provide('<Layout header={header} />'),
   provide('{children ? <Spinner /> : null}'),
   classProvider('{this.renderBody()}'),
+  // The argument of a list callback is not an input of the component.
+  ...[
+    'const rows = items.map((item) => <li key={item.id}>{item.name}</li>);',
+    'const rows = useMemo(() => items.map((item) => <li key={item.id}>{item.name}</li>), [items]);',
+  ].flatMap((rows) => [
+    `function P() { const [items] = useState([]); ${rows} return <Ctx.Provider value={{ a }}><ul>{rows}</ul></Ctx.Provider>; }`,
+    `function P({ items }) { ${rows} return <Ctx.Provider value={{ a: 1 }}><ul>{rows}</ul></Ctx.Provider>; }`,
+  ]),
   `function P() { const [data] = useState(); const body = <Body />; return <Ctx.Provider value={{ data }}>{body}{data}</Ctx.Provider>; }`,
 ];
 
@@ -87,6 +95,9 @@ const FROM_OUTSIDE: readonly string[] = [
   `function P({ children }) { let body = null; if (open) body = children; return <Ctx.Provider value={{ a: 1 }}>{body}</Ctx.Provider>; }`,
   `function P(props) { return <Ctx.Provider {...props} value={{ a: 1 }} />; }`,
   `function P({ children }) { return <TagContext value={[a]}>{children}</TagContext>; }`,
+  `function P({ children }) { function renderBody() { return <div>{children}</div>; } return <Ctx.Provider value={{ a: 1 }}>{renderBody()}</Ctx.Provider>; }`,
+  `const P = forwardRef(({ children }, ref) => <Ctx.Provider value={{ a: 1 }}>{children}</Ctx.Provider>);`,
+  `const P = memo(({ children }) => <Ctx.Provider value={{ a: 1 }}>{children}</Ctx.Provider>);`,
 ];
 
 /** Outside content inside JSX that is built first and rendered under the provider. */

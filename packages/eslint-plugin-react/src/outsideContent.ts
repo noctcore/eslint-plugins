@@ -4,9 +4,12 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 /*
  * Which elements render something that was passed in from outside: a parameter
  * of the component (or `this.props`), or a value taken from one. Elements made
- * elsewhere keep their identity between renders, so React can skip them.
+ * elsewhere keep their identity between renders, so React can skip them. The
+ * component is a function around a provider: the parameter of any other function,
+ * a `.map` callback or a local helper, is not an input of it.
  *
- * Each site marks the elements around it once, and each variable is resolved
+ * The sites are read once the whole file has been seen, since a provider can
+ * follow the JSX it renders. Each site marks the elements around it once, and each variable is resolved
  * once, so the whole file stays linear.
  */
 
@@ -15,7 +18,7 @@ const ELEMENT_HELPERS = /(?:^|\.)(?:cloneElement|Children\.(?:map|only|toArray))
 export interface OutsideContent {
   /** Visitors that collect the sites. */
   readonly listeners: TSESLint.RuleListener;
-  /** True, from `Program:exit` on, when `element` or an element under it renders outside content. */
+  /** Call from `Program:exit` on. True when `element` or an element under it renders outside content. */
   renders(element: TSESTree.Node): boolean;
 }
 
@@ -25,12 +28,15 @@ export function outsideContentChecker(
 ): OutsideContent {
   const marked = new Set<TSESTree.Node>();
   const variables = new Map<TSESLint.Scope.Variable, boolean>();
+  const aroundProvider = new Set<TSESTree.Node>();
+  /** The collected sites, in source order. */
+  const sites: (() => void)[] = [];
 
-  function mark(node: TSESTree.Node): void {
+  function mark(node: TSESTree.Node, into: Set<TSESTree.Node> = marked): void {
     // `Program.parent` is `null` at runtime, whatever the type says.
     let current: TSESTree.Node | null | undefined = node;
-    while (current != null && !marked.has(current)) {
-      marked.add(current);
+    while (current != null && !into.has(current)) {
+      into.add(current);
       current = current.parent;
     }
   }
@@ -45,6 +51,10 @@ export function outsideContentChecker(
     return false;
   }
 
+  function isComponentInput(fn: TSESTree.Node): boolean {
+    return aroundProvider.has(fn) && !isWrittenInJsx(fn);
+  }
+
   function isOutsideVariable(variable: TSESLint.Scope.Variable): boolean {
     let outside = variables.get(variable);
     if (outside === undefined) {
@@ -52,9 +62,12 @@ export function outsideContentChecker(
       const def = variable.defs[0];
       outside =
         def?.type === 'Parameter'
-          ? !isWrittenInJsx(def.node as TSESTree.Node)
-          : def?.type === 'Variable' &&
-            variable.references.some((ref) => ref.writeExpr != null && passes(ref.writeExpr as TSESTree.Node));
+          ? isComponentInput(def.node as TSESTree.Node)
+          : def?.type === 'FunctionName'
+            ? // A local render function: the walk has marked it when it renders outside content.
+              marked.has(def.node as TSESTree.Node)
+            : def?.type === 'Variable' &&
+              variable.references.some((ref) => ref.writeExpr != null && passes(ref.writeExpr as TSESTree.Node));
       variables.set(variable, outside);
     }
     return outside;
@@ -67,7 +80,11 @@ export function outsideContentChecker(
     }
     if (node.type !== AST_NODE_TYPES.Identifier) return false;
     const def = variableOf(node, sourceCode)?.defs[0];
-    return def?.type === 'Parameter' && (def.node as TSESTree.FunctionExpression).params.includes(def.name as TSESTree.Identifier);
+    return (
+      def?.type === 'Parameter' &&
+      isComponentInput(def.node as TSESTree.Node) &&
+      (def.node as TSESTree.FunctionExpression).params.includes(def.name as TSESTree.Identifier)
+    );
   }
 
   /** True when the value of `node` may be an element that came from outside. */
@@ -118,19 +135,35 @@ export function outsideContentChecker(
     }
   };
 
+  const collectChild = (node: TSESTree.JSXExpressionContainer | TSESTree.JSXSpreadChild): void => {
+    sites.push(() => checkChild(node));
+  };
+  let read = false;
+
   return {
     listeners: {
-      JSXExpressionContainer: checkChild,
-      JSXSpreadChild: checkChild,
+      JSXElement(node: TSESTree.JSXElement): void {
+        if (isProvider(node.openingElement.name)) mark(node, aroundProvider);
+      },
+      JSXExpressionContainer: collectChild,
+      JSXSpreadChild: collectChild,
       JSXSpreadAttribute(node: TSESTree.JSXSpreadAttribute): void {
-        const { name } = node.parent as TSESTree.JSXOpeningElement;
-        const isHost = name.type === AST_NODE_TYPES.JSXIdentifier && /^[a-z]/u.test(name.name);
-        // A spread onto the provider itself hands it the `children` of whatever is spread.
-        if (isHost || (isProvider(name) && passes(node.argument))) {
-          mark(node);
-        }
+        sites.push(() => {
+          const { name } = node.parent as TSESTree.JSXOpeningElement;
+          const isHost = name.type === AST_NODE_TYPES.JSXIdentifier && /^[a-z]/u.test(name.name);
+          // A spread onto the provider itself hands it the `children` of whatever is spread.
+          if (isHost || (isProvider(name) && passes(node.argument))) {
+            mark(node);
+          }
+        });
       },
     },
-    renders: (element) => marked.has(element),
+    renders: (element) => {
+      if (!read) {
+        read = true;
+        for (const site of sites) site();
+      }
+      return marked.has(element);
+    },
   };
 }
