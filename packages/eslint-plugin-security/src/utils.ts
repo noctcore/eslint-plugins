@@ -8,6 +8,15 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 // Shared with the other plugins through @noctcore/eslint-utils.
 export { calleePath as calleeText } from '@noctcore/eslint-utils';
 
+/**
+ * The decorators of a node. Only the TypeScript parser sets the array on every
+ * class, member and parameter: ESLint's default parser never does, and Babel's
+ * only where a decorator is written.
+ */
+export function decoratorsOf(node: TSESTree.Node): readonly TSESTree.Decorator[] {
+  return ('decorators' in node ? (node.decorators as TSESTree.Decorator[] | undefined) : undefined) ?? [];
+}
+
 /** Drops all whitespace so configured source text matches however the code is wrapped. */
 export function squash(text: string): string {
   return text.replace(/\s+/gu, '');

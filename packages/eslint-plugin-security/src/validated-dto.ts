@@ -1,6 +1,7 @@
 import { variableOf } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
+import { decoratorsOf } from './utils';
 import { flowSteps, importedBinding, peelTypeWrappers, readsByRuntimeName } from './value-flow';
 
 /*
@@ -237,7 +238,7 @@ function fieldTexts(dto: TSESTree.ClassDeclaration, field: string, sourceCode: S
     return null;
   }
   let texts: string[] | null = null;
-  for (const decorator of property.decorators) {
+  for (const decorator of decoratorsOf(property)) {
     const check = decoratorCall(decorator, CLASS_VALIDATOR, sourceCode);
     if (check === null) {
       return null;
@@ -280,7 +281,7 @@ function parameterClass(param: TSESTree.Identifier, sourceCode: SourceCode): TSE
     def?.type !== 'ClassName' ||
     def.node.type !== AST_NODE_TYPES.ClassDeclaration ||
     def.node.superClass !== null ||
-    def.node.decorators.length > 0 ||
+    decoratorsOf(def.node).length > 0 ||
     // Only named as a type: a value use (`patch(DigDto)`, `DigDto.prototype`) may change what it checks.
     variable.references.some((reference) => reference.isWrite() || reference.isValueReference)
   ) {
@@ -397,8 +398,8 @@ function validatedClass(variable: TSESLint.Scope.Variable, sourceCode: SourceCod
   }
   // Every decorator is one the rule can name: another one may register the
   // method somewhere that calls it without the pipes (an event, a schedule).
-  const onClass = controller.decorators.map((decorator) => decoratorCall(decorator, NEST_COMMON, sourceCode)?.name);
-  const onMethod = method.decorators.map((decorator) => decoratorCall(decorator, NEST_COMMON, sourceCode)?.name);
+  const onClass = decoratorsOf(controller).map((decorator) => decoratorCall(decorator, NEST_COMMON, sourceCode)?.name);
+  const onMethod = decoratorsOf(method).map((decorator) => decoratorCall(decorator, NEST_COMMON, sourceCode)?.name);
   const isController =
     onClass.filter((used) => used === 'Controller').length === 1 &&
     onClass.every((used) => used !== undefined && CONTROLLER_DECORATORS.has(used));
@@ -419,12 +420,13 @@ function validatedClass(variable: TSESLint.Scope.Variable, sourceCode: SourceCod
     if (other === param) {
       return true;
     }
-    const [only] = other.type === AST_NODE_TYPES.Identifier ? other.decorators : [];
+    const decorators = decoratorsOf(other);
+    const [only] = decorators;
     const taken = only === undefined ? null : decoratorCall(only, NEST_COMMON, sourceCode);
     const [key] = taken?.call.arguments ?? [];
     return (
       other.type === AST_NODE_TYPES.Identifier &&
-      other.decorators.length === 1 &&
+      decorators.length === 1 &&
       taken !== null &&
       NAMED_VALUE_DECORATORS.has(taken.name) &&
       key?.type === AST_NODE_TYPES.Literal &&
@@ -435,18 +437,19 @@ function validatedClass(variable: TSESLint.Scope.Variable, sourceCode: SourceCod
   if (!alone) {
     return null;
   }
-  const [source] = param.decorators;
+  const sources = decoratorsOf(param);
+  const [source] = sources;
   const from = source === undefined ? null : decoratorCall(source, NEST_COMMON, sourceCode);
   if (
-    param.decorators.length !== 1 ||
+    sources.length !== 1 ||
     from === null ||
     !SOURCE_DECORATORS.has(from.name) ||
     !from.call.arguments.every((argument) => isValidationPipe(argument, sourceCode))
   ) {
     return null;
   }
-  const methodPipes = usedPipes(method.decorators, sourceCode);
-  const classPipes = usedPipes(controller.decorators, sourceCode);
+  const methodPipes = usedPipes(decoratorsOf(method), sourceCode);
+  const classPipes = usedPipes(decoratorsOf(controller), sourceCode);
   if (methodPipes === null || classPipes === null || from.call.arguments.length + methodPipes + classPipes === 0) {
     return null;
   }

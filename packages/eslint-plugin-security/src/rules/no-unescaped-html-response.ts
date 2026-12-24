@@ -2,7 +2,7 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
-import { withMayShadow } from '../utils';
+import { decoratorsOf, withMayShadow } from '../utils';
 import {
   CONTEXT_LABELS,
   contextAt,
@@ -2004,7 +2004,7 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
       }
       let route = false;
       let type: string | null | undefined;
-      for (const decorator of method.decorators) {
+      for (const decorator of decoratorsOf(method)) {
         const nest = nestDecorator(decorator);
         if (nest === null) {
           continue;
@@ -2023,16 +2023,15 @@ export const noUnescapedHtmlResponseRule = createRule<RuleOptions, MessageIds>({
       if (type !== undefined) {
         return isScriptable(type);
       }
-      const takesResponse = fn.params.some((param) =>
-        (param.type === AST_NODE_TYPES.Identifier ||
-        param.type === AST_NODE_TYPES.AssignmentPattern ||
-        param.type === AST_NODE_TYPES.TSParameterProperty
-          ? param.decorators
-          : []
-        ).some((decorator) => {
-          const name = nestDecorator(decorator)?.name;
-          return name === 'Res' || name === 'Response' || name === 'Next';
-        }),
+      const takesResponse = fn.params.some(
+        (param) =>
+          (param.type === AST_NODE_TYPES.Identifier ||
+            param.type === AST_NODE_TYPES.AssignmentPattern ||
+            param.type === AST_NODE_TYPES.TSParameterProperty) &&
+          decoratorsOf(param).some((decorator) => {
+            const name = nestDecorator(decorator)?.name;
+            return name === 'Res' || name === 'Response' || name === 'Next';
+          }),
       );
       return route && !takesResponse;
     };

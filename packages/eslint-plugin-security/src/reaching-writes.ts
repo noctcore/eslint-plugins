@@ -1,6 +1,7 @@
 import { type FunctionNode, isFunctionNode } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
+import { decoratorsOf } from './utils';
 import { ELEMENT_CALLBACKS, peelTypeWrappers } from './value-flow';
 
 /*
@@ -544,7 +545,7 @@ class ReachingWalk {
    * parts give in source order plus any write in the head.
    */
   private classHead(node: TSESTree.ClassDeclaration | TSESTree.ClassExpression, state: State): State {
-    const parts: TSESTree.Node[] = [...node.decorators];
+    const parts: TSESTree.Node[] = [...decoratorsOf(node)];
     if (node.superClass != null) {
       parts.push(node.superClass);
     }
@@ -552,7 +553,7 @@ class ReachingWalk {
       if (member.type === AST_NODE_TYPES.StaticBlock || member.type === AST_NODE_TYPES.TSIndexSignature) {
         continue;
       }
-      parts.push(...member.decorators);
+      parts.push(...decoratorsOf(member));
       if (member.computed) {
         parts.push(member.key);
       }

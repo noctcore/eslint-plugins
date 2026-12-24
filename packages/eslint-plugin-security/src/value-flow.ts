@@ -1,7 +1,7 @@
 import { findVariable, variableOf } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
-import { closesRuntimeKey, withMayShadow } from './utils';
+import { closesRuntimeKey, decoratorsOf, withMayShadow } from './utils';
 
 /*
  * Exact value flow through local bindings, shared by the injection and URL
@@ -1823,8 +1823,7 @@ const TYPE_ROLES: Readonly<Record<string, HandlerRole>> = {
 
 /** The role a Nest parameter decorator (`@Req()`, `@Res()`) gives, read through import aliases. */
 function decoratorRole(param: TSESTree.Node, sourceCode: SourceCode): HandlerRole | null {
-  const decorators = 'decorators' in param ? (param.decorators ?? []) : [];
-  for (const decorator of decorators) {
+  for (const decorator of decoratorsOf(param)) {
     const call = decorator.expression;
     if (call.type !== AST_NODE_TYPES.CallExpression || call.callee.type !== AST_NODE_TYPES.Identifier) {
       continue;
