@@ -136,8 +136,88 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       filename: FILE,
       options: [{ fetchFunctions: ['fetch', 'fetchWithRetry'] }],
     },
+    // An error body read where the response is known bad and no value leaves, and status matchers.
+    ...[
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.message ?? res.statusText); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (res.status !== 200) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) throw new Error((await res.json()).message); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { try { const b = await res.json(); show(b.message); } catch { show('failed'); } return; } use(await res.json()); }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { use(await res.json()); } else { const b = await res.json(); throw new Error(b.message); } }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { return res.json(); } const b = await res.json(); throw new Error(b.message); }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { return res.json(); } return res.json().catch(() => ({})).then((b) => { throw new Error(b.message); }); }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { return res.json().then((b) => { throw new Error(b.message); }); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.status).toBe(200); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.status).toEqual(200); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.status).toStrictEqual(201); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.ok).toBe(true); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.ok).toBeTruthy(); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); assert.strictEqual(res.status, 200); return res.json(); }",
+      // Every response on the other side of these tests has failed.
+      "async function load() { const res = await fetch('/a'); if (res.status >= 300) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (res.status > 299) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (300 <= res.status) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (res.status <= 299) { return res.json(); } const b = await res.json(); throw new Error(b.message); }",
+      "async function load() { const res = await fetch('/a'); if (!(res.status < 400)) { const b = await res.json(); throw new Error(b.message); } return res.json(); }",
+      "async function load() { const res = await fetch('/a'); if (res.status === 200) { return res.json(); } else { const b = await res.json(); throw new Error(b.message); } }",
+    ].map((code) => ({ code, filename: FILE })),
+    // A jump that stays inside the failure branch hands nothing out of it.
+    "async function load() { const res = await fetch('/a'); if (!res.ok) { const b = await res.json(); for (const e of b.errors) { if (!e) continue; if (e.last) break; log(e); } switch (b.code) { case 1: break; } done: { break done; } throw new Error(b.message); } return null; }",
+    // Another variable of the same name, and a nested function that reads a response nothing assigns again.
+    "async function load() { const res = await fetch('/a'); if (!res.ok) { rows.map((res) => { res = 1; }); const b = await res.json(); throw new Error(b.message); } return null; }",
+    "async function load() { let res = await fetch('/a'); if (!res.ok) { const report = async () => show(await res.json()); await report(); return; } }",
   ],
   invalid: [
+    // The failure path is trusted only for a response that is assigned once: the check may be about another one.
+    ...[
+      "if (!res.ok) { await refresh(); res = await fetch('/a'); const b = await res.json(); use(b); return; }",
+      "if (res.ok) { use(await res.json()); return; } res = await fetch('/b'); const b = await res.json(); if (b.items) { use(b); return; } throw new Error('none');",
+      "if (res.ok) return; for (let i = 0; i < 5; i++) { const b = await res.json(); if (b.ready) { use(b); return; } res = await fetch('/a'); } throw new Error('timed out');",
+      "if (res.ok) return; do { const b = await res.json(); if (b.ready) { use(b); return; } res = await fetch('/a'); } while (again()); throw new Error('timed out');",
+      "const retry = async () => { res = await fetch('/a'); }; if (!res.ok) { await retry(); const b = await res.json(); use(b); return; }",
+      "if (!res.ok) { await again(); const b = await res.json(); use(b); return; } async function again() { res = await fetch('/a'); }",
+      "if (!res.ok) { const apply = async () => { use(await res.json()); }; if (res.status === 401) { res = await fetch('/a'); } await apply(); return; }",
+      "if (res.ok) return; setInterval(async () => { use(await res.json()); res = await fetch('/a'); }, 100); return;",
+      "if (res.ok) return; const poll = async () => { const b = await res.json(); if (b.ready) { use(b); return; } res = await fetch('/a'); await poll(); }; await poll(); return;",
+      // Reported although the check is about the response that is parsed.
+      "if (retry) res = await fetch('/b'); if (!res.ok) { const b = await res.json(); throw new Error(b.message); }",
+      "for (;;) { if (!res.ok) { const b = await res.json(); throw new Error(b.message); } res = await fetch('/a'); }",
+    ].map((body) => ({
+      code: `async function load() { let res = await fetch('/a'); ${body} }`,
+      filename: FILE,
+      errors: [{ messageId: 'missingOkCheck' as const }],
+    })),
+    // A second `var` of the name assigns it again, and so does one that writes to a catch parameter.
+    ...[
+      "async function load() { try { await run(); } catch (res) { if (res.ok) return; var res = await fetch('/b'); use(await res.json()); return; } }",
+      "async function load() { var res = await fetch('/a'); if (res.ok) return; for (var res of list) { use(await res.json()); } return; }",
+      "async function load() { var res = await fetch('/a'); if (res.ok) return; var { res } = await next(); use(await res.json()); return; }",
+    ].map((code) => ({
+      code,
+      filename: FILE,
+      errors: [{ messageId: 'missingOkCheck' as const }],
+    })),
+    ...[
+      "async function load() { var res = await fetch('/a'); if (res.ok) { use(await res.json()); return; } var res = await fetch('/b'); const b = await res.json(); if (b.items) { use(b); return; } throw new Error('none'); }",
+      "async function load() { try { await run(); } catch (res) { var res = await fetch('/a'); if (res.ok) return; var res = await fetch('/b'); use(await res.json()); return; } }",
+      "fetch('/a').then(async function (res) { if (res.ok) return; var res = await fetch('/b'); use(await res.json()); return; });",
+    ].map((code) => ({
+      code,
+      filename: FILE,
+      errors: [
+        { messageId: 'missingOkCheck' as const },
+        { messageId: 'missingOkCheck' as const },
+      ],
+    })),
+    // Nor is it read off an alias of the status, which may be assigned again too.
+    ...[
+      "let ok = res.ok; if (ok && !isJson(res)) ok = false; if (!ok) { const b = await res.json(); throw new Error(b.message); }",
+      "const ok = res.ok; log(ok); await each(async (ok) => { if (!ok) { const b = await res.json(); throw b; } });",
+    ].map((body) => ({
+      code: `async function load() { const res = await fetch('/a'); ${body} }`,
+      filename: FILE,
+      errors: [{ messageId: 'missingOkCheck' as const }],
+    })),
     {
       // Reports a bound response parsed without a check.
       code: 'async function load() { const res = await fetch("/api/users"); return res.json(); }',
@@ -411,5 +491,53 @@ ruleTester.run('fetch-must-check-ok', fetchMustCheckOkRule, {
       options: [{ fetchFunctions: ['fetch', 'globalThis.fetch'] }],
       errors: [{ messageId: 'missingOkCheck', line: 3 }],
     },
+    // Not proven bad, or the parsed body is handed on.
+    ...[
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { return res.json(); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (res.ok === false) { return res.json(); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (res.status >= 400) { const b = await res.json(); return b; } return null; }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { use(await res.json()); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok) { const b = await res.json(); if (b.retry) return b; throw new Error(b.message); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok || force) { await res.json(); throw new Error('x'); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (!res.ok && verbose) { await res.json(); throw new Error('x'); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (res.status === 404) { await res.json(); throw new Error('x'); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (res.status >= 500) { await res.json(); throw new Error('x'); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { log(); } await res.json(); throw new Error('x'); }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { return 1; } const b = await res.json(); log(b); }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { return 1; } return res.json().then((b) => b.message); }",
+      "async function load() { const res = await fetch('/a'); if (res.ok) { return 1; } return res.json().then((b) => { throw b; }).catch(() => null); }",
+      "async function load() { const res = await fetch('/a'); expect(res.status).toBe(404); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.status).not.toBe(200); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect(res.status).toBeGreaterThan(200); return res.json(); }",
+      "async function load() { const res = await fetch('/a'); expect.soft(res.status).toBe(200); return res.json(); }",
+      // The error body leaves the failure path by a jump or a `yield`.
+      "async function load(urls) { for (const url of urls) { const res = await fetch(url); if (!res.ok) { rows.push(await res.json()); if (full) break; throw new Error('x'); } } return rows; }",
+      "async function load(urls) { for (const url of urls) { const res = await fetch(url); if (!res.ok) { rows.push(await res.json()); if (optional) continue; throw new Error('x'); } } return rows; }",
+      "async function load() { outer: for (;;) { const res = await fetch('/a'); if (!res.ok) { rows.push(await res.json()); for (;;) { break outer; } return; } } }",
+      "async function load() { for (;;) { const res = await fetch('/a'); if (res.ok) { return 1; } rows.push(await res.json()); if (full) break; throw new Error('x'); } }",
+      "async function* load() { const res = await fetch('/a'); if (!res.ok) { yield await res.json(); return; } }",
+      // The test sets one success code apart, so the other side still holds successes.
+      "async function load() { const res = await fetch('/a'); if (res.status !== 204) { const u = await res.json(); setUser(u); return; } setUser(null); }",
+      "async function load() { const res = await fetch('/a'); if (res.status === 204) { return; } const u = await res.json(); setUser(u); return; }",
+      "async function load() { const res = await fetch('/a'); if (res.status === 204) return; const b = await res.json(); if (b.user) { setUser(b.user); return; } throw new Error('no user'); }",
+      "async function load() { const res = await fetch('/a'); if (res.status === 204) { clear(); } else { setUser(await res.json()); return; } done(); }",
+      "async function load() { const res = await fetch('/a'); if (res.status === 202) { schedule(); return; } const job = await res.json(); finish(job); return; }",
+      "async function load() { const res = await fetch('/a'); if (res.status !== 201) { const b = await res.json(); throw new Error(b.message); } return null; }",
+      "async function load() { const res = await fetch('/a'); if (res.status >= 200) { setUser(await res.json()); return; } fail(); }",
+      "async function load() { const res = await fetch('/a'); if (res.status < 200) return; setUser(await res.json()); return; }",
+      "async function load() { const res = await fetch('/a'); if ((res.status === 204) === false) { setUser(await res.json()); return; } setUser(null); }",
+      "fetch('/a').then(async (res) => { const code = res.status; if (code !== 204) { render(await res.json()); return; } });",
+      // The response is written after the check, so the path is not known to have failed.
+      "async function load() { let res = await fetch('/a'); if (!res.ok) { await refresh(); res = await fetch('/a'); const d = await res.json(); setItems(d); return; } }",
+      "async function load() { let res = await fetch('/a'); if (res.ok) { setData(await res.json()); return; } res = await fetch('/b'); const d = await res.json(); if (d.items) { setItems(d.items); return; } throw new Error('no items'); }",
+      "async function load() { let res = await fetch('/a'); if (res.status !== 200) { res = await fetch('/b'); setData(await res.json()); return; } }",
+      "async function load() { let res = await fetch('/a'); if (res.ok) { return 1; } else { res = await fetch('/b'); setData(await res.json()); return; } }",
+      "async function load() { let res = await fetch('/a'); const ok = res.ok; res = await fetch('/b'); if (!ok) { setData(await res.json()); return; } }",
+      "fetch('/a').then(async (res) => { if (!res.ok) { res = await fetch('/b'); setData(await res.json()); return; } });",
+    ].map((code) => ({
+      code,
+      filename: FILE,
+      errors: [{ messageId: 'missingOkCheck' as const }],
+    })),
   ],
 });
