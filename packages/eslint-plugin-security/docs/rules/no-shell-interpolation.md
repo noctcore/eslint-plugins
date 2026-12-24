@@ -178,8 +178,9 @@ a `new Promise` callback, and through an exact move such as `const c = cmd; exec
 of it that runs as a program
 (`` exec(`powershell.exe -Command "${cmd}"`) ``, `` exec(`${tool} --version`) ``). A parameter
 the function proves as a program name before the call (a literal allowlist) is not one. The
-runner call in the body is reported as before; so is each call that passes text built from
-runtime parts.
+runner call in the body is reported as well, unless every caller passes fixed text (see
+[Helpers called only with fixed text](#helpers-called-only-with-fixed-text)); so is each call
+that passes text built from runtime parts.
 
 ```ts bad
 import { exec } from 'node:child_process';
@@ -386,6 +387,53 @@ function sync(target: string) {
 
 A number is not treated as checked: `Number(x)` can be negative, and a leading `-` is an option
 (`head ${Number(n)}` with `n = '-5'`). Check the text you interpolate.
+
+### Helpers called only with fixed text
+
+A parameter of a helper is fixed text when nothing but this file can call the helper and every
+call passes fixed text for that parameter. The command is then read once with each text
+(`has('sudo')` still makes the next word a program).
+
+```ts bad
+import { execSync } from 'node:child_process';
+
+// exported: another module may pass anything
+export function has(tool: string) {
+  execSync(`${tool} --version`);
+}
+has('docker');
+```
+
+```ts good
+import { execSync } from 'node:child_process';
+
+function has(tool: string) {
+  execSync(`${tool} --version`);
+}
+has('docker');
+has('docker-compose');
+```
+
+All of this must hold, or the command in the helper is reported:
+
+- the helper is a function declaration, or a `const` that holds an arrow or an unnamed function
+  expression, at the top of the file or of a function body, and is never reassigned;
+- it is not exported, and not declared at the top level of a classic script, where another script
+  can call it. A CommonJS file must be configured as `sourceType: 'commonjs'`;
+- every use of its name is a direct call. `module.exports = { has }`, `names.forEach(has)`,
+  `const check = has`, `has.call(...)` or `typeof has` in a type ends the reading, and so does an
+  `eval` in the file;
+- the parameter is a plain name without a default, never written, in a function that uses neither
+  `arguments` nor a `this` parameter;
+- every call passes, with no spread up to that position, a string literal, an in-file `const`
+  string or a `+` or template of these, at most 256 characters long and at most 64 different
+  texts; or a name that the statement right before the call sets to such text, when the call is a
+  statement of its own (`path = '/usr/bin/chromium'; await install(path);`);
+- the command has at most 64 readings: the texts are multiplied over every use, so a parameter that
+  the command uses twice may hold 8 texts.
+
+Only direct callers are read: a helper that passes its own parameter on to a second helper keeps
+the report in the second one.
 
 ### Values the function already checked
 
@@ -603,6 +651,50 @@ function list(name: string) {
 }
 ```
 
+`.replace()` or `.replaceAll()` written in the command keeps a regex check on the value when its
+search text is a string literal that holds a character no accepted regex admits, such as a quote
+or a space: the call then finds nothing and changes nothing. This is the usual quote doubling for
+PowerShell. After an allowlist of literals, with a regex or a variable as the search text, or when
+the result is put in a variable first, the value counts as unchecked.
+
+A value that fills the single quotes after a parameter of a PowerShell cmdlet cannot be read as an
+option, so its regex may admit a leading `-` there. It must not admit a typographic single quote
+(U+2018, U+2019, U+201A or U+201B), which PowerShell also reads as the end of the text. A regex that
+admits one is reported there even when it refuses a leading `-`:
+
+```ts good
+import { execFile } from 'node:child_process';
+
+export function status(name: string) {
+  if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new Error('bad name');
+  execFile('powershell', ['-Command', `Get-Service -Name '${name.replaceAll("'", "''")}'`]);
+}
+```
+
+This is read only in the `-Command` argument of `powershell` or `pwsh` started without a shell: a
+shell in between would remove the single quotes. The call must show that. The function it calls is
+`spawn`, `spawnSync`, `execFile` or `execFileSync`, imported or required from `child_process` in
+the same file; one with that name from another module, or wrapped with `promisify`, keeps the
+report. The call has no options, or an object literal written in the call with no spread, computed
+key or type cast. Options held in a variable (`execFile('pwsh', args, options)`) keep the report. A
+callback may follow when it is a function written in the call.
+
+The command must not come from a variable that is written again, since a later write can put another
+program in front of it. It must begin with the cmdlet (an opening `(` may come first), written as `Verb-Noun` with
+the verb `Get`, `Test`, `Stop` or `Restart`, and only the first value in it is read this way. Other
+parameters before it may have a plain word as their value. Other verbs keep the report, since some
+of those cmdlets start another program with the text (`Start-Process git -ArgumentList '-x'`). So
+does a native program, which reads a quoted `-x` as an option:
+
+```ts bad
+import { execFile } from 'node:child_process';
+
+export function log(author: string) {
+  if (!/^[A-Za-z0-9._-]+$/.test(author)) throw new Error('bad author');
+  execFile('powershell', ['-Command', `git log --author '${author}'`]);
+}
+```
+
 A check that runs after the call, tests another variable, uses a list the rule cannot see
 (`list.includes(x)` on a parameter), or a regex that is unanchored (`/[a-z]+/`) or admits a
 metacharacter keeps the report.
@@ -689,6 +781,21 @@ export function status() {
 A helper imported from another module is a runner only when it is named in `extraCallees` (see
 [Runners in another module](#runners-in-another-module)).
 
+Arguments quoted by hand for Windows are always reported, also after a test that refuses some
+characters. A list of refused characters is not a check the rule can read, `cmd.exe` expands
+`%VAR%` inside double quotes, and the program often comes from a caller in another file. If you
+know the call is safe, disable the rule for that line and say why:
+
+```ts bad
+import { spawn } from 'node:child_process';
+
+export function run(cmd: string, args: string[]) {
+  const win = process.platform === 'win32';
+  if (win && args.some((a) => /["%\r\n]/.test(a))) return;
+  spawn(cmd, win ? args.map((a) => `"${a}"`) : args, { shell: win });
+}
+```
+
 A wrapper command that is not on the list above is not seen. A shell program whose args come from a
 call (`spawn('sh', buildArgs())`), `env -S`, PowerShell without `-Command` (a script text given
 as a plain argument, `-EncodedCommand`, `-File`), and a POSIX shell whose command is the first
@@ -696,7 +803,7 @@ value of a spread the rule cannot read are not read, and neither is a command he
 in a binding the rule cannot read as built text (a parameter or unknown binding, as with
 `exec(cmd)`, `spawn(cmd, { shell: true })`, or `sh -c`). The checks on
 values are written for a POSIX shell and `cmd.exe`: a PowerShell command is read with the same
-word rules.
+word rules, apart from the quoted cmdlet parameter above.
 
 For a request DTO field the rule cannot see a pipe registered with `app.useGlobalPipes` that
 runs after the validation and changes the value, a caller of the handler in another file, or a

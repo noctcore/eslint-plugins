@@ -153,7 +153,7 @@ export function propertyKey(property: TSESTree.Property): string | null {
 }
 
 /** True when the function reads `arguments`, which aliases its parameters in sloppy code. */
-function readsArguments(fn: TSESTree.Node, sourceCode: SourceCode): boolean {
+export function readsArguments(fn: TSESTree.Node, sourceCode: SourceCode): boolean {
   const scope = sourceCode.scopeManager?.acquire(fn);
   const args = scope?.set.get('arguments');
   return args !== undefined && args.references.length > 0;

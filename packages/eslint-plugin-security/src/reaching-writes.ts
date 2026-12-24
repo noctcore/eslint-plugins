@@ -961,7 +961,7 @@ function spanOf(block: TSESTree.Node, mentions: readonly TSESTree.Node[]): reado
 }
 
 /** The index of the statement in `list` (in source order) that holds `offset`, or -1. */
-function statementAt(list: readonly TSESTree.Node[], offset: number): number {
+export function statementAt(list: readonly TSESTree.Node[], offset: number): number {
   let low = 0;
   let high = list.length - 1;
   while (low <= high) {

@@ -64,6 +64,8 @@ const SHELL_LEADING = '-+#';
  * Where a value lands, which decides the characters a regex may admit.
  * `shell-word` is a shell value glued to text before it in the same word
  * (`--author=${x}`), where a leading `-`, `+` or `#` is not an option or a comment.
+ * `cmdlet-value` is a value that fills the single quotes of a PowerShell cmdlet
+ * parameter, where a leading `-` is not an option but a typographic quote ends the text.
  * `shell-path` is a shell word glued right after a `/` (`/srv/${x}`), a path
  * segment that must not be `.`, `..` or `/` either, and may hold a `/` only
  * when it holds no `.` and does not start with one, so it cannot climb out
@@ -76,13 +78,15 @@ const SHELL_LEADING = '-+#';
 export type GuardContext =
   | 'shell'
   | 'shell-word'
+  | 'cmdlet-value'
   | 'shell-path'
   | 'command'
   | 'html'
   | 'html-text'
   | 'path';
 
-const SHELL_UNSAFE = ';&|$`()<>{}[]*?!~%\'"\\^\n\r \t\v\f';
+/** Characters no regex that proves a shell value may admit. */
+export const SHELL_UNSAFE = ';&|$`()<>{}[]*?!~%\'"\\^\n\r \t\v\f';
 /** Characters each context must never receive from a value it cannot see. */
 const UNSAFE_CHARACTERS: Readonly<Record<GuardContext, string>> = {
   // Command separators, substitution, quoting, redirection, globbing,
@@ -93,6 +97,8 @@ const UNSAFE_CHARACTERS: Readonly<Record<GuardContext, string>> = {
   // A leading `-`, `+` or `#` is refused apart (see `SHELL_LEADING`).
   shell: SHELL_UNSAFE,
   'shell-word': SHELL_UNSAFE,
+  // PowerShell reads these four as single quotes too.
+  'cmdlet-value': `${SHELL_UNSAFE}\u2018\u2019\u201a\u201b`,
   'shell-path': SHELL_UNSAFE,
   command: SHELL_UNSAFE,
   html: '<>&"\'`',
@@ -435,6 +441,7 @@ function anchoredBody(pattern: string, flags: string): RegexToken[] | null {
 const FORBIDDEN_VALUES: Readonly<Record<GuardContext, readonly string[]>> = {
   shell: [''],
   'shell-word': [''],
+  'cmdlet-value': [''],
   'shell-path': ['', '.', '..', '/'],
   command: [''],
   html: [],
