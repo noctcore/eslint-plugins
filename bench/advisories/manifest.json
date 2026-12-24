@@ -917,7 +917,12 @@
         }
       ],
       "scope": "in",
-      "note": "kiro.js and providers.js call fetch on an AWS OIDC URL where a user-supplied region sets the host; the fix validates it against an AWS region pattern."
+      "options": {
+        "security/no-user-controlled-fetch-url": {
+          "strict": true
+        }
+      },
+      "note": "kiro.js and providers.js call fetch on an AWS OIDC URL where a user-supplied region sets the host; the fix validates it against an AWS region pattern. No request is in sight where the URL is fetched, so only strict reports it."
     },
     {
       "id": "GHSA-cmhj-wh2f-9cgx",
@@ -960,7 +965,12 @@
         }
       ],
       "scope": "in",
-      "note": "sparql.ts and makeCkanRequest in http.ts request a client-chosen endpoint or server URL; the fix adds a private IP guard on the connection and a domain allowlist for the HTTP transport."
+      "options": {
+        "security/no-user-controlled-fetch-url": {
+          "strict": true
+        }
+      },
+      "note": "sparql.ts and makeCkanRequest in http.ts request a client-chosen endpoint or server URL; the fix adds a private IP guard on the connection and a domain allowlist for the HTTP transport. No request is in sight where the URL is fetched, so only strict reports it."
     },
     {
       "id": "GHSA-q8hw-4fvp-9rwv",

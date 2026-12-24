@@ -8,8 +8,9 @@ import {
   isLiteralTableRead,
   isProvenSafeValue,
 } from './guards';
-import { shadowingWiths, withMayShadow } from './utils';
-import { ELEMENT_CALLBACKS, flowStep, handlerRole } from './value-flow';
+import { peel } from './raw-values';
+import { shadowingWiths, squash, withMayShadow } from './utils';
+import { ELEMENT_CALLBACKS, flowStep, handlerRole, peelTypeWrappers } from './value-flow';
 
 /*
  * In-function data flow from request-shaped input to a sink, without type
@@ -132,7 +133,9 @@ export interface TaintOptions {
    */
   readonly contained?: (node: TSESTree.Identifier) => boolean;
   /** Bindings that are themselves the input followed (a helper's parameter). */
-  readonly sourceVariables?: ReadonlySet<Variable>;
+  readonly sourceVariables?: Pick<ReadonlySet<Variable>, 'has'>;
+  /** Decides alone which reads name a request object, in place of `requestObjects`, `handlerRequests` and `handlerResponses`. */
+  readonly readsRequest?: (node: TSESTree.Identifier) => boolean;
   /**
    * Also take a handler's request parameter as request-shaped input, whatever
    * its name: the first parameter of a route handler, a Nest `@Req()` (see
@@ -178,46 +181,32 @@ interface Walk {
 }
 
 /**
- * The request member a value carries at `sink` (`req.query.file`), or null
- * when none reaches it.
+ * The request member a value, or one of several, carries at `sink`
+ * (`req.query.file`), or null when none reaches it.
  */
 export function requestSourceOf(
-  node: TSESTree.Node,
+  node: TSESTree.Node | readonly TSESTree.Node[],
   sink: TSESTree.Node,
   options: TaintOptions,
   sourceCode: SourceCode,
 ): TSESTree.Node | null {
-  return carried(node, { options, sink, sourceCode, seen: new Set(), withsFollowed: new Map(), reshaped: false, rebuilt: false }, 0);
-}
-
-function squash(text: string): string {
-  return text.replace(/\s+/gu, '');
+  // With `readsRequest` a variable is followed once, not once per path: names written from each other have countless paths.
+  const seen = options.readsRequest === undefined ? new Set<Variable>() : Object.assign(new Set<Variable>(), { delete: () => false });
+  const walk: Walk = { options, sink, sourceCode, seen, withsFollowed: new Map(), reshaped: false, rebuilt: false };
+  return [node].flat().reduce<TSESTree.Node | null>((found, value) => found ?? carried(value, walk, 0), null);
 }
 
 function rootIdentifier(node: TSESTree.Node): TSESTree.Identifier | null {
-  let current: TSESTree.Node = node;
-  for (;;) {
-    if (current.type === AST_NODE_TYPES.MemberExpression) {
-      current = current.object;
-    } else if (current.type === AST_NODE_TYPES.ChainExpression) {
-      current = current.expression;
-    } else if (
-      current.type === AST_NODE_TYPES.TSNonNullExpression ||
-      current.type === AST_NODE_TYPES.TSAsExpression ||
-      current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-      current.type === AST_NODE_TYPES.TSTypeAssertion
-    ) {
-      current = current.expression;
-    } else {
-      break;
-    }
+  let current = peel(node);
+  while (current.type === AST_NODE_TYPES.MemberExpression) {
+    current = peel(current.object);
   }
   return current.type === AST_NODE_TYPES.Identifier ? current : null;
 }
 
 /** True when `node` names a request object: by name, or by its place in a handler. */
 function isRequestObject(node: TSESTree.Identifier, walk: Walk): boolean {
-  return (
+  return walk.options.readsRequest?.(node) ?? (
     walk.options.requestObjects.has(node.name) ||
     (walk.options.handlerRequests === true && handlerRole(node, walk.sourceCode) === 'request') ||
     (walk.options.handlerResponses === true && handlerRole(node, walk.sourceCode) === 'response')
@@ -278,7 +267,7 @@ function carried(raw: TSESTree.Node, walk: Walk, depth: number): TSESTree.Node |
   // A configured sanitizer keeps its meaning even when this file defines it.
   if (
     (node.type === AST_NODE_TYPES.CallExpression &&
-      !walk.options.sanitizers.has(squash(walk.sourceCode.getText(peelTypes(node.callee))))) ||
+      !walk.options.sanitizers.has(squash(walk.sourceCode.getText(peelTypeWrappers(node.callee))))) ||
     node.type === AST_NODE_TYPES.MemberExpression ||
     node.type === AST_NODE_TYPES.AwaitExpression
   ) {
@@ -380,27 +369,13 @@ function carriedByReturn(
   return null;
 }
 
-/** Peels type wrappers, which do not change the value. */
-function peelTypes(node: TSESTree.Node): TSESTree.Node {
-  let current = node;
-  while (
-    current.type === AST_NODE_TYPES.TSAsExpression ||
-    current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-    current.type === AST_NODE_TYPES.TSNonNullExpression ||
-    current.type === AST_NODE_TYPES.TSTypeAssertion
-  ) {
-    current = current.expression;
-  }
-  return current;
-}
-
 /**
  * True for a call that decodes its argument into new characters:
  * `decodeURIComponent(x)`, `querystring.unescape(x)`, `String.fromCharCode(...)`,
  * or `Buffer.from(x, enc)` with an encoding other than utf8 (base64, hex).
  */
 function isDecoder(node: TSESTree.CallExpression | TSESTree.NewExpression): boolean {
-  const callee = peelTypes(node.callee);
+  const callee = peelTypeWrappers(node.callee);
   if (callee.type === AST_NODE_TYPES.Identifier) {
     return DECODERS.has(callee.name);
   }
@@ -512,7 +487,7 @@ function returnsItsParameter(variable: Variable): boolean {
     def.parent.kind === 'const' &&
     def.node.init != null
   ) {
-    fn = peelTypes(def.node.init);
+    fn = peelTypeWrappers(def.node.init);
   }
   if (
     fn === null ||
@@ -529,7 +504,7 @@ function returnsItsParameter(variable: Variable): boolean {
     fn.params.flatMap((param) => (param.type === AST_NODE_TYPES.Identifier ? [param.name] : [])),
   );
   const isParameter = (node: TSESTree.Node | null): boolean => {
-    const inner = node === null ? null : peelTypes(node);
+    const inner = node === null ? null : peelTypeWrappers(node);
     return inner?.type === AST_NODE_TYPES.Identifier && parameters.has(inner.name);
   };
   if (fn.body.type !== AST_NODE_TYPES.BlockStatement) {
@@ -546,7 +521,7 @@ function returnsItsParameter(variable: Variable): boolean {
 
 /** A string, template or array literal: its `concat` and `join` are the built-in ones. */
 function isLiteralReceiver(node: TSESTree.Node): boolean {
-  const inner = peelTypes(node);
+  const inner = peelTypeWrappers(node);
   return (
     (inner.type === AST_NODE_TYPES.Literal && typeof inner.value === 'string') ||
     inner.type === AST_NODE_TYPES.TemplateLiteral ||
@@ -571,7 +546,7 @@ function carriedByCall(
   walk: Walk,
   depth: number,
 ): TSESTree.Node | null {
-  const callee = peelTypes(node.callee);
+  const callee = peelTypeWrappers(node.callee);
   const calleeText = squash(walk.sourceCode.getText(callee));
   if (!walk.reshaped && walk.options.sanitizers.has(calleeText)) {
     return null;
@@ -666,10 +641,12 @@ interface VariableWrites {
   readonly entries: readonly VariableWrite[];
 }
 
+/** A variable with more writes than this is not followed to a URL: every sink that reads it would walk them all again. */
+export const MAX_WRITES = 100;
 const VARIABLE_WRITES_CACHE = new WeakMap<Variable, VariableWrites>();
 
 /** The writes of a binding (see `VariableWrite`), scanned once per binding. */
-function variableWrites(variable: Variable): VariableWrites {
+export function variableWrites(variable: Variable): VariableWrites {
   const cached = VARIABLE_WRITES_CACHE.get(variable);
   if (cached !== undefined) {
     return cached;
@@ -801,7 +778,7 @@ function carriedByVariable(
   const elementWalk = walk.rebuilt ? walk : { ...walk, rebuilt: true };
   walk.seen.add(variable);
   try {
-    for (const entry of entries) {
+    for (const entry of walk.options.readsRequest !== undefined && entries.length > MAX_WRITES ? [] : entries) {
       if (entry.kind === 'write' && segmentChecked && isSegmentSanitizerCall(entry.node, walk)) {
         continue;
       }
@@ -869,16 +846,16 @@ function elementSources(
   if (param.type === AST_NODE_TYPES.RestElement) {
     // `(...all) => all[0]`: the rest holds every argument from its position on.
     return index <= lastElement || (arrayIndex !== -1 && index <= arrayIndex)
-      ? { exact: [], parts: [peelTypes(call.callee.object), ...(reducer && call.arguments[1] !== undefined ? [fn] : [])] }
+      ? { exact: [], parts: [peelTypeWrappers(call.callee.object), ...(reducer && call.arguments[1] !== undefined ? [fn] : [])] }
       : null;
   }
   if (index === arrayIndex) {
-    return { exact: [], parts: [peelTypes(call.callee.object)] };
+    return { exact: [], parts: [peelTypeWrappers(call.callee.object)] };
   }
   if (index > lastElement) {
     return null;
   }
-  const receiver = peelTypes(call.callee.object);
+  const receiver = peelTypeWrappers(call.callee.object);
   const exact: TSESTree.Node[] = [];
   const parts: TSESTree.Node[] = [];
   // Only a plain, never written name is the element as it is: a pattern takes a part of it.
@@ -915,16 +892,16 @@ function elementSources(
  * wrappers, `await` and case changes (`basename(x).toLowerCase()`).
  */
 function isSegmentSanitizerCall(node: TSESTree.Node, walk: Walk): boolean {
-  let current = peelTypes(node);
+  let current = peelTypeWrappers(node);
   for (let depth = 0; depth < MAX_DEPTH; depth += 1) {
     if (current.type === AST_NODE_TYPES.AwaitExpression) {
-      current = peelTypes(current.argument);
+      current = peelTypeWrappers(current.argument);
       continue;
     }
     if (current.type !== AST_NODE_TYPES.CallExpression) {
       return false;
     }
-    const callee = peelTypes(current.callee);
+    const callee = peelTypeWrappers(current.callee);
     if (walk.options.segmentSanitizers?.has(squash(walk.sourceCode.getText(callee))) === true) {
       return true;
     }
@@ -936,7 +913,7 @@ function isSegmentSanitizerCall(node: TSESTree.Node, walk: Walk): boolean {
     ) {
       return false;
     }
-    current = peelTypes(callee.object);
+    current = peelTypeWrappers(callee.object);
   }
   return false;
 }

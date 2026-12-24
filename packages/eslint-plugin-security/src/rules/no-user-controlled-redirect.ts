@@ -19,6 +19,7 @@ import { findVariable } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
+import { nameOf } from '../configured-values';
 import { createRule } from '../createRule';
 import {
   type HostPinOptions,
@@ -30,6 +31,7 @@ import {
   isSameSitePath,
 } from '../guards';
 import { reachingValues } from '../reaching-writes';
+import { requestReach } from '../request-url';
 import {
   calleeSpecSchema,
   hasFixedOrigin,
@@ -55,6 +57,7 @@ import {
   mayAddThen,
   importedBinding,
   objectLiteralOf,
+  peelTypeWrappers,
   withArguments,
 } from '../value-flow';
 
@@ -288,20 +291,6 @@ const BUILDER_CHAIN: ReadonlySet<string> = new Set(['status', 'withQs', 'clearQs
 
 /** String statuses a target-first redirect may put last. A number is any finite literal. */
 const REDIRECT_STATUS_TEXT: ReadonlySet<string> = new Set(['300', '301', '302', '303', '307', '308']);
-
-/** Drops `as`, `satisfies`, `!` and `<T>x`. `await` stays, so the caller can refuse it. */
-function peelTypeWrappers(node: TSESTree.Node): TSESTree.Node {
-  let current = node;
-  while (
-    current.type === AST_NODE_TYPES.TSAsExpression ||
-    current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-    current.type === AST_NODE_TYPES.TSNonNullExpression ||
-    current.type === AST_NODE_TYPES.TSTypeAssertion
-  ) {
-    current = current.expression;
-  }
-  return current;
-}
 
 /**
  * Every plain `=` expression this binding was given that can still hold when
@@ -1405,6 +1394,28 @@ function isSafeTarget(
   return next !== null && isSafeTarget(next.node as TSESTree.Expression, trust, pin, sourceCode, depth + 1);
 }
 
+/** True when 201 is the only status set in the call chain or the response init of a `Location` write: browsers do not follow that one. */
+function isCreated(node: TSESTree.CallExpression | TSESTree.NewExpression): boolean {
+  const init = node.arguments[1];
+  const statuses: (TSESTree.Node | null | undefined)[] = [];
+  for (const property of init?.type === AST_NODE_TYPES.ObjectExpression ? init.properties : []) {
+    const key = property.type === AST_NODE_TYPES.Property ? nameOf(property.key, property.computed) : null;
+    if (key === null || key === 'status') {
+      statuses.push(property.type === AST_NODE_TYPES.Property && key !== null ? property.value : null);
+    }
+  }
+  let call: TSESTree.Node = node;
+  while (call.parent?.type === AST_NODE_TYPES.MemberExpression && call.parent.parent.type === AST_NODE_TYPES.CallExpression) {
+    call = call.parent.parent;
+  }
+  for (; call.type === AST_NODE_TYPES.CallExpression && call.callee.type === AST_NODE_TYPES.MemberExpression; call = call.callee.object) {
+    if (/^(?:status|code|sendStatus|writeHead|redirect)$/u.test(nameOf(call.callee.property, call.callee.computed) ?? 'status')) {
+      statuses.push(call.arguments[0]);
+    }
+  }
+  return statuses.length > 0 && statuses.every((status) => status?.type === AST_NODE_TYPES.Literal && status.value === 201);
+}
+
 const optionSchema: JSONSchema4 = {
   type: 'object',
   additionalProperties: false,
@@ -1432,7 +1443,7 @@ export const noUserControlledRedirectRule = createRule<RuleOptions, MessageIds>(
     type: 'problem',
     docs: {
       description:
-        'Disallow redirects whose target origin is not fixed at authoring time: a user-controlled target is an open redirect.',
+        'Disallow redirects whose target origin an incoming request can pick (open redirect). With `strict`, also every origin that is not fixed at authoring time.',
       cwe: ['CWE-601'],
       owasp: ['A01:2021'],
       securitySeverity: 6.1,
@@ -1440,7 +1451,7 @@ export const noUserControlledRedirectRule = createRule<RuleOptions, MessageIds>(
     schema: [optionSchema],
     messages: {
       userControlledRedirect:
-        'Redirect target `{{url}}` must have a fixed origin. Use a literal or a same-origin path (`/users/${id}`), or build it from a `trustedOrigins` base closed by `/` or a configured sanitizer: `${appUrl}${returnTo}` lets `returnTo = "@evil.com"` move the host.',
+        'Redirect target `{{url}}` must have a fixed origin. Use a literal or a same-origin path (`/users/${id}`), or build it from an imported or configured base URL closed by `/` (name any other in `trustedOrigins`) or a configured sanitizer: `${appUrl}${returnTo}` lets `returnTo = "@evil.com"` move the host.',
     },
   },
   defaultOptions: [
@@ -1450,6 +1461,7 @@ export const noUserControlledRedirectRule = createRule<RuleOptions, MessageIds>(
       trustedOrigins: [],
       sanitizers: [],
       trustedPaths: [],
+      strict: false,
     },
   ],
   create(context, [options]) {
@@ -1459,6 +1471,7 @@ export const noUserControlledRedirectRule = createRule<RuleOptions, MessageIds>(
       (options.responseObjects ?? DEFAULT_RESPONSE_OBJECTS).map(squash),
     );
     const sourceCode = context.sourceCode;
+    const request = requestReach(trust, sourceCode);
 
     /*
      * A `Location` header a response object writes is followed by the browser
@@ -1473,9 +1486,14 @@ export const noUserControlledRedirectRule = createRule<RuleOptions, MessageIds>(
 
     // A value a headers holder carries is reported once, however many writes reach it.
     const reported = new Set<TSESTree.Node>();
-    const check = (targets: readonly TSESTree.Expression[], pin: HostPinOptions): void => {
+    const check = (node: TSESTree.CallExpression | TSESTree.NewExpression, targets: readonly TSESTree.Expression[], pin: HostPinOptions): void => {
       for (const target of targets) {
-        if (!reported.has(target) && !isSafeTarget(target, trust, pin, sourceCode)) {
+        if (
+          !reported.has(target) &&
+          !isSafeTarget(target, trust, pin, sourceCode) &&
+          !isCreated(node) &&
+          (options.strict === true || request.picksHost(target, target))
+        ) {
           reported.add(target);
           context.report({
             node: target,
@@ -1490,9 +1508,10 @@ export const noUserControlledRedirectRule = createRule<RuleOptions, MessageIds>(
       CallExpression(node: TSESTree.CallExpression): void {
         const spec = matchRedirectCallee(node, callees, sourceCode, responseObjects);
         if (spec === undefined) {
-          check(builderTargets(node, callees, responseObjects, sourceCode), HEADER_PIN);
-          check(locationHeaderValues(node, responseObjects, sourceCode), HEADER_PIN);
+          check(node, builderTargets(node, callees, responseObjects, sourceCode), HEADER_PIN);
+          check(node, locationHeaderValues(node, responseObjects, sourceCode), HEADER_PIN);
           check(
+            node,
             [
               ...responseHeadersLocations(node, responseObjects, sourceCode),
               ...jsonInitLocations(node, sourceCode),
@@ -1503,10 +1522,10 @@ export const noUserControlledRedirectRule = createRule<RuleOptions, MessageIds>(
         }
         const call = withArguments(node, sourceCode);
         const onResponse = spec.object !== undefined && responseObjects.has(squash(spec.object));
-        check(redirectTargets(call, spec, sourceCode), onResponse ? HEADER_PIN : SCRIPT_PIN);
+        check(node, redirectTargets(call, spec, sourceCode), onResponse ? HEADER_PIN : SCRIPT_PIN);
       },
       NewExpression(node: TSESTree.NewExpression): void {
-        check(responseInitLocations(node, sourceCode), SCRIPT_PIN);
+        check(node, responseInitLocations(node, sourceCode), SCRIPT_PIN);
       },
     };
   },

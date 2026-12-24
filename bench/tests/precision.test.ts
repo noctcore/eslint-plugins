@@ -103,10 +103,10 @@ describe('linting a project', () => {
     const short = pluginNames(REPO_ROOT);
     expect(rules.notMeasured).toEqual(['architecture', 'dates', 'monorepo']);
     expect(new Set([...rules.rules.map((r) => r.split('/')[0]), ...rules.notMeasured])).toEqual(new Set(short));
-    const root = await cached({ 'src/run.js': 'exports.run = (req) => fetch(req.query.url);\n' });
+    const root = await cached({ 'src/run.js': "exports.run = (key, body, given) => createHmac('sha256', key).update(body).digest('hex') === given;\n" });
     const result = lintProject(DEMO, root, scratch(), rules) as ProjectResult;
     expect(result.crashes).toEqual([]);
-    expect(result.findings.map((f) => f.rule)).toContain('security/no-user-controlled-fetch-url');
+    expect(result.findings.map((f) => f.rule)).toContain('security/no-timing-unsafe-compare');
   });
 });
 

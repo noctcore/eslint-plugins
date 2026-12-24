@@ -17,6 +17,8 @@ const OMITTED_FROM_PRESETS: readonly string[] = [
   'no-insecure-random-in-security-context',
   'no-shell-interpolation',
   'no-unescaped-html-response',
+  'no-user-controlled-fetch-url',
+  'no-user-controlled-redirect',
   'require-nosniff-with-dynamic-content-type',
   'require-path-containment',
   'require-sanitized-html',

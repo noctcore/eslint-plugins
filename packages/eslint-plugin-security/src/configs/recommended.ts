@@ -56,10 +56,13 @@
  *   'noctcore-security/crypto-key-from-config-must-be-decoded': ['error', { configGetters: ['configService.getOrThrow'] }]
  *   'noctcore-security/no-insecure-random-in-security-context': ['error', { allowIn: ['scripts/seed.ts'] }]
  *   'noctcore-security/require-nosniff-with-dynamic-content-type': ['error', { helpers: ['applySecurityHeaders'] }]
+ *
+ * `no-user-controlled-fetch-url` and `no-user-controlled-redirect` are omitted because most of their reports on real
+ * projects are false alarms: one file rarely shows that a helper or a list has checked the target. Enable them, e.g.
+ *   'noctcore-security/no-user-controlled-fetch-url': ['error', { strict: true }]
+ *   'noctcore-security/no-user-controlled-redirect': ['error', { sanitizers: ['sanitizeReturnTo'] }]
  */
 export const recommended = {
   'noctcore-security/no-timing-unsafe-compare': 'error',
-  'noctcore-security/no-user-controlled-fetch-url': 'error',
-  'noctcore-security/no-user-controlled-redirect': 'error',
   'noctcore-security/presigned-post-requires-policy': 'error',
 } as const;

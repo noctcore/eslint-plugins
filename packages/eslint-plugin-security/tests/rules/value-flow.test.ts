@@ -7,6 +7,7 @@ import { noUserControlledFetchUrlRule } from '../../src/rules/no-user-controlled
 import { noUserControlledRedirectRule } from '../../src/rules/no-user-controlled-redirect';
 import { requirePathContainmentRule } from '../../src/rules/require-path-containment';
 import { requireSanitizedHtmlRule } from '../../src/rules/require-sanitized-html';
+import { strictTester } from '../strict-tester';
 
 // Each rule must judge a value the same way when the code only moves it
 // around: through a helper, an object, an array, a destructuring, a spread,
@@ -268,7 +269,7 @@ ruleTester.run('no-shell-interpolation (changed containers)', noShellInterpolati
   ].map((code) => ({ code, filename: 'runner.js', errors: [{ messageId: 'shellInterpolation' as const }] })),
 });
 
-ruleTester.run('no-user-controlled-fetch-url (changed containers)', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url (changed containers)', noUserControlledFetchUrlRule, {
   valid: [],
   invalid: [
     {
@@ -440,7 +441,7 @@ ruleTester.run('require-path-containment (proofs need exact containers)', requir
   ].map((entry) => ({ ...entry, errors: [{ messageId: 'unguardedFsPath' as const }] })),
 });
 
-ruleTester.run('no-user-controlled-redirect (proofs need exact containers)', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect (proofs need exact containers)', noUserControlledRedirectRule, {
   valid: [],
   invalid: [
   // R02 redirect control
@@ -448,7 +449,7 @@ ruleTester.run('no-user-controlled-redirect (proofs need exact containers)', noU
   ].map((entry) => ({ ...entry, errors: [{ messageId: 'userControlledRedirect' as const }] })),
 });
 
-ruleTester.run('no-user-controlled-fetch-url (proofs need exact containers)', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url (proofs need exact containers)', noUserControlledFetchUrlRule, {
   valid: [],
   invalid: [
   // F01 fetch TS-as write
@@ -578,7 +579,7 @@ ruleTester.run('no-shell-interpolation (containers kept from user code)', noShel
   ].map((entry) => ({ ...entry, errors: [{ messageId: 'shellInterpolation' as const }] })),
 });
 
-ruleTester.run('no-user-controlled-fetch-url (containers kept from user code)', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url (containers kept from user code)', noUserControlledFetchUrlRule, {
   valid: [],
   invalid: [
   // K05 URL entry aliased and mutated
@@ -594,7 +595,7 @@ ruleTester.run('no-user-controlled-fetch-url (containers kept from user code)', 
   ].map((entry) => ({ ...entry, errors: [{ messageId: 'userControlledFetchUrl' as const }] })),
 });
 
-ruleTester.run('no-user-controlled-redirect (containers kept from user code)', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect (containers kept from user code)', noUserControlledRedirectRule, {
   valid: [],
   invalid: [
   // T03 redirect via tagged mutation
@@ -626,7 +627,7 @@ ruleTester.run('auth-cookie-flags (values taken before a change)', authCookieFla
   ],
 });
 
-ruleTester.run('no-user-controlled-fetch-url (values taken before a change)', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url (values taken before a change)', noUserControlledFetchUrlRule, {
   valid: [
     // N01g a check on the binding itself, after its last write
     { code: "export async function h(req: any) { let u = new URL(req.query.u); u = new URL(req.query.v); if (u.host !== 'api.example.com') return; await fetch(u); }", filename: TS },
@@ -653,7 +654,7 @@ ruleTester.run('no-user-controlled-fetch-url (values taken before a change)', no
   ],
 });
 
-ruleTester.run('no-user-controlled-redirect (values taken before a change)', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect (values taken before a change)', noUserControlledRedirectRule, {
   valid: [
     // N02c a check on a const URL
     { code: "export function h(req: any, res: any) { const u = new URL(req.query.u, 'https://app.example.com'); if (u.origin !== 'https://app.example.com') return; res.redirect(u.href); }", filename: TS },
@@ -797,7 +798,7 @@ ruleTester.run('no-shell-interpolation (a container read by destructuring)', noS
 });
 
 
-ruleTester.run('no-user-controlled-fetch-url (a container read by destructuring)', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url (a container read by destructuring)', noUserControlledFetchUrlRule, {
   valid: [
     // A `const` destructuring of fixed keys reads the container and leaves it trusted.
     { code: "const links = { to: 'https://api.example.com/x', alt: 'https://api.example.com/y' }; async function h(req: any) { const { alt } = links; log(alt); await fetch(links.to); }", filename: TS },
@@ -861,7 +862,7 @@ ruleTester.run('no-shell-interpolation (classic script globals)', noShellInterpo
   ],
 });
 
-ruleTester.run('no-user-controlled-fetch-url (classic script globals)', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url (classic script globals)', noUserControlledFetchUrlRule, {
   valid: [
     { code: "const L = { to: 'https://api.example.com/x' };\nexport async function h() { await fetch(L.to); }", filename: TS },
   ],
@@ -871,7 +872,7 @@ ruleTester.run('no-user-controlled-fetch-url (classic script globals)', noUserCo
   ],
 });
 
-ruleTester.run('no-user-controlled-redirect (classic script globals)', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect (classic script globals)', noUserControlledRedirectRule, {
   valid: [
     { code: "const T = { to: '/home' };\nexport function h(req, res) { res.redirect(T.to); }", filename: TS },
     { code: "const TABLE = { home: '/home', docs: '/docs' };\nexport function h(req, res) { res.redirect(TABLE[req.query.k]); }", filename: TS },
@@ -890,7 +891,7 @@ ruleTester.run('no-user-controlled-redirect (classic script globals)', noUserCon
 
 // A check on a `let` declared at a classic script's top level does not hold:
 // another script can write it. The tables an HTML encoder reads are refused there too.
-ruleTester.run('no-user-controlled-fetch-url (a checked classic script let)', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url (a checked classic script let)', noUserControlledFetchUrlRule, {
   valid: [
     { code: "let u = new URL(location.hash.slice(1));\nexport async function h() { if (u.host !== 'api.example.com') return; await tick(); await fetch(u); }", filename: TS },
   ],
@@ -899,7 +900,7 @@ ruleTester.run('no-user-controlled-fetch-url (a checked classic script let)', no
   ],
 });
 
-ruleTester.run('no-user-controlled-redirect (a checked classic script let)', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect (a checked classic script let)', noUserControlledRedirectRule, {
   valid: [],
   invalid: [
     { code: "let next = String(location.search);\nfunction h(req, res) { if (!/^\\/[a-z]+$/.test(next)) return; log(); res.redirect(next); }", filename: TS, languageOptions: script, errors: [{ messageId: 'userControlledRedirect' }] },
@@ -1069,7 +1070,7 @@ const JSX_HOLDER = "const T = { to: '/home', secure: true, httpOnly: true, sameS
 const REDIRECT = "export function h(req: any, res: any) { res.redirect(T.to); }";
 const COOKIE = "export function h(req: any, res: any) { res.cookie('session', req.body.t, { ...T }); }";
 
-ruleTester.run('no-user-controlled-redirect (a container also rendered as markup)', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect (a container also rendered as markup)', noUserControlledRedirectRule, {
   valid: [],
   invalid: [
     `${JSX_HOLDER}\nexport function V() { return <div dangerouslySetInnerHTML={T} />; }\n${REDIRECT}`,
@@ -1093,7 +1094,7 @@ ruleTester.run('auth-cookie-flags (a container also rendered as markup)', authCo
   ].map((code) => ({ code, filename: TSX, errors: cookieErrors })),
 });
 
-ruleTester.run('no-user-controlled-fetch-url (a container also rendered as markup)', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url (a container also rendered as markup)', noUserControlledFetchUrlRule, {
   valid: [],
   invalid: [
     {

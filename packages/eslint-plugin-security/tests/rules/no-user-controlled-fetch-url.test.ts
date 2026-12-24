@@ -1,6 +1,5 @@
-import { ruleTester } from '@noctcore/eslint-test-utils';
-
 import { noUserControlledFetchUrlRule } from '../../src/rules/no-user-controlled-fetch-url';
+import { strictTester } from '../strict-tester';
 
 const TS = 'client.ts';
 const error = { messageId: 'userControlledFetchUrl' } as const;
@@ -10,7 +9,7 @@ const option = { messageId: 'userControlledRequestOption' } as const;
 // One wrapper list, declared once and passed to all three fetch rules.
 const FETCH_CALLEES = ['fetch', 'http.fetchWithCsrfRetry'];
 
-ruleTester.run('no-user-controlled-fetch-url', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url', noUserControlledFetchUrlRule, {
   valid: [
     // Plain literals and no-interpolation templates.
     { code: `fetch('https://api.example.com/todos');`, filename: TS },
@@ -647,7 +646,7 @@ ruleTester.run('no-user-controlled-fetch-url', noUserControlledFetchUrlRule, {
 });
 
 // Relative prefixes no scheme that leaves the origin starts with.
-ruleTester.run('no-user-controlled-fetch-url: relative scheme-shaped prefixes', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url: relative scheme-shaped prefixes', noUserControlledFetchUrlRule, {
   valid: [
     { code: 'fetch(`api${x}`);', filename: TS },
     { code: "fetch('users' + id);", filename: TS },
@@ -663,7 +662,7 @@ ruleTester.run('no-user-controlled-fetch-url: relative scheme-shaped prefixes', 
 
 // A trusted source copied into another binding, handed to a call that may
 // change it, written through a global object, or read off a response.
-ruleTester.run('no-user-controlled-fetch-url: trusted sources that leave', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url: trusted sources that leave', noUserControlledFetchUrlRule, {
   valid: [
     // Copies into local bindings that are only read.
     ...[
@@ -758,7 +757,7 @@ ruleTester.run('no-user-controlled-fetch-url: trusted sources that leave', noUse
 // `Object.values` and `Object.entries` hand out the objects under the source,
 // a `JSON.stringify` replacer function is handed every value, and an export
 // list lets the source go.
-ruleTester.run('no-user-controlled-fetch-url: trusted source readers', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url: trusted source readers', noUserControlledFetchUrlRule, {
   valid: [
     ...[
       'Object.values(config.mirrors).forEach((m) => console.log(m.url));',
@@ -796,7 +795,7 @@ ruleTester.run('no-user-controlled-fetch-url: trusted source readers', noUserCon
 });
 
 // Relative text that can still grow into a protocol handler scheme.
-ruleTester.run('no-user-controlled-fetch-url: protocol handler schemes', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url: protocol handler schemes', noUserControlledFetchUrlRule, {
   valid: [
     { code: 'fetch(`docs${x}`);', filename: TS },
     ...['page', 'users', 'items', 'msx', 'steamy'].map((prefix) => ({ code: `fetch(\`${prefix}\${x}\`);`, filename: TS })),
@@ -816,7 +815,7 @@ ruleTester.run('no-user-controlled-fetch-url: protocol handler schemes', noUserC
 });
 
 // `void` of a literal is `undefined` whatever is in scope, so it is no replacer.
-ruleTester.run('no-user-controlled-fetch-url: void replacer', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url: void replacer', noUserControlledFetchUrlRule, {
   valid: [
     ...[
       'JSON.stringify(config, void 0);',
@@ -845,7 +844,7 @@ ruleTester.run('no-user-controlled-fetch-url: void replacer', noUserControlledFe
 });
 
 // `undefined` as a replacer counts only when no binding shadows it.
-ruleTester.run('no-user-controlled-fetch-url: shadowed undefined replacer', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url: shadowed undefined replacer', noUserControlledFetchUrlRule, {
   valid: [
     {
       code: "JSON.stringify(config, undefined, 2); fetch(config.url); https.get({ hostname: config.host, path: '/x' });",
@@ -874,7 +873,7 @@ const pinnedUrl = (body: string): string =>
 const hostRead = (body: string): string =>
   `const HOSTS = new Set(['api.example.com']); function forward(v) { return v; } function pick(a, b) { return b; } async function h(req) { const target = String(req.query.u); const host = new URL(target).hostname; ${body} }`;
 
-ruleTester.run('no-user-controlled-fetch-url: host checks through destructuring, carriers and callbacks', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url: host checks through destructuring, carriers and callbacks', noUserControlledFetchUrlRule, {
   valid: [
     { code: pinnedUrl(`const { href } = u; await fetch(href);`), filename: TS },
     { code: pinnedUrl(`const { href: target } = u; await axios.get(target);`), filename: TS },
@@ -920,7 +919,7 @@ ruleTester.run('no-user-controlled-fetch-url: host checks through destructuring,
   ],
 });
 
-ruleTester.run('no-user-controlled-fetch-url: a client the rule does not know', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url: a client the rule does not know', noUserControlledFetchUrlRule, {
   valid: [
     // A request function injected through a constructor is not tied to a client library.
     {
@@ -939,7 +938,7 @@ ruleTester.run('no-user-controlled-fetch-url: a client the rule does not know', 
   ],
 });
 
-ruleTester.run('no-user-controlled-fetch-url: checks the rule cannot read keep the report', noUserControlledFetchUrlRule, {
+strictTester.run('no-user-controlled-fetch-url: checks the rule cannot read keep the report', noUserControlledFetchUrlRule, {
   valid: [
     // What the rule does read: the parsed URL's host against an allowlist in the file.
     {
@@ -983,7 +982,7 @@ ruleTester.run('no-user-controlled-fetch-url: checks the rule cannot read keep t
 // A `with` object may stand in for any name its body reads that is declared
 // outside the body, so a proof cannot rely on what that binding holds (#403).
 const WITH_SCRIPT = { filename: 'handler.js', languageOptions: { parserOptions: { sourceType: 'script' } } } as const;
-ruleTester.run("no-user-controlled-fetch-url: a value read inside a with body", noUserControlledFetchUrlRule, {
+strictTester.run("no-user-controlled-fetch-url: a value read inside a with body", noUserControlledFetchUrlRule, {
   valid: [
     // The object expression is outside the body: `endpoint` there is the const.
     { code: "function f(req) { const endpoint = 'https://api.example.com/ok'; with (fetch(endpoint)) {} }", ...WITH_SCRIPT },

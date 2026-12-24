@@ -503,7 +503,8 @@ bun run bench:compare scan|report [--tools ...]
 Docker must be running. The `bench compare` workflow runs all four tools and uploads both reports as the
 `bench-compare` artifact. It fails when a tool did not run or an input set is empty, never because of a score.
 
-**The tools.** Ours run twice: the `recommended` preset, and every rule. Each tool runs with its defaults, so the numbers
+**The tools.** Ours run twice: the `recommended` preset, and every rule. The rules for the compared flaws are all opt-in,
+so the preset's column shows `-`. Each tool runs with its defaults, so the numbers
 of our corpus differ from the Benchmark page, where a category can set options. All ignore suppression comments in the
 code. Semgrep's current rules are licensed for internal business use only, so its engine runs with `opengrep/opengrep-rules`, an
 archived copy of an earlier public set; it is **not shown at its best**, and the report says so. CodeQL runs its
