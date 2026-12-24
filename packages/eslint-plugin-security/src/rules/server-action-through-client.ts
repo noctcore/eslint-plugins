@@ -85,7 +85,9 @@ function isUseServerDirective(statement: TSESTree.Statement | undefined): boolea
 
 /** True when a function's body opens with the `'use server'` directive. */
 function hasInlineDirective(node: FunctionNode): boolean {
-  return node.body.type === AST_NODE_TYPES.BlockStatement && isUseServerDirective(node.body.body[0]);
+  // Babel gives an abstract method or an overload as a function without a body.
+  const body = node.body as TSESTree.Node | undefined;
+  return body?.type === AST_NODE_TYPES.BlockStatement && isUseServerDirective(body.body[0]);
 }
 
 /** Strips the TypeScript and grouping wrappers that do not change what an expression is. */
