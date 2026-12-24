@@ -59,10 +59,14 @@ async function run(id: string, signal: AbortSignal) {
 
 ### Object parameters
 
-For a parameter with an inline object type, the signal is the `AbortSignal` property (`query.signal`). Passing
-that property on, or the whole object, is forwarding. Reading other properties is not, and neither is
-only testing it: `if (query.signal)`, `query.signal && ...`, `!query.signal` or a comparison with
-`undefined` hands nothing on.
+For a parameter with an inline object type, the signal is the `AbortSignal` property (`query.signal`). Handing
+that property, or the whole object, on is forwarding: passing it as an argument, putting it into an object or
+array, storing it or returning it. Reading other properties is not, and neither is testing or reading the
+signal itself: `if (query.signal)`, `query.signal && ...`, `!query.signal`, `Boolean(query.signal)`,
+`query.signal instanceof AbortSignal`, a comparison, a `switch` or `const { aborted } = query.signal`.
+
+A copy in a local variable (`const signal = query.signal`) counts as forwarded, whatever happens to the
+variable afterwards: the rule does not follow it.
 
 ```ts bad
 async function load(query: { url: string; signal?: AbortSignal }) {
@@ -101,8 +105,20 @@ async function search(signal?: AbortSignal) {
 ```
 
 A `catch` handler that only looks at the signal to sort the error of its own `try` block stops no work, so it
-still reports. The handler counts when the function awaited something before the `try`, when the handler
-awaits something first, or when the whole `try` sits in a loop that awaits.
+still reports. The check counts when the function awaits again after it (a retry or a fallback in the handler,
+or a step after the `try`), when the function awaited something before the `try`, when the handler awaits
+something first, or when the whole `try` sits in a loop that awaits.
+
+```ts good
+async function read(key: string, signal: AbortSignal) {
+  try {
+    return await primary.read(key);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return await replica.read(key);
+  }
+}
+```
 
 ```ts bad
 async function load(signal: AbortSignal) {
@@ -141,7 +157,8 @@ Blind spots, since the rule reads one function and no types:
 - A wrapper around `fetch` is not recognised as `fetch`.
 - "After an await" is read in source order, so an await in one branch counts for a check in another. A
   `return await` or `throw await` outside a `try` is the exception: it leaves the function, so a check
-  written after that branch does not count it.
+  written after that branch does not count it. Only that exact form is: the await in
+  `return (await read()).data`, or in a `return` anywhere inside a `try`, still counts.
 - A signal on a named type (`options: LoadOptions`), nested deeper in an object, inside a wrapper type
   (`Readonly<{ signal: AbortSignal }>`, `Readonly<AbortSignal>`) or in an array (`AbortSignal[]`) is not
   followed.
