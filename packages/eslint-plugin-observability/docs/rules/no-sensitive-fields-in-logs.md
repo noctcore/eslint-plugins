@@ -93,6 +93,18 @@ logger.info({ password: 'not-a-real-password' });
 logger.info({ headers: { authorization: 'Bearer test' } });
 ```
 
+A fixed value that a later spread or `Object.assign` source can write over is only a default, so it
+is reported. Put the mask after the spread:
+
+```ts bad reports=2
+logger.info({ password: '***', ...user });
+logger.info(Object.assign({ password: '' }, user));
+```
+
+```ts good
+logger.info({ ...user, password: '***' });
+```
+
 This also quiets a real credential that is typed into the log call itself. A computed key
 (`{ [token]: 'x' }`), a template with an expression and a nested object are still read.
 
@@ -102,6 +114,13 @@ is not written, so nothing inside it is reported. A computed read (`token['lengt
 ```ts good
 console.error(`bad key, got ${secret.length} characters`);
 logger.debug(`expires at ${session.accessToken.expires_at}`);
+```
+
+A property name ending in `in` counts here only after an expiry word (`expiresIn`, `expires_in`), so
+that a name such as `secret.linkedIn` is still reported:
+
+```ts bad reports=1
+logger.info(config.secret.linkedIn);
 ```
 
 The length of a secret is therefore not reported, although it can say something about the secret.

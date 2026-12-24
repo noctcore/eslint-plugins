@@ -113,6 +113,12 @@ ruleTester.run('no-sensitive-fields-in-logs', noSensitiveFieldsInLogsRule, {
       filename: TS,
       options: [{ denyNames: ['tokenId', 'apiKeyId'] }],
     },
+    // A fixed value that no later spread or source can write over is still fixed.
+    { code: `logger.info({ ...user, password: '***' });`, filename: TS },
+    { code: `logger.info({ headers: { ...req.headers, authorization: '[redacted]' } });`, filename: TS },
+    { code: `logger.info(Object.assign({}, user, { password: '***' }));`, filename: TS },
+    // An expiry countdown is metadata, whichever way it is written.
+    { code: `logger.info(session.accessToken.expiresIn, session.accessToken.expires_in);`, filename: TS },
     // Metadata read from what a call returns, or called on, is still a read.
     { code: `logger.info(token.expiresAt.toISOString(), decode(token).length);`, filename: TS },
   ],
@@ -146,6 +152,20 @@ ruleTester.run('no-sensitive-fields-in-logs', noSensitiveFieldsInLogsRule, {
       'logger.info((token.charAt as Reader)(0));',
       'logger.info(token.isExpired());',
       'logger.info(secret.size());',
+    ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'sensitiveField' as const }] })),
+    // A later spread or source wins over the mask, so the runtime value is logged.
+    ...[
+      `logger.info({ password: '***', ...user });`,
+      `logger.info({ password: '', ...req.body }, 'signup');`,
+      `logger.info({ headers: { authorization: '[redacted]', ...req.headers } });`,
+      `logger.info({ headers: { authorization: '[redacted]' }, ...req });`,
+      `logger.info(Object.assign({ password: '' }, user));`,
+      `logger.info(Object.assign(entry, { password: '' }, user));`,
+      // `in` without an expiry word is part of a name.
+      `logger.info(config.secret.linkedIn);`,
+      'logger.debug(`using ${user.accessToken.linkedIn}`);',
+      `logger.debug({ key: settings.apiKey.linked_in });`,
+      `logger.info(session.token.linkedIn.value);`,
     ].map((code) => ({ code, filename: TS, errors: [{ messageId: 'sensitiveField' as const }] })),
     // Pre-existing reports are kept: a plural acronym is one segment, never `ss`, `ns`.
     ...[

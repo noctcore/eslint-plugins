@@ -55,8 +55,10 @@ type MessageIds = 'sensitiveField';
  * Two shapes are skipped whole, because what they write is not the secret: an
  * object key over a fixed value (`{ password: 'x' }`, which only repeats the
  * source) and the object a length, a size or other metadata is read from
- * (`secret.length`, `accessToken.expires_at`). A method that is called is not
- * such a read, whatever its name: `token.charAt(0)` writes part of the token.
+ * (`secret.length`, `accessToken.expires_at`). A fixed value that a later spread
+ * or `Object.assign` source can write over is not fixed. A method that is called
+ * is not such a read, whatever its name: `token.charAt(0)` writes part of the
+ * token.
  *
  * Names split on acronym runs too (`CSRFToken` is `csrf`, `token`), and with
  * `matchPlurals` a plural segment matches its singular denyName (`passwords`).
@@ -100,6 +102,9 @@ const METADATA_SUFFIXES: ReadonlySet<string> = new Set([
   'required',
 ]);
 
+/** The words before a trailing `in` that make it a countdown (`expiresIn`), not a name (`linkedIn`). */
+const EXPIRY_WORDS: ReadonlySet<string> = new Set(['expire', 'expires', 'expiry', 'expiration']);
+
 /** True for `tokenId` and `apiKeyId`: the id of the record, not the credential in it. */
 function isRecordId(segs: readonly string[]): boolean {
   return /(?:^| )(?:token|api ?key) id$/.test(segs.join(' '));
@@ -129,7 +134,15 @@ function readsMetadata(node: TSESTree.Node): boolean {
     return false;
   }
   const { name } = node.property;
-  return name === 'length' || name === 'size' || isMetadataName(name);
+  if (name === 'length' || name === 'size') {
+    return true;
+  }
+  // A property read goes quiet with everything inside it, so a bare `in` is not enough.
+  const segs = plainSegments(name);
+  if (segs[segs.length - 1] === 'in' && !EXPIRY_WORDS.has(segs[segs.length - 2] ?? '')) {
+    return false;
+  }
+  return isMetadataName(name);
 }
 
 /** The member a call runs, seen through `?.`, `!` and `as`. */
@@ -140,7 +153,29 @@ function calledExpression(callee: TSESTree.Node): TSESTree.Node {
     : inner;
 }
 
-/** A key over a literal or a template without expressions: nothing from runtime is written. */
+/**
+ * The children of `node` that a later spread, or a later `Object.assign` source, can write over.
+ * A fixed value there is only a default, and what is logged may come from runtime.
+ */
+function writtenOver(node: TSESTree.Node): readonly TSESTree.Node[] {
+  if (node.type === AST_NODE_TYPES.ObjectExpression) {
+    const properties = node.properties ?? [];
+    const lastSpread = properties.map((p) => p.type).lastIndexOf(AST_NODE_TYPES.SpreadElement);
+    return properties.slice(0, Math.max(lastSpread, 0));
+  }
+  if (
+    node.type === AST_NODE_TYPES.CallExpression &&
+    node.callee.type === AST_NODE_TYPES.MemberExpression &&
+    node.callee.object.type === AST_NODE_TYPES.Identifier &&
+    node.callee.object.name === 'Object' &&
+    calleeName(node.callee) === 'assign'
+  ) {
+    return node.arguments.slice(0, -1);
+  }
+  return [];
+}
+
+/** A key over a literal or a template without expressions. */
 function isFixedProperty(node: TSESTree.Node): boolean {
   if (node.type !== AST_NODE_TYPES.Property || node.computed) {
     return false;
@@ -229,33 +264,41 @@ export const noSensitiveFieldsInLogsRule = createRule<RuleOptions, MessageIds>({
 
     /**
      * Descent over an argument subtree along the parser's visitor keys, pruning
-     * redactor calls, object properties whose value is a redactor call or fixed,
-     * and the object that only metadata is read from.
+     * redactor calls, object properties whose value is a redactor call or is fixed
+     * and not written over, and the object that only metadata is read from.
      */
-    function walk(node: TSESTree.Node, visit: (n: TSESTree.Node) => void): void {
+    function walk(
+      node: TSESTree.Node,
+      visit: (n: TSESTree.Node) => void,
+      overwritable = false,
+    ): void {
       if (isRedactorCall(node)) {
         return;
       }
       if (node.type === AST_NODE_TYPES.Property && isRedactorCall(node.value)) {
         return;
       }
-      if (isFixedProperty(node) || (readsMetadata(node) && !called.has(node))) {
+      if ((!overwritable && isFixedProperty(node)) || (readsMetadata(node) && !called.has(node))) {
         return;
       }
       if (node.type === AST_NODE_TYPES.CallExpression) {
         called.add(calledExpression(node.callee));
       }
       visit(node);
+      const covered = new Set(writtenOver(node));
+      const enter = (child: TSESTree.Node): void => {
+        walk(child, visit, overwritable || covered.has(child));
+      };
       for (const key of keys[node.type] ?? []) {
         const value: unknown = Reflect.get(node, key);
         if (Array.isArray(value)) {
           for (const child of value) {
             if (isNode(child)) {
-              walk(child, visit);
+              enter(child);
             }
           }
         } else if (isNode(value)) {
-          walk(value, visit);
+          enter(value);
         }
       }
     }
