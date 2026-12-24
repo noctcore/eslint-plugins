@@ -1768,11 +1768,11 @@
       "productionPerThousandLines": 0.005,
       "projects": 3,
       "crashes": 0,
-      "true": 4,
+      "true": 5,
       "falseAlarm": 1,
       "debatable": 0,
-      "decided": 5,
-      "precision": 0.8
+      "decided": 6,
+      "precision": 0.8333
     },
     "query/effect-fired-mutation-must-bind-callbacks": {
       "findings": 0,
