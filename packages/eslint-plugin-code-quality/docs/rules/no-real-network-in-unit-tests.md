@@ -53,7 +53,7 @@ it('loads the profile', async () => {
 - a client whose module the file mocks (`vi.mock('axios')`, `jest.mock('node-fetch')`);
 - `fetch` and every HTTP client in a file that imports from a `mockServerModules` entry or a subpath
   of one (`msw`, `msw/node`, `msw/browser`): the mock server answers or blocks the request. A type-only
-  import does not count;
+  import does not count, also when written `import { type HttpHandler } from 'msw'`;
 - a method that only shares a name (`repository.fetch(1)`, `store.get('k')`);
 - files that are not unit tests, or whose path contains an `integrationMarkers` entry.
 

@@ -50,6 +50,8 @@ ruleTester.run('no-real-network-in-unit-tests', noRealNetworkInUnitTestsRule, {
     },
   ],
   invalid: [
+    { filename: unit, code: "import { type HttpHandler } from 'msw'; await fetch('/x');", errors: [{ messageId: 'realNetworkInUnitTest' }] },
+    { filename: unit, code: "import { type HttpHandler, type RequestHandler } from 'msw'; await fetch('/x');", errors: [{ messageId: 'realNetworkInUnitTest' }] },
     // Loopback is not a mock, and mocks of other modules do not cover the network.
     {
       filename: unit,

@@ -230,6 +230,11 @@ export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>(
         const source = node.source.value;
         usesMockServer ||=
           node.importKind !== 'type' &&
+          // `import { type X }` loads nothing either; a bare `import 'msw'` does.
+          (node.specifiers.length === 0 ||
+            node.specifiers.some(
+              (specifier) => !('importKind' in specifier) || specifier.importKind !== 'type',
+            )) &&
           mockServerModules.some((name) => source === name || source.startsWith(`${name}/`));
         for (const specifier of node.specifiers) {
           importSources.set(specifier.local.name, node.source.value);
