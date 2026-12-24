@@ -44,6 +44,8 @@ ruleTester.run('no-error-stringify', noErrorStringifyRule, {
     // A check that does not rule an Error out.
     ...[
       'const m = err instanceof Error ? `${err}` : \'x\';',
+      // A function declaration is hoisted, so it can be called before the check that stands above it.
+      'function f(err) { report(); if (err instanceof Error) return; function report() { use(`${err}`); } }',
       'const m = err instanceof TypeError ? err.message : `${err}`;',
       'const m = err instanceof Error && err.code ? err.code : `${err}`;',
       'const m = other instanceof Error ? other.message : `${err}`;',

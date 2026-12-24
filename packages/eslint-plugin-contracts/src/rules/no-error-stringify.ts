@@ -241,6 +241,8 @@ export const noErrorStringifyRule = createRule<RuleOptions, MessageIds>({
         return false;
       }
       let child: TSESTree.Node = node;
+      // A function declaration is hoisted: it can run before an `if` that stands above it.
+      let hoisted = false;
       for (let current: TSESTree.Node | undefined = node.parent; current != null; current = current.parent) {
         if (
           current.type === AST_NODE_TYPES.ConditionalExpression ||
@@ -252,11 +254,13 @@ export const noErrorStringifyRule = createRule<RuleOptions, MessageIds>({
             return true;
           }
         } else if (
+          !hoisted &&
           (current.type === AST_NODE_TYPES.BlockStatement || current.type === AST_NODE_TYPES.Program) &&
           (exitsOf(current).get(binding) ?? Infinity) <= node.range[0]
         ) {
           return true;
         }
+        hoisted ||= current.type === AST_NODE_TYPES.FunctionDeclaration;
         child = current;
       }
       return false;
