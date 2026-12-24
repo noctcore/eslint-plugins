@@ -154,7 +154,7 @@ export default [
 
 | Rule | Description | Preset | ⚙️ | 🔧 | 💡 | 💭 |
 | --- | --- | :-: | :-: | :-: | :-: | :-: |
-| [`fake-timers-must-be-restored`](https://noctcore.github.io/eslint-plugins/rules/code-quality/fake-timers-must-be-restored/) | A test file that calls `useFakeTimers()` must also call `useRealTimers()`, so fake timers do not leak into later tests. | ✅ |  |  |  |  |
+| [`fake-timers-must-be-restored`](https://noctcore.github.io/eslint-plugins/rules/code-quality/fake-timers-must-be-restored/) | Require `useRealTimers()` where a later test could inherit a fake clock from `useFakeTimers()`. | ✅ |  |  |  |  |
 | [`interface-prefix-i`](https://noctcore.github.io/eslint-plugins/rules/code-quality/interface-prefix-i/) | Interface names must be prefixed with `I` followed by an uppercase letter. Module/global augmentations are exempt. | 🔘 |  |  |  |  |
 | [`no-bare-date-now`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-bare-date-now/) | Disallow bare `Date.now()` / `new Date()` in business logic. Read wall-clock time through a shared `clock` util (`nowMs()` / `now()`) so time is mockable. | ☑️ |  |  |  |  |
 | [`no-conditional-expect`](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-conditional-expect/) | Disallow `expect()` inside a `catch` that may not run (branches and loops by option): a skipped assertion lets a broken test pass. | ✅ |  |  |  |  |

@@ -7,6 +7,7 @@ export {
   calleeName,
   calleePath,
   enclosingFunction,
+  isFunctionNode,
   isSelfOrAncestor,
   isStaticMemberAccess,
   runnerName,
