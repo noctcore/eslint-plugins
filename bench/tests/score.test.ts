@@ -75,6 +75,14 @@ describe('scoring', () => {
     const root = writeCorpus({
       'security/demo/category.json': SHELL_CATEGORY,
       ...CAUGHT,
+      'security/ssrf/category.json': JSON.stringify({
+        title: 'SSRF',
+        cwe: null,
+        rules: ['security/no-user-controlled-fetch-url'],
+        overrides: {},
+      }),
+      'security/ssrf/y.vuln.js.case': `// @bench category=ssrf framework=node pair=y title="t"\nfetch(req.query.url); // expect: security/no-user-controlled-fetch-url\n`,
+      'security/ssrf/y.safe.js.case': `// @bench category=ssrf framework=node pair=y title="t"\n// ok\nfetch('https://api.example.com/');\n`,
       'security/other/category.json': JSON.stringify({
         title: 'Other',
         cwe: null,
@@ -82,19 +90,21 @@ describe('scoring', () => {
         overrides: { 'security/require-sanitized-html': 'error' },
       }),
       'security/other/x.vuln.js.case': `// @bench category=other framework=node pair=x title="t"\nel.innerHTML = input; // expect: security/require-sanitized-html\n`,
-      'security/other/x.safe.js.case': `// @bench category=other framework=node pair=x title="t"\n// ok\nimport { exec } from 'node:child_process';\nexec(\`ls \${dir}\`);\n`,
+      'security/other/x.safe.js.case': `// @bench category=other framework=node pair=x title="t"\n// ok\nfetch(req.query.url);\n`,
     });
     const corpus = loadCorpus(root);
     const plugins = new Map<string, LoadedPlugin>([['security', await loadPlugin('security')]]);
     const run = scoreCategories(corpus.categories, plugins, root);
     const results = outcomes(run.results);
-    // The shell rule is in recommended, so it runs on the other category too.
-    expect(results['security/other/x.safe.js.case#security/no-shell-interpolation']).toBe('FP');
+    // The fetch rule is in recommended, so it runs on the other categories too.
+    expect(results['security/other/x.safe.js.case#security/no-user-controlled-fetch-url']).toBe('FP');
+    expect(results['security/demo/caught.safe.js.case#security/no-user-controlled-fetch-url']).toBe('TN');
     expect(results['security/other/x.safe.js.case#security/require-sanitized-html']).toBe('TN');
-    // The opt-in HTML rule does not run on the demo category, so it gets no negative there.
+    // An opt-in rule runs only on the category that turns it on, so it gets no negative elsewhere.
+    expect(results['security/other/x.safe.js.case#security/no-shell-interpolation']).toBeUndefined();
     expect(results['security/demo/caught.safe.js.case#security/require-sanitized-html']).toBeUndefined();
     const baseline = buildBaseline(run.results, run.reports, corpus.categories, plugins);
-    expect(baseline.rules['security/no-shell-interpolation']).toMatchObject({ fp: 0, tn: 1, crossFp: 1, crossSafe: 1 });
+    expect(baseline.rules['security/no-user-controlled-fetch-url']).toMatchObject({ fp: 0, tn: 1, crossFp: 1, crossSafe: 2 });
     // The category row scores only its own rules.
     expect(baseline.categories['security/other']).toMatchObject({ tp: 1, fp: 0, tn: 1 });
   });

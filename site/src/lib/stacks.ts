@@ -36,7 +36,7 @@ export const STACK_GROUPS: readonly StackGroup[] = [
   {
     label: 'Server and data',
     packages: [
-      { short: 'security', when: 'You run server code (shell, HTTP, redirects, HTML rendering)' },
+      { short: 'security', when: 'You run server code (HTTP requests, redirects, signatures; its shell, HTML and path rules are opt-in)' },
       { short: 'observability', when: 'You log through a structured logger' },
       { short: 'prisma', when: 'You use Prisma (several rules need your tenant models)' },
       { short: 'nestjs', when: 'You run BullMQ queues or `@nestjs/schedule` cron jobs' },

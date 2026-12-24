@@ -15,6 +15,7 @@ const OMITTED_FROM_PRESETS: readonly string[] = [
   'bcrypt-rounds-min',
   'crypto-key-from-config-must-be-decoded',
   'no-insecure-random-in-security-context',
+  'no-shell-interpolation',
   'no-unescaped-html-response',
   'require-nosniff-with-dynamic-content-type',
   'require-path-containment',

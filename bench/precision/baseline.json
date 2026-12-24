@@ -4,8 +4,8 @@
     "files": 18059,
     "lines": 2633760,
     "productionLines": 1807851,
-    "findings": 2565,
-    "production": 2121,
+    "findings": 2615,
+    "production": 2174,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -81,10 +81,6 @@
         "react/require-effect-cancellation": {
           "findings": 2,
           "production": 2
-        },
-        "security/no-shell-interpolation": {
-          "findings": 3,
-          "production": 0
         },
         "security/no-user-controlled-fetch-url": {
           "findings": 27,
@@ -202,6 +198,10 @@
           "production": 1
         },
         "react/password-input-requires-autocomplete": {
+          "findings": 3,
+          "production": 3
+        },
+        "react/props-must-be-visual": {
           "findings": 3,
           "production": 3
         },
@@ -389,6 +389,10 @@
           "findings": 3,
           "production": 3
         },
+        "prisma/prisma-write-in-transaction": {
+          "findings": 3,
+          "production": 3
+        },
         "react/no-prop-drilling": {
           "findings": 5,
           "production": 5
@@ -398,8 +402,8 @@
           "production": 1
         },
         "react/props-must-be-visual": {
-          "findings": 13,
-          "production": 13
+          "findings": 16,
+          "production": 16
         },
         "react/require-effect-cancellation": {
           "findings": 5,
@@ -492,10 +496,6 @@
           "findings": 1,
           "production": 1
         },
-        "security/no-shell-interpolation": {
-          "findings": 10,
-          "production": 10
-        },
         "security/no-user-controlled-fetch-url": {
           "findings": 7,
           "production": 7
@@ -531,10 +531,6 @@
           "production": 25
         },
         "react/password-input-requires-autocomplete": {
-          "findings": 1,
-          "production": 1
-        },
-        "security/no-shell-interpolation": {
           "findings": 1,
           "production": 1
         },
@@ -681,6 +677,10 @@
           "findings": 1,
           "production": 1
         },
+        "prisma/prisma-write-in-transaction": {
+          "findings": 2,
+          "production": 2
+        },
         "security/no-user-controlled-redirect": {
           "findings": 1,
           "production": 1
@@ -760,6 +760,14 @@
         "observability/no-error-detail-loss": {
           "findings": 3,
           "production": 3
+        },
+        "prisma/prisma-write-in-transaction": {
+          "findings": 7,
+          "production": 7
+        },
+        "react/props-must-be-visual": {
+          "findings": 2,
+          "production": 2
         },
         "react/require-effect-cancellation": {
           "findings": 1,
@@ -869,10 +877,6 @@
           "production": 1
         },
         "observability/no-error-detail-loss": {
-          "findings": 3,
-          "production": 3
-        },
-        "security/no-shell-interpolation": {
           "findings": 3,
           "production": 3
         },
@@ -1078,6 +1082,10 @@
           "findings": 2,
           "production": 2
         },
+        "prisma/prisma-write-in-transaction": {
+          "findings": 13,
+          "production": 13
+        },
         "react/require-effect-cancellation": {
           "findings": 1,
           "production": 1
@@ -1125,6 +1133,10 @@
           "production": 160
         },
         "contracts/no-error-stringify": {
+          "findings": 1,
+          "production": 1
+        },
+        "prisma/prisma-write-in-transaction": {
           "findings": 1,
           "production": 1
         },
@@ -1256,9 +1268,17 @@
           "findings": 1,
           "production": 1
         },
+        "prisma/prisma-write-in-transaction": {
+          "findings": 31,
+          "production": 31
+        },
         "react/no-prop-drilling": {
           "findings": 1,
           "production": 1
+        },
+        "react/props-must-be-visual": {
+          "findings": 2,
+          "production": 2
         },
         "security/no-timing-unsafe-compare": {
           "findings": 2,
@@ -1749,6 +1769,19 @@
       "decided": 0,
       "precision": null
     },
+    "prisma/prisma-write-in-transaction": {
+      "findings": 57,
+      "production": 57,
+      "perThousandLines": 0.022,
+      "productionPerThousandLines": 0.032,
+      "projects": 6,
+      "crashes": 0,
+      "true": 7,
+      "falseAlarm": 15,
+      "debatable": 0,
+      "decided": 22,
+      "precision": 0.3182
+    },
     "query/effect-fired-mutation-must-bind-callbacks": {
       "findings": 0,
       "production": 0,
@@ -1841,17 +1874,17 @@
       "precision": null
     },
     "react/props-must-be-visual": {
-      "findings": 13,
-      "production": 13,
-      "perThousandLines": 0.005,
-      "productionPerThousandLines": 0.007,
-      "projects": 1,
+      "findings": 23,
+      "production": 23,
+      "perThousandLines": 0.009,
+      "productionPerThousandLines": 0.013,
+      "projects": 4,
       "crashes": 0,
       "true": 13,
-      "falseAlarm": 0,
+      "falseAlarm": 10,
       "debatable": 0,
-      "decided": 13,
-      "precision": 1
+      "decided": 23,
+      "precision": 0.5652
     },
     "react/require-effect-cancellation": {
       "findings": 23,
@@ -1878,19 +1911,6 @@
       "debatable": 0,
       "decided": 0,
       "precision": null
-    },
-    "security/no-shell-interpolation": {
-      "findings": 17,
-      "production": 14,
-      "perThousandLines": 0.006,
-      "productionPerThousandLines": 0.008,
-      "projects": 4,
-      "crashes": 0,
-      "true": 6,
-      "falseAlarm": 5,
-      "debatable": 6,
-      "decided": 11,
-      "precision": 0.5455
     },
     "security/no-timing-unsafe-compare": {
       "findings": 3,
