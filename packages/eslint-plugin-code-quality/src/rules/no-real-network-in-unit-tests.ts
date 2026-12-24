@@ -72,6 +72,11 @@ const GLOBAL_RECEIVERS = new Set(['globalThis', 'window', 'self', 'global']);
 const MODULE_MOCKERS = new Set(['mock', 'doMock', 'unstable_mockModule']);
 const GLOBAL_STUBBERS = new Set(['stubGlobal', 'spyOn', 'replaceProperty']);
 
+/** Modules whose `createServer` makes a server the test can be calling. */
+const SERVER_MODULES = new Set(['http', 'https', 'http2', 'node:http', 'node:https', 'node:http2']);
+
+const LOOPBACK_HOST = /^(?:(?:[\w-]+\.)*localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1?\])$/iu;
+
 const stringList: JSONSchema4 = {
   type: 'array',
   items: { type: 'string', minLength: 1 },
@@ -110,6 +115,34 @@ function stringArgument(node: TSESTree.CallExpression, index: number): string | 
   return argument?.type === AST_NODE_TYPES.Literal && typeof argument.value === 'string'
     ? argument.value
     : null;
+}
+
+/** True for a URL written with a host that is not this machine: no server of the test answers it. */
+function namesOutsideHost(node: TSESTree.CallExpression): boolean {
+  const url = node.arguments[0];
+  const text =
+    url?.type === AST_NODE_TYPES.TemplateLiteral
+      ? url.quasis[0]?.value.cooked
+      : stringArgument(node, 0);
+  const authority = /^(?:https?:)?\/\/([^/?#]+)/iu.exec(text ?? '')?.[1];
+  const host = authority?.replace(/^.*@/u, '').replace(/:\d*$/u, '');
+  return host !== undefined && host !== '' && !LOOPBACK_HOST.test(host);
+}
+
+/**
+ * `server.listen(0)` or `app.listen()`. An event `listen('ready', cb)` names what it waits for, and
+ * `history.listen(cb)` passes only a callback.
+ */
+function isServerListen(node: TSESTree.CallExpression): boolean {
+  const [first] = node.arguments;
+  return (
+    node.callee.type === AST_NODE_TYPES.MemberExpression &&
+    staticPropertyName(node.callee) === 'listen' &&
+    stringArgument(node, 0) === null &&
+    first?.type !== AST_NODE_TYPES.TemplateLiteral &&
+    first?.type !== AST_NODE_TYPES.ArrowFunctionExpression &&
+    first?.type !== AST_NODE_TYPES.FunctionExpression
+  );
 }
 
 export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>({
@@ -157,6 +190,21 @@ export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>(
     const importSources = new Map<string, string>();
     /** True once the file imports a mock server, which answers `fetch` and every HTTP client. */
     let usesMockServer = false;
+    /** True once the file starts a server, which its requests can be going to. */
+    let startsServer = false;
+
+    /** `createServer(...)` or `http.createServer(...)` from one of Node's server modules. */
+    function createsServer(node: TSESTree.CallExpression): boolean {
+      const { callee } = node;
+      const member = callee.type === AST_NODE_TYPES.MemberExpression;
+      const binding = member ? callee.object : callee;
+      const name = member ? staticPropertyName(callee) : callee.type === AST_NODE_TYPES.Identifier && callee.name;
+      return (
+        name === 'createServer' &&
+        binding.type === AST_NODE_TYPES.Identifier &&
+        SERVER_MODULES.has(importSources.get(binding.name) ?? '')
+      );
+    }
 
     /**
      * True when `name` resolves to a local declaration (not an import, not a
@@ -242,6 +290,7 @@ export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>(
       },
       CallExpression(node: TSESTree.CallExpression): void {
         recordMock(node);
+        startsServer ||= isServerListen(node) || createsServer(node);
         const callee = networkCallee(node);
         if (callee !== null) {
           findings.push({ node, callee });
@@ -268,7 +317,11 @@ export const noRealNetworkInUnitTestsRule = createRule<RuleOptions, MessageIds>(
         for (const { node, callee } of findings) {
           const root = callee.split('.')[0] ?? callee;
           const source = importSources.get(root);
-          if (mocked.has(root) || (source !== undefined && mocked.has(source))) {
+          if (
+            mocked.has(root) ||
+            (source !== undefined && mocked.has(source)) ||
+            (startsServer && !namesOutsideHost(node))
+          ) {
             continue;
           }
           context.report({ node, messageId: 'realNetworkInUnitTest', data: { callee } });

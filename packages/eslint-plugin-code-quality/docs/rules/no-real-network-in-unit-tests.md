@@ -54,6 +54,10 @@ it('loads the profile', async () => {
 - `fetch` and every HTTP client in a file that imports from a `mockServerModules` entry or a subpath
   of one (`msw`, `msw/node`, `msw/browser`): the mock server answers or blocks the request. A type-only
   import does not count, also when written `import { type HttpHandler } from 'msw'`;
+- a request in a file that starts a server of its own: a `.listen()` call (not one whose first
+  argument is a string or a function, which listens for an event), or `createServer` from `node:http`,
+  `node:https` or `node:http2`. A URL written with another host (`https://api.example.com/...`) is
+  still reported, `localhost`, `127.x.x.x`, `0.0.0.0` and `[::1]` are not;
 - a method that only shares a name (`repository.fetch(1)`, `store.get('k')`);
 - files that are not unit tests, or whose path contains an `integrationMarkers` entry.
 
@@ -74,6 +78,10 @@ The rule sees calls in the test file only, not network calls made by the code un
 An MSW import is taken as proof for the whole file. MSW can still let a request it has no handler for
 through to the network, depending on its `onUnhandledRequest` setting, which the rule does not read;
 set it to `'error'`.
+
+A server in the file is taken as the target of every request whose host the rule cannot read, such as
+`fetch(url)` or `axios({ url })`, even when that request goes elsewhere. A server that a helper in
+another file starts is not seen.
 
 A mock server that only a setup file starts is not seen: `fetch` in a test file that does not import
 from `msw` is still reported. Add that file's suffix to `integrationMarkers` or disable the rule
@@ -98,8 +106,8 @@ for it.
 
 ## When not to use it
 
-If your unit tests deliberately run against a local server started in-process, name those files with
-an integration marker instead of turning the rule off.
+If your unit tests deliberately run against a local server that another file starts, name those files
+with an integration marker instead of turning the rule off.
 
 ## Credits
 
