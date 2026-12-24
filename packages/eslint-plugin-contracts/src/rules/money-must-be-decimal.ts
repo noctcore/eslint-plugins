@@ -111,7 +111,9 @@ const MONEY_SIBLING_WORDS: ReadonlySet<string> = new Set([
   'amounts',
   'tax',
   'subtotal',
+  'subtotals',
   'grandtotal',
+  'grandtotals',
   'cost',
   'costs',
   'fee',
@@ -120,8 +122,18 @@ const MONEY_SIBLING_WORDS: ReadonlySet<string> = new Set([
   'discounts',
   'taxes',
   'balance',
+  'balances',
   'vat',
+  'vats',
+  'currencies',
 ]);
+
+/** True when the words name money. Two of them may spell one money word: `subTotal`, `sub_total`, `grandTotal`. */
+function namesMoney(words: readonly string[]): boolean {
+  return words.some(
+    (word, index) => MONEY_SIBLING_WORDS.has(word) || MONEY_SIBLING_WORDS.has(`${word}${words[index + 1] ?? ''}`),
+  );
+}
 
 /** A container name that says the type describes a page of results. */
 const PAGINATION_CONTAINER = /(?:page|paginat|pager|cursor)/iu;
@@ -342,11 +354,7 @@ export const moneyMustBeDecimalRule = createRule<RuleOptions, MessageIds>({
 
     function isMoneySibling(member: TSESTree.Node): boolean {
       const words = nameWords(memberName(member) ?? '');
-      // Two words may spell one money word: `subTotal`, `sub_total`, `grandTotal`.
-      const isMoney = words.some(
-        (word, index) => MONEY_SIBLING_WORDS.has(word) || MONEY_SIBLING_WORDS.has(`${word}${words[index + 1] ?? ''}`),
-      );
-      return isMoney && !words.some((word) => counterWords.has(word));
+      return namesMoney(words) && !words.some((word) => counterWords.has(word));
     }
 
     function hasMoneySibling(node: TSESTree.Node): boolean {
@@ -368,7 +376,8 @@ export const moneyMustBeDecimalRule = createRule<RuleOptions, MessageIds>({
         return false;
       }
       const rest = words.map((word) => word.replace(/^total/u, '')).filter((word) => word !== '');
-      return rest.some((word) => NOT_MONEY_TOTAL_WORDS.has(word)) && !rest.some((word) => moneyPattern.test(word));
+      const isMoney = namesMoney(words) || rest.some((word) => moneyPattern.test(word));
+      return !isMoney && rest.some((word) => NOT_MONEY_TOTAL_WORDS.has(word));
     }
 
     /** A money-named field that is not a minor-unit integer, a count, a measure or a lone `total`. */
