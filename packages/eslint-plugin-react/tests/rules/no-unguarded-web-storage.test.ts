@@ -61,6 +61,14 @@ const ALIAS_FIXED = ALIAS.replace(
 
 ruleTester.run('no-unguarded-web-storage', noUnguardedWebStorageRule, {
   valid: [
+    // Mock folders: only tests load them.
+    { code: `window.localStorage.clear();`, filename: 'src/testing/mocks/db.ts' },
+    { code: `localStorage.setItem('a', '1');`, filename: 'src/__mocks__/storage.ts' },
+    // Electron: the user cannot switch storage off, so reads and removes cannot throw.
+    { code: `import { ipcRenderer } from 'electron';\nexport const a = () => localStorage.getItem('a');`, filename: FILE },
+    { code: `const { shell } = require('electron');\nlocalStorage.removeItem('a');`, filename: FILE },
+    { code: `const electron = await import('electron/renderer');\nsessionStorage.clear();`, filename: FILE },
+    { code: `import type { IpcRenderer } from 'electron';\nexport const size = () => localStorage.length;`, filename: FILE },
     // Guarded directly.
     {
       code: `
@@ -214,6 +222,42 @@ function withStorage(sessionStorage) {
     },
   ],
   invalid: [
+    ...['src/mocks-banner.tsx', 'src/testing-settings.ts', 'src/testing/db.ts'].map((filename) => ({
+      code: `export const a = localStorage.getItem('a');`,
+      filename,
+      errors: [{ messageId: 'unguarded' as const, suggestions: [] }],
+    })),
+    // In Electron a write can still run out of quota, however it is spelled.
+    ...[`localStorage.setItem('a', '1')`, `localStorage['setItem']('a', '1')`, `localStorage.theme = 'dark'`].map(
+      (write) => ({
+        code: `import 'electron';\nconst done = () => ${write};`,
+        filename: FILE,
+        errors: [{ messageId: 'unguarded' as const, suggestions: [] }],
+      }),
+    ),
+    // A package whose name only starts the same way, and the option turned off.
+    {
+      code: `import Store from 'electron-store';\nexport const a = localStorage.getItem('a');`,
+      filename: FILE,
+      errors: [{ messageId: 'unguarded', suggestions: [] }],
+    },
+    {
+      code: `import 'electron';\nexport const a = localStorage.getItem('a');`,
+      filename: FILE,
+      options: [{ detectElectron: false }],
+      errors: [{ messageId: 'unguarded', suggestions: [] }],
+    },
+    // The web shapes: a state initializer behind `typeof window`, an effect and a click handler.
+    {
+      code: `
+function Theme() {
+  const [a] = useState(() => (typeof window === 'undefined' ? '' : localStorage.getItem('a')));
+  useEffect(() => { const b = localStorage.getItem('b'); const c = localStorage.setItem('c', b); const d = localStorage.removeItem('d'); }, []);
+  return <button onClick={() => { const e = localStorage.setItem('e', '1'); router.push('/'); }} />;
+}`,
+      filename: FILE,
+      errors: [1, 2, 3, 4, 5].map(() => ({ messageId: 'unguarded' as const, suggestions: [] })),
+    },
     {
       code: `localStorage.setItem('theme', 'dark');`,
       filename: workspacePath('apps', 'web', 'store.ts'),

@@ -19,8 +19,9 @@ it is a blank screen.
 
 ### Severity
 
-Ships as `error` in the `recommended` preset. Every report is a call that throws for a real class of
-users, and the guard that silences it is the fix, not a workaround.
+Ships as `error` in the `recommended` preset. A report is a call that can throw for some users, and
+the guard that silences it is the fix, not a workaround. Code that only runs where storage cannot fail
+is described under [Electron](#electron) and [When not to use it](#when-not-to-use-it).
 
 ## What it flags
 
@@ -188,6 +189,40 @@ statement in `try { ... } catch { ... }` when the statement is a plain expressio
 sitting directly in a block. A `const x = localStorage.getItem(...)` gets no suggestion, since a `try`
 around the declaration would scope `x` to it.
 
+## Electron
+
+In an Electron window the user cannot switch storage off, so a read or a `removeItem` does not throw.
+A write can still run out of quota. In Electron code the rule therefore reports only writes:
+`setItem(...)`, and an assignment such as `localStorage.theme = 'dark'`.
+
+A file counts as Electron code when either is true:
+
+- it loads `electron` or a subpath of it at the top level, with `import`, `require` or
+  `await import(...)`;
+- a `package.json` from its folder up to the workspace root lists `electron` in any dependency field.
+  The workspace root is the nearest folder with a lockfile, `pnpm-workspace.yaml` or `.git`.
+
+```tsx bad reports=1
+// Electron renderer code: the write can still hit the quota
+import { ipcRenderer } from 'electron';
+
+export function remember(folder: string): void {
+  const previous = localStorage.getItem('last-folder');
+  localStorage.setItem('last-folder', folder);
+  ipcRenderer.send('folder-changed', previous);
+}
+```
+
+Two limits follow from reading only the file and the manifests:
+
+- An app folder with its own lockfile ends the search there. If its `package.json` does not list
+  `electron` (the version is declared one level up), a file that does not load `electron` is read as
+  web code.
+- Code that Electron runs inside somebody else's page, such as a preload or an injected script, can
+  find storage blocked, and is still treated as Electron code.
+
+Set `detectElectron: false` to report every access, or `allowIn` to exempt paths.
+
 ## What it does not flag
 
 - An access inside a `try` with a `catch` at any nesting depth, including inside a callback that
@@ -223,20 +258,22 @@ the statement after it.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `allowIn` | `string[]` (globs) | `["**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/tests/**", "**/e2e/**"]` | File-path globs where a bare storage access is allowed. Replaces the default list. |
+| `allowIn` | `string[]` (globs) | `["**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/tests/**", "**/e2e/**", "**/testing/mocks/**", "**/__mocks__/**"]` | File-path globs where a bare storage access is allowed. Replaces the default list. |
+| `detectElectron` | `boolean` | `true` | Report only writes in Electron code (see [Electron](#electron)). |
 
-The default exempts tests, where storage runs under jsdom and cannot throw. Setting the option
-replaces the list, so include the test globs again if you add to it.
+The default exempts tests and mock folders, where storage runs under jsdom and cannot throw. Mock code
+that also ships to a browser, such as a demo build, is not checked: replace the list to check it.
+Setting the option replaces the list, so include the default globs again if you add to it.
 
 ```js
 'noctcore-react/no-unguarded-web-storage': ['error', {
-  allowIn: ['**/*.test.*', '**/*.spec.*', '**/__tests__/**', '**/electron/**'],
+  allowIn: ['**/*.test.*', '**/*.spec.*', '**/__tests__/**', '**/extension/**'],
 }]
 ```
 
 ## When not to use it
 
-In a runtime where storage cannot be disabled, such as an Electron renderer, a Capacitor shell or a
-browser extension page, `getItem` will not throw. `setItem` still throws on quota, so the rule is
-still worth running, but if that risk is accepted, exempt those paths with `allowIn` rather than
-turning the rule off for the whole project.
+In another runtime where storage cannot be disabled, such as a Capacitor shell or a browser extension
+page, `getItem` will not throw, and the rule does not recognise it. `setItem` still throws on quota,
+so the rule is still worth running, but if that risk is accepted, exempt those paths with `allowIn`
+rather than turning the rule off for the whole project.

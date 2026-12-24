@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { findVariable } from '@noctcore/eslint-utils';
+import { createFileCache, findRepoRoot, findVariable } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 /*
@@ -74,4 +74,34 @@ export function stateSetterSource(
     return null;
   }
   return def.node.init;
+}
+
+const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const;
+
+/** The dependency names a `package.json` declares, or null when it is not valid JSON. */
+const manifests = createFileCache((text): ReadonlySet<string> | null => {
+  try {
+    const manifest = JSON.parse(text) as Record<string, unknown>;
+    return new Set(DEPENDENCY_FIELDS.flatMap((field) => Object.keys((manifest[field] as object | undefined) ?? {})));
+  } catch {
+    return null;
+  }
+});
+
+/**
+ * True when a `package.json` from the file's directory up to the workspace root
+ * declares `name` as a dependency of any kind. Without a workspace root the walk
+ * ends at the first `package.json`, so a stray manifest higher up the disk is
+ * never read.
+ */
+export function packageDeclares(filename: string, cwd: string, name: string): boolean {
+  let dir = path.dirname(path.resolve(cwd, filename));
+  const root = findRepoRoot(dir);
+  for (;;) {
+    const declared = manifests.get(path.join(dir, 'package.json'));
+    if (declared?.has(name) === true) return true;
+    const parent = path.dirname(dir);
+    if (dir === root || parent === dir || (root === null && declared !== undefined)) return false;
+    dir = parent;
+  }
 }
