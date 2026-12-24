@@ -372,25 +372,6 @@
       "378a429f46e50494": "apps/nextjs-pages/mock-server.ts:26",
       "989e9a91ffb8dd83": "apps/react-vite/mock-server.ts:27"
     },
-    "react/context-value-must-be-memoized": {
-      "e17cdbcbfb0acdd7": "apps/nextjs-app/src/components/ui/form/form.tsx:43",
-      "bf2addac28b1ca34": "apps/nextjs-app/src/components/ui/form/form.tsx:87",
-      "bbfc08124fca219f": "apps/nextjs-pages/src/components/ui/form/form.tsx:41",
-      "07d0bc9f1c978fdd": "apps/nextjs-pages/src/components/ui/form/form.tsx:85",
-      "4a03ef619367a941": "apps/react-vite/src/components/ui/form/form.tsx:41",
-      "591c7ea213c211bc": "apps/react-vite/src/components/ui/form/form.tsx:85"
-    },
-    "react/no-unguarded-web-storage": {
-      "2669711941b2f00e": "apps/nextjs-app/src/testing/mocks/db.ts:66",
-      "2391d3303fc3bf7e": "apps/nextjs-app/src/testing/mocks/db.ts:77",
-      "3848898dfb63bcc2": "apps/nextjs-app/src/testing/mocks/db.ts:101",
-      "02b0ce805c9cf8ee": "apps/nextjs-pages/src/testing/mocks/db.ts:66",
-      "42355a967b46032f": "apps/nextjs-pages/src/testing/mocks/db.ts:77",
-      "1b0b83afe9405a3a": "apps/nextjs-pages/src/testing/mocks/db.ts:101",
-      "918302bad98a3759": "apps/react-vite/src/testing/mocks/db.ts:65",
-      "bdb58afa1135ae31": "apps/react-vite/src/testing/mocks/db.ts:76",
-      "dfa6cc0294f7dc3e": "apps/react-vite/src/testing/mocks/db.ts:100"
-    },
     "react/password-input-requires-autocomplete": {
       "d5641c64a65f8bf3": "apps/nextjs-app/src/features/auth/components/login-form.tsx:39",
       "34a5330dc6508061": "apps/nextjs-app/src/features/auth/components/register-form.tsx:62",
@@ -879,27 +860,12 @@
       "327936a77e06f165": "apps/web/app/api/cron/changeTimeZone/route.ts:143",
       "918083adcb4ab3e7": "apps/web/lib/pages/auth/verify-email.ts:127"
     },
-    "react/context-value-must-be-memoized": {
-      "9ba5e08494048678": "apps/web/app/(use-page-wrapper)/(main-nav)/event-types/EventTypesWrapper.tsx:36",
-      "793262bff0856264": "apps/web/app/GeoContext.tsx:12"
-    },
     "react/no-prop-drilling": {
       "1a611cb8e8cb90f4": "apps/web/modules/bookings/components/BookingDetailsSheet.tsx:88",
       "df8767f68a950659": "apps/web/modules/bookings/components/BookingList.tsx:41",
       "c2ea00f2c7cb1c29": "apps/web/modules/d/[link]/d-type-view.tsx:27",
-      "ee2dd2fca3d52134": "apps/web/modules/data-table/DataTableProvider.tsx:152",
       "2d294bafd09602c4": "apps/web/modules/data-table/components/DataTableWrapper.tsx:141",
-      "ccecc6996db1a0ea": "apps/web/modules/embed/components/Embed.tsx:1425",
       "5a9ca93c9091aff4": "apps/web/modules/event-types/components/EventType.tsx:87"
-    },
-    "react/no-unguarded-web-storage": {
-      "9b14af9c4d414a90": "apps/web/components/GTM.tsx:10",
-      "2fcb5c2ad5181b1a": "apps/web/components/GTM.tsx:28",
-      "9e75689ae21fae91": "apps/web/modules/onboarding/hooks/useSubmitPersonalOnboarding.ts:61",
-      "ac0d526de7673ef6": "apps/web/modules/onboarding/hooks/useSubmitPersonalOnboarding.ts:63",
-      "44a0390f44ab6abc": "apps/web/modules/signup-view.tsx:227",
-      "2401714f41b7b1f7": "apps/web/modules/signup-view.tsx:636",
-      "262555a61fed30f6": "apps/web/modules/signup-view.tsx:687"
     },
     "react/password-input-requires-autocomplete": {
       "94d8ce991c936c2f": "apps/web/components/security/EnableTwoFactorModal.tsx:158",
@@ -908,29 +874,18 @@
     "react/props-must-be-visual": {
       "a75c8d6a38855578": "apps/web/app/(use-page-wrapper)/payment/[uid]/PaymentPage.tsx:23",
       "83a0126ca3bc1f83": "apps/web/app/(use-page-wrapper)/payment/[uid]/page.tsx:20",
-      "524fccd6f0cb9566": "apps/web/components/apps/MultiDisconnectIntegration.tsx:21",
       "60ab8c34f84f94f9": "apps/web/components/apps/alby/AlbyPaymentComponent.tsx:26",
       "9f37fecb28064aa9": "apps/web/components/apps/btcpayserver/BtcpayPaymentComponent.tsx:24",
-      "e6374805d8a2c433": "apps/web/components/apps/installation/ConfigureStepCard.tsx:38",
       "14116803da323f5b": "apps/web/components/booking/CancelBooking.tsx:99",
       "6e599ad89d8f5eb3": "apps/web/components/ui/UsernameAvailability/PremiumTextfield.tsx:32",
       "baf9ca85516d7fa2": "apps/web/components/ui/UsernameAvailability/UsernameTextfield.tsx:23",
       "d8fc986ed8e8e27c": "apps/web/components/ui/UsernameAvailability/index.tsx:19",
-      "68bdce8b8d5447f1": "apps/web/modules/apps/components/AppCard.tsx:27",
-      "4aea8dbd101cc471": "apps/web/modules/apps/components/CredentialActionsDropdown.tsx:20",
-      "cf6b91f9319a575f": "apps/web/modules/apps/components/CredentialActionsDropdown.tsx:22",
-      "7cd6c542f7692bf5": "apps/web/modules/apps/installation/[[...step]]/step-view.tsx:89",
       "2e9d6716b8506f36": "apps/web/modules/auth/forgot-password/forgot-password-view.tsx:16",
       "b7bece78a6385a2d": "apps/web/modules/bookings/components/AvailableTimeSlots.tsx:49",
       "9bce6f93fb322e2c": "apps/web/modules/bookings/components/AvailableTimes.tsx:73",
       "9e965ed42090fe27": "apps/web/modules/bookings/components/BookingDetailsSheet.tsx:58",
       "795f9ece5421936f": "apps/web/modules/bookings/components/BookingDetailsSheet.tsx:104",
       "33f61108455b9136": "apps/web/modules/bookings/views/bookings-view.tsx:24",
-      "81216f0a14a6bd59": "apps/web/modules/event-types/components/EventTypeLayout.tsx:37",
-      "7326887aaf4a65b6": "apps/web/modules/settings/developer/api-keys-view.tsx:42",
-      "0af7cef17d1980dc": "apps/web/modules/shell/banners/LayoutBanner.tsx:18",
-      "04eedf2d48f3cefb": "apps/web/modules/shell/banners/LayoutBanner.tsx:19",
-      "f7017fbf1a1353ed": "apps/web/modules/videos/views/videos-single-view.tsx:301",
       "827b2ecb46287fab": "apps/web/modules/webhooks/views/webhook-edit-view.tsx:20",
       "4584bb4eef3e13d3": "apps/web/modules/webhooks/views/webhook-edit-view.tsx:26"
     },
@@ -1564,98 +1519,8 @@
       "904dff103b63a04d": "app/src/ui/welcome/welcome.tsx:142",
       "aef9178a40ffcc59": "app/src/ui/welcome/welcome.tsx:201"
     },
-    "react/context-value-must-be-memoized": {
-      "e3737a951d0651ec": "app/src/ui/app.tsx:1559"
-    },
-    "react/no-unguarded-web-storage": {
-      "16e43ec866b9439c": "app/src/lib/copilot/byok.ts:73",
-      "48feb5214e751171": "app/src/lib/copilot/byok.ts:94",
-      "de21b00f4bf419fc": "app/src/lib/copilot/byok.ts:97",
-      "9efa90789e63c42b": "app/src/lib/databases/issues-database.ts:63",
-      "4f58218417a8feba": "app/src/lib/endpoint-capabilities.ts:78",
-      "d397f129e3b362da": "app/src/lib/endpoint-capabilities.ts:96",
-      "8393f169483e2388": "app/src/lib/generic-git-auth.ts:13",
-      "1f1cf02ead8b874c": "app/src/lib/generic-git-auth.ts:19",
-      "6891926ae584709a": "app/src/lib/generic-git-auth.ts:47",
-      "2bf3a6712027331a": "app/src/lib/get-renderer-guid.ts:21",
-      "260fe481d12f0ea5": "app/src/lib/git/authentication.ts:9",
-      "c6966a0f7e3fc05b": "app/src/lib/hooks/config.ts:21",
-      "2cd2cae5d2670eb0": "app/src/lib/hooks/config.ts:43",
-      "159f37df9eabc7be": "app/src/lib/local-storage.ts:16",
-      "d5369e09e58c88ca": "app/src/lib/local-storage.ts:49",
-      "80c5be07fd6b8975": "app/src/lib/local-storage.ts:66",
-      "a6e72e9ac4e6b91c": "app/src/lib/local-storage.ts:94",
-      "b093cafc4ed6ac93": "app/src/lib/local-storage.ts:118",
-      "e23b6f4e94cd5866": "app/src/lib/local-storage.ts:130",
-      "42e180ce0cd17bc9": "app/src/lib/local-storage.ts:146",
-      "7e7f1d76d7354ba7": "app/src/lib/local-storage.ts:158",
-      "80d19efad31c08aa": "app/src/lib/local-storage.ts:187",
-      "a92137a69599a238": "app/src/lib/local-storage.ts:205",
-      "6b225dbedea8866f": "app/src/lib/local-storage.ts:216",
-      "9582261603069a95": "app/src/lib/local-storage.ts:239",
-      "f33288247c58892a": "app/src/lib/stats/stats-store.ts:901",
-      "0029f453f8c83810": "app/src/lib/stats/stats-store.ts:938",
-      "290514143dfdd932": "app/src/lib/stats/stats-store.ts:942",
-      "4e1f384d3054a406": "app/src/lib/stats/stats-store.ts:1256",
-      "7fc89c6a5bd0a96e": "app/src/lib/stats/stats-store.ts:1611",
-      "45a337e403770d65": "app/src/lib/stores/app-store.ts:2832",
-      "2fda25e0213ad595": "app/src/lib/stores/app-store.ts:2837",
-      "a399aeef716759c0": "app/src/lib/stores/app-store.ts:2878",
-      "7aaed02b34d54605": "app/src/lib/stores/app-store.ts:2924",
-      "8de5471025b3ec1a": "app/src/lib/stores/app-store.ts:3117",
-      "801557a865c9729c": "app/src/lib/stores/app-store.ts:3126",
-      "52d924f684f35549": "app/src/lib/stores/app-store.ts:7307",
-      "833138b129624679": "app/src/lib/stores/app-store.ts:7328",
-      "d3fa6836a5fa25ed": "app/src/lib/stores/app-store.ts:7677",
-      "ac8cda88b01b7aa4": "app/src/lib/stores/app-store.ts:7698",
-      "706c4799d87562df": "app/src/lib/stores/app-store.ts:7719",
-      "61a173fa1d900dfe": "app/src/lib/stores/app-store.ts:9239",
-      "978a29f6268dfc8c": "app/src/lib/stores/app-store.ts:9241",
-      "fb83ba2210ebd50f": "app/src/lib/stores/app-store.ts:9433",
-      "1d1b350360511518": "app/src/lib/stores/app-store.ts:9441",
-      "a0891adfbab6bb40": "app/src/lib/stores/app-store.ts:9450",
-      "ea38ec0a7b7067dc": "app/src/lib/stores/app-store.ts:9460",
-      "8fdf9ea7745b1af4": "app/src/lib/stores/app-store.ts:11170",
-      "f8b6d7cd4f2b06ee": "app/src/lib/stores/app-store.ts:12525",
-      "41fb8ede81986179": "app/src/lib/stores/app-store.ts:12585",
-      "b591309cb82079d5": "app/src/lib/stores/app-store.ts:12674",
-      "22ef06385243ecd0": "app/src/lib/stores/app-store.ts:12690",
-      "a259c48534eb5299": "app/src/lib/stores/app-store.ts:12709",
-      "541ebec37e5711d4": "app/src/lib/stores/app-store.ts:12713",
-      "953ba007df905b60": "app/src/lib/stores/app-store.ts:12733",
-      "d1a64f49c0c4f24d": "app/src/lib/stores/helpers/commit-mode-storage.ts:6",
-      "0d2d3c7e95b7ae65": "app/src/lib/stores/helpers/commit-mode-storage.ts:11",
-      "57358e43500dbb12": "app/src/lib/stores/helpers/commit-push-storage.ts:9",
-      "d6cec78c5c5c4b3b": "app/src/lib/stores/helpers/commit-push-storage.ts:20",
-      "6332f56314ec4d5a": "app/src/lib/stores/helpers/tags-to-push-storage.ts:36",
-      "d37aa3de2fb2add1": "app/src/lib/stores/helpers/tutorial-assessor.ts:163",
-      "158f2861a603d071": "app/src/lib/stores/helpers/tutorial-assessor.ts:165",
-      "ee3ce687a5327a33": "app/src/lib/stores/helpers/tutorial-assessor.ts:167",
-      "011904cdfc32d254": "app/src/models/formatting-preferences.ts:285",
-      "6a9f275ea20961fb": "app/src/models/formatting-preferences.ts:292",
-      "333b86e0a7c1cbaa": "app/src/models/formatting-preferences.ts:299",
-      "6adbeaf838b3fab3": "app/src/models/formatting-preferences.ts:305",
-      "4db32e54b78243df": "app/src/models/formatting-preferences.ts:310",
-      "6b92a368ab74d244": "app/src/models/formatting-preferences.ts:315",
-      "27c9d579f96b3712": "app/src/models/formatting-preferences.ts:342",
-      "8cf6379622a0fcda": "app/src/models/formatting-preferences.ts:346",
-      "77d05ca11887e7c9": "app/src/ui/banners/update-available.tsx:154",
-      "b47dee662843bdb3": "app/src/ui/lib/application-theme.ts:53",
-      "6d2f0656f4e5d5bc": "app/src/ui/lib/application-theme.ts:71",
-      "90f4e37f46d46023": "app/src/ui/lib/application-theme.ts:108",
-      "0907b25ffc83e9a5": "app/src/ui/lib/default-dir.ts:9",
-      "75d4688b3f933a98": "app/src/ui/lib/default-dir.ts:15",
-      "56245a813a2e8c83": "app/src/ui/lib/update-store.ts:321"
-    },
     "react/password-input-requires-autocomplete": {
       "bc53b656c8c551ce": "app/src/ui/copilot/edit-byok-provider-dialog.tsx:270"
-    },
-    "react/props-must-be-visual": {
-      "b0226b3a9aa76c86": "app/src/ui/preferences/advanced.tsx:11",
-      "4065db5f6407b61e": "app/src/ui/preferences/advanced.tsx:15",
-      "2ef522e4d41749bb": "app/src/ui/preferences/preferences.tsx:100",
-      "2d88ad5464804bce": "app/src/ui/secret-scanning/bypass-push-protection-dialog.tsx:20",
-      "b225b1d6b893ec09": "app/src/ui/secret-scanning/push-protection-error-location.tsx:13"
     },
     "security/no-shell-interpolation": {
       "935ae987fe4e48ba": "app/src/lib/shells/win32.ts:493",
@@ -1756,14 +1621,8 @@
       "ca01c152aa9ba661": "packages/app/src/renderer/shell/ErrorBoundary.tsx:25",
       "d369a05d74ba9efe": "packages/app/src/renderer/shell/TitleBar.tsx:145"
     },
-    "react/context-value-must-be-memoized": {
-      "8c4cfaf62a1f77f4": "packages/app/src/renderer/features/settings/SettingsPage.tsx:209"
-    },
     "react/password-input-requires-autocomplete": {
       "f695b9997aca203d": "packages/app/src/renderer/features/gists/SignInDialog.tsx:122"
-    },
-    "react/require-effect-cancellation": {
-      "d0ff0b80daae4c32": "packages/app/src/renderer/features/packages/PackagesSection.tsx:81"
     },
     "security/no-shell-interpolation": {
       "87f08244f5cbb106": "packages/app/src/fiddle/modules.ts:222"
@@ -1972,24 +1831,12 @@
       "4482b8b188e024f6": "packages/excalidraw/subset/woff2/woff2-bindings.ts:2937",
       "bfaf7ad11574ceac": "packages/excalidraw/tests/element/sortElements.test.ts:442"
     },
-    "react/context-value-must-be-memoized": {
-      "cee8363949082faa": "packages/excalidraw/components/PngExportButton.tsx:277",
-      "faec0c357f323d88": "packages/excalidraw/components/dropdownMenu/DropdownMenuContent.tsx:98"
-    },
     "react/no-prop-drilling": {
-      "970e435e450bdf07": "packages/excalidraw/components/ColorPicker/ColorPicker.tsx:486",
-      "5d21c67914cbb367": "packages/excalidraw/components/FontPicker/FontPicker.tsx:365",
       "6c99799a39509cdf": "packages/excalidraw/components/TTDDialog/TTDPreviewPanel.tsx:44",
       "e796cf2add8288e7": "packages/excalidraw/components/dropdownMenu/DropdownMenuItemContentRadio.tsx:37"
     },
-    "react/props-must-be-visual": {
-      "e2b7ec50535e3964": "packages/excalidraw/components/LayerUI.tsx:127",
-      "5a7e6cba51e3f0b3": "packages/excalidraw/components/UserList.tsx:123",
-      "3382b86cbb7c723b": "packages/excalidraw/types.ts:1182"
-    },
     "react/require-effect-cancellation": {
       "b5b8dc86b686c1c1": "packages/excalidraw/components/InitializeApp.tsx:23",
-      "44710d8ee0f12d17": "packages/excalidraw/components/TTDDialog/TTDDialog.tsx:172",
       "c5dea644eb68ae8d": "packages/excalidraw/hooks/useLibraryItemSvg.ts:52"
     },
     "security/no-user-controlled-fetch-url": {
@@ -2076,18 +1923,6 @@
       "bcb90f3ab68f1acc": "src/i18n/translations.ts:12",
       "52c4c0a5039a8801": "src/models/Service.ts:449",
       "5da0a915699fdd0f": "src/preload-safe-debug.ts:23"
-    },
-    "react/no-unguarded-web-storage": {
-      "b118cf9dde224744": "src/components/services/tabs/TabItem.tsx:31",
-      "19dddcb6a0347eaf": "src/components/settings/navigation/SettingsNavigation.tsx:69",
-      "38ba4a72b8613d03": "src/models/Service.ts:277",
-      "24fcbf798d54858f": "src/models/Service.ts:278",
-      "f16b42dfd54076b6": "src/stores/AppStore.ts:357",
-      "78d0445ad727921e": "src/stores/AppStore.ts:378",
-      "6093de2771ce879d": "src/stores/UserStore.ts:252",
-      "00593c995d09fb6d": "src/webview/contextMenuBuilder.ts:51",
-      "35ee9d9afb430312": "src/webview/lib/Userscript.ts:93",
-      "b6ab4df1e00c8ad5": "src/webview/lib/Userscript.ts:104"
     },
     "react/password-input-requires-autocomplete": {
       "f1c439c1f8de38e3": "src/components/settings/settings/EditSettingsForm.tsx:1041"
@@ -3340,19 +3175,6 @@
     "prisma/prisma-write-in-transaction": {
       "8800fd40211d0d44": "src/lib/two-factor/replay-prevention.ts:13"
     },
-    "react/context-value-must-be-memoized": {
-      "c5a22be82796fdbb": "src/app/(main)/boards/BoardProvider.tsx:150",
-      "8f4f1cdfa4928179": "src/app/(main)/dashboard/DashboardProvider.tsx:108",
-      "c8dc1693dd7894fc": "src/app/share/ShareProvider.tsx:97",
-      "0da54ba42309ebf8": "src/test/render.tsx:53"
-    },
-    "react/no-unguarded-web-storage": {
-      "b1d1f66a7ffa4da2": "src/app/login/LoginForm.tsx:28",
-      "f8832c56da0ae9b0": "src/app/login/two-factor/LoginTwoFactorPage.tsx:35",
-      "cbee0a4434053974": "src/app/login/two-factor/LoginTwoFactorPage.tsx:40",
-      "47e2f6971dfc47cb": "src/app/share/[slug]/[[...path]]/SharePage.tsx:64",
-      "127214916c80b834": "src/app/share/[slug]/[[...path]]/SharePage.tsx:68"
-    },
     "react/require-effect-cancellation": {
       "084c9316ff61cd83": "src/app/(main)/websites/[websiteId]/settings/ShareEditForm.tsx:55",
       "bb3a78fcb078804e": "src/components/share/SimpleShareEditForm.tsx:44"
@@ -3500,13 +3322,6 @@
       "6f8c73f03b19e138": "packages/plugins/local-storage/src/local-database.ts:308",
       "cd37bb2ff601ee2b": "packages/plugins/ui-theme/tools/verdaccio.js:20",
       "1965abb455167050": "packages/ui-components/tools/generate-github-markdown.mjs:56"
-    },
-    "react/context-value-must-be-memoized": {
-      "66207848242f0a16": "packages/ui-components/src/Theme/ThemeProvider.tsx:36",
-      "2f2d452420e07fff": "packages/ui-components/src/providers/AuthProvider/AuthProvider.tsx:63",
-      "5fe8c76236efa5de": "packages/ui-components/src/providers/DownloadProvider/DownloadProvider.tsx:46",
-      "65ff507eac5349d6": "packages/ui-components/src/providers/ManifestsProvider/ManifestsProvider.tsx:54",
-      "c32c4510eeb48476": "packages/ui-components/src/providers/TranslatorProvider/TranslatorProvider.tsx:42"
     },
     "react/no-prop-drilling": {
       "e47317d6d740eb46": "packages/ui-components/src/components/Search/AutoComplete/AutoComplete.tsx:69"
