@@ -4,8 +4,8 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 1678,
-    "production": 1521,
+    "findings": 1356,
+    "production": 1227,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -58,14 +58,6 @@
         "observability/no-error-detail-loss": {
           "findings": 5,
           "production": 1
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 16,
-          "production": 13
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 25,
-          "production": 25
         }
       }
     },
@@ -91,10 +83,6 @@
         "react/password-input-requires-autocomplete": {
           "findings": 6,
           "production": 6
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 27,
-          "production": 6
         }
       }
     },
@@ -118,10 +106,6 @@
         "contracts/no-direct-process-env": {
           "findings": 18,
           "production": 18
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 3,
-          "production": 3
         }
       }
     },
@@ -203,14 +187,6 @@
         "security/no-timing-unsafe-compare": {
           "findings": 1,
           "production": 1
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 8,
-          "production": 8
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 19,
-          "production": 19
         }
       }
     },
@@ -290,10 +266,6 @@
         "security/no-shell-interpolation": {
           "findings": 10,
           "production": 10
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 7,
-          "production": 7
         }
       }
     },
@@ -332,10 +304,6 @@
         "security/no-shell-interpolation": {
           "findings": 1,
           "production": 1
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 3,
-          "production": 2
         }
       }
     },
@@ -385,10 +353,6 @@
         "react/require-effect-cancellation": {
           "findings": 2,
           "production": 2
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 7,
-          "production": 7
         }
       }
     },
@@ -432,14 +396,6 @@
         "react/require-effect-cancellation": {
           "findings": 1,
           "production": 1
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 6,
-          "production": 6
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 1,
-          "production": 1
         }
       }
     },
@@ -479,10 +435,6 @@
         "prisma/prisma-write-in-transaction": {
           "findings": 2,
           "production": 2
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 1,
-          "production": 1
         }
       }
     },
@@ -518,10 +470,6 @@
         "contracts/no-direct-process-env": {
           "findings": 2,
           "production": 2
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 3,
-          "production": 3
         }
       }
     },
@@ -557,10 +505,6 @@
         "security/no-shell-interpolation": {
           "findings": 2,
           "production": 2
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 168,
-          "production": 168
         }
       }
     },
@@ -580,10 +524,6 @@
         "contracts/no-direct-process-env": {
           "findings": 29,
           "production": 29
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 1,
-          "production": 1
         }
       }
     },
@@ -642,14 +582,6 @@
         "observability/no-error-detail-loss": {
           "findings": 4,
           "production": 4
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 5,
-          "production": 5
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 3,
-          "production": 3
         }
       }
     },
@@ -673,10 +605,6 @@
         "contracts/fetch-must-check-ok": {
           "findings": 4,
           "production": 4
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 3,
-          "production": 3
         },
         "three/update-projection-matrix-after-camera-change": {
           "findings": 1,
@@ -727,14 +655,6 @@
         "react/require-effect-cancellation": {
           "findings": 2,
           "production": 2
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 7,
-          "production": 7
-        },
-        "security/no-user-controlled-redirect": {
-          "findings": 1,
-          "production": 1
         }
       }
     },
@@ -794,10 +714,6 @@
         "react/require-effect-cancellation": {
           "findings": 1,
           "production": 1
-        },
-        "security/no-user-controlled-fetch-url": {
-          "findings": 6,
-          "production": 3
         }
       }
     },
@@ -823,10 +739,6 @@
           "production": 3
         },
         "electron/webpreferences-locked": {
-          "findings": 2,
-          "production": 2
-        },
-        "security/no-user-controlled-fetch-url": {
           "findings": 2,
           "production": 2
         }
@@ -1444,32 +1356,6 @@
       "debatable": 0,
       "decided": 1,
       "precision": 1
-    },
-    "security/no-user-controlled-fetch-url": {
-      "findings": 271,
-      "production": 243,
-      "perThousandLines": 0.181,
-      "productionPerThousandLines": 0.218,
-      "projects": 15,
-      "crashes": 0,
-      "true": 1,
-      "falseAlarm": 24,
-      "debatable": 5,
-      "decided": 25,
-      "precision": 0.04
-    },
-    "security/no-user-controlled-redirect": {
-      "findings": 51,
-      "production": 51,
-      "perThousandLines": 0.034,
-      "productionPerThousandLines": 0.046,
-      "projects": 7,
-      "crashes": 0,
-      "true": 0,
-      "falseAlarm": 14,
-      "debatable": 3,
-      "decided": 14,
-      "precision": 0
     },
     "security/presigned-post-requires-policy": {
       "findings": 0,
