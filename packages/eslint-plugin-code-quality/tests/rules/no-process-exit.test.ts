@@ -19,6 +19,15 @@ const quiet = [
   "const stop = () => {\n  process.exit(0);\n};\nprocess.on('SIGINT', stop);",
   "const fs = require('fs');\nfunction main() {\n  process.exit(1);\n}\nprocess.once('beforeExit', main);",
   '#!/usr/bin/env node\nexport type Options = { port: number };\nexport {};\nfunction check() {\n  process.exit(1);\n}',
+  // Exports of types only, in every form.
+  ...[
+    "export { type A } from './a';",
+    'type A = 1;\nexport { type A };',
+    "export type * from './a';",
+    'export default interface A {}',
+    "export type { A } from './a';",
+    'export interface A {}',
+  ].map((types) => `${types}\nfunction main() {\n  process.exit(1);\n}\nmain();`),
   // Exits that run while any module loads.
   'export const port = 1;\nif (!supported) {\n  process.exit(1);\n}',
   'export const port = 1;\ntry {\n  load();\n} catch (e) {\n  process.exit(1);\n} finally {\n  done();\n}',
@@ -47,6 +56,7 @@ const reported = [
   "function main() {\n  process.exit(1);\n}\nmain();\nObject.defineProperty(exports, 'main', { value: main });",
   'function main() {\n  process.exit(1);\n}\nmain();\nexport default main;',
   "export * from './a';\nfunction main() {\n  process.exit(1);\n}\nmain();",
+  "export { type A, b } from './a';\nfunction main() {\n  process.exit(1);\n}\nmain();",
   // No sign that the file starts itself.
   'function quit() {\n  process.exit(1);\n}',
   'setup();\nfunction quit() {\n  process.exit(1);\n}',

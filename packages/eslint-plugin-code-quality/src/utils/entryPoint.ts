@@ -9,10 +9,13 @@ export function hasEsmExport(program: TSESTree.Program): boolean {
       case AST_NODE_TYPES.ExportNamedDeclaration:
         return (
           statement.exportKind !== 'type' &&
-          (statement.declaration != null || (statement.specifiers?.length ?? 0) > 0)
+          (statement.declaration != null ||
+            (statement.specifiers?.some((specifier) => specifier.exportKind !== 'type') ?? false))
         );
       case AST_NODE_TYPES.ExportDefaultDeclaration:
+        return statement.declaration?.type !== AST_NODE_TYPES.TSInterfaceDeclaration;
       case AST_NODE_TYPES.ExportAllDeclaration:
+        return statement.exportKind !== 'type';
       case AST_NODE_TYPES.TSExportAssignment:
         return true;
       default:
