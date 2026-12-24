@@ -12,6 +12,15 @@ ruleTester.run('no-historical-comments', noHistoricalCommentsRule, {
     // "no longer" describing runtime state, and "historical" as a domain word.
     { code: '// Once closed, the socket is no longer writable.' },
     { code: '// Historical exchange rates are cached for a day.' },
+    { code: '// The old filter no longer applies.' },
+    { code: '// A scheduled timer no longer happens once the pointer returns.' },
+    { code: '// We free the records when they are no longer needed.' },
+    { code: '// If the input changed, we no longer need this result.' },
+    { code: '// The selection moved, in which case we no longer care about the diff.' },
+    { code: '// Once every row is read the buffer is no longer needed.' },
+    { code: '// Leave a marker where the removed row used to be.' },
+    { code: '// Draw the copies where the selected items used to be, then move them.' },
+    { code: '/* The list was resized.\n * The tooltip sits where the button used to be */' },
   ],
   invalid: [
     {
@@ -42,5 +51,22 @@ ruleTester.run('no-historical-comments', noHistoricalCommentsRule, {
       code: '// Historically this ran on every request.',
       errors: [{ messageId: 'historicalComment' }],
     },
+    ...[
+      '// XML output is no longer supported, so JSON is returned.',
+      '// This no longer applies since the refactor.',
+      '// The total used to be read from the cache.',
+      '// This used to throw on an empty list.',
+      '// We used to read the env directly here.',
+      '// Once we upgraded, we no longer need the polyfill.',
+      // The cue belongs to another sentence, or comes after the phrase.
+      '// Retry if the socket drops. We no longer queue the message.',
+      '// We no longer retry when the socket drops.',
+      // "where" does not make it a position unless the phrase ends the clause.
+      '// This is where the total used to be computed by hand.',
+      // A skipped match leaves the others in force.
+      '// The filter no longer applies, and before the fix it crashed.',
+      '// The filter no longer applies. We no longer cache it.',
+      '// Put it where the row used to be; the id used to be a number.',
+    ].map((code) => ({ code, errors: [{ messageId: 'historicalComment' as const }] })),
   ],
 });
