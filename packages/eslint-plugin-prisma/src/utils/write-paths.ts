@@ -9,7 +9,9 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
  * branch first. A branch inside a loop is not split, because its arms can both
  * run on different iterations. Loops and `&&` / `||` count in sequence, and a
  * `catch`, a `finally` and the code after a `try` start from the highest count
- * reached anywhere inside it.
+ * reached anywhere inside it. Outside a loop, the `catch` leaves out a write
+ * that is the last statement of the `try`: it runs only if that write did not
+ * happen, or never, so the two cannot both commit.
  */
 export interface WritePaths {
   /**
@@ -17,7 +19,7 @@ export interface WritePaths {
    * threshold on a path that writes through the root client. Writes on a
    * transaction client alone never do: they commit together.
    */
-  record(onRoot: boolean): boolean;
+  record(call: TSESTree.CallExpression, onRoot: boolean): boolean;
   /** Listeners that follow functions and branches. */
   readonly listeners: TSESLint.RuleListener;
 }
@@ -40,10 +42,45 @@ function highest(...[first, ...rest]: [Count, ...Count[]]): Count {
 interface FunctionCount {
   count: Count;
   reported: boolean;
-  /** The highest count reached inside each open `try`. */
-  readonly peaks: Count[];
+  /** Each open `try`. */
+  readonly tries: OpenTry[];
   /** How many loops are open. */
   loops: number;
+}
+
+interface OpenTry {
+  readonly node: TSESTree.TryStatement;
+  /** The highest count reached anywhere inside it. */
+  seen: Count;
+  /** The highest count the `catch` can follow. */
+  thrown: Count;
+}
+
+/**
+ * The `try` whose block ends with this write: nothing can throw after it. A
+ * destructuring declaration does not count, because its pattern runs after the
+ * write and can throw.
+ */
+function endedBy(call: TSESTree.CallExpression): TSESTree.Node | undefined {
+  const value = call.parent.type === AST_NODE_TYPES.AwaitExpression ? call.parent : call;
+  const parent = value.parent;
+  let statement: TSESTree.Node | undefined;
+  if (parent?.type === AST_NODE_TYPES.ExpressionStatement || parent?.type === AST_NODE_TYPES.ReturnStatement) {
+    statement = parent;
+  } else if (
+    parent?.type === AST_NODE_TYPES.VariableDeclarator &&
+    parent.id.type === AST_NODE_TYPES.Identifier &&
+    parent.parent.declarations.length === 1
+  ) {
+    statement = parent.parent;
+  }
+  const block = statement?.parent;
+  return block?.type === AST_NODE_TYPES.BlockStatement &&
+    block.body.at(-1) === statement &&
+    block.parent.type === AST_NODE_TYPES.TryStatement &&
+    block.parent.block === block
+    ? block.parent
+    : undefined;
 }
 
 interface Branch {
@@ -105,7 +142,7 @@ export function createWritePaths(threshold: number): WritePaths {
   const broken = new Set<TSESTree.Node>();
 
   function enterFunction(): void {
-    functions.push({ count: { writes: 0, root: false }, reported: false, peaks: [], loops: 0 });
+    functions.push({ count: { writes: 0, root: false }, reported: false, tries: [], loops: 0 });
   }
   function exitFunction(): void {
     functions.pop();
@@ -131,8 +168,11 @@ export function createWritePaths(threshold: number): WritePaths {
       return;
     }
     if (parent.type === AST_NODE_TYPES.TryStatement) {
-      if (node === parent.handler || node === parent.finalizer) {
-        scope.count = scope.peaks.at(-1) ?? scope.count;
+      const open = scope.tries.at(-1);
+      if (node === parent.handler) {
+        scope.count = open?.thrown ?? scope.count;
+      } else if (node === parent.finalizer) {
+        scope.count = open?.seen ?? scope.count;
       }
       return;
     }
@@ -191,14 +231,19 @@ export function createWritePaths(threshold: number): WritePaths {
   }
 
   return {
-    record(onRoot): boolean {
+    record(call, onRoot): boolean {
       const scope = functions.at(-1);
       if (scope === undefined) {
         return false;
       }
       scope.count = { writes: scope.count.writes + 1, root: scope.count.root || onRoot };
-      for (let i = 0; i < scope.peaks.length; i += 1) {
-        scope.peaks[i] = highest(scope.peaks[i] ?? scope.count, scope.count);
+      // Inside a loop the last write of one iteration can precede the next `catch`.
+      const ended = scope.loops === 0 && scope.tries.length > 0 ? endedBy(call) : undefined;
+      for (const open of scope.tries) {
+        open.seen = highest(open.seen, scope.count);
+        if (open.node !== ended) {
+          open.thrown = highest(open.thrown, scope.count);
+        }
       }
       if (scope.reported || !scope.count.root || scope.count.writes < threshold) {
         return false;
@@ -243,14 +288,14 @@ export function createWritePaths(threshold: number): WritePaths {
         }
         broken.add(node);
       },
-      TryStatement(): void {
+      TryStatement(node: TSESTree.TryStatement): void {
         const scope = functions.at(-1);
-        scope?.peaks.push(scope.count);
+        scope?.tries.push({ node, seen: scope.count, thrown: scope.count });
       },
       'TryStatement:exit'(): void {
         const scope = functions.at(-1);
         if (scope !== undefined) {
-          scope.count = scope.peaks.pop() ?? scope.count;
+          scope.count = scope.tries.pop()?.seen ?? scope.count;
         }
       },
     },

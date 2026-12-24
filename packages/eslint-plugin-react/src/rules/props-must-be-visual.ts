@@ -27,7 +27,13 @@ type MessageIds = 'nonVisualProp';
  * taken for the secret. An identity name, and any custom pattern, reports on
  * every type that can carry the value: not a boolean, a function, a React node
  * or element, another `*Props` object or an indexed access. A secret name that
- * ends in `Id` (`credentialId`) is the id of a record, not the secret.
+ * ends in `Id` (`credentialId`) is the id of a record, not the secret, and a
+ * captcha result (`captchaToken`) is made in the browser to be sent once.
+ *
+ * A default name has to end where a word of the member name ends, so
+ * `currentUsername` is not `currentUser`. A `.ts` module that imports nothing
+ * from React and names no `React` or `JSX` type cannot render, so its `*Props`
+ * are the arguments of something else (a query, a factory).
  *
  * `denyPropNames` entries are matched as case-insensitive regular expressions
  * against each member of any `*Props` interface / object-type-literal. The rule
@@ -54,6 +60,39 @@ const optionSchema: JSONSchema4 = {
     denyPropNames: { type: 'array', items: { type: 'string' }, uniqueItems: true },
   },
 };
+
+/** A file the TypeScript parser reads no JSX in. */
+const PLAIN_MODULE_RE = /\.[cm]?ts$/;
+
+/** `react`, `react-dom`, `preact`, `@scope/react-thing`, `lucide-react`. */
+const REACT_MODULE_RE = /(?:^|[/@-])p?react(?:$|[/-])/;
+
+/** A `React.ReactNode` or `JSX.Element` that needs no import. */
+const REACT_NAMESPACE_RE = /\b(?:React|JSX)\./;
+
+/** The module named after `from`, `import` or `require`, in any of their forms. */
+const MODULE_NAME_RE = /\b(?:from|import|require)\s*(?:\(\s*)?['"]([^'"\n]+)['"]/g;
+
+/** Whether nothing says the file has anything to do with rendering. */
+function cannotRender(filename: string, text: string): boolean {
+  return (
+    PLAIN_MODULE_RE.test(filename) &&
+    !REACT_NAMESPACE_RE.test(text) &&
+    !Array.from(text.matchAll(MODULE_NAME_RE)).some((match) => REACT_MODULE_RE.test(match[1] ?? ''))
+  );
+}
+
+/** The result of a captcha challenge: made in the browser, sent once. */
+const CAPTCHA_RESULT_RE = /^(?:captcha|recaptcha|turnstile|hcaptcha)Token$/i;
+
+/** What may follow a whole word in a camel or snake case name: not more of it. */
+const WORD_END_RE = /^s?(?![a-z])/;
+
+/** Whether a built-in pattern matches up to the end of a word, or of its plural. */
+function matchesWords(pattern: RegExp, name: string): boolean {
+  const match = pattern.exec(name);
+  return match !== null && WORD_END_RE.test(name.slice(match.index + match[0].length));
+}
 
 function isPropsInterface(name: string): boolean {
   return /Props$/.test(name);
@@ -138,7 +177,8 @@ const RECORD_ID_RE = /(?:Id|ID|_id)s?$/;
 /** A name that only the built-in secret patterns deny, as opposed to an identity name. */
 function isSecretName(name: string): boolean {
   return (
-    SECRET_PATTERNS.some((pattern) => pattern.test(name)) && !IDENTITY_PATTERNS.some((pattern) => pattern.test(name))
+    SECRET_PATTERNS.some((pattern) => matchesWords(pattern, name)) &&
+    !IDENTITY_PATTERNS.some((pattern) => matchesWords(pattern, name))
   );
 }
 
@@ -169,11 +209,14 @@ export const propsMustBeVisualRule = createRule<RuleOptions, MessageIds>({
   defaultOptions: [{ denyPropNames: [...DEFAULT_DENY_PROP_NAMES] }],
   create(context, [options]) {
     const sources = options.denyPropNames ?? DEFAULT_DENY_PROP_NAMES;
-    const patterns = compileDenyPropNames(sources);
+    const builtIn = compileDenyPropNames(sources.filter((source) => DEFAULT_DENY_PROP_NAMES.includes(source)));
     const custom = compileDenyPropNames(sources.filter((source) => !DEFAULT_DENY_PROP_NAMES.includes(source)));
 
     function isDenied(name: string): boolean {
-      return patterns.some((pattern) => pattern.test(name));
+      return (
+        custom.some((pattern) => pattern.test(name)) ||
+        (!CAPTCHA_RESULT_RE.test(name) && builtIn.some((pattern) => matchesWords(pattern, name)))
+      );
     }
 
     /** A built-in secret name. A pattern of the user's own that matches it is read like an identity name. */
@@ -192,6 +235,11 @@ export const propsMustBeVisualRule = createRule<RuleOptions, MessageIds>({
           context.report({ node: member, messageId: 'nonVisualProp', data: { prop: name } });
         }
       }
+    }
+
+    const { sourceCode } = context;
+    if (cannotRender(context.filename, sourceCode.text)) {
+      return {};
     }
 
     return {

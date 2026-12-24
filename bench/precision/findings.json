@@ -513,11 +513,6 @@
       "7a88ab317d725ac2": "packages/web/src/features/authentication/components/sign-in-form.tsx:244",
       "8af3fbb96c0af347": "packages/web/src/features/authentication/components/sign-up-form.tsx:332"
     },
-    "react/props-must-be-visual": {
-      "ece1679796c31482": "packages/web/src/features/authentication/components/auth-landing/auth-drawer-body.tsx:1159",
-      "ddfb0c6c462d5718": "packages/web/src/features/authentication/components/auth-landing/auth-drawer-body.tsx:1171",
-      "5acc227098f50022": "packages/web/src/features/authentication/components/auth-landing/auth-drawer-body.tsx:1197"
-    },
     "security/no-user-controlled-fetch-url": {
       "f7ffd0f2d40373d7": "packages/server/api/src/app/pieces/piece-sync-service.ts:151",
       "930b1312b4adf7cf": "packages/server/api/src/app/template/template-telemetry/template-telemetry.service.ts:71",
@@ -1051,11 +1046,6 @@
       "57678f20369210cb": "apps/web/app/api/parseRequestData.ts:24",
       "1c277b5030d855df": "apps/web/app/api/parseRequestData.ts:35"
     },
-    "prisma/prisma-write-in-transaction": {
-      "af196fa92473cd8c": "apps/web/app/api/cron/changeTimeZone/route.ts:48",
-      "327936a77e06f165": "apps/web/app/api/cron/changeTimeZone/route.ts:143",
-      "918083adcb4ab3e7": "apps/web/lib/pages/auth/verify-email.ts:127"
-    },
     "react/no-prop-drilling": {
       "1a611cb8e8cb90f4": "apps/web/modules/bookings/components/BookingDetailsSheet.tsx:88",
       "df8767f68a950659": "apps/web/modules/bookings/components/BookingList.tsx:41",
@@ -1073,9 +1063,6 @@
       "60ab8c34f84f94f9": "apps/web/components/apps/alby/AlbyPaymentComponent.tsx:26",
       "9f37fecb28064aa9": "apps/web/components/apps/btcpayserver/BtcpayPaymentComponent.tsx:24",
       "14116803da323f5b": "apps/web/components/booking/CancelBooking.tsx:99",
-      "6e599ad89d8f5eb3": "apps/web/components/ui/UsernameAvailability/PremiumTextfield.tsx:32",
-      "baf9ca85516d7fa2": "apps/web/components/ui/UsernameAvailability/UsernameTextfield.tsx:23",
-      "d8fc986ed8e8e27c": "apps/web/components/ui/UsernameAvailability/index.tsx:19",
       "2e9d6716b8506f36": "apps/web/modules/auth/forgot-password/forgot-password-view.tsx:16",
       "b7bece78a6385a2d": "apps/web/modules/bookings/components/AvailableTimeSlots.tsx:49",
       "9bce6f93fb322e2c": "apps/web/modules/bookings/components/AvailableTimes.tsx:73",
@@ -1639,10 +1626,6 @@
     "observability/no-error-detail-loss": {
       "e3e10e54785e5633": "packages/hoppscotch-backend/src/gql-schema.ts:117"
     },
-    "prisma/prisma-write-in-transaction": {
-      "e6a1faad3ef7a304": "packages/hoppscotch-backend/src/infra-config/infra-config.service.ts:678",
-      "c3a7e982e2ccd3fb": "packages/hoppscotch-backend/src/team/team.service.ts:120"
-    },
     "security/no-user-controlled-redirect": {
       "82426c0bf845f5e3": "packages/hoppscotch-backend/src/auth/helper.ts:81"
     }
@@ -1747,19 +1730,6 @@
       "8430a6212a3edc88": "worker/src/backgroundMigrations/patchLLMToolAndLLLMSchemaAuditLogs.ts:65",
       "f47602821b8f5849": "worker/src/backgroundMigrations/patchLLMToolAndLLLMSchemaAuditLogs.ts:79",
       "11ea131973d6dbf5": "worker/src/features/entityChange/promptVersionProcessor.ts:112"
-    },
-    "prisma/prisma-write-in-transaction": {
-      "acd3ecd14c80b15b": "worker/src/backgroundMigrations/backgroundMigrationManager.ts:158",
-      "f166ba247bd29601": "worker/src/features/batchAction/processAddObservationsToDataset.ts:181",
-      "a9216949b4514392": "worker/src/features/blobstorage/terminalExportError.ts:68",
-      "cafd72cac89f74d6": "worker/src/features/evaluation/evalService.ts:885",
-      "e5f5299b8564e563": "worker/src/features/posthog/handlePostHogIntegrationProjectJob.ts:523",
-      "bea403e432a110de": "worker/src/queues/webhooks.ts:443",
-      "8c0d2e08ed4e9704": "worker/src/queues/webhooks.ts:914"
-    },
-    "react/props-must-be-visual": {
-      "2db39135515c6703": "web/src/features/public-api/server/dailyMetrics.ts:12",
-      "7bfbce73d1e2c488": "web/src/features/public-api/server/observations.ts:21"
     },
     "react/require-effect-cancellation": {
       "40e268063f14f758": "web/src/features/auth/SignInPage.tsx:772"
@@ -2441,21 +2411,6 @@
       "76cbfc6683935aea": "apps/webapp/app/services/staffAccess.server.ts:165",
       "87fd4d333f6434a5": "apps/webapp/app/services/staffAccess.server.ts:175"
     },
-    "prisma/prisma-write-in-transaction": {
-      "1322c75212e127ba": "apps/webapp/app/services/deleteOrganization.server.ts:136",
-      "de92b1f1b4f7f655": "apps/webapp/app/services/environmentEncryption/service.server.ts:332",
-      "6ce7dc3ff2475eb0": "apps/webapp/app/services/environmentEncryption/service.server.ts:397",
-      "37a2363fad381fb3": "apps/webapp/app/services/mfa/multiFactorAuthentication.server.ts:91",
-      "f22cfaaa88f8ec7f": "apps/webapp/app/services/mfa/multiFactorAuthentication.server.ts:173",
-      "2817a9131a9288fe": "apps/webapp/app/services/mfa/multiFactorAuthentication.server.ts:249",
-      "42c4bf406cb91f8e": "apps/webapp/app/services/oauth/token.server.ts:100",
-      "4fababf8de947f12": "apps/webapp/app/services/oauth/token.server.ts:403",
-      "a4a787d23fa1ef4a": "apps/webapp/app/services/personalAccessToken.server.ts:1048",
-      "e522f2fc7ef58db0": "apps/webapp/app/services/realtime/sessionRunManager.server.ts:1139",
-      "804fe3dcb91462f2": "apps/webapp/app/services/supportAccess.server.ts:230",
-      "008e672b59695977": "apps/webapp/app/services/supportAccess.server.ts:282",
-      "dfe56bc98ccc5d43": "apps/webapp/app/services/trustedDeploys/settings.server.ts:92"
-    },
     "react/require-effect-cancellation": {
       "3b3b9502d1712d8a": "apps/webapp/app/hooks/usePostHog.ts:77"
     },
@@ -2713,9 +2668,6 @@
     "contracts/no-error-stringify": {
       "7133636963b10c65": "src/openapi/document.ts:71"
     },
-    "prisma/prisma-write-in-transaction": {
-      "8800fd40211d0d44": "src/lib/two-factor/replay-prevention.ts:13"
-    },
     "react/require-effect-cancellation": {
       "084c9316ff61cd83": "src/app/(main)/websites/[websiteId]/settings/ShareEditForm.tsx:55",
       "bb3a78fcb078804e": "src/components/share/SimpleShareEditForm.tsx:44"
@@ -2900,45 +2852,8 @@
     "observability/no-error-detail-loss": {
       "a7216d8619bf8ec1": "apps/api-example/src/nestapp/reconcile-provider-registry.ts:56"
     },
-    "prisma/prisma-write-in-transaction": {
-      "6c8ee947864ed490": "apps/api-example/prisma/seed.ts:261",
-      "41033a0ae6e19d5f": "apps/api-example/prisma/seed.ts:366",
-      "6386ac26f312ce59": "apps/api-example/prisma/seed.ts:930",
-      "69181012fe3a9371": "apps/api-example/prisma/seed.ts:1440",
-      "90700b8d85971a77": "apps/api-example/prisma/seed.ts:1915",
-      "061e660284cf2eb3": "apps/api-example/prisma/seed.ts:2176",
-      "7f108e3d3c43405a": "apps/api-example/src/nestapp/reconcile-provider-registry.ts:94",
-      "f545e0f607c378df": "libs/authentication/api/src/lib/authentication.service.ts:228",
-      "4897e873dc18fd86": "libs/membership/api/src/lib/delivery-mode/delivery-suggestion.service.ts:500",
-      "695416010e621f4d": "libs/membership/api/src/lib/delivery-mode/user-delivery-preference.service.ts:380",
-      "064c1c7b34a28493": "libs/membership/api/src/lib/invoice/invoice.service.ts:256",
-      "c3fed9f35cfbca36": "libs/membership/api/src/lib/legacy/member-context.ts:185",
-      "8f28675964212578": "libs/membership/api/src/lib/legacy/member-context.ts:367",
-      "2598bbeaea2aad51": "libs/membership/api/src/lib/legacy/member-context.ts:468",
-      "7546231f8f00b5f4": "libs/membership/api/src/lib/mail-send/mail-send-job.service.ts:313",
-      "617c9fed6aa0018f": "libs/membership/api/src/lib/mail-send/mail-send-job.service.ts:476",
-      "15a13deb84530b7d": "libs/membership/api/src/lib/mail-send/mail-send-job.service.ts:522",
-      "e9b5f902e9885df1": "libs/membership/api/src/lib/mail-template/mail-template.service.ts:589",
-      "252f21c39a12e4ee": "libs/membership/api/src/lib/payment-method-change/payment-method-change.service.ts:196",
-      "f6c476c5a045e600": "libs/membership/api/src/lib/payment-method-change/payment-method-change.service.ts:505",
-      "7db739391fa700f5": "libs/membership/api/src/lib/periodic-job/invoice-delivery.service.ts:222",
-      "809c54b21a7c3051": "libs/membership/api/src/lib/periodic-job/periodic-job.service.ts:1372",
-      "2bb54e9e9bbc12fa": "libs/membership/api/src/lib/periodic-job/subscription.service.ts:652",
-      "c6bba58da6ef09d0": "libs/membership/api/src/lib/subscription/subscription.service.ts:339",
-      "59d1814d77be6733": "libs/membership/api/src/lib/upgrade-subscription/upgrade-subscription.service.ts:392",
-      "f819d3859bd5131b": "libs/payment/api/src/lib/payment-provider/payment-provider.ts:483",
-      "8352b59bb5b01927": "libs/payment/api/src/lib/payment-provider/payrexx-subscription-payment-provider.ts:213",
-      "91aecc442e6557c2": "libs/payment/api/src/lib/payments.service.ts:595",
-      "3b02e12247466513": "libs/payment/api/src/lib/payments.service.ts:667",
-      "bcc177451468fa7b": "libs/session/api/src/lib/session.service.ts:361",
-      "e1c0c3ad359bc6ce": "libs/user/api/src/lib/user.service.ts:632"
-    },
     "react/no-prop-drilling": {
       "8538e85ad6d86240": "libs/membership/website/src/lib/subscription-list/subscription-list-item.tsx:228"
-    },
-    "react/props-must-be-visual": {
-      "2f20c4757df9746b": "libs/mail/api/src/lib/mail-provider/mailgun-mail-provider.ts:21",
-      "d5dfadc2c45f5e90": "libs/payment/api/src/lib/payrexx/payrexx-factory.ts:8"
     },
     "security/no-timing-unsafe-compare": {
       "4a4177c347b4b873": "libs/mail/api/src/lib/mail-provider/mailchimp-mail-provider.ts:265",
