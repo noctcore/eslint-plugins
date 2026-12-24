@@ -53,7 +53,7 @@ const value = useMemo(() => ({ a, b }), [a, b]);
 
 ## What it does not flag
 
-```tsx good filename=src/tasks/Toolbar.tsx
+```tsx good filename=src/tasks/TaskStream.tsx
 // everything under the provider is created in this render, so it renders again anyway
 function Toolbar({ size }: ToolbarProps) {
   return (
