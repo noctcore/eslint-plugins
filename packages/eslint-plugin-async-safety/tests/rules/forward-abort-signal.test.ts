@@ -31,8 +31,104 @@ ruleTester.run('forward-abort-signal', forwardAbortSignalRule, {
     { code: `async function run(signal: AbortSignal) { signal.onabort = () => child.kill(); await child.done(); }` },
     // Combined into a new signal and forwarded.
     { code: `async function run(signal: AbortSignal) { await fetch('x', { signal: AbortSignal.any([signal, AbortSignal.timeout(5)]) }); }` },
+    // Checked inside a loop that awaits.
+    { code: `async function run(ids: string[], signal: AbortSignal) { for (const id of ids) { if (signal.aborted) return; await store.update(id); } }` },
+    { code: `async function run(signal: AbortSignal) { while (!signal.aborted) { await tick(); } }` },
+    { code: `async function run(signal: AbortSignal) { do { await tick(); } while (!signal.aborted); }` },
+    { code: `async function run(source, signal: AbortSignal) { for await (const value of source) { if (signal.aborted) return; use(value); } }` },
+    { code: `async function run(ids, signal: AbortSignal) { for (let i = 0; i < ids.length; i += 1) { signal.throwIfAborted(); await store.update(ids[i]); } }` },
+    // Checked after an awaited call: a cached load, or between two steps.
+    { code: `async function search(signal?: AbortSignal) { const catalog = await load(); signal?.throwIfAborted(); return catalog; }` },
+    { code: `async function run(signal: AbortSignal) { await first(); if (signal.aborted) return; await second(); }` },
+    { code: `async function run(signal: AbortSignal) { await first(); return items.filter(() => !signal.aborted); }` },
+    { code: `async function run(signal: AbortSignal) { await Promise.all(items.map(async (item) => { await prepare(item); if (signal.aborted) return; await save(item); })); }` },
+    // The check lives in a local function that the loop which awaits calls.
+    { code: `async function run(ids, signal) { const stopped = () => signal?.aborted; for (const id of ids) { if (stopped()) return; await store.update(id); } }` },
+    { code: `async function run(ids, signal: AbortSignal) { for (const id of ids) { if (stopped()) return; await store.update(id); } function stopped() { return signal.aborted; } }` },
+    { code: `async function run(ids, signal: AbortSignal) { const stopped = () => signal.aborted; const halted = () => stopped(); while (!halted()) { await step(); } }` },
+    // A local function called between two steps.
+    { code: `async function run(signal: AbortSignal) { const stopped = () => signal.aborted; await first(); if (stopped()) return; await second(); }` },
+    // A local async function that checks after its own await.
+    { code: `async function save(encode, { signal }: Opts) { const confirm = async () => { const blob = await encode(); if (signal.aborted) throw new AbortError(); return blob; }; await write(await confirm()); }` },
+    // An object parameter whose \`signal\` is passed on, or whose whole value is.
+    { code: `async function search(query: { text: string; signal?: AbortSignal }) { await trigger({ text: query.text, signal: query.signal }); }` },
+    { code: `async function send(url, init: { signal?: AbortSignal } = {}) { await fetch(url, { signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout }); }` },
+    { code: `async function send(init: { signal: AbortSignal }) { await fetch('x', init); }` },
+    { code: `async function send(init: { signal?: AbortSignal } | undefined) { await work(init); }` },
+    { code: `async function send(key: string, init: { signal: AbortSignal }) { await work(init[key]); }` },
+    // An object parameter checked between steps.
+    { code: `async function search(options?: { signal?: AbortSignal }) { await load(); options?.signal?.throwIfAborted(); }` },
+    { code: `async function run(ids, options: { signal: AbortSignal }) { for (const id of ids) { if (options.signal.aborted) return; await store.update(id); } }` },
+    // \`AbortSignal\` only as a parameter of a callback type: the object is not a signal.
+    { code: `async function setup(options: { load?: (name: string, signal?: AbortSignal) => Promise<unknown> } = {}) { await open(options.load); }` },
+    { code: `async function setup(options: { load?: (signal: AbortSignal) => void }) { await open(); }` },
+    { code: `async function run(handler: (signal: AbortSignal) => void) { await work(); }` },
   ],
   invalid: [
+    // Fetch without the signal reports, whatever is checked around it.
+    {
+      code: `async function load(url: string, signal: AbortSignal) { const res = await fetch(url); if (signal.aborted) return; return res; }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
+    },
+    {
+      code: `async function load(urls, signal: AbortSignal) { for (const url of urls) { if (signal.aborted) return; await fetch(url); } }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
+    },
+    {
+      code: `async function load(url, signal: AbortSignal) { await prepare(); signal.throwIfAborted(); return globalThis.fetch(url); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
+    },
+    // A check only before the first await.
+    {
+      code: `async function run(signal: AbortSignal) { if (signal.aborted) return; await doWork(); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
+    },
+    {
+      code: `async function run(signal: AbortSignal) { for (const x of xs) { signal.throwIfAborted(); } await doWork(); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
+    },
+    // The await of a branch that returns is not a step before the check.
+    {
+      code: `async function run(signal: AbortSignal) { if (cached) { return await load(); } if (signal.aborted) return; await doWork(); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
+    },
+    // An await of another function is not one of this function.
+    {
+      code: `async function run(signal: AbortSignal) { const later = async () => await other(); if (signal.aborted) return; await later(); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
+    },
+    // A local check that nothing calls between steps, and one that calls itself.
+    {
+      code: `async function run(signal: AbortSignal) { const stopped = () => signal.aborted; if (stopped()) return; await doWork(); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
+    },
+    {
+      code: `async function run(signal: AbortSignal) { function spin() { return signal.aborted || spin(); } spin(); await doWork(); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
+    },
+    // Reading \`reason\` is not a check.
+    {
+      code: `async function run(signal: AbortSignal) { await first(); if (ready) { log(signal.reason.message); signal.reason; } }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'signal' } }],
+    },
+    // \`globalThis.AbortSignal\` and an intersection are signals too.
+    {
+      code: `async function run(sig: globalThis.AbortSignal) { await doWork(); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'sig' } }],
+    },
+    {
+      code: `async function run(sig: (AbortSignal & Tagged) | null) { await doWork(); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'sig' } }],
+    },
+    // An object parameter whose signal is never read or passed on.
+    {
+      code: `async function load(init: { url: string; signal?: AbortSignal }) { return await fetch(init.url); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'init.signal' } }],
+    },
+    {
+      code: `async function run(options: { abortSignal: AbortSignal }) { if (options.abortSignal.aborted) return; await doWork(); }`,
+      errors: [{ messageId: 'unforwardedSignal', data: { name: 'options.abortSignal' } }],
+    },
     // An optional AbortSignal union is still an AbortSignal.
     {
       code: `async function run(signal: AbortSignal | undefined) { await work(); }`,

@@ -17,16 +17,15 @@ reaches the socket.
 
 A function (declaration, expression, or arrow) that:
 
-- accepts an AbortSignal-shaped parameter: typed `AbortSignal` (also in a union), an untyped parameter named `signal`, or the destructured `{ signal }` form; **and**
+- accepts a signal: a parameter typed `AbortSignal` or `globalThis.AbortSignal` (also in a union or
+  intersection), an untyped parameter named `signal`, the destructured `{ signal }` form, or a
+  parameter with an inline object type that has an `AbortSignal` property; **and**
 - contains an awaited call or a `fetch(...)` (something that could have received the signal); **and**
-- never forwards the signal — every use is a member-access check (`signal.aborted`, `signal.throwIfAborted()`), or it is unused.
+- never forwards the signal, and does not check it between awaited steps.
 
 "Forwarding" is deliberately generous: passing the signal as an argument, into an options object, assigning it,
 or returning it all count, so the rule errs toward silence rather than false positives. Wiring the abort by
 hand counts too: `signal.addEventListener('abort', ...)`, `signal.onabort = ...`, `AbortSignal.any([signal, ...])`.
-
-A parameter named `signal` whose type annotation does not mention `AbortSignal` (`signal: NodeJS.Signals` in a
-`process.on('SIGTERM', ...)` handler) is not an abort signal and is not checked.
 
 ```ts bad
 // signal accepted, fetch left uncancellable
@@ -42,16 +41,79 @@ async function load(url: string, signal: AbortSignal) {
 }
 ```
 
+A check before the first await does not stop anything that is already running, so it still reports:
+
+```ts bad
+async function run(id: string, signal: AbortSignal) {
+  if (signal.aborted) return;
+  await store.update(id);
+}
+```
+
+```ts good
+async function run(id: string, signal: AbortSignal) {
+  if (signal.aborted) return;
+  await store.update(id, { signal });
+}
+```
+
+### Object parameters
+
+For a parameter with an inline object type, the signal is the `AbortSignal` property (`query.signal`). Passing
+that property on, or the whole object, is forwarding. Reading other properties is not.
+
+```ts bad
+async function load(query: { url: string; signal?: AbortSignal }) {
+  return await fetch(query.url);
+}
+```
+
+```ts good
+async function load(query: { url: string; signal?: AbortSignal }) {
+  return await fetch(query.url, { signal: query.signal });
+}
+```
+
 ## What it does not flag
 
-- A function with no awaited call or `fetch` (e.g. a pure `while (!signal.aborted)` polling loop) — there is
+- A function that stops on abort itself, by checking `signal.aborted` or calling `signal.throwIfAborted()`
+  between awaited steps: after an await, inside a loop that awaits, or in a local function that is called at
+  such a place. This does not apply to a function that also calls `fetch` without the signal.
+
+```ts good
+async function runAll(ids: string[], signal: AbortSignal) {
+  for (const id of ids) {
+    if (signal.aborted) return;
+    await store.update(id);
+  }
+}
+```
+
+```ts good
+async function search(signal?: AbortSignal) {
+  const catalog = await loadCatalog();
+  signal?.throwIfAborted();
+  return catalog;
+}
+```
+
+- A function with no awaited call or `fetch` (e.g. a pure `while (!signal.aborted)` polling loop): there is
   nothing to forward to.
 - A signal forwarded in any form: as a call argument, into an options object (`{ signal }` or
   `{ signal: sig }` under another parameter name), or from inside a nested callback such as a `.map`.
-- A function with no signal-shaped parameter.
+- A function with no signal parameter. A parameter named `signal` with another type (`signal: NodeJS.Signals`
+  in a `process.on('SIGTERM', ...)` handler) is not one, and neither is an object or callback whose type only
+  mentions `AbortSignal` further inside.
+
+Blind spots, since the rule reads one function and no types:
+
+- It cannot tell whether an awaited call accepts a signal. A function that checks between steps and calls its
+  own cancellable helper without the signal is not reported.
+- A wrapper around `fetch` is not recognised as `fetch`.
+- "After an await" is read in source order, so an await in one branch counts for a check in another.
+- A signal on a named type (`options: LoadOptions`) or nested deeper in an object is not followed.
 
 ## When not to use it
 
-If you deliberately accept a signal only to poll `.aborted` in a compute loop with no downstream call, this rule
-will still fire when that loop `await`s something (a `sleep`, say) that cannot accept a signal. Disable it inline
-for those functions.
+If a function accepts a signal only to poll it and awaits nothing that could take it, but does so in a shape
+the rule does not see (a check through a method of another object, say), disable the rule inline there.
