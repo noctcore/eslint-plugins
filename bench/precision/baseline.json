@@ -4,8 +4,8 @@
     "files": 11060,
     "lines": 1493755,
     "productionLines": 1113158,
-    "findings": 4092,
-    "production": 2697,
+    "findings": 3840,
+    "production": 2447,
     "parseFailures": 6,
     "crashes": 0
   },
@@ -62,10 +62,6 @@
         "contracts/no-error-stringify": {
           "findings": 3,
           "production": 3
-        },
-        "contracts/require-error-cause": {
-          "findings": 42,
-          "production": 41
         },
         "contracts/schema-enum-field-consistency": {
           "findings": 1,
@@ -159,10 +155,6 @@
           "findings": 18,
           "production": 18
         },
-        "contracts/require-error-cause": {
-          "findings": 4,
-          "production": 4
-        },
         "security/no-user-controlled-fetch-url": {
           "findings": 3,
           "production": 3
@@ -219,10 +211,6 @@
         "contracts/no-error-stringify": {
           "findings": 5,
           "production": 5
-        },
-        "contracts/require-error-cause": {
-          "findings": 45,
-          "production": 44
         },
         "contracts/schema-enum-field-consistency": {
           "findings": 1,
@@ -309,10 +297,6 @@
           "findings": 12,
           "production": 12
         },
-        "contracts/require-error-cause": {
-          "findings": 1,
-          "production": 1
-        },
         "observability/no-error-detail-loss": {
           "findings": 2,
           "production": 2
@@ -362,10 +346,6 @@
         "contracts/no-error-stringify": {
           "findings": 7,
           "production": 7
-        },
-        "contracts/require-error-cause": {
-          "findings": 14,
-          "production": 14
         },
         "electron/webpreferences-locked": {
           "findings": 4,
@@ -445,10 +425,6 @@
           "findings": 25,
           "production": 25
         },
-        "contracts/require-error-cause": {
-          "findings": 7,
-          "production": 7
-        },
         "observability/structured-log-arguments": {
           "findings": 18,
           "production": 18
@@ -525,10 +501,6 @@
         "contracts/no-error-stringify": {
           "findings": 4,
           "production": 4
-        },
-        "contracts/require-error-cause": {
-          "findings": 18,
-          "production": 18
         },
         "observability/no-error-detail-loss": {
           "findings": 11,
@@ -632,10 +604,6 @@
           "findings": 2,
           "production": 2
         },
-        "contracts/require-error-cause": {
-          "findings": 3,
-          "production": 3
-        },
         "observability/structured-log-arguments": {
           "findings": 1,
           "production": 1
@@ -668,10 +636,6 @@
         "contracts/no-direct-process-env": {
           "findings": 16,
           "production": 16
-        },
-        "contracts/require-error-cause": {
-          "findings": 3,
-          "production": 3
         },
         "nestjs/schedule-states-time-zone": {
           "findings": 1,
@@ -753,10 +717,6 @@
           "findings": 2,
           "production": 2
         },
-        "contracts/require-error-cause": {
-          "findings": 57,
-          "production": 57
-        },
         "security/no-user-controlled-fetch-url": {
           "findings": 3,
           "production": 3
@@ -795,10 +755,6 @@
         "contracts/no-error-stringify": {
           "findings": 3,
           "production": 3
-        },
-        "contracts/require-error-cause": {
-          "findings": 36,
-          "production": 36
         },
         "observability/no-error-detail-loss": {
           "findings": 26,
@@ -865,10 +821,6 @@
         "contracts/no-direct-process-env": {
           "findings": 1,
           "production": 1
-        },
-        "contracts/require-error-cause": {
-          "findings": 3,
-          "production": 3
         }
       }
     },
@@ -916,10 +868,6 @@
         "contracts/no-error-stringify": {
           "findings": 2,
           "production": 2
-        },
-        "contracts/require-error-cause": {
-          "findings": 16,
-          "production": 16
         },
         "observability/no-error-detail-loss": {
           "findings": 4,
@@ -1026,10 +974,6 @@
           "findings": 1,
           "production": 1
         },
-        "contracts/require-error-cause": {
-          "findings": 1,
-          "production": 1
-        },
         "prisma/no-raw-sql-outside-allowlist": {
           "findings": 16,
           "production": 9
@@ -1116,10 +1060,6 @@
         "contracts/no-error-stringify": {
           "findings": 1,
           "production": 1
-        },
-        "contracts/require-error-cause": {
-          "findings": 2,
-          "production": 2
         },
         "observability/no-error-detail-loss": {
           "findings": 4,
@@ -1403,10 +1343,10 @@
       "productionPerThousandLines": 0.029,
       "projects": 6,
       "crashes": 0,
-      "true": 18,
+      "true": 19,
       "falseAlarm": 0,
       "debatable": 0,
-      "decided": 18,
+      "decided": 19,
       "precision": 1
     },
     "contracts/no-direct-process-env": {
@@ -1416,11 +1356,11 @@
       "productionPerThousandLines": 0.534,
       "projects": 17,
       "crashes": 0,
-      "true": 19,
-      "falseAlarm": 1,
+      "true": 27,
+      "falseAlarm": 2,
       "debatable": 1,
-      "decided": 20,
-      "precision": 0.95
+      "decided": 29,
+      "precision": 0.931
     },
     "contracts/no-error-stringify": {
       "findings": 43,
@@ -1434,19 +1374,6 @@
       "debatable": 0,
       "decided": 30,
       "precision": 0.8333
-    },
-    "contracts/require-error-cause": {
-      "findings": 252,
-      "production": 250,
-      "perThousandLines": 0.169,
-      "productionPerThousandLines": 0.225,
-      "projects": 15,
-      "crashes": 0,
-      "true": 15,
-      "falseAlarm": 2,
-      "debatable": 8,
-      "decided": 17,
-      "precision": 0.8824
     },
     "contracts/schema-enum-field-consistency": {
       "findings": 2,
