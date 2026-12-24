@@ -8,10 +8,9 @@ export function getFunctionBlockBody(
     | TSESTree.FunctionExpression
     | TSESTree.ArrowFunctionExpression,
 ): TSESTree.BlockStatement | null {
-  if (node.body.type !== AST_NODE_TYPES.BlockStatement) {
-    return null;
-  }
-  return node.body;
+  // Babel gives an abstract method or an overload as a function without a body.
+  const body = node.body as TSESTree.Node | undefined;
+  return body?.type === AST_NODE_TYPES.BlockStatement ? body : null;
 }
 
 /**

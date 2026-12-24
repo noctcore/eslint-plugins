@@ -15,45 +15,11 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import architecture from '../../eslint-plugin-architecture/src/index';
-import asyncSafety from '../../eslint-plugin-async-safety/src/index';
-import codeQuality from '../../eslint-plugin-code-quality/src/index';
-import contracts from '../../eslint-plugin-contracts/src/index';
-import dates from '../../eslint-plugin-dates/src/index';
-import electron from '../../eslint-plugin-electron/src/index';
-import llm from '../../eslint-plugin-llm/src/index';
-import nestjs from '../../eslint-plugin-nestjs/src/index';
-import monorepo from '../../eslint-plugin-monorepo/src/index';
-import observability from '../../eslint-plugin-observability/src/index';
-import prisma from '../../eslint-plugin-prisma/src/index';
-import query from '../../eslint-plugin-query/src/index';
-import react from '../../eslint-plugin-react/src/index';
-import rsc from '../../eslint-plugin-rsc/src/index';
-import security from '../../eslint-plugin-security/src/index';
-import three from '../../eslint-plugin-three/src/index';
+import { PLUGINS } from './plugins';
 
 interface MetaPlugin {
   readonly meta?: { readonly name?: string; readonly version?: string };
 }
-
-const PLUGINS: Record<string, MetaPlugin> = {
-  architecture,
-  'async-safety': asyncSafety,
-  'code-quality': codeQuality,
-  contracts,
-  dates,
-  electron,
-  llm,
-  monorepo,
-  nestjs,
-  observability,
-  prisma,
-  query,
-  react,
-  rsc,
-  security,
-  three,
-};
 
 const packagesDir = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -71,7 +37,7 @@ it('covers every eslint-plugin package', () => {
   expect(Object.keys(PLUGINS).sort()).toEqual(packages);
 });
 
-describe.each(Object.entries(PLUGINS))('@noctcore/eslint-plugin-%s', (name, plugin) => {
+describe.each(Object.entries<MetaPlugin>(PLUGINS))('@noctcore/eslint-plugin-%s', (name, plugin) => {
   it('reports its real version and name in meta', () => {
     const pkg = manifest(name);
     expect(plugin.meta?.version).toBe(pkg.version);

@@ -6,7 +6,7 @@ import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint
 import { elementHandedOn } from './element-hand-offs';
 import { type GuardContext, isProvenSafeValue } from './guards';
 import { type HtmlContext, isUrlAttribute } from './html-context';
-import { withMayShadow } from './utils';
+import { decoratorsOf, withMayShadow } from './utils';
 import { flowStep, importedBinding, isReachableElsewhere, markupObjectAt, stringPieces, withArguments } from './value-flow';
 
 /*
@@ -2596,10 +2596,7 @@ export class HtmlSafety {
       if (def.name.parent?.type === AST_NODE_TYPES.AssignmentPattern) {
         holders.push(def.name.parent);
       }
-      const decorated = holders.flatMap((holder) =>
-        'decorators' in holder && Array.isArray(holder.decorators) ? (holder.decorators as TSESTree.Decorator[]) : [],
-      );
-      return decorated.some((decorator) => {
+      return holders.flatMap(decoratorsOf).some((decorator) => {
         const expression = unwrap(decorator.expression);
         const callee = expression.type === AST_NODE_TYPES.CallExpression ? unwrap(expression.callee) : expression;
         return callee.type === AST_NODE_TYPES.Identifier && REQUEST_DECORATORS.has(callee.name);
