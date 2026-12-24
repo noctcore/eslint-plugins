@@ -12,8 +12,10 @@ A tenant-scope client extension dispatches on the query's `model`. A raw query h
 passes through the extension unscoped: `$queryRaw` reading a tenant table returns every tenant's
 rows. The extension cannot parse SQL, so this door can only be guarded statically.
 
-It is not in `recommended`, because without a project's own allowlist too few of its reports on real
-code were problems. Turn it on with `'noctcore-prisma/no-raw-sql-outside-allowlist': 'error'`.
+It is not in `recommended`: which files may run raw SQL is a decision of the project (`allowIn`), and an
+`*Unsafe` call whose text is fixed or set by the operator is reported like a dangerous one, so too few
+of its reports on real code were problems. Turn it on with
+`'noctcore-prisma/no-raw-sql-outside-allowlist': 'error'`.
 
 ## What it flags
 

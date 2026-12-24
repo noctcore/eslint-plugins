@@ -68,8 +68,9 @@ it('returns the value', () => {
     (an `if`, a loop, a `return` or a `continue` could leave it early): a `throw`; a failing call
     (`expect.unreachable()`, `expect.fail()`, `assert.fail()`, `fail()` or
     `expect(true).toBe(false)`); or an assertion on something other than a literal, such as
-    `expect(result).toBe(1)`, so a run that throws nothing has asserted too. A `.resolves` or
-    `.rejects` or `.eventually` assertion counts only when it is awaited.
+    `expect(result).toBe(1)`, so a run that throws nothing has asserted too. A `.resolves`,
+    `.rejects` or `.eventually` assertion, or one with `rejected`, `rejectedWith`, `fulfilled` or
+    `become`, counts only when it is awaited and its last word is a call: `.to.be.rejected` is not.
   - An assertion written directly in the `catch`, after nothing but expressions and declarations,
     would turn down another error than the expected one. Either it holds something of the caught
     error (`error.message`, `error.response.status`, `String(error)`) against a value with `toBe`,
@@ -95,7 +96,9 @@ it('rejects bad input', async () => {
   `Object`, `AssertionError`, `TypeError`, `ReferenceError` or another global, also as
   `assert.AssertionError` or `globalThis.Error`. So is a class held in a variable, a static member or
   a test table row, since it can be `Error` itself. A renamed import counts by the name it has in its
-  own module. A `fail` that the file declares or imports is no failing call, because it may return.
+  own module; a default import of the runner's own error class has none, and is taken for a class of
+  yours. A class behind an alias such as `import Failure = errors.AssertionError` is reported. A `fail`
+  that the file declares or imports is no failing call, because it may return.
 - Loop bodies, unless `checkLoops` is on.
 - A `.catch((error) => expect(error)...)` handler on a promise: it is a call, not a `catch` clause.
 - Expects inside tests that a suite-level loop or `if` generates: the search stops at the enclosing
@@ -113,6 +116,10 @@ it('rejects bad input', async () => {
   that requires `ParseError` is quiet.
 - A check that something is absent, written as a value (`expect(error.message.includes(secret)).toBe(false)`),
   is quiet although the test's own failure passes it.
+- So is the caught error compared with itself inside a wrapper, such as
+  `toMatchObject({ message: e.message })` or a template literal.
+- `expect(load())['rejects']`, written with brackets, is not read as `.rejects`, so it counts as
+  having asserted without `await`.
 - Some rarer spellings of a value the failure holds are not recognised, such as ``toBe(`Error`)``,
   `toContain('')` or `expect(error.constructor).toBe(globalThis.Error)`.
 - A `try` that ends in an assertion can have that assertion's failure caught. The `catch` then has to

@@ -42,7 +42,8 @@ Line and block comments matching narrow past-framing phrases:
   names a code change. A condition is `when`, `if`, `once` or `in which case` followed by the start
   of a subject (`the`, `a`, `this`, `it`, `we`, `you`, `all`, `every`, `no` and the like).
   `once a day` or `once every 5 minutes` says how often, so `once` before `a`, `an`, `every` or `each`
-  counts only when it opens the sentence. `from when` and `back when` name a past time and do not count.
+  counts only when it directly opens the sentence, with no list marker or label before it. After `from`,
+  `back`, `to` or `since`, `when` names a past time and does not count.
 - `used to be` when it is a position: `where` and the start of a subject come before it in the
   sentence, the phrase ends the clause, and no `as`, `than`, `like`, `unlike`, `how` or `way` stands between
   them.

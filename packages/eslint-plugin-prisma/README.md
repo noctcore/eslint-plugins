@@ -59,10 +59,11 @@ soft-deletable or single-writer is never guessed: those lists default to empty.
 ## Opt-in rules
 
 `recommended` turns on the five rules whose defaults hold with no project knowledge.
-`no-raw-sql-outside-allowlist` is opt-in because too few of its reports on real code were problems
-without your allowlist; turn it on with `'noctcore-prisma/no-raw-sql-outside-allowlist': 'error'`.
-`prisma-write-in-transaction` is opt-in for the same reason: writes that are independent or safe to
-repeat read the same as writes that must commit together.
+`no-raw-sql-outside-allowlist` is opt-in because which files may run raw SQL is a decision of your
+project (`allowIn`), and an `*Unsafe` call with fixed text is reported like a dangerous one; turn it on
+with `'noctcore-prisma/no-raw-sql-outside-allowlist': 'error'`.
+`prisma-write-in-transaction` is opt-in because too few of its reports on real code were problems:
+writes that are independent or safe to repeat read the same as writes that must commit together.
 Four more need your model registry (`tenantModels`, `softDeleteModels`, `restrictions`) and are left
 out of the preset on purpose: an entry that reports nothing would read as coverage you do not have.
 `mutation-entry-must-reach-audit` follows calls across files through the type checker, refuses to run

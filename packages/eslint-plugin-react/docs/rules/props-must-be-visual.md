@@ -77,7 +77,9 @@ interface SettingsProps {
   `import`, `export ... from`, `import()` or `require`. Such a file cannot hold JSX and nothing ties
   it to React, so a `...Props` type there is the arguments of something else, such as a server query
   or a factory. A types file for components that imports nothing of React goes quiet too: name it
-  `.tsx` to keep it checked.
+  `.tsx` to keep it checked. Some ways of taking React are not seen, and leave the whole `.ts` file
+  quiet: an `npm:` specifier (`npm:react`), a URL with a version (`https://esm.sh/react@18`),
+  `/// <reference types="react" />`, and `import()` with a comment before the name.
 - A captcha result: `captchaToken`, `recaptchaToken`, `turnstileToken` and `hcaptchaToken`, in any
   case. The browser makes it to send it once, so it is not a stored credential. Any other `...Token`
   still reports.
