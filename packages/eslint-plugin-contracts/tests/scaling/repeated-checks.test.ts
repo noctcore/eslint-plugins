@@ -5,13 +5,14 @@ import { describe, expect, it } from 'vitest';
 
 import { fetchMustCheckOkRule } from '../../src/rules/fetch-must-check-ok';
 import { moneyMustBeDecimalRule } from '../../src/rules/money-must-be-decimal';
+import { requireErrorCauseRule } from '../../src/rules/require-error-cause';
 
 const linter = new Linter({ configType: 'flat' });
 const config = [
   {
     languageOptions: { parser: tsParser },
-    plugins: { c: { rules: { fetch: fetchMustCheckOkRule, money: moneyMustBeDecimalRule } } },
-    rules: { 'c/fetch': 'error', 'c/money': 'error' },
+    plugins: { c: { rules: { cause: requireErrorCauseRule, fetch: fetchMustCheckOkRule, money: moneyMustBeDecimalRule } } },
+    rules: { 'c/cause': 'error', 'c/fetch': 'error', 'c/money': 'error' },
   },
 ];
 
@@ -37,6 +38,14 @@ describe('contracts: repeated checks of one block or object', () => {
     const code = (count: number): string =>
       `z.object({ ${lines(count, (index) => `k${String(index)}: z.string(),`)} ${lines(count, () => 'total: z.number(),')} });`;
     expectLinearScaling(parsed(code(250), 0), parsed(code(2000), 0), (sourceCode) => {
+      linter.verify(sourceCode, config as never);
+    });
+  }, 60_000);
+
+  it('require-error-cause stays near-linear in throws times uses of the caught binding', () => {
+    const code = (count: number): string =>
+      `try { go(); } catch (err) { ${lines(count, () => 'use(err); if (x) throw new XError(err);')} }`;
+    expectLinearScaling(parsed(code(1000), 0), parsed(code(8000), 0), (sourceCode) => {
       linter.verify(sourceCode, config as never);
     });
   }, 60_000);

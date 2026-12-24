@@ -132,17 +132,11 @@ function handsOnCaughtError(
   ctor: string,
   binding: string,
   ownClass: boolean,
-  sourceCode: Readonly<TSESLint.SourceCode>,
+  isCaughtBinding: (node: TSESTree.Identifier) => boolean,
 ): boolean {
   const isCaught = (value: TSESTree.Node | null): boolean => {
     const bare = value ? unwrapTypeWrappers(value) : null;
-    if (bare?.type !== AST_NODE_TYPES.Identifier || bare.name !== binding) {
-      return false;
-    }
-    // A parameter or local of the same name shadows the binding, and a binding that is
-    // assigned again may hold something else: both are another value.
-    const variable = variableOf(bare, sourceCode);
-    return variable?.defs[0]?.type === 'CatchClause' && !variable.references.some((reference) => reference.isWrite());
+    return bare?.type === AST_NODE_TYPES.Identifier && bare.name === binding && isCaughtBinding(bare);
   };
   if (ctor === 'AggregateError') {
     const errors = node.arguments[0];
@@ -231,6 +225,23 @@ export const requireErrorCauseRule = createRule<RuleOptions, MessageIds>({
     // Nearest enclosing catch binding: the identifier name, or null when the
     // catch has no usable single-identifier binding (`catch {}` / destructured).
     const catchBindings: (string | null)[] = [];
+    // Kept per variable, so many throws in one catch read its references once.
+    const reassigned = new WeakMap<TSESLint.Scope.Variable, boolean>();
+
+    // A parameter or local of the same name shadows the binding, and a binding that is
+    // assigned again may hold something else: both are another value.
+    const isCaughtBinding = (node: TSESTree.Identifier): boolean => {
+      const variable = variableOf(node, context.sourceCode);
+      if (variable?.defs[0]?.type !== 'CatchClause') {
+        return false;
+      }
+      let written = reassigned.get(variable);
+      if (written === undefined) {
+        written = variable.references.some((reference) => reference.isWrite());
+        reassigned.set(variable, written);
+      }
+      return !written;
+    };
 
     return {
       CatchClause(node): void {
@@ -256,7 +267,7 @@ export const requireErrorCauseRule = createRule<RuleOptions, MessageIds>({
           return;
         }
         const ownClass = !LANGUAGE_ERRORS.has(ctor) && !autofixConstructors.has(ctor) && !isWebAssembly(arg);
-        if (alreadyHasCause(arg) || handsOnCaughtError(arg, ctor, binding, ownClass, context.sourceCode)) {
+        if (alreadyHasCause(arg) || handsOnCaughtError(arg, ctor, binding, ownClass, isCaughtBinding)) {
           return;
         }
         const fix = buildFix(arg, binding);
