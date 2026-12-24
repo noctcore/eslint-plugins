@@ -15,7 +15,8 @@ status the server actually sent. Check the response first, and the failure is na
 
 ## What it flags
 
-A `.json()` read on a response bound from a configured fetch callee when no check governs it.
+A `.json()` read on a response bound from a configured fetch callee when no check governs it, except an
+error body read on a failure path (see [What it does not flag](#what-it-does-not-flag)).
 
 ```ts bad reports=4
 // no check at all
@@ -89,8 +90,71 @@ Aliases work (`const ok = res.ok; if (!ok) throw ...`). A bare `if (res.status)`
 
 ## What it does not flag
 
+### An error body read on the failure path
+
+A parse is allowed where the check has already shown the response is bad, to report the error: inside
+`if (!res.ok)`, in the `else` of `if (res.ok)`, or after an `if (res.ok)` branch that always leaves.
+That path has to end in `throw`, in a bare `return`, or in a `.then` callback that always throws. It
+must not return or `yield` a value, or `break` or `continue` out of itself, which would take the body
+to the code that follows. The check has to be the whole test: with `!res.ok || force` the response may
+be good.
+
+A status test shows the response is bad only when no success is on its other side. These do: `ok`,
+`===` or `!==` with `200`, and a split at `300` or above (`>= 300`, `>= 400`, `> 299`, `< 300`,
+`< 400`, `<= 299`, and so on, up to `400`). A test for another code does not, `201`, `202` and `204`
+included: past `if (res.status === 204) return;` the response may still be a 200. Neither does
+`>= 200` or `< 200`. Such a test can still count as the check for a parse on its success side.
+
+```ts good
+export async function loadUser(id: string) {
+  const res = await fetch(`/api/users/${id}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? res.statusText);
+  }
+  return res.json();
+}
+```
+
+```ts bad
+export async function loadUser(id: string) {
+  const res = await fetch(`/api/users/${id}`);
+  if (!res.ok) {
+    return res.json();
+  }
+  return null;
+}
+```
+
+An error body that is not JSON still throws a parse error there and hides the status, unless you add
+`.catch` or a `try`. A body that is stored, or passed to a function, before the `throw` or `return` is
+not followed, even when that `throw` is caught in the same function.
+
+This allowance holds only for a response that is assigned once, checked through `res.ok` or `res.status`
+itself. After a second assignment, to fetch again for example, the check may be about another
+response than the one that is parsed, so the parse is reported, also when the new response was checked.
+Give the second response a name of its own.
+
+### A status matcher
+
+`expect(res.status).toBe(200)` is a comparison, as are `.toEqual` and `.toStrictEqual` with a success
+status. `.not.toBe(200)`, `.toBe(404)` and other matchers on `res.status` do not count, and neither
+does `expect.soft(res.status).toBe(200)`, which lets the test go on to the parse.
+
+```ts good
+export async function loadFlags() {
+  const res = await fetch('/api/flags');
+  expect(res.status).toBe(200);
+  return res.json();
+}
+```
+
+### Outside its view
+
 Purely syntactic, no type information. A response assigned later (`let res; res = await fetch(...)`),
 passed to another function, or returned from a wrapper that is not in `fetchCallees` is not tracked.
+A response assigned again after a check that passed, as in `if (!res.ok) throw ...; res = await
+fetch(next); return res.json();`, is still treated as checked.
 A nested function that reuses the response's name is treated as the same binding. Clients whose
 `.json()` already throws on a bad status (ky, for example) do not belong in `fetchCallees`.
 
