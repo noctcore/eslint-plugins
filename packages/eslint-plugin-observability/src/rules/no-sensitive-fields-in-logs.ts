@@ -1,4 +1,10 @@
-import { AST_NODE_TYPES, calleeName, isNode, type TSESTree } from '@noctcore/eslint-utils';
+import {
+  AST_NODE_TYPES,
+  calleeName,
+  isNode,
+  type TSESTree,
+  unwrapTypeWrappers,
+} from '@noctcore/eslint-utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
 import { createRule } from '../createRule';
@@ -29,8 +35,7 @@ type MessageIds = 'sensitiveField';
  * A name-heuristic tripwire for secrets in logs. Any identifier, member-access,
  * or object-property NAME inside a logger call that matches the denylist
  * (`password`, `token`, `secret`, ...) is very likely leaking a credential into
- * a log sink. This is a HEURISTIC (it reads names, never values), but a miss
- * costs far more than a false positive, so it ships at `error`.
+ * a log sink. This is a HEURISTIC (it reads names, never what a variable holds).
  *
  * Matching is name-segment aware to keep the signal: a single-word denyName
  * (`token`) matches a camelCase / snake_case SEGMENT (`accessToken`,
@@ -44,7 +49,16 @@ type MessageIds = 'sensitiveField';
  * value is a redactor call is not reported. Names that read as a flag, a count or
  * a timestamp about the secret rather than the secret itself are exempt
  * (`hasPassword`, `isTokenValid`, `tokenCount`, `passwordLength`,
- * `tokenExpiresAt`, `cookieConsent`).
+ * `tokenExpiresAt`, `cookieConsent`), and so is the id of a token or API key
+ * record (`tokenId`, `apiKeyId`).
+ *
+ * Two shapes are skipped whole, because what they write is not the secret: an
+ * object key over a fixed value (`{ password: 'x' }`, which only repeats the
+ * source) and the object a length, a size or other metadata is read from
+ * (`secret.length`, `accessToken.expires_at`). A fixed value that a later spread
+ * or `Object.assign` source can write over is not fixed. A method that is called
+ * is not such a read, whatever its name: `token.charAt(0)` writes part of the
+ * token.
  *
  * Names split on acronym runs too (`CSRFToken` is `csrf`, `token`), and with
  * `matchPlurals` a plural segment matches its singular denyName (`passwords`).
@@ -88,14 +102,93 @@ const METADATA_SUFFIXES: ReadonlySet<string> = new Set([
   'required',
 ]);
 
-/** True when a name reads as a flag, count or timestamp rather than the value. */
+/** The words before a trailing `in` that make it a countdown (`expiresIn`), not a name (`linkedIn`). */
+const EXPIRY_WORDS: ReadonlySet<string> = new Set(['expire', 'expires', 'expiry', 'expiration']);
+
+/** True for `tokenId` and `apiKeyId`: the id of the record, not the credential in it. */
+function isRecordId(segs: readonly string[]): boolean {
+  return /(?:^| )(?:token|api ?key) id$/.test(segs.join(' '));
+}
+
+/** True when a name reads as a flag, count, timestamp or record id rather than the value. */
 function isMetadataName(name: string): boolean {
   // Plain segments: an acronym split must not create a flag prefix (`DIDAccessToken`).
   const segs = plainSegments(name);
   if (segs.length < 2) {
     return false;
   }
-  return FLAG_PREFIXES.has(segs[0] ?? '') || METADATA_SUFFIXES.has(segs[segs.length - 1] ?? '');
+  return (
+    FLAG_PREFIXES.has(segs[0] ?? '') ||
+    METADATA_SUFFIXES.has(segs[segs.length - 1] ?? '') ||
+    isRecordId(segs)
+  );
+}
+
+/** A property read that yields a fact about its object, not the object (`secret.length`). */
+function readsMetadata(node: TSESTree.Node): boolean {
+  if (
+    node.type !== AST_NODE_TYPES.MemberExpression ||
+    node.computed ||
+    node.property?.type !== AST_NODE_TYPES.Identifier
+  ) {
+    return false;
+  }
+  const { name } = node.property;
+  if (name === 'length' || name === 'size') {
+    return true;
+  }
+  // A property read goes quiet with everything inside it, so a bare `in` is not enough, and
+  // `did` can be a decentralised identifier (`didPrivateKey`).
+  const segs = plainSegments(name);
+  if (
+    segs[0] === 'did' ||
+    (segs[segs.length - 1] === 'in' && !EXPIRY_WORDS.has(segs[segs.length - 2] ?? ''))
+  ) {
+    return false;
+  }
+  return isMetadataName(name);
+}
+
+/** The member a call runs, seen through `?.`, `!` and `as`. */
+function calledExpression(callee: TSESTree.Node): TSESTree.Node {
+  const inner = unwrapTypeWrappers(callee);
+  return inner.type === AST_NODE_TYPES.ChainExpression
+    ? unwrapTypeWrappers(inner.expression)
+    : inner;
+}
+
+/**
+ * The children of `node` that a later spread, or a later `Object.assign` source, can write over.
+ * A fixed value there is only a default, and what is logged may come from runtime.
+ */
+function writtenOver(node: TSESTree.Node): readonly TSESTree.Node[] {
+  if (node.type === AST_NODE_TYPES.ObjectExpression) {
+    const properties = node.properties ?? [];
+    const lastSpread = properties.map((p) => p.type).lastIndexOf(AST_NODE_TYPES.SpreadElement);
+    return properties.slice(0, Math.max(lastSpread, 0));
+  }
+  if (
+    node.type === AST_NODE_TYPES.CallExpression &&
+    node.callee.type === AST_NODE_TYPES.MemberExpression &&
+    node.callee.object.type === AST_NODE_TYPES.Identifier &&
+    node.callee.object.name === 'Object' &&
+    calleeName(node.callee) === 'assign'
+  ) {
+    return node.arguments.slice(0, -1);
+  }
+  return [];
+}
+
+/** A key over a literal or a template without expressions. */
+function isFixedProperty(node: TSESTree.Node): boolean {
+  if (node.type !== AST_NODE_TYPES.Property || node.computed) {
+    return false;
+  }
+  const { value } = node;
+  return (
+    value?.type === AST_NODE_TYPES.Literal ||
+    (value?.type === AST_NODE_TYPES.TemplateLiteral && !value.expressions?.length)
+  );
 }
 
 const optionSchema: JSONSchema4 = {
@@ -170,29 +263,46 @@ export const noSensitiveFieldsInLogsRule = createRule<RuleOptions, MessageIds>({
     };
 
     const keys = context.sourceCode.visitorKeys;
+    /** The callees met on the way down: a member that is called is not a metadata read. */
+    const called = new WeakSet<TSESTree.Node>();
 
     /**
      * Descent over an argument subtree along the parser's visitor keys, pruning
-     * redactor calls and any object property whose value is a redactor call.
+     * redactor calls, object properties whose value is a redactor call or is fixed
+     * and not written over, and the object that only metadata is read from.
      */
-    function walk(node: TSESTree.Node, visit: (n: TSESTree.Node) => void): void {
+    function walk(
+      node: TSESTree.Node,
+      visit: (n: TSESTree.Node) => void,
+      overwritable = false,
+    ): void {
       if (isRedactorCall(node)) {
         return;
       }
       if (node.type === AST_NODE_TYPES.Property && isRedactorCall(node.value)) {
         return;
       }
+      if ((!overwritable && isFixedProperty(node)) || (readsMetadata(node) && !called.has(node))) {
+        return;
+      }
+      if (node.type === AST_NODE_TYPES.CallExpression) {
+        called.add(calledExpression(node.callee));
+      }
       visit(node);
+      const covered = new Set(writtenOver(node));
+      const enter = (child: TSESTree.Node): void => {
+        walk(child, visit, overwritable || covered.has(child));
+      };
       for (const key of keys[node.type] ?? []) {
         const value: unknown = Reflect.get(node, key);
         if (Array.isArray(value)) {
           for (const child of value) {
             if (isNode(child)) {
-              walk(child, visit);
+              enter(child);
             }
           }
         } else if (isNode(value)) {
-          walk(value, visit);
+          enter(value);
         }
       }
     }
