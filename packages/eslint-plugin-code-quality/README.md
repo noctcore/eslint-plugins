@@ -64,8 +64,9 @@ export default [
 ## Strict preset
 
 `configs.strict` is `recommended` plus the house rules: `no-bare-date-now`,
-`no-narration-comments`, `no-process-exit`, `no-vacuous-expect`, `prefer-early-return`. A house rule holds in a codebase that follows the same convention and reports
-widely in one that does not, so it is one spread away instead of on by default.
+`no-narration-comments`, `no-process-exit`, `no-vacuous-expect`, `prefer-early-return`. A house
+rule holds in a codebase that follows the same convention and reports widely in one that does not,
+so it is one spread away instead of on by default.
 
 `prefer-early-return` is a style preference with no fix, and `no-bare-date-now` asks for a project
 clock seam (`nowMs()` / `now()`) that a codebase without one does not have. `no-vacuous-expect` is
