@@ -2,9 +2,7 @@
  * Rule id -> severity for the `recommended` preset. Keys carry the plugin namespace.
  *
  * A rule is here when its defaults hold on production source with no project
- * knowledge. Test setup legitimately performs several writes outside a
- * transaction, so `prisma-write-in-transaction` skips test code by default
- * through its `allowIn` option.
+ * knowledge.
  *
  * Deliberately NOT here, because each needs the project's own registry and does
  * nothing without it: `tenant-scoped-tables-require-where` and
@@ -17,6 +15,10 @@
  * code were problems: a file or statement that legitimately runs raw SQL is a
  * project fact, and `*Unsafe` with operator-configured or fixed text reads the
  * same as a sink.
+ *
+ * Also not here: `prisma-write-in-transaction`. Too few of the reports on real
+ * code were problems: independent, repeatable and compensating writes read the
+ * same as a pair that must commit together.
  *
  * Also not here: `mutation-entry-must-reach-audit`, which needs type
  * information and throws without it, so a preset entry would break every
@@ -46,5 +48,4 @@ export const recommended = {
   'noctcore-prisma/no-request-body-in-write': 'error',
   'noctcore-prisma/no-unscoped-prisma-outside-allowlist': 'error',
   'noctcore-prisma/prisma-tx-uses-tx-not-client': 'error',
-  'noctcore-prisma/prisma-write-in-transaction': 'error',
 } as const;

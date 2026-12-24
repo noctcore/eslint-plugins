@@ -19,6 +19,7 @@ const OMITTED_FROM_PRESETS: readonly string[] = [
   'no-query-in-iteration',
   'no-raw-sql-outside-allowlist',
   'prisma-contains-requires-escaped-input',
+  'prisma-write-in-transaction',
   'read-before-lock-in-transaction',
   'restrict-model-writes',
   'soft-deletable-tables-require-deleted-at',

@@ -3,10 +3,13 @@
 > An `expect()` that may not run lets a broken test pass.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+☑️ In `strict` at `error`, not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
 
 ## Why
+
+It is in `strict`, not in `recommended`: a `catch` can be checked by an earlier assertion or by the
+caller of a helper, which the rule does not see.
 
 An assertion that only runs sometimes lets a test pass with nothing asserted. The classic case is
 `try { await f(); } catch (e) { expect(e)... }`: if `f` stops throwing, the `catch` never runs and
@@ -17,8 +20,8 @@ The rule matches on method names, so it covers Jest, Vitest and Bun alike.
 ## What it flags
 
 `expect(...)`, or `obj.expect(...)` on an identifier (`t.expect`, `chai.expect`), inside a `catch`
-clause, anywhere up to the enclosing test or suite callback. A `try` that ends with a `throw` is
-reported too. The one exception is under "What it does not flag".
+clause, anywhere up to the enclosing test or suite callback, unless the `catch` cannot be skipped
+(see "What it does not flag").
 
 ```ts bad filename=src/parse.test.ts
 it('rejects bad input', async () => {
@@ -60,19 +63,42 @@ it('returns the value', () => {
 
 - Branches, unless `checkBranches` is on. This includes a real gap: assertions that all sit behind
   `if (value)` where nothing asserted `value` pass with zero checks when it is missing.
-- A `catch` that cannot be skipped: the last statement of the `try` fails the test on purpose
-  (`expect.unreachable()`, `expect.fail()`, `assert.fail()`, `fail()` or `expect(true).toBe(false)`),
-  every statement of the `try` is an expression or a declaration (an `if`, a loop, a `return` or a
-  `continue` could leave it early), and the first statement of the `catch` requires a class of your own
-  with `expect(error).toBeInstanceOf(ParseError)`, where the file imports or declares `ParseError`. The
-  runner's failure is not a `ParseError`, so the test fails when nothing else throws. With `Error`,
-  `Object` or `AssertionError` as the class, also as `assert.AssertionError` or `globalThis.Error`, or
-  with another first assertion, the `catch` could accept that failure and is reported. So are `TypeError`
-  and `ReferenceError`: where the runner has no `expect.unreachable` or global `fail`, the call itself
-  throws one of them. A class held in a variable, a static member or a test table row is reported too,
-  since it can be `Error` itself, and so is a global such as `RangeError`. A renamed import counts by
-  the name it has in its own module. A `fail` that the file declares or imports is no such ending,
-  because it may return.
+- A `catch` that cannot be skipped. It takes two things together:
+  - The `try` ends in one of these, and every statement before it is an expression or a declaration
+    (an `if`, a loop, a `return` or a `continue` could leave it early): a `throw`; a failing call
+    (`expect.unreachable()`, `expect.fail()`, `assert.fail()`, `fail()` or
+    `expect(true).toBe(false)`); or an assertion on something other than a literal, such as
+    `expect(result).toBe(1)`, so a run that throws nothing has asserted too. A `.resolves`,
+    `.rejects` or `.eventually` assertion, or one with `rejected`, `rejectedWith`, `fulfilled` or
+    `become`, counts only when it is awaited and its last word is a call: `.to.be.rejected` is not.
+  - An assertion written directly in the `catch`, after nothing but expressions and declarations,
+    would turn down another error than the expected one. Either it holds something of the caught
+    error (`error.message`, `error.response.status`, `String(error)`) against a value with `toBe`,
+    `toEqual`, `toStrictEqual`, `toMatch`, `toContain`, `toContainEqual`, `toMatchObject`,
+    `toMatchInlineSnapshot`, `toThrow` or `toThrowError`, or it requires a class of your own with
+    `expect(error).toBeInstanceOf(ParseError)`, where the file imports or declares `ParseError`.
+
+```ts good filename=src/parse.test.ts
+it('rejects bad input', async () => {
+  try {
+    await parse('');
+    throw new Error('Expected parse to throw');
+  } catch (error) {
+    expect(error.message).toContain('empty input');
+  }
+});
+```
+
+  A `catch` that would take the test's own failure is still reported: `toBeDefined()`, a `.not`
+  matcher, an expected value that the failure holds too (`expect.any(...)`, `undefined`, `'Error'`,
+  `Error`, something of the caught error itself, or an object that asks for nothing else, also behind
+  `as` or `!`), or `toBeInstanceOf` with `Error`,
+  `Object`, `AssertionError`, `TypeError`, `ReferenceError` or another global, also as
+  `assert.AssertionError` or `globalThis.Error`. So is a class held in a variable, a static member or
+  a test table row, since it can be `Error` itself. A renamed import counts by the name it has in its
+  own module; a default import of the runner's own error class has none, and is taken for a class of
+  yours. A class behind an alias such as `import Failure = errors.AssertionError` is reported. A `fail`
+  that the file declares or imports is no failing call, because it may return.
 - Loop bodies, unless `checkLoops` is on.
 - A `.catch((error) => expect(error)...)` handler on a promise: it is a call, not a `catch` clause.
 - Expects inside tests that a suite-level loop or `if` generates: the search stops at the enclosing
@@ -81,6 +107,28 @@ it('returns the value', () => {
   fails it.
 - With `checkBranches` on, the test of an `if` and the left side of a logical expression: they run
   unconditionally.
+
+### Limits
+
+- The words of the thrown message are not compared with the expected value. A `catch` that looks for
+  text which your own `throw new Error('...')` also contains is quiet, and passes when nothing else
+  throws. A class is not compared either: a `try` that ends in `throw new ParseError()` and a `catch`
+  that requires `ParseError` is quiet.
+- A check that something is absent, written as a value (`expect(error.message.includes(secret)).toBe(false)`),
+  is quiet although the test's own failure passes it.
+- So is the caught error compared with itself inside a wrapper, such as
+  `toMatchObject({ message: e.message })` or a template literal.
+- `expect(load())['rejects']`, written with brackets, is not read as `.rejects`, so it counts as
+  having asserted without `await`.
+- Some rarer spellings of a value the failure holds are not recognised, such as ``toBe(`Error`)``,
+  `toContain('')` or `expect(error.constructor).toBe(globalThis.Error)`.
+- A `try` that ends in an assertion can have that assertion's failure caught. The `catch` then has to
+  turn it down, which the rule judges only by the matcher.
+- Any `expect.*` matcher as the expected value counts as taking the test's own failure, so a `catch`
+  that only holds `expect.stringContaining(...)` or `expect.objectContaining(...)` against the error is
+  reported although it turns the failure down.
+- A check made somewhere else (by the caller of a helper, or by an earlier `toThrow` on the same call)
+  is not seen, and the `catch` is reported.
 
 ## Options
 

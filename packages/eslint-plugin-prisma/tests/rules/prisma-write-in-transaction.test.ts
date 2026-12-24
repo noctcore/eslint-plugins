@@ -29,6 +29,14 @@ const sparseParser = {
 
 ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
   valid: [
+    // The callback of a helper named like a transaction receives its client.
+    `async function f() { await $transaction(prisma, 'name', async (prismaTx) => { await prismaTx.a.create({ data }); await prismaTx.b.create({ data }); }); }`,
+    `async function f() { await this.runInTransaction(async (prismaTx) => { await prismaTx.a.create({ data }); await prismaTx.b.create({ data }); }); }`,
+    // The last write of a `try` and a write of its `catch` cannot both run.
+    `async function f() { try { await send(); await prisma.job.update({ where, data }); } catch (error) { await prisma.job.update({ where, data: failed }); } }`,
+    `async function f() { try { return await prisma.job.create({ data }); } catch { await prisma.log.create({ data }); } }`,
+    `async function f() { try { const row = await prisma.job.create({ data }); } catch { await prisma.log.create({ data }); } }`,
+    `async function f() { try { await prisma.a.create({ data }); } catch { await prisma.b.create({ data }); } }`,
     // A branch in a loop body that sits in its own function is one path per call.
     {
       code: `function f(xs) { for (const x of xs) { run(async () => { if (x) { await prisma.a.update({ data }); } else { await prisma.a.create({ data }); } }); } }`,
@@ -347,6 +355,40 @@ ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
     })),
   ],
   invalid: [
+    // The name `tx` alone says nothing about which client the caller passes.
+    ...[
+      `async function issue(tx) { await tx.a.create({ data }); await tx.b.create({ data }); }`,
+      `async function f(tx: PrismaClient | Prisma.TransactionClient) { await tx.a.create({ data }); await tx.b.create({ data }); }`,
+      `async function f(tx: PrismaService) { await tx.a.create({ data }); await tx.b.create({ data }); }`,
+      `class S { constructor(private readonly prisma: PrismaService) {} async c() { await this.w(this.prisma); } private async w(tx) { await tx.a.create({ data }); await tx.b.create({ data }); } }`,
+      `class S { async c() { await this.#w(this.prisma); } async #w(tx) { await tx.a.create({ data }); await tx.b.create({ data }); } }`,
+      `class S { c() { return this.w(this.prisma); } w = async (tx) => { await tx.a.create({ data }); await tx.b.create({ data }); }; }`,
+      `async function f(tx) { await tx.a.create({ data }); await tx.b.create({ data }); } export const run = () => f(outer ?? prisma);`,
+      `async function f({ tx }) { await tx.a.create({ data }); await tx.b.create({ data }); } export const run = () => f({ tx: prisma });`,
+      `async function f(tx) { await tx.a.create({ data }); await tx.b.create({ data }); } export const run = () => f(new PrismaClient());`,
+      `export const run = () => (async (tx) => { await tx.a.create({ data }); await tx.b.create({ data }); })(prisma);`,
+      // The helper's client says nothing about writes on the root client.
+      `async function f() { await $transaction(prisma, 'name', async (tx) => { await tx.a.create({ data }); await prisma.b.create({ data }); }); }`,
+      // Only the first parameter of the callback is the client.
+      `async function f() { await runInTransaction(async (ctx, prismaTx) => { await prismaTx.a.create({ data }); await prismaTx.b.create({ data }); }); }`,
+      // A destructuring pattern runs after the write, and its default may throw.
+      `async function f() { try { const { id = fail() } = await prisma.a.create({ data }); } catch { await prisma.b.create({ data }); } }`,
+      `async function f() { try { const { owner: { id } } = await prisma.a.create({ data }); } catch { await prisma.b.create({ data }); } }`,
+      // Disposal runs after the last statement of the block, and may throw.
+      `async function f() { try { using lock = acquire(); await prisma.a.create({ data }); } catch { await prisma.b.create({ data }); } }`,
+      `async function f() { try { await using lock = acquire(); return await prisma.a.create({ data }); } catch { await prisma.b.create({ data }); } }`,
+      // Anything after the write in the `try` may fail, and then the `catch` adds to it.
+      `async function f() { try { await prisma.a.create({ data }); await send(); } catch { await prisma.b.create({ data }); } }`,
+      `async function f() { try { await prisma.a.create({ data }); log(); } catch { await prisma.b.create({ data }); } }`,
+      `async function f() { try { await prisma.a.create({ data }).then(send); } catch { await prisma.b.create({ data }); } }`,
+      `async function f() { try { if (x) { await prisma.a.create({ data }); } await send(); } catch { await prisma.b.create({ data }); } }`,
+      // The `finally` and the code after the `try` follow the write.
+      `async function f() { try { await prisma.a.create({ data }); } finally { await prisma.b.create({ data }); } }`,
+      `async function f() { try { await prisma.a.create({ data }); } catch {} await prisma.b.create({ data }); }`,
+      `async function f() { try { await send(); } catch { await prisma.a.create({ data }); } await prisma.b.create({ data }); }`,
+      // Inside a loop both can run, on different iterations.
+      `async function f() { for (const x of xs) { try { await prisma.a.create({ data }); } catch { await prisma.b.create({ data }); } } }`,
+    ].map((code) => ({ code, errors: [{ messageId: 'multiWriteNotTransactional' as const }] })),
     // Two awaited writes directly in a method with no `$transaction`.
     {
       code: `
@@ -468,10 +510,6 @@ ruleTester.run('prisma-write-in-transaction', prismaWriteInTransactionRule, {
     // Loops, `try` and `catch` stay sequential.
     {
       code: `async function f(a, b) { for (const x of a) await prisma.a.create({ data: x }); for (const y of b) await prisma.b.create({ data: y }); }`,
-      errors: [{ messageId: 'multiWriteNotTransactional' }],
-    },
-    {
-      code: `async function f() { try { await prisma.a.create({ data }); } catch { await prisma.b.create({ data }); } }`,
       errors: [{ messageId: 'multiWriteNotTransactional' }],
     },
     {

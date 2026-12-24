@@ -527,14 +527,17 @@ describe('the Semgrep rules', () => {
 
 describe('the ESLint tools', () => {
   const root = scratch();
-  writeFileSync(join(root, 'a.js'), ["const { exec } = require('child_process');", '/* eslint-disable */', 'module.exports = (req) => exec(`ls ${req.query.dir}`);', ''].join('\n'));
+  writeFileSync(join(root, 'a.js'), ["const { exec } = require('child_process');", '/* eslint-disable */', 'module.exports = (req) => exec(`ls ${req.query.dir}`);', 'module.exports.load = (req) => fetch(req.query.url);', ''].join('\n'));
   writeFileSync(join(root, 'broken.js'), 'const = ;');
 
   it('match by the CWE in the SARIF log, ignore inline config, and name a file that does not parse', async () => {
     const [recommended, every] = (await ourSetups(REPO_ROOT)).map((setup) => lintSources(setup, root));
-    expect(recommended?.findings).toEqual([{ rule: 'noctcore-security/no-shell-interpolation', file: 'a.js', line: 3, column: expect.any(Number), classes: ['command-injection'] }]);
+    const fetched = { rule: 'noctcore-security/no-user-controlled-fetch-url', file: 'a.js', line: 4, column: expect.any(Number), classes: ['ssrf'] };
+    expect(recommended?.findings).toEqual([fetched]);
+    expect(every?.findings).toEqual([{ rule: 'noctcore-security/no-shell-interpolation', file: 'a.js', line: 3, column: expect.any(Number), classes: ['command-injection'] }, fetched]);
     expect(recommended?.unparsed).toEqual(['broken.js']);
     expect(recommended?.covers).not.toContain('path-traversal');
+    expect(recommended?.covers).not.toContain('command-injection');
     expect(every?.covers).toEqual(CLASSES.map((c) => c.id));
   });
 
