@@ -1,4 +1,5 @@
-import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
+import { unwrapTypeWrappers, variableOf } from '@noctcore/eslint-utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
 import { createRule } from '../createRule';
 
@@ -19,19 +20,99 @@ const FOCUSABLE_RUNNERS = new Set(['it', 'describe', 'test']);
  */
 const FOCUSED_CALL_NAMES = new Set(['fdescribe', 'fit', 'ddescribe']);
 
+/** Modules whose exports are a test runner's own functions. */
+const RUNNER_MODULES = new Set([
+  '@jest/globals',
+  '@playwright/test',
+  'bun:test',
+  'jasmine',
+  'mocha',
+  'node:test',
+  'vitest',
+]);
+
+/** Names a value can be read from and still be a runner's function: `it.only`, `globalThis.fit`. */
+const RUNNER_SOURCES = new Set([...FOCUSABLE_RUNNERS, ...FOCUSED_CALL_NAMES, 'globalThis', 'jasmine']);
+
+/** True for `require('vitest')` and `await import('vitest')`, or a member or call of one of these. */
+function readsFromRunner(node: TSESTree.Node): boolean {
+  let current = unwrapTypeWrappers(node);
+  for (;;) {
+    if (current.type === AST_NODE_TYPES.AwaitExpression) {
+      current = current.argument;
+    } else if (current.type === AST_NODE_TYPES.MemberExpression) {
+      current = current.object;
+    } else if (current.type === AST_NODE_TYPES.ImportExpression) {
+      return isRunnerModule(current.source);
+    } else if (current.type !== AST_NODE_TYPES.CallExpression) {
+      return current.type === AST_NODE_TYPES.Identifier && RUNNER_SOURCES.has(current.name);
+    } else if (current.callee.type === AST_NODE_TYPES.Identifier && current.callee.name === 'require') {
+      return isRunnerModule(current.arguments[0]);
+    } else {
+      current = current.callee;
+    }
+    current = unwrapTypeWrappers(current);
+  }
+}
+
+function isRunnerModule(source: TSESTree.Node | undefined): boolean {
+  return source?.type === AST_NODE_TYPES.Literal && RUNNER_MODULES.has(String(source.value));
+}
+
+/**
+ * False for a `fit` or `fdescribe` that is some other function: one the file declares, or imports
+ * from a module that is no test runner. A global, declared or not, is the runner's.
+ */
+function isRunnerFunction(name: TSESTree.Identifier, sourceCode: TSESLint.SourceCode): boolean {
+  const definition = variableOf(name, sourceCode)?.defs[0];
+  switch (definition?.type) {
+    case undefined:
+      return true;
+    case 'ImportBinding':
+      return (
+        definition.parent.type === AST_NODE_TYPES.ImportDeclaration &&
+        isRunnerModule(definition.parent.source)
+      );
+    case 'FunctionName':
+      return definition.node.type === AST_NODE_TYPES.TSDeclareFunction;
+    case 'Variable':
+      return (
+        definition.parent?.declare === true ||
+        (definition.node.init !== null &&
+          definition.node.init !== undefined &&
+          readsFromRunner(definition.node.init))
+      );
+    default:
+      return false;
+  }
+}
+
+/**
+ * True for an `it`, `test` or `describe` that is the file's own function, class or parameter. A
+ * variable or an import is trusted as a runner: fixture modules and `base.extend()` hand one on.
+ */
+function isOwnValue(name: TSESTree.Identifier, sourceCode: TSESLint.SourceCode): boolean {
+  const definition = variableOf(name, sourceCode)?.defs[0];
+  return (
+    definition?.type === 'ClassName' ||
+    definition?.type === 'Parameter' ||
+    (definition?.type === 'FunctionName' && definition.node.type !== AST_NODE_TYPES.TSDeclareFunction)
+  );
+}
+
 /**
  * Walk a non-computed MemberExpression's object chain down to its root and
- * return the leading identifier's name, or null. This lets `.only` be detected
+ * return the leading identifier, or null. This lets `.only` be detected
  * on chained modifiers like `test.concurrent.only` / `describe.concurrent.only`
  * by resolving them back to the `test` / `describe` runner, not just direct
  * `test.only`.
  */
-function rootRunnerName(node: TSESTree.Expression): string | null {
+function rootIdentifier(node: TSESTree.Expression): TSESTree.Identifier | null {
   let current: TSESTree.Expression = node;
   while (current.type === AST_NODE_TYPES.MemberExpression && !current.computed) {
     current = current.object;
   }
-  return current.type === AST_NODE_TYPES.Identifier ? current.name : null;
+  return current.type === AST_NODE_TYPES.Identifier ? current : null;
 }
 
 /**
@@ -79,8 +160,15 @@ export const noFocusedTestsRule = createRule<[], MessageIds>({
         }
         // Resolve `test.only` and chained `test.concurrent.only` alike back to
         // the root `test`/`describe`/`it` runner.
-        const runner = rootRunnerName(node.object);
-        if (runner !== null && FOCUSABLE_RUNNERS.has(runner) && isInvoked(node)) {
+        const root = rootIdentifier(node.object);
+        const runner = root?.name;
+        if (
+          root !== null &&
+          runner !== undefined &&
+          FOCUSABLE_RUNNERS.has(runner) &&
+          isInvoked(node) &&
+          !isOwnValue(root, context.sourceCode)
+        ) {
           // A suggestion, not an autofix: `--fix` must not undo a focus mid-debug.
           const objectEnd = node.object.range[1];
           context.report({
@@ -98,7 +186,8 @@ export const noFocusedTestsRule = createRule<[], MessageIds>({
         // `obj.fdescribe()`, so an unrelated method named `fit` is not flagged.
         if (
           node.callee.type === AST_NODE_TYPES.Identifier &&
-          FOCUSED_CALL_NAMES.has(node.callee.name)
+          FOCUSED_CALL_NAMES.has(node.callee.name) &&
+          isRunnerFunction(node.callee, context.sourceCode)
         ) {
           const name = node.callee.name;
           const base = name.startsWith('f') ? name.slice(1) : 'describe';

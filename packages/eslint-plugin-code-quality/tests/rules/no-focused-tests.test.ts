@@ -18,8 +18,41 @@ ruleTester.run('no-focused-tests', noFocusedTestsRule, {
     // Reading it.only as a value focuses nothing (the RuleTester wiring).
     { code: 'RuleTester.itOnly = it.only;' },
     { code: 'const focus = describe.only;' },
+    // A `fit` the file makes itself is some other function.
+    { code: 'function fit(items) { return items; } fit([1]);' },
+    { code: 'const fit = (items) => items; fit([1]);' },
+    { code: 'const fit = model.getImplementation(); fit(rows);' },
+    { code: 'let fit; fit = load(); fit(rows);' },
+    { code: 'function run(fit) { fit(rows); }' },
+    { code: "import { fit } from './layout'; fit(box);" },
+    { code: "import { fdescribe } from '../report'; fdescribe(rows);" },
+    { code: "const { fit } = require('./layout'); fit(box);" },
+    // So is an `it` or a `test` the file passes in or declares as a function.
+    { code: 'rows.filter((it) => it.only(true));' },
+    { code: 'function test(value) { return value; } test.only(1);' },
   ],
   invalid: [
+    // The runner's own function, however the file gets hold of it.
+    ...[
+      "import { fit } from '@jest/globals'; fit('runs', () => {});",
+      "const { fit } = require('@jest/globals'); fit('runs', () => {});",
+      "const fit = it.only; fit('runs', () => {});",
+      "const { fit } = globalThis; fit('runs', () => {});",
+      "declare const fit: (name: string, run: () => void) => void; fit('runs', () => {});",
+      "declare function fit(name: string, run: () => void): void; fit('runs', () => {});",
+    ].map((code) => ({
+      code,
+      errors: [{ messageId: 'focusedCall' as const, suggestions: [{ messageId: 'useBase' as const, output: code.replace("fit('runs'", "it('runs'") }] }],
+    })),
+    // A `test` from a fixture module or built on a runner is a runner.
+    {
+      code: "import { test } from './fixtures'; test.only('case', () => {});",
+      errors: [{ messageId: 'focused', suggestions: [{ messageId: 'removeOnly', output: "import { test } from './fixtures'; test('case', () => {});" }] }],
+    },
+    {
+      code: "const test = base.extend({}); test.only('case', () => {});",
+      errors: [{ messageId: 'focused', suggestions: [{ messageId: 'removeOnly', output: "const test = base.extend({}); test('case', () => {});" }] }],
+    },
     // A chain that is called still focuses.
     {
       code: "it.only.each([1, 2])('case %i', () => {});",
