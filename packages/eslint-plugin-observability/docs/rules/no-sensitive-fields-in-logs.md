@@ -1,10 +1,17 @@
 # `noctcore-observability/no-sensitive-fields-in-logs`
 
-> A name-heuristic guard against writing credentials and secrets into log sinks. Ships at `error`.
+> A name-heuristic guard against writing credentials and secrets into log sinks. Opt-in.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+🔘 Opt-in: not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
+
+It is opt-in because it judges by names, and on open-source projects too many of its reports were on
+names such as `tokenKey` that held a record id and not a credential. Turn it on with:
+
+```js
+'noctcore-observability/no-sensitive-fields-in-logs': 'error',
+```
 
 ## Why
 
@@ -13,8 +20,9 @@ Logs are long-lived, widely readable, and shipped to third-party aggregators. A 
 request by months. This rule catches the most common shape — a variable, property, or object key
 whose **name** matches a sensitive-field denylist appearing inside a logger call.
 
-It reads **names, never values**, so it is a heuristic. It still ships at `error`: a miss puts a
-credential in a long-lived log sink, while a false positive costs a rename or a `redact()` call.
+It judges by **names** and does not know what a variable holds, so it is a heuristic: a miss puts a
+credential in a long-lived log sink, while a false positive costs a rename, a `redact()` call or an
+`allowNames` entry.
 Tests that log a secret on purpose (to prove a redaction boundary works) should turn the rule off for
 those files in config.
 
@@ -69,13 +77,96 @@ logger.info('batch', { passwords, authTokens });
 
 ## What it does not flag
 
-String **literals** are never inspected — only names — so a message that mentions a sensitive word is
+A string **literal** is never reported for its text, so a message that mentions a sensitive word is
 fine:
 
 ```ts good
 // a literal, not a value
 logger.info('password reset email sent');
 ```
+
+A key over a fixed value (a literal, or a template with no `${}`) writes only what the source already
+says, as in a test that checks a logger censors a field:
+
+```ts good
+logger.info({ password: 'not-a-real-password' });
+logger.info({ headers: { authorization: 'Bearer test' } });
+```
+
+A fixed value that a later spread or `Object.assign` source can write over is only a default, so it
+is reported. Put the mask after the spread:
+
+```ts bad reports=2
+logger.info({ password: '***', ...user });
+logger.info(Object.assign({ password: '' }, user));
+```
+
+```ts good
+logger.info({ ...user, password: '***' });
+```
+
+Only a spread and `Object.assign` are recognised. A default that another merge function
+(`merge({ password: '' }, user)`) or a later computed key writes over is not reported.
+
+This also quiets a real credential that is typed into the log call itself. A computed key
+(`{ [token]: 'x' }`), a template with an expression and a nested object are still read.
+
+When only `length`, `size` or a property with a metadata name (below) is read from a value, the value
+is not written, so nothing inside it is reported. A computed read (`token['length']`) still is:
+
+```ts good
+console.error(`bad key, got ${secret.length} characters`);
+logger.debug(`expires at ${session.accessToken.expires_at}`);
+```
+
+A property name ending in `in` counts here only after an expiry word (`expiresIn`, `expires_in`), and
+one starting with `did` does not count, so that names such as `secret.linkedIn` and
+`secret.didPrivateKey` are still reported:
+
+```ts bad reports=2
+logger.info(config.secret.linkedIn);
+logger.info(config.secret.didPrivateKey);
+```
+
+The length of a secret is therefore not reported, although it can say something about the secret.
+
+A method that is called is not such a read, because what it returns can be the value or a part of it.
+It is reported whatever the method is named, `token.isExpired()` included:
+
+```ts bad reports=3
+logger.debug(`starts with ${token.charAt(0)}`);
+logger.debug('first code', secret.charCodeAt(0));
+logger.info('expired', token.isExpired());
+```
+
+The id of a token or API key record (`tokenId`, `apiKeyId`, `api_key_id`) is not reported. If your
+system accepts such an id as the credential, this rule misses it. Other ids are still reported,
+because a `secretId` or `cookieId` is often the credential. Listing `tokenId` or `apiKeyId` in
+`denyNames` does not bring it back:
+
+```ts good
+logger.info('removed token %s', tokenId);
+```
+
+```ts bad reports=2
+logger.info({ secretId, cookieId });
+```
+
+A name ending in `Key` is reported, `tokenKey` included: after `api`, `secret`, `private` or `access`
+a key is the credential itself, and a `tokenKey` can be the key that signs tokens. It can also be a
+record id or the name of a storage slot. If it is in your code, list it:
+
+```ts good options={"allowNames":["tokenKey"]}
+logger.info('token revoked', { tokenKey });
+```
+
+`allowNames` takes exact names, so another name ending in `TokenKey` still reports:
+
+```ts bad options={"allowNames":["tokenKey"]}
+logger.info('token signed', { signingTokenKey });
+```
+
+Also not reported:
 
 - A longer word that merely contains a denyName (`tokenizer`, `tokenize`): matching is by name
   segment, as described above.
@@ -101,7 +192,7 @@ logger.info('password reset email sent');
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `denyNames` | `string[]` | `['password', 'token', 'secret', 'authorization', 'cookie', 'apiKey', 'ssn']` | Field names to treat as sensitive (case-insensitive, segment-aware). |
+| `denyNames` | `string[]` | `['password', 'token', 'secret', 'authorization', 'cookie', 'apiKey', 'ssn']` | Field names to treat as sensitive (case-insensitive, segment-aware). The exemptions under "What it does not flag" still apply to them. |
 | `redactors` | `string[]` | `['redact', 'mask']` | Called names (`redact(x)`, `utils.redact(x)`) whose arguments are not inspected. |
 | `allowNames` | `string[]` | `[]` | Exact names never reported (`csrfToken`). |
 | `matchPlurals` | `boolean` | `false` | Also match a plural segment against a single-word denyName (`passwords`, `authTokens`, `addresses`, `policies`). |
@@ -133,4 +224,4 @@ The same matcher is exported for runtime use, see the package README ("Matching 
 ## When not to use it
 
 If your logging pipeline already redacts sensitive fields centrally (a serializer denylist), this
-rule is redundant. Otherwise keep it on at `error` as a second line of defence.
+rule is redundant. Otherwise turn it on at `error` as a second line of defence.
