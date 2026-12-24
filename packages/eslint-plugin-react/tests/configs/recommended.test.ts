@@ -21,15 +21,17 @@ const OMITTED_FROM_PRESETS: readonly string[] = [
 type Preset = { name?: string; rules: Record<string, unknown> };
 type RuleMeta = { meta?: { docs?: { requiresOptions?: boolean } } };
 
-// The house rules only `strict` turns on; `src/configs/strict.ts` says why.
+// The rules only `strict` turns on; `src/configs/strict.ts` says why.
 const STRICT_ONLY: readonly string[] = [
   'noctcore-react/component-props-naming',
+  'noctcore-react/context-value-must-be-memoized',
   'noctcore-react/max-hook-return-surface',
   'noctcore-react/max-hooks-per-file',
   'noctcore-react/max-props-per-component',
   'noctcore-react/max-state-per-hook',
   'noctcore-react/no-jsx-computation',
   'noctcore-react/no-state-in-component-body',
+  'noctcore-react/no-unguarded-web-storage',
 ];
 
 describe('presets', () => {
