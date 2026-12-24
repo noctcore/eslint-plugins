@@ -122,6 +122,17 @@ ruleTester.run("no-direct-process-env", noDirectProcessEnvRule, {
     // A plain `config.ts` is a config module.
     { code: 'const port = process.env.PORT;', filename: '/repo/src/config.ts' },
     { code: 'const port = process.env.PORT;', filename: 'config.mjs' },
+    // The environment of a child process, alone or spread into it.
+    ...[
+      "spawn('git', args, { env: process.env });",
+      "fork(file, [], { cwd, env: { ...process.env, FORCE_COLOR: '1' } });",
+      "new Worker(file, { env: process.env });",
+    ].map((code) => ({ code, filename: component })),
+    // Other names of the module that owns the environment.
+    ...['/repo/src/configs.ts', '/repo/src/env.ts', 'environment.mjs'].map((filename) => ({
+      code: 'const port = process.env.PORT;',
+      filename,
+    })),
     // The list is an option; a trailing `*` matches a prefix.
     { code: 'const v = process.env.CI_JOB;', filename: component, options: [{ systemVariables: ['CI_*'] }] },
   ],
@@ -289,6 +300,19 @@ ruleTester.run("no-direct-process-env", noDirectProcessEnvRule, {
       code: 'const n = process.env.NODE_ENV;',
       filename: component,
       options: [{ systemVariables: ['NODE_ENV', 'NODE_*'] }],
+      errors: [{ messageId: 'directProcessEnv' }],
+    },
+    // Not the environment of a call: another key, a value read off it, or an object that is not an argument.
+    ...[
+      'createServer({ settings: process.env });',
+      'spawn(cmd, args, { env: process.env.CHILD_ENV });',
+      'const options = { env: process.env };',
+      'spawn(cmd, args, { env: wrap(...[process.env]) });',
+      'parse(process.env);',
+    ].map((code) => ({ code, filename: component, errors: [{ messageId: 'directProcessEnv' as const }] })),
+    {
+      code: 'const port = process.env.PORT;',
+      filename: '/repo/src/env-loader.ts',
       errors: [{ messageId: 'directProcessEnv' }],
     },
     // A parameter that nothing names can still be read through `arguments`.

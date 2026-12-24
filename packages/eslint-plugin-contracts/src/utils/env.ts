@@ -233,6 +233,29 @@ export function envUses(
     return param !== undefined && paramTakesOnlySystem(fn, param);
   }
 
+  /** True when the whole object is the `env` of a call's options, alone or spread into it. */
+  function isChildEnvironment(env: TSESTree.Expression): boolean {
+    let value: TSESTree.Node = env;
+    if (value.parent?.type === AST_NODE_TYPES.SpreadElement && value.parent.parent.type === AST_NODE_TYPES.ObjectExpression) {
+      value = value.parent.parent;
+    }
+    const property = value.parent;
+    if (
+      property?.type !== AST_NODE_TYPES.Property ||
+      property.value !== value ||
+      keyName(property.key, property.computed) !== 'env'
+    ) {
+      return false;
+    }
+    const options = property.parent;
+    const call = options.parent;
+    return (
+      options.type === AST_NODE_TYPES.ObjectExpression &&
+      (call?.type === AST_NODE_TYPES.CallExpression || call?.type === AST_NODE_TYPES.NewExpression) &&
+      call.arguments.includes(options)
+    );
+  }
+
   /** True when the object is read by name, or handed to a function of this file that only does that. */
   function takesOnlySystem(node: TSESTree.Expression): boolean {
     const { parent } = node;
@@ -247,6 +270,8 @@ export function envUses(
   }
 
   return {
+    isChildEnvironment,
+
     takesOnlySystemVariables: (env: TSESTree.MemberExpression): boolean => takesOnlySystem(env),
 
     /** A line that keeps the environment itself: a `delete`, a write, or the test before a delete. */
