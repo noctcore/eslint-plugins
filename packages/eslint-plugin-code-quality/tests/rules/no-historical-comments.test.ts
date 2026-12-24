@@ -4,6 +4,9 @@ import { noHistoricalCommentsRule } from '../../src/rules/no-historical-comments
 
 ruleTester.run('no-historical-comments', noHistoricalCommentsRule, {
   valid: [
+    // What is deprecated and still there is a present status.
+    { code: '// @deprecated: kept for backwards compatibility, use the new table.\nconst a = 1;' },
+    { code: '// The flag is deprecated but kept for backward compat.\nconst a = 1;' },
     { code: '// Resolve trace context, preferring the active span.' },
     { code: '// The pool size caps concurrent DB connections.' },
     // JSDoc blocks are exempt (they document current behavior).
@@ -25,6 +28,14 @@ ruleTester.run('no-historical-comments', noHistoricalCommentsRule, {
     { code: '/* The list was resized.\n * The tooltip sits where the button used to be */' },
   ],
   invalid: [
+    {
+      code: '// The old shape is kept for compat. The other one is deprecated.\nconst a = 1;',
+      errors: [{ messageId: 'historicalComment' }],
+    },
+    {
+      code: '// We used to read this deprecated field.\nconst a = 1;',
+      errors: [{ messageId: 'historicalComment' }],
+    },
     {
       code: '// We used to read process.env directly here.',
       errors: [{ messageId: 'historicalComment' }],

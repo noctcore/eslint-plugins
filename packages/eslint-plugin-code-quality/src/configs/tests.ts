@@ -5,6 +5,9 @@ import { recommended } from './recommended';
  * is a list of ids and the severities come from `recommended`, so the two
  * presets cannot drift apart.
  *
+ * `no-conditional-expect` and `no-real-network-in-unit-tests` are in `strict` only, so they are not
+ * here either; `./recommended.ts` says why.
+ *
  * The opt-in test rules (`no-message-only-throw-assertion`,
  * `no-sleep-in-unit-tests`, `no-real-clock-in-unit-tests`,
  * `typed-mock-over-double-cast`, `prefer-web-first-page-assertions`) stay out
@@ -13,10 +16,8 @@ import { recommended } from './recommended';
 export const TEST_RULE_IDS = [
   'noctcore-code-quality/no-focused-tests',
   'noctcore-code-quality/skipped-tests-need-tracking',
-  'noctcore-code-quality/no-conditional-expect',
   'noctcore-code-quality/no-swallowed-assertion',
   'noctcore-code-quality/fake-timers-must-be-restored',
-  'noctcore-code-quality/no-real-network-in-unit-tests',
 ] as const satisfies readonly (keyof typeof recommended)[];
 
 type TestRuleId = (typeof TEST_RULE_IDS)[number];

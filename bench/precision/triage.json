@@ -4982,6 +4982,21 @@
       ]
     },
     {
+      "key": "454c5ed91a4585c8",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "code-quality/no-real-network-in-unit-tests",
+      "path": "apps/supervisor/src/workloadServer/workloadServer.previousKeyCutoffLog.test.ts",
+      "line": 79,
+      "verdict": "false-alarm",
+      "reason": "BASE is 127.0.0.1 on the port of the WorkloadServer that beforeAll starts in this file, with a stub workerClient. The request reaches only the test's own server, no outside service.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "45e14e19c07028b0",
       "project": "verdaccio/verdaccio",
       "commit": "bad4f6a6ac2e6e090221dc953d1adc60279535a3",
@@ -5043,6 +5058,21 @@
       ]
     },
     {
+      "key": "59c6a09512dd7164",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "code-quality/no-real-network-in-unit-tests",
+      "path": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts",
+      "line": 79,
+      "verdict": "false-alarm",
+      "reason": "The bad-token request goes to a loopback WorkloadServer that this file starts in beforeAll and stops in afterAll, with a stub workerClient. No external server or DNS is needed.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "5b21673412462075",
       "project": "actualbudget/actual",
       "commit": "0b6656b02af50e52f31e2c7aae8e30463fb23368",
@@ -5067,6 +5097,51 @@
       "line": 180,
       "verdict": "false-alarm",
       "reason": "The file is a CLI smoke suite that the package excludes from its unit script and runs separately; this call checks that its required test server is up, so real I/O is intended.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "65751dbd5447b625",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "code-quality/no-real-network-in-unit-tests",
+      "path": "apps/supervisor/src/workloadServer/workloadServer.heartbeat.test.ts",
+      "line": 47,
+      "verdict": "false-alarm",
+      "reason": "The heartbeat POST goes to 127.0.0.1, where beforeAll in this file started the WorkloadServer under test with a mocked heartbeatRun. No external server or DNS is involved.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "6870873754b6840f",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "code-quality/no-real-network-in-unit-tests",
+      "path": "apps/supervisor/src/workloadServer/workloadServer.runnerIdentity.test.ts",
+      "line": 56,
+      "verdict": "false-alarm",
+      "reason": "The heartbeat helper calls a loopback WorkloadServer started in this file's beforeAll, with heartbeatRun mocked. The server is the code under test, not an outside dependency.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "69ec3f898678e775",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "code-quality/no-real-network-in-unit-tests",
+      "path": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts",
+      "line": 94,
+      "verdict": "false-alarm",
+      "reason": "The request without a token goes to the loopback WorkloadServer this file starts and stops itself, backed by a stub workerClient. It does not depend on any outside server.",
       "reviewer": "agent",
       "judged": [
         "false-alarm",
@@ -5103,6 +5178,36 @@
         "debatable",
         "false-alarm",
         "debatable"
+      ]
+    },
+    {
+      "key": "757fec564ff0bee9",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "code-quality/no-real-network-in-unit-tests",
+      "path": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts",
+      "line": 136,
+      "verdict": "false-alarm",
+      "reason": "base is a 127.0.0.1 URL for the WorkloadServer that beforeAll starts in this file with mocked worker calls. The continue request never leaves the test process's own server.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "8512d16ebef70941",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "code-quality/no-real-network-in-unit-tests",
+      "path": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts",
+      "line": 229,
+      "verdict": "false-alarm",
+      "reason": "The request closure calls the loopback WorkloadServer started in this file, and the 503 and retry come from mocked functions. No outside network is involved.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
       ]
     },
     {
@@ -5168,6 +5273,51 @@
       ]
     },
     {
+      "key": "c681050e00ecf0f2",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "code-quality/no-real-network-in-unit-tests",
+      "path": "apps/supervisor/src/workloadServer/workloadServer.runnerIdentity.test.ts",
+      "line": 339,
+      "verdict": "false-alarm",
+      "reason": "The test starts its own server on 127.0.0.1 at PORT + 1 just before this request and stops it in finally. The request depends on nothing outside the test.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "ceab6db0ba1e8d62",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "code-quality/no-real-network-in-unit-tests",
+      "path": "apps/supervisor/src/workloadServer/workloadServer.secretProxy.test.ts",
+      "line": 187,
+      "verdict": "false-alarm",
+      "reason": "The continue request targets the loopback WorkloadServer that beforeAll starts in this file, with mocked worker calls. The 503 comes from the code under test, not from a remote host.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
+      "key": "d809ee2abf733360",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "code-quality/no-real-network-in-unit-tests",
+      "path": "apps/supervisor/src/workloadServer/workloadServer.authLog.test.ts",
+      "line": 63,
+      "verdict": "false-alarm",
+      "reason": "The valid-token request goes to 127.0.0.1, served by the WorkloadServer this file starts in beforeAll with a stub workerClient. No external server or DNS is needed.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
+      ]
+    },
+    {
       "key": "d9714e7f1b1ee0fc",
       "project": "electron/fiddle",
       "commit": "86e1c1f1648e7705d21ccf8a82da1dfe7ae8f5ea",
@@ -5180,6 +5330,21 @@
       "judged": [
         "true",
         "true"
+      ]
+    },
+    {
+      "key": "e9787178ec081988",
+      "project": "triggerdotdev/trigger.dev",
+      "commit": "33ff850594f22d5bb0303c45cc9a5be500c6e039",
+      "rule": "code-quality/no-real-network-in-unit-tests",
+      "path": "apps/supervisor/src/workloadServer/workloadServer.attemptStart.test.ts",
+      "line": 43,
+      "verdict": "false-alarm",
+      "reason": "startAttempt posts to the loopback WorkloadServer that this file starts in beforeAll, with startRunAttempt mocked. The server is the code under test, not an outside dependency.",
+      "reviewer": "agent",
+      "judged": [
+        "false-alarm",
+        "false-alarm"
       ]
     },
     {
