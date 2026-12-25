@@ -14,7 +14,7 @@ import { locations, resultOf, serialize, type Location, type PrecisionRecord } f
 import type { ProjectFailure } from './fetch';
 import type { FilesResult, ProjectResult } from './lint';
 import type { PrecisionProject } from './manifest';
-import { needsIssue, PRECISION_FLOOR, type TriageEntry } from './triage';
+import { ENOUGH_DECIDED, needsIssue, PRECISION_FLOOR, type TriageEntry } from './triage';
 
 /** New findings without a verdict a rule may gain, over all projects, before it blocks. */
 export const UNTRIAGED_TOLERANCE = 5;
@@ -94,7 +94,7 @@ function coverageBlockers({ results, committed, current }: ComparisonInput): str
   return [...crashLines(results), ...unparsed, ...dropped, ...shrunk];
 }
 
-/** Measured rules that do not belong in `recommended` as they are: too many false alarms, or never tried on real code. */
+/** Measured rules that do not belong in `recommended` as they are: too many false alarms, or not judged enough to say. */
 function presetBlockers({ committed, current }: ComparisonInput): string[] {
   return Object.entries(current.baseline.rules).flatMap(([rule, r]) => {
     if (needsIssue(r)) {
@@ -102,7 +102,9 @@ function presetBlockers({ committed, current }: ComparisonInput): string[] {
       return [`${rule} is in \`recommended\` with a precision of ${share}% (${r.true} of ${r.decided} decided findings are true), under ${PRECISION_FLOOR * 100}%`];
     }
     const joined = committed !== null && committed.baseline.rules[rule] === undefined;
-    return joined && r.findings > 0 && r.decided + r.debatable === 0 ? [`${rule} joined \`recommended\` with ${r.findings} findings, and nobody has judged one`] : [];
+    const judged = r.decided + r.debatable;
+    const needed = Math.min(ENOUGH_DECIDED, r.findings);
+    return joined && judged < needed ? [`${rule} joined \`recommended\` with ${judged} of its ${r.findings} findings judged, and needs ${needed}`] : [];
   });
 }
 

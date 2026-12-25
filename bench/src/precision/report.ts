@@ -1,7 +1,7 @@
 /** Renders a precision run as Markdown: the job summary and `bench/out/precision/report.md`. */
 import { percent } from '../metrics';
 import type { Location, PrecisionBaseline, RuleBaseline } from './baseline';
-import { judgedCounts, tally, verdictsByKey, type RuleChange } from './changes';
+import { judgedCounts, tally, verdictsByKey, type RuleChange, type VerdictChange } from './changes';
 import type { ProjectResult } from './lint';
 import type { PrecisionProject } from './manifest';
 import type { PrecisionComparison } from './ratchet';
@@ -20,6 +20,8 @@ export interface ReportInput {
   readonly comparison: PrecisionComparison;
   /** What came and went since the record of the branch a pull request merges into; null when there is none to compare with. */
   readonly changes?: readonly RuleChange[] | null;
+  /** The verdicts of that branch that were removed or say something else now. */
+  readonly verdictChanges?: readonly VerdictChange[];
 }
 
 /** How often the first two judges gave the same answer on the findings still reported, as a sentence. */
@@ -46,9 +48,11 @@ function placedSection(title: string, items: readonly Location[], before: (item:
 }
 
 /** What came and went since the base branch, per rule and then by place. */
-function changesSection({ changes = null, triage, baseline }: ReportInput): string[] {
+function changesSection({ changes = null, verdictChanges = [], triage, baseline }: ReportInput): string[] {
   if (changes === null) return [];
-  if (changes.length === 0) return ['', '## Changes since the base branch', '', 'No rule reports anything more or less.'];
+  const became = new Map<Location, string>(verdictChanges.map(({ entry, now }) => [entry, `${entry.verdict}, now ${now ?? 'removed'}: `]));
+  const rejudged = placedSection('Verdicts removed or changed since the base branch', [...became.keys()], (l) => became.get(l) ?? '');
+  if (changes.length === 0) return ['', '## Changes since the base branch', '', 'No rule reports anything more or less.', ...rejudged];
   const verdicts = verdictsByKey(triage);
   const verdict = (l: Location): string => `${verdicts.get(l.key)?.verdict ?? 'not judged'}: `;
   return [
@@ -59,6 +63,7 @@ function changesSection({ changes = null, triage, baseline }: ReportInput): stri
       const left = baseline.rules[c.rule] === undefined ? ' (left `recommended`)' : '';
       return `| \`${c.rule}\`${left} | ${c.before.length} | ${c.now.length} | ${tally(c.gone, verdicts)} | ${tally(c.fresh, verdicts)} | ${percent(judgedCounts(c.before, verdicts).precision)} | ${percent(judgedCounts(c.now, verdicts).precision)} |`;
     }),
+    ...rejudged,
     ...placedSection('New since the base branch', changes.flatMap((c) => c.fresh), verdict),
     ...placedSection('Quiet since the base branch', changes.flatMap((c) => c.gone), verdict),
   ];

@@ -351,8 +351,10 @@ Docker must be running, except for `rule`, `fetch` and `sample`. After a change 
 for a commit moved in the manifest: until then `sample` refuses the project, because recorded lines are of the old commit.
 
 The `bench precision` workflow runs `--check` nightly and on pull requests that touch rule code, the shared utils, a
-preset, the bench's code, the record or `bun.lock` (a new parser or ESLint can change findings too). On a pull request it passes the findings recorded on the branch it merges into
-as `--base <findings.json>`, and the run's summary page opens with what came and went since then, per rule and by verdict.
+preset, the bench's code, the record or `bun.lock` (a new parser or ESLint can change findings too). On a pull request it
+passes the folder with `findings.json` and `triage.json` of the branch it merges into as `--base <folder>`. The run's
+summary page then opens with what came and went since, per rule and by verdict, and lists every verdict that was removed or
+changed, because that moves the precision too.
 
 **The order for a rule**: write it, try it with the fast check, judge or have judged what it reports, then decide on the
 preset. A rule under the floor (see Precision below) does not belong in `recommended`, and `--check` fails while one is there.
@@ -404,7 +406,8 @@ installed, imported or run.
 The fast check lints on your machine, without that container. It parses the same text with the same rules, and no rule
 imports or runs a file of the linted project; some read a `package.json` or a helper beside the linted file. It unpacks the
 projects it needs into a new folder in the system's temporary folder, outside the repository, with their `.ts`, `.js` and
-`package.json` files only, and removes that folder at the end. What you give up is the second wall: a file made to exploit
+`package.json` files only, and removes that folder at the end, also when it is stopped (when everything runs in one process,
+as with a few files, Ctrl-C waits for the linting). What you give up is the second wall: a file made to exploit
 the parser, or a rule that read or wrote where it should not, would act with your rights and your network. The projects are
 well known and pinned by commit, and that is the reason to accept it. So it is a tool for your own rules on these projects:
 do not add a project you do not trust and check it this way, and check someone else's rule only after reading its code.
@@ -473,7 +476,7 @@ as thin there.
 - a finding judged `true` that is gone, or one judged `false-alarm` that a rule in the record reports again;
 - a rule that gains more than five findings nobody has judged, on code it read before;
 - a rule in a `recommended` preset that is under the floor, whether or not anything changed;
-- a rule that joins a `recommended` preset with findings and without a single verdict;
+- a rule that joins a `recommended` preset with findings before ten of them are judged, or all when it has fewer;
 - a project that is no longer in the manifest, or lints fewer files at the same commit;
 - a verdict whose project, rule or path is not that of its finding, or whose line is not, at the commit it was judged at;
 - a project that was fetched but has no lint result;

@@ -5,8 +5,9 @@
  *
  *   bun run bench:precision              fetch, lint in a container, report, compare with the record
  *   bun run bench:precision --check      also exit 1 on a regression or a stale record (nightly and on pull requests)
- *   bun run bench:precision --check --base <findings.json>   also report what came and went since that record
- *                                        (the pull request job passes the one of the branch it merges into)
+ *   bun run bench:precision --check --base <folder>   also report what came and went since the findings.json there,
+ *                                        and the verdicts of its triage.json that did not stay the same (the pull
+ *                                        request job passes both files of the branch it merges into)
  *   bun run bench:precision --update     rewrite bench/precision/baseline.json and findings.json
  *   bun run bench:precision --update --allow-regressions   record a regression on purpose
  *   bun run bench:precision fetch        only fetch the pinned projects into the cache
@@ -26,16 +27,16 @@
  *
  * Run `bun run build` first: every plugin is imported from its dist/.
  */
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { dirname, join, posix, resolve } from 'node:path';
+import { basename, dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { BUN_IMAGE, CONTAINER_REPO, hostUser, offlineContainerArgs, runDocker } from '../container';
 import { benchRuleId } from '../score';
 import { buildRecord, locations, serialize, type Location, type PrecisionBaseline, type PrecisionRecord, type RecordedFindings } from './baseline';
-import { changedRules, verdictsByKey } from './changes';
+import { changedRules, changedVerdicts, verdictsByKey } from './changes';
 import { fetchedFile, fetchedLine, fetchProjects, readIndex, type ProjectFailure, type ProjectIndex } from './fetch';
 import { pathClass } from './files';
 import { lintProject, materialize, type FilesResult, type ProjectResult } from './lint';
@@ -47,7 +48,7 @@ import {
 } from './rule-check';
 import { loadPrecisionRules, loadSelectedRules, RuleSelectionError, type PrecisionRules, type RuleSelection } from './rules';
 import { excerpt, projectAsRecorded, sampleRule } from './sample';
-import { readTriage, TriageError } from './triage';
+import { readTriage, TriageError, type TriageEntry } from './triage';
 
 const BENCH_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const REPO_ROOT = resolve(BENCH_DIR, '..');
@@ -191,19 +192,20 @@ function readRecord(): PrecisionRecord | null {
   };
 }
 
-/** The findings `--base` names, or null without it. */
-function baseFindings(flags: Flags): RecordedFindings | null {
-  const path = flags.values.get('--base');
-  if (path === undefined) return null;
-  if (!existsSync(path)) throw new UsageError(`--base: there is no file ${path}`);
-  return JSON.parse(readFileSync(path, 'utf8')) as RecordedFindings;
+/** The findings and verdicts in the folder `--base` names, or null without it. */
+function readBase(flags: Flags): { readonly findings: RecordedFindings; readonly triage: readonly TriageEntry[] } | null {
+  const folder = flags.values.get('--base');
+  if (folder === undefined) return null;
+  const [findings, triage] = [FINDINGS, TRIAGE].map((path) => join(folder, basename(path))) as [string, string];
+  for (const path of [findings, triage]) if (!existsSync(path)) throw new UsageError(`--base: there is no file ${path}`);
+  return { findings: JSON.parse(readFileSync(findings, 'utf8')) as RecordedFindings, triage: readTriage(triage) };
 }
 
 async function run(flags: Flags): Promise<number> {
   const projects = readPrecisionManifest(MANIFEST);
   // Read before the long part, so a broken verdict file fails at once.
   const triage = readTriage(TRIAGE);
-  const base = baseFindings(flags);
+  const base = readBase(flags);
   const unfetched = await fetchAll(projects);
   const status = lintInContainer();
   if (status !== 0) return status;
@@ -212,10 +214,11 @@ async function run(flags: Flags): Promise<number> {
   const committed = readRecord();
   const current = buildRecord({ projects, results, rules, notMeasured, triage, committed });
   const comparison = comparePrecision({ projects, results, unfetched, triage, committed, current });
-  const changes = base === null ? null : changedRules(base, current.findings);
-  const markdown = renderPrecisionMarkdown({ baseline: current.baseline, projects, results, milliseconds, triage, comparison, changes });
+  const changes = base === null ? null : changedRules(base.findings, current.findings);
+  const verdictChanges = changedVerdicts(base?.triage ?? [], triage);
+  const markdown = renderPrecisionMarkdown({ baseline: current.baseline, projects, results, milliseconds, triage, comparison, changes, verdictChanges });
   writeFileSync(join(OUT, 'report.md'), markdown);
-  writeFileSync(join(OUT, 'report.json'), `${JSON.stringify({ baseline: current.baseline, milliseconds, unfetched, comparison, changes: changes?.map(({ rule, gone, fresh }) => ({ rule, gone, fresh })), results }, null, 2)}\n`);
+  writeFileSync(join(OUT, 'report.json'), `${JSON.stringify({ baseline: current.baseline, milliseconds, unfetched, comparison, changes: changes?.map(({ rule, gone, fresh }) => ({ rule, gone, fresh })), verdictChanges, results }, null, 2)}\n`);
   console.log(markdown);
   console.log(`Wrote ${join('bench', 'out', 'precision', 'report.md')} and report.json.`);
   const stepSummary = env('GITHUB_STEP_SUMMARY');
@@ -264,13 +267,14 @@ async function rulePart(flags: Flags): Promise<number> {
   return 0;
 }
 
-/** Runs {@link rulePart} in a process of its own and returns what it found. */
-function lintElsewhere(part: RulePart, folder: string, name: number): Promise<FilesResult[]> {
+/** Runs {@link rulePart} in a process of its own, listed in `children`, and returns what it found. */
+function lintElsewhere(part: RulePart, folder: string, name: number, children: ChildProcess[]): Promise<FilesResult[]> {
   const input = join(folder, `part-${name}.json`);
   const output = join(folder, `found-${name}.json`);
   writeFileSync(input, JSON.stringify(part));
   return new Promise((done, failed) => {
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'rule-part', input, output], { stdio: ['ignore', 'inherit', 'inherit'] });
+    children.push(child);
     child.on('error', failed);
     child.on('exit', (code) => {
       if (code === 0) done(JSON.parse(readFileSync(output, 'utf8')) as FilesResult[]);
@@ -293,29 +297,34 @@ function chooseFiles(projects: readonly PrecisionProject[], wanted: ReadonlySet<
   });
 }
 
+/** What stops a command from outside: Ctrl-C, `kill` or a timeout, and a closed terminal. */
+const STOPPED_BY = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
 /** Unpacks the projects into a temporary folder outside the repository, lints them, and removes it again. */
 async function lintHere(chosen: readonly CachedFiles[], selection: RuleSelection, rules: PrecisionRules): Promise<FilesResult[]> {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'noctcore-rule-check-')));
   const clean = (): void => rmSync(scratch, { recursive: true, force: true });
-  const interrupted = (): void => {
+  const children: ChildProcess[] = [];
+  const stopped = (signal: NodeJS.Signals): void => {
+    for (const child of children) child.kill(signal);
     clean();
-    // The listener is gone by now, so this ends the process the way Ctrl-C does.
-    process.kill(process.pid, 'SIGINT');
+    // The listener is gone by now, so this ends the process the way the signal does.
+    process.kill(process.pid, signal);
   };
-  process.once('SIGINT', interrupted);
+  for (const signal of STOPPED_BY) process.once(signal, stopped);
   try {
     const tasks = chosen.map(({ project, index, paths }): FileTask => ({ repo: project.repo, cwd: materialize(project, CACHE, scratch, index), paths }));
     const files = tasks.reduce((total, task) => total + task.paths.length, 0);
     const parts = dealFiles(tasks, processesFor(files, availableParallelism()));
     if (parts.length === 1) return lintTasks(parts[0] ?? [], rules);
     // Every process ends before the folder they read is removed.
-    const settled = await Promise.allSettled(parts.map((part, i) => lintElsewhere({ selection, tasks: part }, scratch, i)));
+    const settled = await Promise.allSettled(parts.map((part, i) => lintElsewhere({ selection, tasks: part }, scratch, i, children)));
     return settled.flatMap((result) => {
       if (result.status === 'rejected') throw result.reason;
       return result.value;
     });
   } finally {
-    process.off('SIGINT', interrupted);
+    for (const signal of STOPPED_BY) process.off(signal, stopped);
     clean();
   }
 }

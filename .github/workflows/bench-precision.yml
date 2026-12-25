@@ -72,8 +72,9 @@ jobs:
         run: bun run bench:precision --check
       - if: github.event_name == 'pull_request'
         run: |
-          git show HEAD^1:bench/precision/findings.json > "$RUNNER_TEMP/base-findings.json"
-          bun run bench:precision --check --base "$RUNNER_TEMP/base-findings.json"
+          mkdir "$RUNNER_TEMP/base"
+          for file in findings triage; do git show "HEAD^1:bench/precision/$file.json" > "$RUNNER_TEMP/base/$file.json"; done
+          bun run bench:precision --check --base "$RUNNER_TEMP/base"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

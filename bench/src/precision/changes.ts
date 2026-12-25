@@ -1,4 +1,4 @@
-/** What a rule reports now next to what it reported before, sorted by verdict. */
+/** What a rule reports now next to what it reported before, sorted by verdict, and the verdicts that did not stay the same. */
 import { locations, type Location, type RecordedFindings } from './baseline';
 import { countVerdicts, VERDICTS, type TriageEntry, type Verdict, type VerdictCounts } from './triage';
 
@@ -38,6 +38,18 @@ export function changedRules(before: RecordedFindings, now: RecordedFindings): R
     .sort()
     .map((rule) => ruleChange(rule, was, is))
     .filter((change) => change.gone.length > 0 || change.fresh.length > 0);
+}
+
+/** A verdict of another record, and what it says now: null when it was removed. */
+export interface VerdictChange {
+  readonly entry: TriageEntry;
+  readonly now: Verdict | null;
+}
+
+/** Precision also moves when a verdict is removed or turned around. New verdicts are no change here. */
+export function changedVerdicts(before: readonly TriageEntry[], now: readonly TriageEntry[]): VerdictChange[] {
+  const verdicts = verdictsByKey(now);
+  return before.map((entry) => ({ entry, now: verdicts.get(entry.key)?.verdict ?? null })).filter((change) => change.now !== change.entry.verdict);
 }
 
 export function withVerdict(items: readonly Location[], verdicts: Verdicts, verdict: Verdict | null): Location[] {

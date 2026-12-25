@@ -452,12 +452,14 @@ settled from the linted file alone, so look at real code early. The order for a 
    so run `bench:precision --update` first. Verdicts go to `bench/precision/triage.json`; who
    judges and how is in [`bench/README.md`](bench/README.md#precision-run).
 4. **Then decide on the preset.** A rule under 80% precision does not go into `recommended` (counted from 10 decided
-   findings, or from three false alarms). It ships in `strict` where the plugin has one, or opt-in.
+   findings, or from three false alarms). It ships in `strict` where the plugin has one, or opt-in. A rule that joins
+   needs ten judged findings, or all of them when it has fewer.
 
 After any change to what a `recommended` rule reports, run `bun run bench:precision --update` (this one needs Docker)
 and commit `bench/precision/baseline.json` and `findings.json`: their diff lists every place that newly reports or went
 quiet. The `bench precision` workflow checks them on every pull request that touches rule code, the shared utils, a
-preset, the bench's code, the record or `bun.lock`, and lists on its summary page what came and went. It fails on a stale record, a lost true finding
+preset, the bench's code, the record or `bun.lock`, and lists on its summary page what came and went, with every verdict
+that was removed or changed. It fails on a stale record, a lost true finding
 and a `recommended` rule under 80%. It also runs nightly.
 
 The Benchmark page shows that record with the verdicts in `bench/precision/triage.json`: findings and precision per rule
