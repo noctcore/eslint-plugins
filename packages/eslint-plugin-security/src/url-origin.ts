@@ -16,9 +16,12 @@ import {
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
+import { isConfiguredValue, movesUrlHost } from './configured-values';
 import { PieceBudget } from './piece-budget';
-import { readShadowedByWith, rootShadowedByWith, withMayShadow } from './utils';
-import { conventionalCallee, flowStep, isReachableElsewhere, mayAddThen, stringPieces } from './value-flow';
+import { peel } from './raw-values';
+import { MAX_WRITES, variableWrites } from './request-taint';
+import { readShadowedByWith, rootShadowedByWith, squash, withMayShadow } from './utils';
+import { conventionalCallee, flowStep, isGlobal as isGlobalNamed, isReachableElsewhere, isTypeWrapper, mayAddThen, peelTypeWrappers, stringPieces } from './value-flow';
 
 /**
  * One call shape that sends a request to (or redirects to) a URL.
@@ -73,6 +76,8 @@ export interface UrlTrustOptions {
    * a number. Read by `no-user-controlled-fetch-url` only.
    */
   readonly allowLoopback?: boolean;
+  /** Report every URL whose host is not proven fixed, not only one that request data visibly reaches. */
+  readonly strict?: boolean;
 }
 
 // The callee vocabulary is shared with the other plugins' fetch rules through
@@ -86,6 +91,11 @@ export const trustSchemaProperties: Record<string, JSONSchema4> = {
   trustedOrigins: { type: 'array', items: { type: 'string' }, uniqueItems: true },
   sanitizers: { type: 'array', items: { type: 'string' }, uniqueItems: true },
   trustedPaths: { type: 'array', items: { type: 'string' }, uniqueItems: true },
+  strict: {
+    type: 'boolean',
+    description:
+      'Report every value the rule cannot prove fixed. By default only a value that data of the incoming request visibly reaches in this file is reported.',
+  },
 };
 
 export const sourceTrustSchemaProperties: Record<string, JSONSchema4> = {
@@ -124,11 +134,6 @@ export interface UrlTrust {
    * `new URL`, `JSON.stringify`), may change it.
    */
   readonly readsSource?: (call: TSESTree.CallExpression | TSESTree.NewExpression) => boolean;
-}
-
-/** Drops all whitespace so `this.shared.appUrl` matches however it is wrapped. */
-function squash(text: string): string {
-  return text.replace(/\s+/gu, '');
 }
 
 export function normalizeTrust(options: UrlTrustOptions): UrlTrust {
@@ -210,10 +215,18 @@ type Part =
   | { readonly kind: 'text'; readonly value: string }
   | { readonly kind: 'origin' }
   | { readonly kind: 'path' }
-  | { readonly kind: 'number' }
-  | { readonly kind: 'unknown' };
+  /** A value fixed outside any request (see `./configured-values`). */
+  | { readonly kind: 'configured' }
+  /** `nodes`: what this file does not fix and may pick the host. `choices`: the values it is one of, judged where it stands (`hostNodes`). */
+  | { readonly kind: 'number' | 'unknown'; readonly nodes: readonly TSESTree.Node[]; readonly choices?: readonly Part[][] };
+
+const unknown = (...nodes: TSESTree.Node[]): Part[] => [{ kind: 'unknown', nodes }];
+/** A value that is one of `choices`, or takes its host from any of them. */
+const oneOf = (...choices: Part[][]): Part[] => [{ kind: 'unknown', nodes: [], choices }];
 
 const MAX_RESOLVE_DEPTH = 8;
+/** The most pieces read, and the most choices judged, to name the values that pick a host. Past it, the whole URL is taken. */
+const MAX_HOST_PIECES = 500;
 
 /**
  * True when a URL expression's ORIGIN is fixed at author time, so no runtime
@@ -251,6 +264,9 @@ export function hasFixedOrigin(
 ): boolean {
   const budget = new PieceBudget();
   const parts = mergeText(flatten(node, trust, sourceCode, 0, new Set(), budget));
+  if (parts.some((part) => part.kind === 'configured')) {
+    return !budget.spent && !hostPart(parts).some(([part]) => 'nodes' in part);
+  }
   const [head, ...rest] = parts;
   if (head === undefined) {
     // Only empty text: `''` is the current resource, which is same-origin.
@@ -267,10 +283,43 @@ export function hasFixedOrigin(
       return authorityClosedBy(rest, true);
     case 'path':
       return authorityClosedBy(rest, false);
-    case 'number':
-    case 'unknown':
+    default:
       return false;
   }
+}
+
+/** The runtime expressions that pick the host of the text `before` and a URL after it, or the whole URL when it is too long to read. */
+export function hostExpressions(node: TSESTree.Node, before: string, trust: UrlTrust, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Node[] {
+  const [read, judged] = [new PieceBudget(MAX_HOST_PIECES), new PieceBudget(MAX_HOST_PIECES)];
+  const nodes = hostNodes(flatten(node as TSESTree.Expression, trust, sourceCode, 0, new Set(), read, true), judged, before);
+  return read.spent || judged.spent ? [node] : nodes;
+}
+
+/** The nodes in the host part. A choice is judged after what stands before it, and choices inside choices multiply, so each one counts. */
+function hostNodes(parts: readonly Part[], budget: PieceBudget, before: string, runtime = false): TSESTree.Node[] {
+  return hostPart(mergeText(parts), before, runtime).flatMap(([part, ...state]) =>
+    'choices' in part ? part.choices!.flatMap((choice) => budget.read(() => hostNodes(choice, budget, ...state), [])) : 'nodes' in part ? part.nodes : [],
+  );
+}
+
+/** The parts that are not text before a `/`, `?` or `#` closes the authority, each with the text before it and whether that holds a runtime part. */
+function hostPart(parts: readonly Part[], prefix = '', runtime = false): [Part, string, boolean][] {
+  const open: [Part, string, boolean][] = [];
+  for (const part of parts) {
+    if (part.kind === 'text') {
+      prefix += part.value.replace(/\\/gu, '/');
+      continue;
+    }
+    // After a runtime part, slashes may still open an authority: `${scheme}://${host}`, `${scheme}//${host}`.
+    if (!runtime ? prefixPinsOrigin(prefix) : /[/?#]/u.test(prefix.replace(/^(?:[^/?#:]*:\/*|[^/?#]*\/{2,}|\/)/u, ''))) {
+      break;
+    }
+    open.push([part, prefix, runtime]);
+    runtime = true;
+    // Only the slashes and the first colon count from here on, so the rest shrinks to keep a long URL cheap.
+    prefix = `${prefix}${part.kind === 'path' ? '/' : 'x'}`.replace(/:[^/?#]+/gu, ':x').replace(/[^/?#:]+/gu, 'x');
+  }
+  return open;
 }
 
 /**
@@ -505,24 +554,11 @@ function mergeText(parts: readonly Part[]): Part[] {
  * that was written.
  */
 function unwrap(node: TSESTree.Expression, sourceCode: Readonly<TSESLint.SourceCode>): TSESTree.Expression {
-  let current = node;
-  while (
-    current.type === AST_NODE_TYPES.TSAsExpression ||
-    current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-    current.type === AST_NODE_TYPES.TSNonNullExpression ||
-    current.type === AST_NODE_TYPES.TSTypeAssertion ||
-    current.type === AST_NODE_TYPES.AwaitExpression
-  ) {
-    if (current.type === AST_NODE_TYPES.AwaitExpression) {
-      if (mayAddThen(sourceCode)) {
-        return current;
-      }
-      current = current.argument;
-      continue;
-    }
-    current = current.expression;
+  let current = peelTypeWrappers(node);
+  while (current.type === AST_NODE_TYPES.AwaitExpression && !mayAddThen(sourceCode)) {
+    current = peelTypeWrappers(current.argument);
   }
-  return current;
+  return current as TSESTree.Expression;
 }
 
 /** A configured trusted role for this exact expression, matched by source text. */
@@ -802,16 +838,11 @@ const READING_METHODS: ReadonlyMap<string, ReadonlySet<string> | 'any'> = new Ma
  */
 function letsGo(start: TSESTree.Node, walk: SourceWalk, writeCounts: boolean): boolean {
   let chain: TSESTree.Node = start;
-  for (;;) {
-    const parent: TSESTree.Node | undefined = chain.parent;
-    if (
-      (parent?.type === AST_NODE_TYPES.MemberExpression && parent.object === chain) ||
-      isTransparent(parent)
-    ) {
-      chain = parent!;
-    } else {
-      break;
-    }
+  while (
+    chain.parent !== undefined &&
+    ((chain.parent.type === AST_NODE_TYPES.MemberExpression && chain.parent.object === chain) || isTransparent(chain.parent))
+  ) {
+    chain = chain.parent;
   }
   const parent = chain.parent;
   if (parent === undefined) {
@@ -820,7 +851,7 @@ function letsGo(start: TSESTree.Node, walk: SourceWalk, writeCounts: boolean): b
   if (isWriteTarget(chain, parent)) {
     return chain !== start || writeCounts;
   }
-  const last = unwrapChain(chain);
+  const last = peel(chain);
   if (
     parent.type === AST_NODE_TYPES.CallExpression &&
     parent.callee === chain &&
@@ -831,18 +862,12 @@ function letsGo(start: TSESTree.Node, walk: SourceWalk, writeCounts: boolean): b
   return valueLetsGo(chain, walk);
 }
 
-function isTransparent(node: TSESTree.Node | undefined): node is TSESTree.Node {
-  return (
-    node?.type === AST_NODE_TYPES.ChainExpression ||
-    node?.type === AST_NODE_TYPES.TSNonNullExpression ||
-    node?.type === AST_NODE_TYPES.TSAsExpression ||
-    node?.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-    node?.type === AST_NODE_TYPES.TSTypeAssertion
-  );
+function isTransparent(node: TSESTree.Node): boolean {
+  return node.type === AST_NODE_TYPES.ChainExpression || isTypeWrapper(node);
 }
 
 /** True when `node` is where a value is stored, not read. */
-function isWriteTarget(node: TSESTree.Node, parent: TSESTree.Node): boolean {
+export function isWriteTarget(node: TSESTree.Node, parent: TSESTree.Node): boolean {
   return (
     (parent.type === AST_NODE_TYPES.AssignmentExpression && parent.left === node) ||
     parent.type === AST_NODE_TYPES.UpdateExpression ||
@@ -996,9 +1021,9 @@ export function onlyReads(call: TSESTree.CallExpression | TSESTree.NewExpression
   if (walk.trust?.readsSource?.(call) === true) {
     return true;
   }
-  const callee = unwrapChain(call.callee);
+  const callee = peel(call.callee);
   if (callee.type === AST_NODE_TYPES.Identifier) {
-    return READING_FUNCTIONS.has(callee.name) && isUnshadowedGlobal(callee, walk);
+    return READING_FUNCTIONS.has(callee.name) && isGlobalNamed(callee, callee.name, walk.sourceCode, false);
   }
   if (callee.type !== AST_NODE_TYPES.MemberExpression || callee.object.type !== AST_NODE_TYPES.Identifier) {
     return false;
@@ -1012,7 +1037,7 @@ export function onlyReads(call: TSESTree.CallExpression | TSESTree.NewExpression
     methods !== undefined &&
     name !== undefined &&
     (methods === 'any' || methods.has(name)) &&
-    isUnshadowedGlobal(callee.object, walk)
+    isGlobalNamed(callee.object, callee.object.name, walk.sourceCode, false)
   );
 }
 
@@ -1025,11 +1050,11 @@ function isNoReplacer(argument: TSESTree.CallExpressionArgument | undefined, wal
   if (argument === undefined) {
     return true;
   }
-  const inner = unwrapChain(argument);
+  const inner = peel(argument);
   return (
     inner.type === AST_NODE_TYPES.ArrayExpression ||
     (inner.type === AST_NODE_TYPES.Literal && inner.value === null) ||
-    (inner.type === AST_NODE_TYPES.Identifier && inner.name === 'undefined' && isUnshadowedGlobal(inner, walk)) ||
+    isGlobalNamed(inner, 'undefined', walk.sourceCode, false) ||
     (inner.type === AST_NODE_TYPES.UnaryExpression &&
       inner.operator === 'void' &&
       inner.argument.type === AST_NODE_TYPES.Literal)
@@ -1042,7 +1067,7 @@ const PART_RETURNING_METHODS: ReadonlyMap<string, ReadonlySet<string>> = new Map
 ]);
 
 function returnsParts(call: TSESTree.CallExpression | TSESTree.NewExpression, walk: SourceWalk): boolean {
-  const callee = unwrapChain(call.callee);
+  const callee = peel(call.callee);
   if (callee.type !== AST_NODE_TYPES.MemberExpression || callee.object.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
@@ -1050,26 +1075,8 @@ function returnsParts(call: TSESTree.CallExpression | TSESTree.NewExpression, wa
   return (
     name !== undefined &&
     PART_RETURNING_METHODS.get(callee.object.name)?.has(name) === true &&
-    isUnshadowedGlobal(callee.object, walk)
+    isGlobalNamed(callee.object, callee.object.name, walk.sourceCode, false)
   );
-}
-
-function isUnshadowedGlobal(identifier: TSESTree.Identifier, walk: CallWalk): boolean {
-  const variable = findVariable(walk.sourceCode.getScope(identifier), identifier);
-  return variable === null || variable.defs.length === 0;
-}
-function unwrapChain(node: TSESTree.Node): TSESTree.Node {
-  let current = node;
-  while (
-    current.type === AST_NODE_TYPES.ChainExpression ||
-    current.type === AST_NODE_TYPES.TSNonNullExpression ||
-    current.type === AST_NODE_TYPES.TSAsExpression ||
-    current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-    current.type === AST_NODE_TYPES.TSTypeAssertion
-  ) {
-    current = current.expression;
-  }
-  return current;
 }
 
 /** Globals whose result is always a number. */
@@ -1124,6 +1131,7 @@ function flatten(
   depth: number,
   seen: Set<TSESTree.Node>,
   budget: PieceBudget,
+  readsLets = false,
 ): Part[] {
   const node = unwrap(raw, sourceCode);
   const role = trustedRole(node, trust, sourceCode);
@@ -1131,19 +1139,19 @@ function flatten(
     return [role];
   }
   if (depth > MAX_RESOLVE_DEPTH) {
-    return [{ kind: 'unknown' }];
+    return unknown(node);
   }
   // A piece left unread is unknown: only text before it can fix the origin (`hasFixedOrigin` asks for a `/`, `?` or `#` there).
   let lastRead: TSESTree.Expression | undefined;
   const next = (child: TSESTree.Expression): Part[] => {
     lastRead = child;
-    return budget.read(() => flatten(child, trust, sourceCode, depth + 1, seen, budget), [{ kind: 'unknown' }]);
+    return budget.read(() => flatten(child, trust, sourceCode, depth + 1, seen, budget, readsLets), unknown(child));
   };
   if (isNumberExpression(node, sourceCode)) {
-    return [{ kind: 'number' }];
+    return [{ kind: 'number', nodes: [node] }];
   }
   const unread = budget.remaining;
-  const parts = flattenNode(node, sourceCode, seen, next);
+  const parts = flattenNode(node, sourceCode, seen, next, readsLets);
   if (parts.length !== 1 || parts[0]?.kind !== 'unknown') {
     return parts;
   }
@@ -1164,12 +1172,13 @@ function flattenNode(
   sourceCode: Readonly<TSESLint.SourceCode>,
   seen: Set<TSESTree.Node>,
   next: (child: TSESTree.Expression) => Part[],
+  readsLets: boolean,
 ): Part[] {
   switch (node.type) {
     case AST_NODE_TYPES.Literal:
       // Numbers and booleans stringify into the URL as plain author text.
       return node.value === null || node.value instanceof RegExp || typeof node.value === 'bigint'
-        ? [{ kind: 'unknown' }]
+        ? unknown(node)
         : [{ kind: 'text', value: String(node.value) }];
 
     case AST_NODE_TYPES.TemplateLiteral: {
@@ -1190,10 +1199,10 @@ function flattenNode(
       if (node.operator === '+') {
         return [...next(node.left), ...next(node.right)];
       }
-      return [{ kind: 'unknown' }];
+      return unknown(node);
 
     case AST_NODE_TYPES.Identifier:
-      return resolveConst(node, sourceCode, seen, next);
+      return isConfiguredValue(node, sourceCode) ? [{ kind: 'configured' }] : resolveName(node, sourceCode, seen, next, readsLets);
 
     case AST_NODE_TYPES.NewExpression:
       return flattenNewUrl(node, sourceCode, next);
@@ -1213,10 +1222,13 @@ function flattenNode(
       return (
         stringPieces(node, sourceCode)?.flatMap((piece): Part[] =>
           typeof piece === 'string' ? [{ kind: 'text', value: piece }] : next(piece),
-        ) ?? [{ kind: 'unknown' }]
+        ) ?? unknown(node)
       );
 
     case AST_NODE_TYPES.MemberExpression:
+      if (isConfiguredValue(node, sourceCode)) {
+        return [{ kind: 'configured' }];
+      }
       // `url.href` is the URL itself.
       if (
         !node.computed &&
@@ -1225,48 +1237,55 @@ function flattenNode(
       ) {
         return next(node.object);
       }
-      return [{ kind: 'unknown' }];
+      return unknown(node);
+
+    case AST_NODE_TYPES.ConditionalExpression:
+      return oneOf(next(node.consequent), next(node.alternate));
+
+    case AST_NODE_TYPES.LogicalExpression:
+      return oneOf(next(node.left), next(node.right));
 
     default:
-      return [{ kind: 'unknown' }];
+      return unknown(node);
   }
 }
 
 /**
  * Sees through `const NAME = <expr>` declared in this file; anything else is
  * runtime, and so is a read a `with` object may hide (see `withMayShadow`).
+ * A `let` is never proven fixed. With `readsLets`, any value it is given may pick
+ * its host, and what `+=` appends is judged after each of them.
  */
-function resolveConst(
+function resolveName(
   node: TSESTree.Identifier,
   sourceCode: Readonly<TSESLint.SourceCode>,
   seen: Set<TSESTree.Node>,
   next: (child: TSESTree.Expression) => Part[],
+  readsLets: boolean,
 ): Part[] {
-  let scope: TSESLint.Scope.Scope | null = sourceCode.getScope(node);
-  while (scope !== null) {
-    const variable = scope.set.get(node.name);
-    if (variable !== undefined) {
-      const def = variable.defs.at(0);
-      if (
-        withMayShadow(node, variable) ||
-        variable.defs.length !== 1 ||
-        def === undefined ||
-        def.type !== 'Variable' ||
-        def.parent.kind !== 'const' ||
-        def.node.id.type !== AST_NODE_TYPES.Identifier ||
-        def.node.init === null ||
-        seen.has(def.node)
-      ) {
-        return [{ kind: 'unknown' }];
-      }
-      seen.add(def.node);
-      const parts = next(def.node.init);
-      seen.delete(def.node);
-      return parts;
-    }
-    scope = scope.upper;
+  const variable = findVariable(sourceCode.getScope(node), node);
+  const def = variable?.defs[0];
+  if (variable?.defs.length !== 1 || def?.type !== 'Variable' || def.node.id !== def.name || withMayShadow(node, variable)) {
+    return unknown(node);
   }
-  return [{ kind: 'unknown' }];
+  if (seen.has(def.node)) {
+    return unknown();
+  }
+  const { entries } = variableWrites(variable);
+  if (def.parent.kind !== 'const' && (!readsLets || entries.length > MAX_WRITES)) {
+    return unknown(node);
+  }
+  const init = def.parent.kind === 'const' ? def.node.init : null;
+  const isAppended = ({ kind, node: { parent } }: (typeof entries)[number]): boolean =>
+    kind === 'write' && parent?.type === AST_NODE_TYPES.AssignmentExpression && parent.operator === '+=';
+  seen.add(def.node);
+  const [given, choices] = [false, true].map((appended) =>
+    init != null ? [] : entries.filter((entry) => isAppended(entry) === appended).map((entry) => next(entry.node as TSESTree.Expression)),
+  );
+  const parts = init != null ? next(init) : oneOf(...given!.map((value) => [...value, ...oneOf(...choices!)]));
+  seen.delete(def.node);
+  // A `const` with a host that is written later (`url.host = x`): the name is judged.
+  return parts.flatMap((part) => (init != null && part.kind === 'unknown' && part.nodes.length === 0 && !('choices' in part) ? unknown(node) : part));
 }
 
 /**
@@ -1283,18 +1302,21 @@ function flattenNewUrl(
     node.callee.name !== 'URL' ||
     readShadowedByWith(node.callee, sourceCode)
   ) {
-    return [{ kind: 'unknown' }];
+    return unknown(node);
   }
   const [input, base] = node.arguments;
   if (input === undefined || input.type === AST_NODE_TYPES.SpreadElement) {
-    return [{ kind: 'unknown' }];
+    return unknown(node);
   }
-  const inputParts = mergeText(next(input));
+  // A host written later (`url.host = x`) replaces the configured one. What is written is read off the variable.
+  const settled = (parts: Part[]): Part[] =>
+    parts.some((part) => part.kind === 'configured') && movesUrlHost(sourceCode) ? [...unknown(), ...parts] : parts;
+  const inputParts = settled(mergeText(next(input)));
   if (base === undefined) {
     return inputParts;
   }
   if (base.type === AST_NODE_TYPES.SpreadElement) {
-    return [{ kind: 'unknown' }];
+    return unknown(node);
   }
   const head = inputParts[0];
   if (head?.kind === 'text') {
@@ -1305,12 +1327,13 @@ function flattenNewUrl(
     }
     // A relative input can only move the path; the origin is the base's.
     // Stand in a closed-authority marker so the base alone decides.
-    return prefixPinsOrigin(prefix) || inputParts.length === 1
-      ? [...mergeText(next(base)), { kind: 'text', value: '/' }]
-      : [{ kind: 'unknown' }];
+    if (prefixPinsOrigin(prefix) || inputParts.length === 1) {
+      return settled([...mergeText(next(base)), { kind: 'text', value: '/' }]);
+    }
   }
   if (head?.kind === 'path') {
-    return [...mergeText(next(base)), { kind: 'text', value: '/' }];
+    return settled([...mergeText(next(base)), { kind: 'text', value: '/' }]);
   }
-  return [{ kind: 'unknown' }];
+  // The input may hold a host of its own, and the base picks it when it does not.
+  return oneOf(inputParts, next(base));
 }

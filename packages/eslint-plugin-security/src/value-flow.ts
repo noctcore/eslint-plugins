@@ -89,7 +89,7 @@ export const ELEMENT_CALLBACKS: ReadonlySet<string> = new Set([
   'every',
 ]);
 
-function isTypeWrapper(
+export function isTypeWrapper(
   node: TSESTree.Node,
 ): node is
   | TSESTree.TSAsExpression
@@ -1885,8 +1885,10 @@ function registersHandler(call: TSESTree.CallExpression, handler: TSESTree.Node)
   return method !== null && ROUTE_METHODS.has(method) && routePath && first !== handler;
 }
 
+const REGISTERED = new WeakMap<Variable, boolean>();
+
 /** True when the function is handed to a call that registers handlers, directly or by name. */
-function isRegisteredHandler(
+export function isRegisteredHandler(
   fn: TSESTree.FunctionDeclaration | TSESTree.FunctionExpression | TSESTree.ArrowFunctionExpression,
   sourceCode: SourceCode,
 ): boolean {
@@ -1914,7 +1916,12 @@ function isRegisteredHandler(
   const variable = fn.type === AST_NODE_TYPES.FunctionDeclaration
     ? findVariable(sourceCode.getScope(fn), name)
     : variableOf(name, sourceCode);
-  return variable !== null && neverReassigned(variable) && variable.references.some((reference) => handedTo(reference.identifier));
+  if (variable === null || !neverReassigned(variable)) {
+    return false;
+  }
+  const registered = REGISTERED.get(variable) ?? variable.references.some((reference) => handedTo(reference.identifier));
+  REGISTERED.set(variable, registered);
+  return registered;
 }
 
 /**

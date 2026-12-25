@@ -10,19 +10,20 @@
  * `proxy`), a target check for `net` / `tls` sockets, and host-pinned URLs
  * (`new URL(url).hostname` checked against an allowlist first, see `../guards`).
  */
-import { findVariable } from '@noctcore/eslint-utils';
+import { findVariable, isFunctionNode, variableOf } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import type { JSONSchema4 } from '@typescript-eslint/utils/json-schema';
 
+import { isConfiguredValue, nameOf } from '../configured-values';
 import { createRule } from '../createRule';
 import { isHostPinned } from '../guards';
+import { peel } from '../raw-values';
 import {
   copiesOnlyPrimitives,
   isAuthorWritten,
   isChangedConstObject,
   isFixedValue,
   isFunctionValue,
-  peelTypes,
   readOptions,
   type RequestOptions,
 } from '../request-options';
@@ -42,8 +43,9 @@ import {
   urlArgumentOf,
 } from '../url-origin';
 import { requestSourceOf, type TaintOptions } from '../request-taint';
+import { requestReach } from '../request-url';
 import { withMayShadow } from '../utils';
-import { callArguments, flowSteps, holdsAlongFlow, importedBinding, withArguments } from '../value-flow';
+import { callArguments, flowSteps, holdsAlongFlow, importedBinding, isGlobal, neverReassigned, patternPath, peelTypeWrappers, withArguments } from '../value-flow';
 
 const RULE_NAME = 'no-user-controlled-fetch-url';
 
@@ -200,7 +202,7 @@ function namesAxios(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCod
  * adds checks, so the loose (taint) moves of `../value-flow` are followed.
  */
 function isAxiosName(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
-  return flowSteps(node, node, sourceCode, 'taint').some((step) => namesAxios(peelTypes(step.node), sourceCode));
+  return flowSteps(node, node, sourceCode, 'taint').some((step) => namesAxios(peelTypeWrappers(step.node), sourceCode));
 }
 
 function isAxiosCreate(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
@@ -215,44 +217,24 @@ function isAxiosCreate(node: TSESTree.Node, sourceCode: Readonly<TSESLint.Source
 
 /** True for a binding that holds `axios.create(...)` (`const api = axios.create(...)`, or an alias of it). */
 function isAxiosInstance(raw: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
-  if (peelTypes(raw).type !== AST_NODE_TYPES.Identifier) {
+  if (peelTypeWrappers(raw).type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
   return flowSteps(raw, raw, sourceCode, 'taint').some((step) => {
-    const node = peelTypes(step.node);
+    const node = peelTypeWrappers(step.node);
     return node.type === AST_NODE_TYPES.CallExpression && isAxiosCreate(node.callee, sourceCode);
   });
 }
 
 /** True for a call to the global `Object.assign`. */
 function isObjectAssign(node: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): node is TSESTree.CallExpression {
-  if (
-    node.type !== AST_NODE_TYPES.CallExpression ||
-    node.callee.type !== AST_NODE_TYPES.MemberExpression ||
-    node.callee.computed ||
-    node.callee.object.type !== AST_NODE_TYPES.Identifier ||
-    node.callee.object.name !== 'Object' ||
-    node.callee.property.type !== AST_NODE_TYPES.Identifier ||
-    node.callee.property.name !== 'assign'
-  ) {
-    return false;
-  }
-  const variable = findVariable(sourceCode.getScope(node.callee.object), node.callee.object);
-  return variable === null || variable.defs.length === 0;
-}
-
-/** The static name of a member's property (`a.b`, `a['b']`), or null when it is computed at run time. */
-function memberName(member: TSESTree.MemberExpression): string | null {
-  if (!member.computed) {
-    return member.property.type === AST_NODE_TYPES.Identifier ? member.property.name : null;
-  }
-  const property = member.property;
-  if (property.type === AST_NODE_TYPES.Literal && typeof property.value === 'string') {
-    return property.value;
-  }
-  return property.type === AST_NODE_TYPES.TemplateLiteral && property.expressions.length === 0
-    ? (property.quasis[0]?.value.cooked ?? null)
-    : null;
+  return (
+    node.type === AST_NODE_TYPES.CallExpression &&
+    node.callee.type === AST_NODE_TYPES.MemberExpression &&
+    !node.callee.computed &&
+    nameOf(node.callee.property) === 'assign' &&
+    isGlobal(node.callee.object, 'Object', sourceCode, false)
+  );
 }
 
 /** undici's clients, built on the origin they send every request to: `new Client(origin)`. */
@@ -263,7 +245,7 @@ function requestInput(
   node: TSESTree.Node,
   sourceCode: Readonly<TSESLint.SourceCode>,
 ): TSESTree.Expression | null {
-  let current = peelTypes(node);
+  let current = peelTypeWrappers(node);
   if (current.type === AST_NODE_TYPES.Identifier) {
     const variable = findVariable(sourceCode.getScope(current), current);
     const def = variable?.defs[0];
@@ -277,7 +259,7 @@ function requestInput(
     ) {
       return null;
     }
-    current = peelTypes(def.node.init);
+    current = peelTypeWrappers(def.node.init);
   }
   if (
     current.type !== AST_NODE_TYPES.NewExpression ||
@@ -293,6 +275,30 @@ function requestInput(
     input.type !== AST_NODE_TYPES.SpreadElement
     ? input
     : null;
+}
+
+/** Unchanged, the request a page sends through its own service worker: `event.request`, a clone or its `url` in a `fetch` listener. */
+function isOwnPageRequest(raw: TSESTree.Node, sourceCode: Readonly<TSESLint.SourceCode>): boolean {
+  const node = peel(flowSteps(raw, raw, sourceCode).at(-1)?.node ?? raw);
+  const definitionOf = (name: TSESTree.Node | null) => {
+    const variable = name?.type === AST_NODE_TYPES.Identifier ? variableOf(name, sourceCode) : null;
+    return variable !== null && neverReassigned(variable) ? variable.defs[0] : undefined;
+  };
+  const taken = definitionOf(node);
+  const member = node.type === AST_NODE_TYPES.CallExpression && node.arguments.length === 0 ? peel(node.callee) : node;
+  let holder: TSESTree.Node | null = null;
+  if (member.type === AST_NODE_TYPES.MemberExpression) {
+    const name = nameOf(member.property, member.computed);
+    if (name === (member === node ? 'url' : 'clone')) {
+      return isOwnPageRequest(member.object, sourceCode);
+    }
+    holder = member === node && name === 'request' ? member.object : null;
+  } else if (taken?.type === 'Variable' && taken.parent.kind === 'const' && patternPath(taken.node.id, taken.name)?.join() === 'request') {
+    holder = taken.node.init;
+  }
+  const event = definitionOf(holder);
+  const listener = event?.type === 'Parameter' && isFunctionNode(event.node) && event.node.params[0] === event.name ? event.node.parent : null;
+  return listener !== null && /^(?:self\.)?addEventListener\(\s*['"]fetch['"]/u.test(sourceCode.getText(listener));
 }
 
 const optionSchema: JSONSchema4 = {
@@ -323,7 +329,7 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
     type: 'problem',
     docs: {
       description:
-        'Disallow HTTP requests whose origin is not fixed at authoring time: a runtime-controlled host enables SSRF.',
+        'Disallow HTTP requests whose origin an incoming request can pick (SSRF). With `strict`, also every origin that is not fixed at authoring time.',
       cwe: ['CWE-918'],
       owasp: ['A10:2021'],
       securitySeverity: 8.6,
@@ -331,7 +337,7 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
     schema: [optionSchema],
     messages: {
       userControlledFetchUrl:
-        'HTTP request URL `{{url}}` must have a fixed origin. Use a literal, or a template whose host is author-written and closed by `/`, `?` or `#` before the first `${...}`: `fetch(`/api/todos/${id}`)` is fine; `fetch(url)`, `fetch(`https://${host}/x`)` and `fetch(`https://api.example.com${path}`)` are not. A configured base URL goes in `trustedOrigins`.',
+        'HTTP request URL `{{url}}` must have a fixed origin. Use a literal, or a template whose host is author-written and closed by `/`, `?` or `#` before the first `${...}`: `fetch(`/api/todos/${id}`)` is fine; a URL from the request, `fetch(`https://${host}/x`)` and `fetch(`https://api.example.com${path}`)` are not. An imported base URL or `process.env` counts as fixed once closed; name any other base URL in `trustedOrigins`.',
       userControlledSocketHost:
         'Request host `{{host}}` must be fixed at authoring time: a runtime host lets the caller reach any machine the server can. Use a literal host, or check `new URL(url).hostname` against an allowlist first.',
       userControlledRequestOption:
@@ -347,6 +353,7 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
       trustedPaths: [],
       trustedSources: [],
       allowLoopback: false,
+      strict: false,
     },
   ],
   create(context, [options]) {
@@ -364,6 +371,7 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
           axiosForm(call) !== undefined),
     };
     const sourceCode = context.sourceCode;
+    const request = requestReach(trust, sourceCode);
     const axiosSpecs = callees.filter(
       (spec) => spec.object === 'axios' || (spec.object === undefined && spec.name === 'axios'),
     );
@@ -433,13 +441,13 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
     function copyOnlyRead(call: TSESTree.CallExpression): boolean {
       const target = call.arguments[0];
       let outer: TSESTree.Node = call;
-      while (outer.parent !== undefined && peelTypes(outer.parent) === call) {
+      while (outer.parent !== undefined && peelTypeWrappers(outer.parent) === call) {
         outer = outer.parent;
       }
       const parent = outer.parent;
       return (
         target !== undefined &&
-        peelTypes(target).type === AST_NODE_TYPES.ObjectExpression &&
+        peelTypeWrappers(target).type === AST_NODE_TYPES.ObjectExpression &&
         parent?.type === AST_NODE_TYPES.CallExpression &&
         parent.callee !== outer &&
         parent.arguments.includes(outer as TSESTree.CallExpressionArgument) &&
@@ -451,7 +459,7 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
     function isRequestControlled(node: TSESTree.Node, sink: TSESTree.Node): boolean {
       // A function is a callback, and a call result is a documented gap: the
       // rule does not judge what a helper returns.
-      const settled = peelTypes(flowSteps(node, sink, sourceCode, 'taint').at(-1)?.node ?? node);
+      const settled = peelTypeWrappers(flowSteps(node, sink, sourceCode, 'taint').at(-1)?.node ?? node);
       return (
         !isFunctionValue(node, sourceCode) &&
         settled.type !== AST_NODE_TYPES.CallExpression &&
@@ -483,7 +491,7 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
       if (node === undefined || node.type === AST_NODE_TYPES.SpreadElement) {
         return;
       }
-      const bare = peelTypes(node);
+      const bare = peelTypeWrappers(node);
       if (bare.type === AST_NODE_TYPES.ConditionalExpression) {
         checkTrailing(bare.consequent, keys, sink);
         checkTrailing(bare.alternate, keys, sink);
@@ -529,11 +537,11 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
 
     /** True for `axios.defaults` or `api.defaults` on an axios instance. */
     function isAxiosDefaults(node: TSESTree.Node): boolean {
-      const bare = peelTypes(node);
+      const bare = peelTypeWrappers(node);
       return (
         axiosSpecs.length > 0 &&
         bare.type === AST_NODE_TYPES.MemberExpression &&
-        memberName(bare) === 'defaults' &&
+        nameOf(bare.property, bare.computed) === 'defaults' &&
         (isAxiosName(bare.object, sourceCode) || isAxiosInstance(bare.object, sourceCode))
       );
     }
@@ -542,7 +550,9 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
       const target = requestInput(node, sourceCode) ?? node;
       if (
         hasFixedOrigin(target, trust, sourceCode) ||
-        holdsAlongFlow(target, sink, sourceCode, (value, at) => isHostPinned(value, at, sourceCode))
+        holdsAlongFlow(target, sink, sourceCode, (value, at) => isHostPinned(value, at, sourceCode)) ||
+        isOwnPageRequest(target, sourceCode) ||
+        (options.strict !== true && !request.picksHost(target, sink))
       ) {
         return;
       }
@@ -561,7 +571,9 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
           sink,
           sourceCode,
           (value, at) => isTrustedSource(value, trust, sourceCode) || isHostPinned(value, at, sourceCode),
-        )
+        ) ||
+        isConfiguredValue(node, sourceCode) ||
+        (options.strict !== true && !request.reaches(node, sink))
       ) {
         return;
       }
@@ -573,6 +585,9 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
     }
 
     function reportOption(node: TSESTree.Node, option: string, value: TSESTree.Node): void {
+      if (isConfiguredValue(value, sourceCode) || (options.strict !== true && !request.reaches(value, value))) {
+        return;
+      }
       context.report({
         node,
         messageId: 'userControlledRequestOption',
@@ -615,7 +630,7 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
           }
           return;
         case 'proxy': {
-          const bare = peelTypes(value);
+          const bare = peelTypeWrappers(value);
           if (bare.type === AST_NODE_TYPES.Literal && bare.value === false) {
             return;
           }
@@ -668,7 +683,7 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
         positionalHost =
           second !== undefined &&
           second.type !== AST_NODE_TYPES.SpreadElement &&
-          peelTypes(second).type !== AST_NODE_TYPES.ObjectExpression &&
+          peelTypeWrappers(second).type !== AST_NODE_TYPES.ObjectExpression &&
           !isFunctionValue(second, sourceCode) &&
           read(second) === undefined;
         if (positionalHost && second !== undefined) {
@@ -759,8 +774,8 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
     return {
       // `new Client(origin)` and `new Pool(origin)` from undici send every request to `origin`.
       NewExpression(node: TSESTree.NewExpression): void {
-        const callee = peelTypes(node.callee);
-        const root = callee.type === AST_NODE_TYPES.MemberExpression ? peelTypes(callee.object) : callee;
+        const callee = peelTypeWrappers(node.callee);
+        const root = callee.type === AST_NODE_TYPES.MemberExpression ? peelTypeWrappers(callee.object) : callee;
         if (root.type !== AST_NODE_TYPES.Identifier) {
           return;
         }
@@ -771,7 +786,7 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
         const name =
           callee.type === AST_NODE_TYPES.MemberExpression
             ? binding.imported === '*' || binding.imported === 'default'
-              ? memberName(callee)
+              ? nameOf(callee.property, callee.computed)
               : null
             : binding.imported;
         const [origin] = node.arguments;
@@ -827,7 +842,7 @@ export const noUserControlledFetchUrlRule = createRule<RuleOptions, MessageIds>(
         if (!isAxiosDefaults(left.object)) {
           return;
         }
-        const name = memberName(left);
+        const name = nameOf(left.property, left.computed);
         if (name === null) {
           // A key computed at run time may be `baseURL`.
           reportOption(left, 'defaults[...]', node.right);

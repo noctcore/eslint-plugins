@@ -56,6 +56,17 @@ export function back(req, res) {
 }
 `;
 
+/** `this` outside a class: `parent` is null above the program, so a walk up to a class must stop there. And a called field without a value. */
+const LOOSE_THIS = `
+const api = { url: '/x', load() { return fetch(this.url); }, go(req, res) { res.redirect(this.next); } };
+function Client(base) { this.base = base; }
+Client.prototype.get = function (path) { return fetch(this.base + path); };
+export const get = function () { const url = this.url; return fetch(url); };
+fetch(this.url);
+export default { methods: { load() { return fetch(\`\${this.baseUrl}/items\`); } } };
+class Fetcher { getUrl; #next; base = ''; init() { this.base = this.getUrl(); } load(id) { return fetch(this.getUrl(id)); } go(req, res) { res.redirect(this.#next(this.base)); } }
+`;
+
 const NEST = `
 import { exec } from 'node:child_process';
 import { Body, Controller, Get, Header, Post, Query, Res, ValidationPipe } from '@nestjs/common';
@@ -115,9 +126,9 @@ const sparseParser = {
 };
 
 const PARSERS = {
-  'the default parser': { samples: { CLASSES, BUILDERS }, languageOptions: {} },
+  'the default parser': { samples: { CLASSES, BUILDERS, LOOSE_THIS }, languageOptions: {} },
   'the nodes Babel gives': {
-    samples: { CLASSES, BUILDERS, NEST, BODILESS },
+    samples: { CLASSES, BUILDERS, LOOSE_THIS, NEST, BODILESS },
     languageOptions: { parser: sparseParser },
   },
 } as const;

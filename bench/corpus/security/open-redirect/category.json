@@ -2,5 +2,5 @@
   "title": "Open redirect",
   "cwe": "CWE-601",
   "rules": ["security/no-user-controlled-redirect"],
-  "overrides": {}
+  "overrides": { "security/no-user-controlled-redirect": "error" }
 }

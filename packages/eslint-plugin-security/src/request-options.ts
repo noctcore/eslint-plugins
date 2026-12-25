@@ -6,8 +6,10 @@
 import { findVariable } from '@noctcore/eslint-utils';
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 
+import { nameOf } from './configured-values';
+import { outermost } from './raw-values';
 import { withMayShadow } from './utils';
-import { holdsAlongFlow, isReachableElsewhere } from './value-flow';
+import { holdsAlongFlow, isReachableElsewhere, isTypeWrapper, peelTypeWrappers } from './value-flow';
 
 type SourceCode = Readonly<TSESLint.SourceCode>;
 
@@ -45,60 +47,6 @@ export type ReadsOptions = (call: TSESTree.CallExpression, argument: TSESTree.No
 
 const MAX_DEPTH = 8;
 
-type TypeWrapper =
-  | TSESTree.TSAsExpression
-  | TSESTree.TSSatisfiesExpression
-  | TSESTree.TSNonNullExpression
-  | TSESTree.TSTypeAssertion;
-
-function isTypeWrapper(node: TSESTree.Node | undefined): node is TypeWrapper {
-  return (
-    node?.type === AST_NODE_TYPES.TSAsExpression ||
-    node?.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-    node?.type === AST_NODE_TYPES.TSNonNullExpression ||
-    node?.type === AST_NODE_TYPES.TSTypeAssertion
-  );
-}
-
-/**
- * The expression under `as T`, `satisfies T`, `!` and `<T>`, which change
- * only the type. Parentheses leave no node in the tree, so they need nothing.
- */
-export function peelTypes<T extends TSESTree.Node>(node: T): TSESTree.Node {
-  let current: TSESTree.Node = node;
-  while (isTypeWrapper(current)) {
-    current = current.expression;
-  }
-  return current;
-}
-
-/** The outermost type wrapper around `node` (`opts as T`), or `node` itself. */
-function climbTypes(node: TSESTree.Node): TSESTree.Node {
-  let current = node;
-  while (isTypeWrapper(current.parent) && current.parent.expression === current) {
-    current = current.parent;
-  }
-  return current;
-}
-
-function propertyName(property: TSESTree.Property): string | null {
-  if (!property.computed && property.key.type === AST_NODE_TYPES.Identifier) {
-    return property.key.name;
-  }
-  if (property.key.type === AST_NODE_TYPES.Literal) {
-    return typeof property.key.value === 'string' || typeof property.key.value === 'number'
-      ? String(property.key.value)
-      : null;
-  }
-  if (
-    property.key.type === AST_NODE_TYPES.TemplateLiteral &&
-    property.key.expressions.length === 0
-  ) {
-    return property.key.quasis[0]?.value.cooked ?? null;
-  }
-  return null;
-}
-
 function propertyValue(property: TSESTree.Property): TSESTree.Expression | null {
   const value = property.value;
   if (
@@ -127,7 +75,7 @@ function onlyReads(reference: TSESLint.Scope.Reference, readsOptions: ReadsOptio
     return false;
   }
   // `http.get(opts as RequestOptions)` reads `opts` the same as `http.get(opts)`.
-  const id = climbTypes(reference.identifier);
+  const id = outermost(reference.identifier);
   const parent = id.parent;
   if (parent?.type === AST_NODE_TYPES.CallExpression) {
     return parent.callee !== id && readsOptions(parent, id);
@@ -163,7 +111,7 @@ export function objectLiteralOf(
   if (node === undefined) {
     return undefined;
   }
-  const inner = peelTypes(node);
+  const inner = peelTypeWrappers(node);
   if (inner.type === AST_NODE_TYPES.ObjectExpression) {
     return inner;
   }
@@ -172,7 +120,7 @@ export function objectLiteralOf(
   }
   const variable = variableOf(inner, sourceCode);
   const def = variable?.defs[0];
-  const init = def?.type === 'Variable' && def.node.init !== null ? peelTypes(def.node.init) : null;
+  const init = def?.type === 'Variable' && def.node.init !== null ? peelTypeWrappers(def.node.init) : null;
   if (
     variable === null ||
     variable.defs.length !== 1 ||
@@ -198,7 +146,7 @@ export function isChangedConstObject(
   sourceCode: SourceCode,
   readsOptions: ReadsOptions,
 ): boolean {
-  const inner = node === undefined ? undefined : peelTypes(node);
+  const inner = node === undefined ? undefined : peelTypeWrappers(node);
   if (inner?.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
@@ -208,7 +156,7 @@ export function isChangedConstObject(
     variable !== null &&
     def?.type === 'Variable' &&
     def.node.init !== null &&
-    peelTypes(def.node.init).type === AST_NODE_TYPES.ObjectExpression &&
+    peelTypeWrappers(def.node.init).type === AST_NODE_TYPES.ObjectExpression &&
     objectLiteralOf(inner, sourceCode, readsOptions) === undefined
   );
 }
@@ -221,7 +169,7 @@ export function isChangedConstObject(
  * copy. `node` is an object literal or an in-file `const` bound to one.
  */
 export function copiesOnlyPrimitives(node: TSESTree.Node, sourceCode: SourceCode): boolean {
-  let object = peelTypes(node);
+  let object = peelTypeWrappers(node);
   if (object.type === AST_NODE_TYPES.Identifier) {
     const variable = variableOf(object, sourceCode);
     const def = variable?.defs[0];
@@ -233,7 +181,7 @@ export function copiesOnlyPrimitives(node: TSESTree.Node, sourceCode: SourceCode
     ) {
       return false;
     }
-    object = peelTypes(def.node.init);
+    object = peelTypeWrappers(def.node.init);
   }
   return (
     object.type === AST_NODE_TYPES.ObjectExpression &&
@@ -249,7 +197,7 @@ export function copiesOnlyPrimitives(node: TSESTree.Node, sourceCode: SourceCode
 }
 
 function isPrimitiveValue(raw: TSESTree.Node, sourceCode: SourceCode): boolean {
-  const node = peelTypes(raw);
+  const node = peelTypeWrappers(raw);
   switch (node.type) {
     case AST_NODE_TYPES.Literal:
       return !('regex' in node);
@@ -313,7 +261,7 @@ function collect(
       }
       continue;
     }
-    const name = propertyName(property);
+    const name = nameOf(property.key, property.computed);
     if (name === null) {
       entries.clear();
       state.opaque = property;
@@ -341,7 +289,7 @@ export function readOptions(
   if (prototype !== null) {
     // Own keys win over the prototype's, wherever they sit.
     const value = propertyValue(prototype);
-    const bare = value === null ? null : peelTypes(value);
+    const bare = value === null ? null : peelTypeWrappers(value);
     const inherited =
       value === null || depth >= MAX_DEPTH ? undefined : readOptions(value, sourceCode, readsOptions, depth + 1);
     if (bare?.type === AST_NODE_TYPES.Literal && bare.value === null) {
@@ -406,7 +354,7 @@ export function isAuthorWritten(raw: TSESTree.Node, sourceCode: SourceCode): boo
 }
 
 function writtenHere(raw: TSESTree.Node, sourceCode: SourceCode): boolean {
-  const node = peelTypes(raw);
+  const node = peelTypeWrappers(raw);
   switch (node.type) {
     case AST_NODE_TYPES.Literal:
     case AST_NODE_TYPES.FunctionExpression:
@@ -434,7 +382,7 @@ function writtenHere(raw: TSESTree.Node, sourceCode: SourceCode): boolean {
 
 /** True for a function value: an inline function, or a binding that only ever holds one. */
 export function isFunctionValue(raw: TSESTree.Node, sourceCode: SourceCode): boolean {
-  const node = peelTypes(raw);
+  const node = peelTypeWrappers(raw);
   if (
     node.type === AST_NODE_TYPES.FunctionExpression ||
     node.type === AST_NODE_TYPES.ArrowFunctionExpression
@@ -456,7 +404,7 @@ export function isFunctionValue(raw: TSESTree.Node, sourceCode: SourceCode): boo
     def.type === 'Variable' &&
     def.parent.kind === 'const' &&
     def.node.init !== null &&
-    (peelTypes(def.node.init).type === AST_NODE_TYPES.FunctionExpression ||
-      peelTypes(def.node.init).type === AST_NODE_TYPES.ArrowFunctionExpression)
+    (peelTypeWrappers(def.node.init).type === AST_NODE_TYPES.FunctionExpression ||
+      peelTypeWrappers(def.node.init).type === AST_NODE_TYPES.ArrowFunctionExpression)
   );
 }

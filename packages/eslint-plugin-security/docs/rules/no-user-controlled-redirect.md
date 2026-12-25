@@ -1,11 +1,19 @@
 # `noctcore-security/no-user-controlled-redirect`
 
-> A redirect whose target **origin** is not fixed at authoring time is an open redirect. Enabled in
-> `recommended`.
+> A redirect whose target **origin** an incoming request can pick is an open redirect. With `strict`,
+> every origin that is not fixed at authoring time is reported. Opt-in.
 
 <!-- begin generated rule header -->
-✅ In `recommended` at `error` · 💭 Type information: not needed
+🔘 Opt-in: not in `recommended` · 💭 Type information: not needed
 <!-- end generated rule header -->
+
+It is not in `recommended` because most of its reports on real open-source projects were false
+alarms: the target was often a stored link, or a path of the current request that a check or a helper
+had already made safe. Turn it on where redirects are worth a review:
+
+```js
+'noctcore-security/no-user-controlled-redirect': 'error',
+```
 
 ## Why
 
@@ -14,7 +22,7 @@
 res.redirect(req.query.next);
 
 // the userinfo trick: `returnTo = "@evil.com"` makes the host evil.com
-res.redirect(302, `${appUrl}${returnTo}`);
+res.redirect(302, `${appUrl}${req.query.returnTo}`);
 ```
 
 ```ts good
@@ -23,17 +31,164 @@ res.redirect('/login');
 res.redirect(302, `/users/${id}`);
 ```
 
-```ts good options={"trustedOrigins":["this.shared.appUrl","buildAuthErrorRedirect()"],"sanitizers":["sanitizeReturnTo"],"trustedPaths":["OAUTH_TWO_FACTOR_CHALLENGE_PATH"]}
+```ts good options={"strict":true,"trustedOrigins":["this.shared.appUrl","buildAuthErrorRedirect()"],"sanitizers":["sanitizeReturnTo"],"trustedPaths":["OAUTH_TWO_FACTOR_CHALLENGE_PATH"]}
 // trusted origin closed by `/`, or followed by a sanitized path (see options)
 res.redirect(302, `${this.shared.appUrl}/dashboard`);
 res.redirect(302, `${this.shared.appUrl}${sanitizeReturnTo(flow.returnTo)}`);
 ```
 
 The second bad example is the one worth the rule. `${appUrl}${returnTo}` looks origin-fixed, and it
-is safe exactly as long as some sanitizer upstream keeps `returnTo` a path. If that sanitizer ever
-regresses, nothing at the redirect site says so. This rule does.
+is safe exactly as long as something upstream keeps `returnTo` a path.
 
 ## What it flags
+
+### Two levels
+
+**By default** the rule reports a target only when data of the incoming request visibly reaches the
+part that picks the host, in the same file.
+
+Request data is:
+
+- a member of `req` or `request`, and of the first parameter of a registered handler, whatever its
+  name: `app.get('/', (incoming, res) => ...)`;
+- the request fields of `ctx`, `context`, `c` or `event`: `ctx.query`, `ctx.request.body`,
+  `c.req.query('u')`, `event.queryStringParameters`;
+- a first parameter taken apart in the parameter list. In **any** function, also one that has nothing to
+  do with a request, the names `query`, `params`, `body`, `headers`, `cookies`, `file`, `files`,
+  `request`, `searchParams` (Next), `nextUrl`, `queryStringParameters`,
+  `multiValueQueryStringParameters` and `pathParameters` count: `({ params }) => ...`. Other request
+  fields, such as `url` and `hostname`, count in a registered handler and in a SvelteKit `load`,
+  endpoint (`GET`, `POST`, ...) or action in `export const actions = { ... }`;
+- a Nest parameter with `@Body()`, `@Query()`, `@Param()`, `@Headers()`, `@Cookies()` or `@Req()`.
+
+A handler is registered when this file passes it, itself or by its name, to `createServer(...)`,
+`app.use(...)`, `server.on('request', ...)`, or a route method whose first argument is a literal path
+(`app.get('/users', ...)`). A handler inside a wrapper (`asyncHandler(...)`), after a path held in a
+variable or an array, or in `router.route('/users').get(...)` is not registered in this sense: there a
+first parameter counts only by its name (`req`, `ctx.query`), its type (`incoming: Request`) or the
+field names above that count in any function.
+
+Request data is followed through the variables of a function (not one that is written more than 100
+times), and one step into a function or a class method of the same file. A parameter, also one that is
+taken apart (`send({ url })`), counts when a call passes request data in its place:
+
+- The request data must come before a `/`, `?` or `#` that closes the host: `` send(`eu-${req.query.r}`) ``
+  counts, `` send(`/items/${req.params.id}`) `` does not. An object written in the call
+  (`send({ url: req.query.u })`) does not count, and the fields of any other object are not told apart.
+- The calls that are followed are a function called by its own name or by the name of the variable it is
+  declared in (`send(req.query.u)`), a method called on `this` in the same class, and a method called on
+  a variable, parameter or field that is declared with the class as its type (`mailer: Mailer`). That
+  name is matched over the whole file, so two classes that are held under the same name and have a
+  method of the same name are not told apart.
+
+What `+=` appends to a variable is judged after each value the variable is assigned. After
+`` let url = `http://${ip}` `` the host is open, so `` url += `:${req.query.port}` `` is reported, and
+`url += '/a/' + req.query.id` is not. An earlier `+=` is not taken into account: after `url = base` and
+`url += '/search?a=1'`, the append `url += '&page=' + req.query.page` is reported, and so is
+`` url = `${url}&page=${req.query.page}` ``. A parameter that is written with `+=` is not read this way
+either: request data anywhere in what is appended is reported. Write such a URL in one template.
+
+A call that is given request data or the whole request (`targetOf(req)`) counts as request data itself,
+whatever it returns.
+
+Everything else is left to **`strict`**: a parameter whose caller is in another file, the parameter of a
+callback (`urls.map((url) => ...)`, `.then((body) => ...)`), a static method, an inherited method called
+on `this`, a method of an object literal or of a `new Mailer()` without a type, a value a helper gets on
+its own (from a database, a file), a class field, an options object that is filled key by key or passed
+on, a stream or a queue.
+
+Turn `strict` on where a stored link or a value from another file should be reviewed too, and in a
+library or a server that takes redirect targets from its callers:
+
+```js
+'noctcore-security/no-user-controlled-redirect': ['error', { strict: true }],
+```
+
+```ts good
+// quiet by default: nothing here says who picks `returnTo`
+export function finish(res, returnTo: string) {
+  res.redirect(returnTo);
+}
+```
+
+```ts bad options={"strict":true}
+export function finish(res, returnTo: string) {
+  res.redirect(returnTo);
+}
+```
+
+### Configured values
+
+At both levels, a value that is fixed outside a request counts as an origin once `/`, `?` or `#`
+closes it, or when it is the whole target: an import or a `require` and what is read off it, `process.env`,
+`import.meta.env`, and the origin fields of the page's own `location` (`origin`, `href`, `protocol`,
+`host`, `hostname`, `port`).
+
+A field of `this` counts only when the class gives it a value in its declaration or its constructor
+and nowhere else. It is not trusted outside a class, nor when the file, in any place:
+
+- writes a member of that name, or has an accessor of that name;
+- writes a member whose name cannot be read, on any object (`headers[key] = value`,
+  `Object.assign(this, options)`);
+- writes the `host`, `hostname`, `port`, `protocol` or `href` of any object but the page's `location`
+  (`link.href = url`), since the field may hold a `URL`.
+
+These are not trusted either, so `strict` reports them. Name them in `trustedOrigins` where they are safe:
+
+- a value with a fallback or a choice, even when each side is trusted:
+  `process.env.API_URL || 'https://a.example'`, `a ?? b`, `c ? a : b`;
+- an import, or a member read off a trusted value, that is called `req`, `request`, `ctx`, `context` or
+  `event` (`config.context.baseUrl`);
+- `this.state`, which React fills through `setState`;
+- a name taken out of `process.env` (`const { API_URL } = process.env`): read `process.env.API_URL`.
+
+```ts good options={"strict":true}
+import { APP_URL, HOME_PATH } from './config';
+
+res.redirect(HOME_PATH);
+res.redirect(`${APP_URL}/items/${id}`);
+res.redirect(new URL(`/items/${id}`, APP_URL).toString());
+```
+
+The rule does not look at the value itself: an environment variable that a tenant can change, or a
+field that a caller fills through the constructor, is trusted all the same.
+
+A `new URL(...)` on a configured base is not trusted when the file writes the `host`, `hostname`,
+`port`, `protocol` or `href` of any object but the page's `location`, or writes under a name that
+cannot be read (`target[key] = value`). The rule does not check what is written.
+
+By default, request data that is written to the `host`, `hostname`, `port`, `protocol` or `href` of a
+URL object is seen only when the URL is built on a configured value, as above. On any other runtime base
+(`new URL('/x', base)`, a base with a fallback, or a choice between two URLs) it is left to `strict`.
+
+An **empty** base turns `` `${BASE_PATH}/${slug}` `` into `/${slug}`, and a slug that starts with
+`/` then makes `//evil.com`: keep the base non-empty, or put text after the slash (`/items/${slug}`).
+
+### `201 Created`
+
+A `Location` header on a `201` response names the new resource, and browsers do not follow it. The
+write is left alone when a literal 201 is the only status in the same call chain
+(`res.status(201).location(url)`, `reply.code(201).header('Location', url)`) or in the same response
+init. A status set in another statement is not read, so that write is still judged.
+
+```ts good options={"strict":true}
+export function create(req, res) {
+  const url = locationOf(req.body);
+  res.status(201).set('Location', url).end();
+}
+```
+
+```ts bad
+export function create(req, res) {
+  res.status(201);
+  res.set('Location', req.query.next);
+}
+```
+
+### The check
+
+What follows, apart from Options, describes the check itself. By default its reports are limited to
+targets that request data reaches, as above.
 
 The URL argument of each configured redirect callee goes through the same fixed-origin analysis as
 `no-user-controlled-fetch-url`: author-written text, in-file `const` resolution, `+`, `new URL(input,
@@ -46,7 +201,7 @@ The handler list holds Windows `ms-*` handlers (every scheme that starts with `m
 Relative text no such scheme starts with (`` `page${x}` ``, `` `users${id}` ``) passes: the runtime
 part can only turn it into a path or a scheme that does not leave the site.
 
-The analysis judges the target's origin, not where the value came from, so a URL read from the
+With `strict`, the analysis judges the target's origin, not where the value came from, so a URL read from the
 database (a stored open redirect) or from the `Host` header counts the same as one read from the
 query string.
 
@@ -335,7 +490,7 @@ and an object without that property is skipped. That is what keeps TanStack Rout
 throw redirect({ to: '/auth/login', search: { redirect: location.href } });
 ```
 
-```ts bad
+```ts bad options={"strict":true}
 // a runtime location
 throw redirect({ href: search.next });
 ```
@@ -387,6 +542,7 @@ export function handler(req, res) {
 | --- | --- | --- | --- |
 | `redirectCallees` | `CalleeSpec[]` | see below | Call shapes that redirect. Setting this replaces the defaults. A callee on a receiver in `responseObjects` is also read as a redirect builder (`response.redirect().toPath(url)`, `ctx.response.redirect().toPath(url)`, a binding that holds the builder, `response.redirect(path).toPath(url)`). |
 | `responseObjects` | `string[]` | `['res', 'response', 'reply']` | Receivers whose header writes (`set`, `header`, `headers`, `setHeader`, `append`, `appendHeader`, `setHeaders`, `writeHead`) are checked for a `Location` header. A `hostname` / `host` check counts only for these receivers; other sinks need an `origin` check. Setting this replaces the defaults. |
+| `strict` | `boolean` | `false` | Report every target the rule cannot prove fixed, also a parameter, a call result or a stored value. See [Two levels](#two-levels). |
 | `trustedOrigins` | `string[]` | `[]` | Expressions (source text) that are a fixed-origin URL. `name()` matches any call to `name`. |
 | `sanitizers` | `string[]` | `[]` | Functions whose result is a safe same-origin path. |
 | `trustedPaths` | `string[]` | `[]` | Expressions (source text) that hold a safe same-origin path, e.g. an imported constant. |
@@ -472,6 +628,7 @@ A worked example for a NestJS OAuth controller that redirects back into the web 
 
 ```js
 'noctcore-security/no-user-controlled-redirect': ['error', {
+  strict: true,
   // `this.shared.appUrl` is config; `buildAuthErrorRedirect(appUrl, code)` returns a URL on it.
   trustedOrigins: ['this.shared.appUrl', 'buildAuthErrorRedirect()'],
   // Returns a validated same-origin path (starts with a single `/`).
@@ -481,13 +638,13 @@ A worked example for a NestJS OAuth controller that redirects back into the web 
 }],
 ```
 
-```ts good options={"trustedOrigins":["this.shared.appUrl","buildAuthErrorRedirect()"],"sanitizers":["sanitizeReturnTo"],"trustedPaths":["OAUTH_TWO_FACTOR_CHALLENGE_PATH"]}
+```ts good options={"strict":true,"trustedOrigins":["this.shared.appUrl","buildAuthErrorRedirect()"],"sanitizers":["sanitizeReturnTo"],"trustedPaths":["OAUTH_TWO_FACTOR_CHALLENGE_PATH"]}
 res.redirect(302, `${this.shared.appUrl}${OAUTH_TWO_FACTOR_CHALLENGE_PATH}`);
 res.redirect(302, `${this.shared.appUrl}${sanitizeReturnTo(flow.returnTo)}`);
 res.redirect(302, buildAuthErrorRedirect(this.shared.appUrl, code));
 ```
 
-```ts bad options={"trustedOrigins":["this.shared.appUrl","buildAuthErrorRedirect()"],"sanitizers":["sanitizeReturnTo"],"trustedPaths":["OAUTH_TWO_FACTOR_CHALLENGE_PATH"]}
+```ts bad options={"strict":true,"trustedOrigins":["this.shared.appUrl","buildAuthErrorRedirect()"],"sanitizers":["sanitizeReturnTo"],"trustedPaths":["OAUTH_TWO_FACTOR_CHALLENGE_PATH"]}
 // still flagged: `flow.returnTo` was sanitized somewhere else, which this site cannot see
 res.redirect(302, `${this.shared.appUrl}${flow.returnTo}`);
 ```
@@ -506,7 +663,8 @@ them are reported. So does a legacy `.eslintrc` setup, where ESLint assumes `scr
 The rule reads at most 5,000 pieces of one target (templates that repeat each other many times reach
 that quickly). A piece is a value or a constant, counted each time it is read; the text around it in
 a template does not count. The rest is unknown, so such a target is reported unless text with a `/`,
-`?` or `#` before that point already fixes the origin or the target is proven some other way.
+`?` or `#` before that point already fixes the origin or the target is proven some other way. By default, a target of more than 500
+pieces is reported when request data is anywhere in it.
 
 The header name and the headers holder are read in the same file: a name imported from another
 module, a receiver under another name (`const r = res`), a destructured method
@@ -526,13 +684,15 @@ other method call, since a method name alone says nothing about the receiver. Ko
 and `ctx.set('Location', ...)` are read once `ctx` is configured (see `redirectCallees` above, and
 add `ctx` to `responseObjects`).
 
-Checks the rule does not read, so the redirect after them is still reported:
+Checks the rule does not read. With `strict` the redirect after them is still reported, and by default it
+is when request data reaches the target:
 
 - a check made by a function the rule cannot read as a check: one imported from another module
   (`if (!isLoginRedirectAllowed(target)) throw ...`), or a local one that returns a boolean
   (`isLocalPath(next) ? next : '/'`). A function that returns the validated value can be named in
   `sanitizers`; a function that only answers yes or no cannot. A name is never taken as proof;
-- a value validated against data the file does not hold: redirect URIs registered in a database, a
+- a value validated against data the file does not hold: a list of hosts kept in configuration
+  (`config.allowedHosts.includes(host)`), redirect URIs registered in a database, a
   comparison with the request's own origin or `Host` header (`refererUrl.origin === requestUrl.origin`),
   a caller's fallback (`opts.fallback ?? '/'`);
 - a check on a method result of a holder entry (`holder.value.startsWith('/')`), a spread in the
@@ -579,8 +739,8 @@ reaching the read, so these report even when the builder cannot actually be ther
 
 ## When not to use it
 
-If your redirects are all to external identity providers built from discovery documents, the rule
-will flag each one; list the builder in `trustedOrigins` rather than turning the rule off.
+If your redirects are all to external identity providers built from discovery documents, `strict` reports
+each one: list the builder in `trustedOrigins`, or leave `strict` off.
 
 ## Credits
 

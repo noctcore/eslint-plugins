@@ -11,8 +11,9 @@ export const MAX_PIECES = 5000;
  * and `+` on the way to it are not counted, nor is the text between them.
  */
 export class PieceBudget {
-  private left = MAX_PIECES;
   private refused = false;
+
+  constructor(private left = MAX_PIECES) {}
 
   /**
    * What `expand` reads, or `unread` past the limit, which must stand for an

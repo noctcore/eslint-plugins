@@ -1,9 +1,9 @@
-import { ruleTester } from '@noctcore/eslint-test-utils';
 import { expectLinearScaling } from '@noctcore/eslint-test-utils/scaling';
 import { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
 import { noUserControlledRedirectRule } from '../../src/rules/no-user-controlled-redirect';
+import { strictTester } from '../strict-tester';
 
 const TS = 'controller.ts';
 const error = { messageId: 'userControlledRedirect' } as const;
@@ -36,7 +36,7 @@ const originChecked = (change: string): string =>
 const hostListChecked = (change: string): string =>
   `const HOSTS = ['app.example.com']; function h(req, res) { const u = new URL(String(req.query.to)); if (!HOSTS.includes(u.hostname)) return; ${change} res.redirect(u.href); }`;
 
-ruleTester.run('no-user-controlled-redirect', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect', noUserControlledRedirectRule, {
   valid: [
     { code: `redirect('/login');`, filename: TS },
     {
@@ -240,6 +240,8 @@ ruleTester.run('no-user-controlled-redirect', noUserControlledRedirectRule, {
       errors: [error],
     },
     { code: 'res.redirect(req.query.next);', filename: TS, errors: [error] },
+    // Two constants declared from each other.
+    { code: 'const b = c; const c = b; res.redirect(b);', filename: TS, errors: [error] },
     // Express two-argument form is recognised: the runtime URL in position 1 reports.
     {
       code: 'res.redirect(302, req.query.next);',
@@ -792,7 +794,7 @@ ruleTester.run('no-user-controlled-redirect', noUserControlledRedirectRule, {
 });
 
 // Relative prefixes that can still grow into a scheme.
-ruleTester.run('no-user-controlled-redirect: scheme-shaped prefixes', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: scheme-shaped prefixes', noUserControlledRedirectRule, {
   valid: [
     // A relative prefix that does pin the origin.
     { code: 'res.redirect(`home/${x}`);', filename: TS },
@@ -814,7 +816,7 @@ ruleTester.run('no-user-controlled-redirect: scheme-shaped prefixes', noUserCont
 });
 
 // SvelteKit `redirect(status, location)` reads the location, not the status.
-ruleTester.run('no-user-controlled-redirect: status-first redirect', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: status-first redirect', noUserControlledRedirectRule, {
   valid: [
     // Status first, then a fixed path.
     { code: "redirect(302, '/home');", filename: TS },
@@ -858,7 +860,7 @@ ruleTester.run('no-user-controlled-redirect: status-first redirect', noUserContr
 });
 
 // Conditional holders, Fetch `Response` header writes and rarer holder forms.
-ruleTester.run('no-user-controlled-redirect: headers holders', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: headers holders', noUserControlledRedirectRule, {
   valid: [
     // A fixed Location in either branch of a conditional holder.
     { code: "res.writeHead(302, c ? { Location: '/home' } : {});", filename: TS },
@@ -1007,7 +1009,7 @@ const cyclic = (first: string, n: number, sink: string): string =>
 
 // SvelteKit targets at argument 0, header names that can still be Location,
 // relative prefixes no origin moving scheme starts with, and cyclic aliases.
-ruleTester.run('no-user-controlled-redirect: kit targets, header names, prefixes', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: kit targets, header names, prefixes', noUserControlledRedirectRule, {
   valid: [
     // A relative prefix no scheme that leaves the origin starts with.
     { code: 'res.redirect(`page${x}`);', filename: TS },
@@ -1106,7 +1108,7 @@ const longAliases = (name: string, n: number, sink: string): string =>
 
 // A header name read through a long alias chain is the same name however
 // deep the binding was first met.
-ruleTester.run('no-user-controlled-redirect: long alias chains', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: long alias chains', noUserControlledRedirectRule, {
   valid: [
     { code: aliasChain('X-Trace', 'res.set(N, req.query.x);'), filename: TS },
     { code: aliasChain('X-Trace', 'res.writeHead(302, { [N]: req.query.x });'), filename: TS },
@@ -1133,7 +1135,7 @@ ruleTester.run('no-user-controlled-redirect: long alias chains', noUserControlle
 
 // Relative text that can still grow into a scheme an operating system
 // protocol handler opens.
-ruleTester.run('no-user-controlled-redirect: protocol handler schemes', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: protocol handler schemes', noUserControlledRedirectRule, {
   valid: [
     { code: 'res.redirect(`docs${req.query.p}`);', filename: TS },
     { code: 'res.redirect(`about${req.query.p}`);', filename: TS },
@@ -1165,7 +1167,7 @@ const joinCycle = (start: string, join: string, sink: string): string =>
 
 // Bindings in a cycle that joins text: each keeps the shapes it can take,
 // whichever binding the sink reads first.
-ruleTester.run('no-user-controlled-redirect: cycles with joins', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: cycles with joins', noUserControlledRedirectRule, {
   valid: [
     {
       code: "function h(req, res) { let r = ''; let x2 = r; x2 = 'X-Trace'; r = x2 + '-B'; let N = r; N = x2; res.set(N, req.query.x); }",
@@ -1209,7 +1211,7 @@ const bothOrders = (head: string, writes: readonly [string, string], tail: strin
 
 // A cycle is computed to a fixed point: a binding read twice from inside its
 // own cycle keeps its shapes, so the answer does not depend on write order.
-ruleTester.run('no-user-controlled-redirect: cycles at a fixed point', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: cycles at a fixed point', noUserControlledRedirectRule, {
   valid: [
     // Cycles whose names can never be Location stay quiet, however they grow.
     ...bothOrders("let a = 'X-Trace'; let b = ''; a = 'X-Trace' + b;", ["b = a + '-';", 'b = a;'], 'res.set(b, req.query.x);'),
@@ -1275,7 +1277,7 @@ const pieceRuns: readonly { readonly body: string; readonly reports: boolean }[]
   { body: `let v = 'ation'; v = \`${pieces(3)}\${v}\`; res.writeHead(302, { [v]: x });`, reports: true },
 ];
 
-ruleTester.run('no-user-controlled-redirect: runs of runtime pieces', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: runs of runtime pieces', noUserControlledRedirectRule, {
   valid: pieceRuns
     .filter((item) => !item.reports)
     .map((item) => ({ code: `function h(req, res) { const x = req.query.x; ${item.body} }`, filename: TS })),
@@ -1332,7 +1334,7 @@ const carried = (body: string): string => `${CARRY}function h(req, res) { const 
 const checkedOn = (decl: string, read: string): string =>
   carried(`${decl} if (!LOCAL.test(${read})) return; res.redirect(x);`);
 
-ruleTester.run('no-user-controlled-redirect: a check on a value that holds the target', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: a check on a value that holds the target', noUserControlledRedirectRule, {
   valid: [
     // The checked value is the target itself, moved exactly.
     { code: checkedOn('const relay = x;', 'relay'), filename: TS },
@@ -1471,7 +1473,7 @@ ruleTester.run('no-user-controlled-redirect: a check on a value that holds the t
 const resultOf = (body: string): string => carried(`const ok = LOCAL.test(x); ${body}`);
 const locationIf = (test: string): string => `res.setHeader('Location', ${test} ? x : '/');`;
 
-ruleTester.run('no-user-controlled-redirect: a check result through a helper or a callback', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: a check result through a helper or a callback', noUserControlledRedirectRule, {
   valid: [
     { code: resultOf(locationIf('forward(ok)')), filename: TS },
     { code: resultOf(`if (!forward(ok)) return; res.redirect(x);`), filename: TS },
@@ -1599,7 +1601,7 @@ const pinnedUrl = (body: string): string =>
 const sameOrigin = (body: string): string =>
   `const ORIGIN = 'https://app.example.com'; function h(req, res) { const u = new URL(String(req.query.next ?? '/'), ORIGIN); if (u.origin !== ORIGIN || u.pathname.startsWith('//')) return res.redirect('/'); ${body} }`;
 
-ruleTester.run('no-user-controlled-redirect: URL fields read by destructuring', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: URL fields read by destructuring', noUserControlledRedirectRule, {
   valid: [
     { code: pinnedUrl(`const { href } = u; res.redirect(href);`), filename: TS },
     { code: pinnedUrl(`const { href: target } = u; res.redirect(target);`), filename: TS },
@@ -1694,7 +1696,7 @@ ruleTester.run('no-user-controlled-redirect: URL fields read by destructuring', 
   ],
 });
 
-ruleTester.run('no-user-controlled-redirect: the target first, the redirect builder and framework internals', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: the target first, the redirect builder and framework internals', noUserControlledRedirectRule, {
   valid: [
     { code: `function h(req, res) { res.redirect('/done', 302); }`, filename: TS },
     { code: `function h(req, res) { res.redirect(302, '/done'); }`, filename: TS },
@@ -1752,7 +1754,7 @@ ruleTester.run('no-user-controlled-redirect: the target first, the redirect buil
   ],
 });
 
-ruleTester.run('no-user-controlled-redirect: checks the rule cannot read keep the report', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: checks the rule cannot read keep the report', noUserControlledRedirectRule, {
   valid: [
     // A function that returns the validated value can be named.
     {
@@ -1795,7 +1797,7 @@ ruleTester.run('no-user-controlled-redirect: checks the rule cannot read keep th
   ],
 });
 
-ruleTester.run('no-user-controlled-redirect: a status that is not a number literal, and the other builder shapes', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: a status that is not a number literal, and the other builder shapes', noUserControlledRedirectRule, {
   valid: [
     { code: `function h(req, res) { const STATUS = 302; res.redirect('/done', STATUS); }`, filename: TS },
     { code: `function h(req, res) { const STATUS = 301; const alias = STATUS; res.redirect('/done', alias); }`, filename: TS },
@@ -1956,7 +1958,7 @@ ruleTester.run('no-user-controlled-redirect: a status that is not a number liter
 // A `with` object may stand in for any name its body reads that is declared
 // outside the body, so a proof cannot rely on what that binding holds (#403).
 const WITH_SCRIPT = { filename: 'handler.js', languageOptions: { parserOptions: { sourceType: 'script' } } } as const;
-ruleTester.run("no-user-controlled-redirect: a value read inside a with body", noUserControlledRedirectRule, {
+strictTester.run("no-user-controlled-redirect: a value read inside a with body", noUserControlledRedirectRule, {
   valid: [
     // The object expression is outside the body.
     { code: "function h(req, res) { const target = '/home'; with (res.redirect(target)) {} }", ...WITH_SCRIPT },
@@ -1988,7 +1990,7 @@ const TO_PATH = `r.toPath(request.input('next'));`;
 /** A handler whose last parameter `r` (any pattern) the body can redeclare with `var`. */
 const paramFlow = (param: string, body: string): string => `function h({ request, response }, c, ps, ${param}) { ${body} }`;
 
-ruleTester.run('no-user-controlled-redirect: which writes of a builder binding reach the toPath read', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: which writes of a builder binding reach the toPath read', noUserControlledRedirectRule, {
   valid: [
     // The builder write is on the other side of an if/else from the read.
     { code: builderFlow(`let r = urls; if (c) { ${TO_PATH} } else { r = response.redirect(); }`), filename: TS },
@@ -2136,7 +2138,7 @@ ruleTester.run('no-user-controlled-redirect: which writes of a builder binding r
   ],
 });
 
-ruleTester.run('no-user-controlled-redirect: builder writes in a finally, a class head, a catch parameter or after a callback', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: builder writes in a finally, a class head, a catch parameter or after a callback', noUserControlledRedirectRule, {
   valid: [
     // A write after a try the break always leaves never runs.
     { code: builderFlow(`let r = urls; for (;;) { try { break; } finally { log(); } r = response.redirect(); } ${TO_PATH}`), filename: TS },
@@ -2194,7 +2196,7 @@ ruleTester.run('no-user-controlled-redirect: builder writes in a finally, a clas
   ],
 });
 
-ruleTester.run('no-user-controlled-redirect: a labeled for head, the order of a class head and of switch tests', noUserControlledRedirectRule, {
+strictTester.run('no-user-controlled-redirect: a labeled for head, the order of a class head and of switch tests', noUserControlledRedirectRule, {
   valid: [
     { code: builderFlow(`L: for (let r = urls; c; ) { if (k) { continue L; } ${TO_PATH} }`), filename: TS },
     // A case body matched before a later test runs does not see that test's write.

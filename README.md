@@ -103,7 +103,7 @@ stack you use:
 | Add | When |
 | --- | --- |
 | `code-quality`, `async-safety`, `contracts` | Always: the starter set |
-| `security` | You run server code (HTTP requests, redirects, signatures; its shell, HTML and path rules are opt-in) |
+| `security` | You run server code (signatures and uploads; its shell, request URL, redirect, HTML and path rules are opt-in) |
 | `react` | You write React components |
 | `rsc` | You use the Next.js App Router / React Server Components |
 | `prisma` | You use Prisma (several rules need your tenant models; see its README) |
