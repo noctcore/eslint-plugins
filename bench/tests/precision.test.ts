@@ -266,9 +266,9 @@ describe('the ratchet', () => {
   const now = (at: readonly Location[], overrides: Partial<ProjectResult> = {}): Run => ({ results: [result('owner/demo', at, overrides), result('owner/other', others)] });
 
   const noisy = [...base, ...others].map((l) => entry(l, ['false-alarm', 'false-alarm']));
-  /** `demo/new` joins with seventeen findings, `judged` of them judged true. */
-  const joining = (judged: number): PrecisionComparison => {
-    const found = Array.from({ length: 17 }, (_, i) => ({ ...location(20 + i), rule: 'demo/new' }));
+  /** `demo/new` joins with `findings` findings in one project, `judged` of them judged true. */
+  const joining = (judged: number, findings = 17): PrecisionComparison => {
+    const found = Array.from({ length: findings }, (_, i) => ({ ...location(20 + i), rule: 'demo/new' }));
     return compare(before, { ...now([...base, ...found]), rules: ['demo/new', 'demo/x'], triage: found.slice(0, judged).map((l) => entry(l, ['true', 'true'])) });
   };
 
@@ -316,6 +316,12 @@ describe('the ratchet', () => {
 
   it('lets a rule join once ten of its findings are judged, and does not count the others as gained', () => {
     expect(joining(10).blockers).toEqual([]);
+  });
+
+  it('asks a joining rule for no more verdicts than its sample has', () => {
+    const findings = SAMPLE_SIZE + 1;
+    expect(joining(PER_PROJECT - 1, findings).blockers).toEqual([expect.stringContaining(`and needs ${PER_PROJECT}`)]);
+    expect(joining(PER_PROJECT, findings).blockers).toEqual([]);
   });
 
   it('vouches for nothing when no project was linted and none failed to fetch', () => {

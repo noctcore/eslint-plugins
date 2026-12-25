@@ -407,7 +407,7 @@ The fast check lints on your machine, without that container. It parses the same
 imports or runs a file of the linted project; some read a `package.json` or a helper beside the linted file. It unpacks the
 projects it needs into a new folder in the system's temporary folder, outside the repository, with their `.ts`, `.js` and
 `package.json` files only, and removes that folder at the end, also when it is stopped (when everything runs in one process,
-as with a few files, Ctrl-C waits for the linting). What you give up is the second wall: a file made to exploit
+as with a few files, Ctrl-C or a `kill` waits for the linting). What you give up is the second wall: a file made to exploit
 the parser, or a rule that read or wrote where it should not, would act with your rights and your network. The projects are
 well known and pinned by commit, and that is the reason to accept it. So it is a tool for your own rules on these projects:
 do not add a project you do not trust and check it this way, and check someone else's rule only after reading its code.
@@ -476,7 +476,8 @@ as thin there.
 - a finding judged `true` that is gone, or one judged `false-alarm` that a rule in the record reports again;
 - a rule that gains more than five findings nobody has judged, on code it read before;
 - a rule in a `recommended` preset that is under the floor, whether or not anything changed;
-- a rule that joins a `recommended` preset with findings before ten of them are judged, or all when it has fewer;
+- a rule that joins a `recommended` preset with findings before ten of them are judged, or its whole sample when that is
+  smaller;
 - a project that is no longer in the manifest, or lints fewer files at the same commit;
 - a verdict whose project, rule or path is not that of its finding, or whose line is not, at the commit it was judged at;
 - a project that was fetched but has no lint result;

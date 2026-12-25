@@ -14,6 +14,7 @@ import { locations, resultOf, serialize, type Location, type PrecisionRecord } f
 import type { ProjectFailure } from './fetch';
 import type { FilesResult, ProjectResult } from './lint';
 import type { PrecisionProject } from './manifest';
+import { sampleRule } from './sample';
 import { ENOUGH_DECIDED, needsIssue, PRECISION_FLOOR, type TriageEntry } from './triage';
 
 /** New findings without a verdict a rule may gain, over all projects, before it blocks. */
@@ -101,10 +102,11 @@ function presetBlockers({ committed, current }: ComparisonInput): string[] {
       const share = Math.floor((r.true / r.decided) * 100);
       return [`${rule} is in \`recommended\` with a precision of ${share}% (${r.true} of ${r.decided} decided findings are true), under ${PRECISION_FLOOR * 100}%`];
     }
-    const joined = committed !== null && committed.baseline.rules[rule] === undefined;
+    if (committed === null || committed.baseline.rules[rule] !== undefined) return [];
     const judged = r.decided + r.debatable;
-    const needed = Math.min(ENOUGH_DECIDED, r.findings);
-    return joined && judged < needed ? [`${rule} joined \`recommended\` with ${judged} of its ${r.findings} findings judged, and needs ${needed}`] : [];
+    // Findings in few projects give a small sample, and nobody is asked to judge more than that.
+    const needed = Math.min(ENOUGH_DECIDED, sampleRule(locations(current.findings).filter((l) => l.rule === rule)).length);
+    return judged < needed ? [`${rule} joined \`recommended\` with ${judged} of its ${r.findings} findings judged, and needs ${needed}`] : [];
   });
 }
 

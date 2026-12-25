@@ -453,7 +453,7 @@ settled from the linted file alone, so look at real code early. The order for a 
    judges and how is in [`bench/README.md`](bench/README.md#precision-run).
 4. **Then decide on the preset.** A rule under 80% precision does not go into `recommended` (counted from 10 decided
    findings, or from three false alarms). It ships in `strict` where the plugin has one, or opt-in. A rule that joins
-   needs ten judged findings, or all of them when it has fewer.
+   needs ten judged findings, or all that `sample` offers when those are fewer.
 
 After any change to what a `recommended` rule reports, run `bun run bench:precision --update` (this one needs Docker)
 and commit `bench/precision/baseline.json` and `findings.json`: their diff lists every place that newly reports or went
