@@ -133,6 +133,10 @@ const REPORTED: readonly string[] = [
   'app.get("/", (req, res) => { U(`https://${process.env.H || `t-${req.query.t}`}/x`); });',
   'import { BASE } from "./config"; app.get("/", (req, res) => { U(`${BASE}${req.query.p ? "." + req.query.p : ""}/x`); });',
   'app.get("/", (req, res) => { U(`${process.env.SCHEME}://${req.query.t ? (req.query.e ? `e-${req.query.t}` : "a") : "www"}.example.com/x`); });',
+  // `lang` may be empty, so what follows can start with the second slash.
+  'app.get("/", (req, res) => { U(`/${lang}${req.query.next || ""}`); });',
+  'app.get("/", (req, res) => { U(`/${lang}${req.query.next ? req.query.next : ""}`); });',
+  'app.get("/", (req, res) => { let u = `/${lang}`; u += req.query.next; U(u); });',
   // What `+=` appends stands after each value the variable is assigned.
   'app.get("/", async (req, res) => { const device = await db.find(1); let url = `http://${device.ip}`; if (req.query.port) { url += `:${req.query.port}`; } U(`${url}/status`); });',
   'app.get("/", (req, res) => { let url = pickBase(); url += "." + req.query.tenant; U(url); });',
@@ -163,6 +167,7 @@ const REPORTED: readonly string[] = [
   // A function expression with a name of its own is called by the name it is stored under.
   'const send = async function post(url) { return U(url); }; app.get("/", async (req, res) => { res.json(await send(req.query.u)); });',
   'const call = function call(host) { return U(`https://${host}/x`); }; app.get("/", (req, res) => call(req.query.h));',
+  'const send = function post(u, n) { U(u); if (n > 0) post(req.query.u, n - 1); };',
   'export const actions = { login: async function login({ url }) { U(url.searchParams.get("u")); } };',
   // Many values of names that are appended to each other: the whole URL is taken.
   nested(8, 4),
@@ -202,6 +207,7 @@ const NOT_FOLLOWED: readonly string[] = [
   'function visit(n) { U(n.u); visit(n.a0); visit(n.a1); visit(n.a2); visit(n.a3); visit(n.a4); visit(n.a5); visit(n.a6); visit(n.a7); visit(n.a8); visit(n.a9); visit(n.a10); visit(n.a11); visit(n.a12); visit(n.a13); visit(n.a14); visit(n.a15); visit(n.a16); visit(n.a17); visit(n.a18); visit(n.a19); } app.post("/", (req, res) => { visit({ a1: { a2: { a3: { a4: { u: req.body.u } } } } }); });',
   'exports.go = (u) => { U(u); }; exports.h = (req, res) => exports.go(req.query.u);',
   'module.exports.go = function (u) { U(u); }; module.exports.h = (req, res) => module.exports.go(req.query.u);',
+  'let send; send = function (u) { U(u); }; app.get("/", (req, res) => send(req.query.u));',
   'const lib = { go }; function go(u) { U(u); } app.get("/", (req, res) => lib.go(req.query.u));',
   'function go(u) { U(u); } const run = go; app.get("/", (req, res) => run(req.query.u));',
   'const ping = (u) => { U(u); }; app.post("/", (req, res) => { req.body.urls.forEach(ping); });',

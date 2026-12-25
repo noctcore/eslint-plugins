@@ -240,6 +240,8 @@ strictTester.run('no-user-controlled-redirect', noUserControlledRedirectRule, {
       errors: [error],
     },
     { code: 'res.redirect(req.query.next);', filename: TS, errors: [error] },
+    // Two constants declared from each other.
+    { code: 'const b = c; const c = b; res.redirect(b);', filename: TS, errors: [error] },
     // Express two-argument form is recognised: the runtime URL in position 1 reports.
     {
       code: 'res.redirect(302, req.query.next);',

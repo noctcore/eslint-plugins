@@ -3456,13 +3456,14 @@ export function isSameSitePath(
   node: TSESTree.Node,
   sink: TSESTree.Node,
   sourceCode: SourceCode,
+  seen: Set<Variable> = new Set(),
 ): boolean {
   const inner = peelStringWrappers(node, sourceCode);
   if (inner.type !== AST_NODE_TYPES.Identifier) {
     return false;
   }
   const variable = variableOf(inner, sourceCode);
-  if (variable === null || isImportBinding(variable)) {
+  if (variable === null || isImportBinding(variable) || seen.has(variable)) {
     return false;
   }
   if (
@@ -3477,7 +3478,7 @@ export function isSameSitePath(
     return true;
   }
   const init = constInit(variable);
-  return init !== null && init !== node && isSameSitePath(init, takenAt(init, sink, sourceCode), sourceCode);
+  return init !== null && isSameSitePath(init, takenAt(init, sink, sourceCode), sourceCode, seen.add(variable));
 }
 
 const READ_ONLY_TABLE_CACHE = new WeakMap<Variable, boolean>();
