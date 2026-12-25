@@ -1,5 +1,35 @@
 # @noctcore/eslint-plugin-contracts
 
+## 1.4.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-25](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-25).
+
+### Minor Changes
+
+- `no-direct-process-env` allows system variables, writes and `delete`s, a child process `env`, and files named `config`, `configs`, `env` or `environment`. ([#508](https://github.com/noctcore/eslint-plugins/pull/508), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/no-direct-process-env/))
+
+  **Behaviour change:** reading `HOME`, `PATH`, `SHELL`, `APPDATA`, an `XDG_` name and the other system variables by name is quiet, and so is `process.env` handed to a function of the same file that reads only those. `delete process.env.X`, an assignment to it, and an `if` test whose body deletes that key are quiet. `**/{config,configs,env,environment}.{ts,js,mjs,cjs,mts,cts}` joined the default `allowIn`. `process.env` passed as the `env` of a call's options, alone or spread into it, is quiet. `systemVariables: []` reports the system variables again, and passing your own `allowIn` leaves those files out. Writes, deletes and a child process `env` have no option.
+
+- `require-error-cause` moved from `recommended` to `strict`, and accepts a caught error handed on another way or listed in an `AggregateError`. ([#508](https://github.com/noctcore/eslint-plugins/pull/508), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/require-error-cause/))
+
+  **Behaviour change:** `recommended` no longer reports a thrown error that drops the caught one, because one file cannot tell a lost error from a failure restated on purpose. Spread `strict`, or set `'noctcore-contracts/require-error-cause': 'error'`, to keep it.
+
+- `money-must-be-decimal` moved from `recommended` to `strict`, and skips whole-number fields and totals that are not money. ([#508](https://github.com/noctcore/eslint-plugins/pull/508), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/money-must-be-decimal/))
+
+  **Behaviour change:** `recommended` no longer reports money typed as `number`, because nothing in one file tells an amount in whole cents from a decimal amount. Spread `strict`, or set `'noctcore-contracts/money-must-be-decimal': 'error'`, to keep it.
+
+- `schema-enum-field-consistency` moved from `recommended` to `strict`: it matches fields by name, which mixes up unrelated objects. ([#521](https://github.com/noctcore/eslint-plugins/pull/521), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/schema-enum-field-consistency/))
+
+  **Behaviour change:** `recommended` no longer reports a `z.string()` field that is an enum elsewhere in the module. Spread `configs.strict`, or set `'noctcore-contracts/schema-enum-field-consistency': 'error'`, to keep it.
+
+### Patch Changes
+
+- `no-error-stringify` no longer reports `toString()`, a template or `+ ''` on a parameter or never reassigned variable that `instanceof Error` has ruled out. ([#521](https://github.com/noctcore/eslint-plugins/pull/521), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/no-error-stringify/))
+
+- `fetch-must-check-ok` accepts a body read on the failure path or with its own fallback, and `expect(res.status).toBe(200)` as a status check. ([#508](https://github.com/noctcore/eslint-plugins/pull/508), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/fetch-must-check-ok/))
+
+  **Behaviour change:** a `.json()` call where the check has shown the response is bad is no longer reported when that path ends in `throw` or a bare `return` and returns no value. A status test shows that only when no success is on its other side: `===` or `!==` with 200, or a split at 300 or above. A parsed error body that is returned, yielded or carried out by a `break` or `continue` is not accepted by this. Neither is an error body read of a response that is assigned more than once, or checked through an alias such as `const ok = res.ok`. There is no option to report the allowed reads again.
+
 ## 1.3.0
 
 Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).
