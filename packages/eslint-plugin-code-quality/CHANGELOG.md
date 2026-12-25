@@ -1,5 +1,47 @@
 # @noctcore/eslint-plugin-code-quality
 
+## 1.2.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-25](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-25).
+
+### Minor Changes
+
+- `no-conditional-expect` moved from `recommended` to `strict`, and reports only an `expect` in a `catch` clause by default. ([#507](https://github.com/noctcore/eslint-plugins/pull/507), [docs](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-conditional-expect/))
+
+  **Behaviour change:** `recommended` and the `tests` preset no longer report it; spread `strict`, or set `'noctcore-code-quality/no-conditional-expect': 'error'`, to keep it; with the `tests` preset, add it to the entry that has its `files`: `{ ...codeQuality.configs.tests, rules: { ...codeQuality.configs.tests.rules, 'noctcore-code-quality/no-conditional-expect': 'error' } }`. Where the rule is on, an `expect` in an `if`, a `switch` case, a ternary or a `&&` / `||` / `??` branch is no longer reported. Most such branches cannot skip a check: they narrow a type after its condition was asserted, assert on both arms or filter a table on purpose. A branch behind a value nothing asserted can, and it is quiet too. A `catch` is quiet as well when it cannot be skipped: its `try` runs straight to a `throw`, a certain failure such as `expect.unreachable()` or a last assertion (an awaited one for `.resolves`, `.rejects`, `.eventually` or a chai-as-promised ending such as `.rejectedWith`), and the `catch` compares something of the caught error with a value or requires your own error class. To report all of these again: `'noctcore-code-quality/no-conditional-expect': ['error', { checkBranches: true }]`.
+
+- `fake-timers-must-be-restored` now reports a fake clock only when a later test of the file could inherit it. ([#507](https://github.com/noctcore/eslint-plugins/pull/507), [docs](https://noctcore.github.io/eslint-plugins/rules/code-quality/fake-timers-must-be-restored/))
+
+  **Behaviour change:** a clock faked for the whole file, or in a `describe` hook or a test that no test on the real clock follows, is no longer reported. In a loop or a `.each` suite every test of the repeated block counts as later. A file with no test, or whose test order cannot be read (concurrent and shuffled tests included), is judged as before. If your runner shuffles tests or shares globals between files, keep the old check with `'noctcore-code-quality/fake-timers-must-be-restored': ['error', { requireRestore: true }]`.
+
+- `no-narration-comments` moved from `recommended` to `strict`, and skips a step comment with a reason, a premise or a sentence carried on. ([#514](https://github.com/noctcore/eslint-plugins/pull/514))
+
+  **Behaviour change:** `recommended` no longer reports it. Spread `strict`, or set `'noctcore-code-quality/no-narration-comments': 'error'`, to keep it.
+
+- `no-process-exit` moved from `recommended` to `strict`, and allows exits in entry files, in load-time code and in `cli.*` files. ([#514](https://github.com/noctcore/eslint-plugins/pull/514))
+
+  **Behaviour change:** `recommended` no longer reports it. Spread `strict`, or set `'noctcore-code-quality/no-process-exit': 'error'`, to keep it.
+
+- `no-real-network-in-unit-tests` moved from `recommended` to `strict`, and skips a test file that imports from `msw` or starts its own server. ([#507](https://github.com/noctcore/eslint-plugins/pull/507), [docs](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-real-network-in-unit-tests/))
+
+  **Behaviour change:** `recommended` and the `tests` preset no longer report it; spread `strict`, or set `'noctcore-code-quality/no-real-network-in-unit-tests': 'error'`, to keep it; with the `tests` preset, add it to the entry that has its `files`: `{ ...codeQuality.configs.tests, rules: { ...codeQuality.configs.tests.rules, 'noctcore-code-quality/no-real-network-in-unit-tests': 'error' } }`. Where the rule is on, a real request in a file with an `msw` or `msw/*` import is missed, for example one MSW lets through because `onUnhandledRequest` is not `'error'`. In a file that calls `.listen()` with a written port or Node's `createServer`, a request to a host the rule cannot read is missed too, and no option brings that back; a URL whose text starts with a host other than this machine is still reported. To report the `msw` files again: `'noctcore-code-quality/no-real-network-in-unit-tests': ['error', { mockServerModules: [] }]`.
+
+- `no-vacuous-expect` moved from `recommended` to `strict`, and skips a sole truthy check and a backed `typeof` check. ([#507](https://github.com/noctcore/eslint-plugins/pull/507), [docs](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-vacuous-expect/))
+
+  **Behaviour change:** `recommended` and `tests` no longer report it. Spread `strict`, or set `'noctcore-code-quality/no-vacuous-expect': 'error'`, to keep it.
+
+### Patch Changes
+
+- `prefer-early-return` no longer crashes on a class method without a body. ([#505](https://github.com/noctcore/eslint-plugins/pull/505))
+
+- `no-focused-tests` no longer reports a `fit` or `fdescribe` that is a function of your own. ([#518](https://github.com/noctcore/eslint-plugins/pull/518), [docs](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-focused-tests/))
+
+  **Behaviour change:** a focused test called through a module of your own that re-exports `fit` or `fdescribe`, through the result of a call that hands a runner's `fit` on under another name, through a wrapper of your own named `it`, `test`, `describe` or `fit`, or through a `fit` received as a parameter, is missed, and no option brings it back.
+
+- `no-historical-comments` stays quiet when a comment describes the running program or the status of something deprecated. ([#514](https://github.com/noctcore/eslint-plugins/pull/514))
+
+  **Behaviour change:** a history note written in one of these shapes is no longer reported, and no option brings it back.
+
 ## 1.1.1
 
 Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).

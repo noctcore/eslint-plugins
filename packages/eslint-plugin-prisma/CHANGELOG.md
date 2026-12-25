@@ -1,5 +1,29 @@
 # @noctcore/eslint-plugin-prisma
 
+## 1.3.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-25](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-25).
+
+### Minor Changes
+
+- `no-raw-sql-outside-allowlist` leaves `recommended` and no longer reports a raw method that a test only uses as a mock. ([#511](https://github.com/noctcore/eslint-plugins/pull/511), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/no-raw-sql-outside-allowlist/))
+
+  **Behaviour change:** `recommended` no longer checks raw SQL, including the `*Unsafe` methods, which did catch a real problem.
+
+  **Action needed:** to keep the check, add `'noctcore-prisma/no-raw-sql-outside-allowlist': 'error'` to your config.
+
+- `prisma-write-in-transaction` leaves `recommended`, and no longer reports writes that are already atomic or that cannot both run. ([#511](https://github.com/noctcore/eslint-plugins/pull/511), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/prisma-write-in-transaction/))
+
+  **Behaviour change:** `recommended` no longer checks for writes outside a transaction. The name `tx` alone does not make a parameter a transaction client. Test files and `test`, `tests`, `testing`, `__tests__` and `__mocks__` folders are no longer checked, looking only at the path below the working directory; set `allowIn: []` to check them again.
+
+  **Action needed:** to keep the check, add `'noctcore-prisma/prisma-write-in-transaction': 'error'` to your config.
+
+### Patch Changes
+
+- `no-request-body-in-write` no longer checks a file that imports from `msw`, `msw/*` or `@mswjs/data`. ([#511](https://github.com/noctcore/eslint-plugins/pull/511), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/no-request-body-in-write/))
+
+  **Behaviour change:** a file that imports one of these modules and also writes through a real Prisma client is no longer checked.
+
 ## 1.2.0
 
 Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).
