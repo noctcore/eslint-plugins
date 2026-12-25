@@ -1,6 +1,7 @@
 /** Renders a precision run as Markdown: the job summary and `bench/out/precision/report.md`. */
 import { percent } from '../metrics';
 import type { Location, PrecisionBaseline, RuleBaseline } from './baseline';
+import { judgedCounts, tally, verdictsByKey, type RuleChange, type VerdictChange } from './changes';
 import type { ProjectResult } from './lint';
 import type { PrecisionProject } from './manifest';
 import type { PrecisionComparison } from './ratchet';
@@ -17,6 +18,10 @@ export interface ReportInput {
   readonly milliseconds: Readonly<Record<string, number>>;
   readonly triage: readonly TriageEntry[];
   readonly comparison: PrecisionComparison;
+  /** What came and went since the record of the branch a pull request merges into; null when there is none to compare with. */
+  readonly changes?: readonly RuleChange[] | null;
+  /** The verdicts of that branch that were removed or say something else now. */
+  readonly verdictChanges?: readonly VerdictChange[];
 }
 
 /** How often the first two judges gave the same answer on the findings still reported, as a sentence. */
@@ -35,7 +40,37 @@ function ruleRow(rule: string, r: RuleBaseline, share: string): string {
   return `| \`${rule}\` | ${r.findings} | ${r.production} | ${r.perThousandLines} | ${r.productionPerThousandLines} | ${r.projects} | ${percent(r.precision)} | ${r.decided} | ${r.debatable} | ${r.crashes} | ${share} |`;
 }
 
-export function renderPrecisionMarkdown({ baseline, projects, results, milliseconds, triage, comparison }: ReportInput): string {
+/** A section title with its count, its lines, and the list cut at {@link LISTED}; nothing when the list is empty. */
+function placedSection(title: string, items: readonly Location[], before: (item: Location) => string = () => ''): string[] {
+  if (items.length === 0) return [];
+  const listed = items.slice(0, LISTED).map((l) => `- ${before(l)}\`${l.rule}\` at ${plain(`${l.project}/${l.path}:${l.line}`)}`);
+  return ['', `## ${title} (${items.length})`, '', ...listed, ...(items.length > LISTED ? [`- ... and ${items.length - LISTED} more, in report.json`] : [])];
+}
+
+/** What came and went since the base branch, per rule and then by place. */
+function changesSection({ changes = null, verdictChanges = [], triage, baseline }: ReportInput): string[] {
+  if (changes === null) return [];
+  const became = new Map<Location, string>(verdictChanges.map(({ entry, now }) => [entry, `${entry.verdict}, now ${now ?? 'removed'}: `]));
+  const rejudged = placedSection('Verdicts removed or changed since the base branch', [...became.keys()], (l) => became.get(l) ?? '');
+  if (changes.length === 0) return ['', '## Changes since the base branch', '', 'No rule reports anything more or less.', ...rejudged];
+  const verdicts = verdictsByKey(triage);
+  const verdict = (l: Location): string => `${verdicts.get(l.key)?.verdict ?? 'not judged'}: `;
+  return [
+    '', '## Changes since the base branch', '',
+    '| Rule | Findings before | Now | Went quiet | New | Precision before | Now |',
+    '| --- | ---: | ---: | --- | --- | ---: | ---: |',
+    ...changes.map((c) => {
+      const left = baseline.rules[c.rule] === undefined ? ' (left `recommended`)' : '';
+      return `| \`${c.rule}\`${left} | ${c.before.length} | ${c.now.length} | ${tally(c.gone, verdicts)} | ${tally(c.fresh, verdicts)} | ${percent(judgedCounts(c.before, verdicts).precision)} | ${percent(judgedCounts(c.now, verdicts).precision)} |`;
+    }),
+    ...rejudged,
+    ...placedSection('New since the base branch', changes.flatMap((c) => c.fresh), verdict),
+    ...placedSection('Quiet since the base branch', changes.flatMap((c) => c.gone), verdict),
+  ];
+}
+
+export function renderPrecisionMarkdown(input: ReportInput): string {
+  const { baseline, projects, results, milliseconds, triage, comparison } = input;
   const { totals } = baseline;
   const unmatched = new Set(comparison.unmatched);
   const applied = triage.filter((entry) => !unmatched.has(entry));
@@ -51,6 +86,7 @@ export function renderPrecisionMarkdown({ baseline, projects, results, milliseco
     `Precision is true findings over true findings and false alarms; debatable ones are left out and counted beside it. ${agreement(applied)}`,
     '',
     `Not measured, because \`recommended\` turns none of their rules on: ${baseline.notMeasured.join(', ')}. Rules outside \`recommended\` are not measured either.`,
+    ...changesSection(input),
     '',
     '## Rules with findings',
     '',
@@ -81,19 +117,15 @@ export function renderPrecisionMarkdown({ baseline, projects, results, milliseco
     lines.push(`| ${plain(p.repo)} | ${link} | ${p.license} | ${p.ecosystems.join(', ')} | ${recorded.files} | ${recorded.lines} | ${findings} | ${((findings / Math.max(recorded.lines, 1)) * 1000).toFixed(2)} | ${skipped || '-'} |`);
   }
 
-  const section = (title: string, items: readonly string[], count = items.length): void => {
-    if (count > 0) lines.push('', `## ${title} (${count})`, '', ...items);
+  const section = (title: string, items: readonly string[]): void => {
+    if (items.length > 0) lines.push('', `## ${title} (${items.length})`, '', ...items);
   };
   section('Rule crashes', results.flatMap((r) => r.crashes.map((c) => `- \`${c.rule}\` on ${plain(`${r.repo}/${c.path}`)}: ${plain(c.message)}`)));
   section('Files that do not parse', results.flatMap((r) => r.parseFailures.map((p) => `- ${plain(`${r.repo}/${p.path}`)}: ${plain(p.message)}`)));
-  const placed = (items: readonly Location[], before: (item: Location) => string = () => ''): string[] => {
-    const listed = items.slice(0, LISTED).map((l) => `- ${before(l)}\`${l.rule}\` at ${plain(`${l.project}/${l.path}:${l.line}`)}`);
-    return items.length > LISTED ? [...listed, `- ... and ${items.length - LISTED} more, in report.json`] : listed;
-  };
   section('Problems against the committed record', comparison.blockers.map((b) => `- ${plain(b)}`));
-  section('Verdicts that match no finding', placed(comparison.unmatched, (l) => `\`${l.key}\` `), comparison.unmatched.length);
-  section('Findings gained since the committed record', placed(comparison.gained), comparison.gained.length);
-  section('Findings lost since the committed record', placed(comparison.lost), comparison.lost.length);
+  lines.push(...placedSection('Verdicts that match no finding', comparison.unmatched, (l) => `\`${l.key}\` `));
+  lines.push(...placedSection('Findings gained since the committed record', comparison.gained));
+  lines.push(...placedSection('Findings lost since the committed record', comparison.lost));
   if (comparison.carried.length > 0) lines.push('', `Not fetched this run, recorded values shown: ${comparison.carried.join(', ')}.`);
   return `${lines.join('\n')}\n`;
 }

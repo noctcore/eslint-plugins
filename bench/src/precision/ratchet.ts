@@ -6,12 +6,16 @@
  * An unknown finding is not a regression by itself, nobody has judged it, but
  * a rule that gains more than a handful has changed what it reports, and that
  * should be looked at before it is recorded.
+ *
+ * A rule in a `recommended` preset also has to be precise enough, whatever the
+ * record said before, and one that joins a preset needs findings somebody judged.
  */
 import { locations, resultOf, serialize, type Location, type PrecisionRecord } from './baseline';
 import type { ProjectFailure } from './fetch';
-import type { ProjectResult } from './lint';
+import type { FilesResult, ProjectResult } from './lint';
 import type { PrecisionProject } from './manifest';
-import type { TriageEntry } from './triage';
+import { sampleRule } from './sample';
+import { ENOUGH_DECIDED, needsIssue, PRECISION_FLOOR, type TriageEntry } from './triage';
 
 /** New findings without a verdict a rule may gain, over all projects, before it blocks. */
 export const UNTRIAGED_TOLERANCE = 5;
@@ -59,23 +63,51 @@ function unlintedBlockers({ projects, results, unfetched }: ComparisonInput): st
     .map(({ repo, commit }) => `${repo} was fetched but has no lint result at ${commit}`);
 }
 
+export function crashLines(results: readonly FilesResult[]): string[] {
+  return results.flatMap((r) => r.crashes.map((c) => `crash: ${c.rule} threw on ${r.repo}/${c.path}: ${c.message}`));
+}
+
+/** The files that do not parse and are not among the ones known not to. */
+export function newParseFailures(results: readonly FilesResult[], known: (result: FilesResult) => readonly string[]): string[] {
+  return results.flatMap((r) => {
+    const expected = known(r);
+    return r.parseFailures.filter((p) => !expected.includes(p.path)).map((p) => `parse failure: ${r.repo}/${p.path}: ${p.message}`);
+  });
+}
+
+/** Says that a project has fewer files to lint than it had at the same commit; empty when it has not. */
+export function fewerFilesLines(repo: string, before: number, now: number): string[] {
+  return now < before ? [`fewer files linted: ${repo} had ${before}, now ${now}, at the same commit`] : [];
+}
+
 /** What a run linted less of than the record says it should have. */
 function coverageBlockers({ results, committed, current }: ComparisonInput): string[] {
   const recorded = committed?.baseline.projects ?? {};
-  const crashes = results.flatMap((r) => r.crashes.map((c) => `crash: ${c.rule} threw on ${r.repo}/${c.path}: ${c.message}`));
-  const unparsed = results.flatMap((r) => {
-    const before = recorded[r.repo];
-    // A project the record does not hold yet has no parse failures to compare with; recording it writes them down.
-    return before === undefined ? [] : r.parseFailures.filter((p) => !before.parseFailures.includes(p.path)).map((p) => `parse failure: ${r.repo}/${p.path}: ${p.message}`);
-  });
+  // A project the record does not hold yet has no parse failures to compare with; recording it writes them down.
+  const unparsed = newParseFailures(results.filter((r) => recorded[r.repo] !== undefined), (r) => recorded[r.repo]?.parseFailures ?? []);
   const dropped = Object.keys(recorded)
     .filter((repo) => current.baseline.projects[repo] === undefined)
     .map((repo) => `project dropped: ${repo}`);
   const shrunk = results.flatMap((r) => {
     const before = recorded[r.repo];
-    return before !== undefined && before.commit === r.commit && r.files < before.files ? [`fewer files linted: ${r.repo} had ${before.files}, now ${r.files}, at the same commit`] : [];
+    return before !== undefined && before.commit === r.commit ? fewerFilesLines(r.repo, before.files, r.files) : [];
   });
-  return [...crashes, ...unparsed, ...dropped, ...shrunk];
+  return [...crashLines(results), ...unparsed, ...dropped, ...shrunk];
+}
+
+/** Measured rules that do not belong in `recommended` as they are: too many false alarms, or not judged enough to say. */
+function presetBlockers({ committed, current }: ComparisonInput): string[] {
+  return Object.entries(current.baseline.rules).flatMap(([rule, r]) => {
+    if (needsIssue(r)) {
+      const share = Math.floor((r.true / r.decided) * 100);
+      return [`${rule} is in \`recommended\` with a precision of ${share}% (${r.true} of ${r.decided} decided findings are true), under ${PRECISION_FLOOR * 100}%`];
+    }
+    if (committed === null || committed.baseline.rules[rule] !== undefined) return [];
+    const judged = r.decided + r.debatable;
+    // Findings in few projects give a small sample, and nobody is asked to judge more than that.
+    const needed = Math.min(ENOUGH_DECIDED, sampleRule(locations(current.findings).filter((l) => l.rule === rule)).length);
+    return judged < needed ? [`${rule} joined \`recommended\` with ${judged} of its ${r.findings} findings judged, and needs ${needed}`] : [];
+  });
 }
 
 export function comparePrecision(input: ComparisonInput): PrecisionComparison {
@@ -101,7 +133,10 @@ export function comparePrecision(input: ComparisonInput): PrecisionComparison {
   });
 
   const lostTrue = lost.filter((l) => verdicts.get(l.key) === 'true').map((l) => `true finding lost: ${place(l)}`);
-  const returned = committed === null ? [] : gained.filter((l) => verdicts.get(l.key) === 'false-alarm').map((l) => `false alarm returned: ${place(l)}`);
+  // A rule that joins `recommended` is judged first, so its false alarms are new to the record, not back; the floor weighs them.
+  const returned = gained
+    .filter((l) => committed?.baseline.rules[l.rule] !== undefined && verdicts.get(l.key) === 'false-alarm')
+    .map((l) => `false alarm returned: ${place(l)}`);
   // Only where the same rule ran on the same code before: a new project, a moved commit or a rule
   // that has just joined `recommended` brings findings without anything having changed its mind.
   const comparable = gained.filter(
@@ -115,7 +150,7 @@ export function comparePrecision(input: ComparisonInput): PrecisionComparison {
     return count > UNTRIAGED_TOLERANCE ? [`${rule} gained ${count} findings nobody has judged, more than ${UNTRIAGED_TOLERANCE}`] : [];
   });
   return {
-    blockers: [...unfetchedBlockers(input), ...unlintedBlockers(input), ...coverageBlockers(input), ...misplaced, ...lostTrue, ...returned, ...untriaged],
+    blockers: [...unfetchedBlockers(input), ...unlintedBlockers(input), ...coverageBlockers(input), ...misplaced, ...lostTrue, ...returned, ...untriaged, ...presetBlockers(input)],
     gained,
     lost,
     carried,

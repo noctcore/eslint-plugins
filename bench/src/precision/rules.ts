@@ -1,6 +1,6 @@
 /**
- * Every plugin's `recommended` preset as one flat config, with each rule
- * wrapped so the run sees what ESLint alone does not say: how long a rule
+ * Every plugin's `recommended` preset, or a few named rules, as one flat
+ * config, with each rule wrapped so the run sees what ESLint alone does not say: how long a rule
  * took, and which rule threw.
  *
  * ESLint gives up on a file when a rule throws. Here the rule that threw goes
@@ -11,7 +11,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import tsParser from '@typescript-eslint/parser';
-import type { Linter, Rule } from 'eslint';
+import { Linter, type Rule } from 'eslint';
 
 import { eslintRuleId, loadPlugin, type LoadedPlugin } from '../score';
 import { isSourceName } from './files';
@@ -85,17 +85,25 @@ export function pluginNames(repoRoot: string): string[] {
     .sort();
 }
 
-/** Builds the config from loaded plugins. Inline config comments in the linted code are ignored. */
-export function precisionRules(plugins: readonly LoadedPlugin[]): PrecisionRules {
+/** Rules to lint with instead of the presets, in a preset or not. */
+export interface RuleSelection {
+  /** Bench ids. */
+  readonly rules: readonly string[];
+  /** What follows the severity in a config, the same for each of the rules. */
+  readonly options: readonly unknown[];
+}
+
+/** Builds the config from loaded plugins: their presets, or only the selected rules. Inline config comments in the linted code are ignored. */
+export function precisionRules(plugins: readonly LoadedPlugin[], selection: RuleSelection | null = null): PrecisionRules {
   const monitor = new RuleMonitor();
-  const rules = plugins.flatMap((p) => [...p.recommended].map((name) => `${p.short}/${name}`)).sort();
+  const names = (p: LoadedPlugin): string[] =>
+    selection === null ? [...p.recommended] : selection.rules.filter((rule) => rule.startsWith(`${p.short}/`)).map((rule) => rule.slice(p.short.length + 1));
+  const rules = plugins.flatMap((p) => names(p).map((name) => `${p.short}/${name}`)).sort();
   const monitored = Object.fromEntries(
     plugins.map((p) => [
       p.namespace,
       {
-        rules: Object.fromEntries(
-          [...p.recommended].map((name) => [name, monitorRule(`${p.short}/${name}`, p.plugin.rules[name] as unknown as Rule.RuleModule, monitor)]),
-        ),
+        rules: Object.fromEntries(names(p).map((name) => [name, monitorRule(`${p.short}/${name}`, p.plugin.rules[name] as unknown as Rule.RuleModule, monitor)])),
       },
     ]),
   );
@@ -111,13 +119,33 @@ export function precisionRules(plugins: readonly LoadedPlugin[]): PrecisionRules
       },
       linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'off' },
       plugins: monitored,
-      rules: Object.fromEntries(rules.map((rule) => [eslintRuleId(rule), 'error'])),
+      rules: Object.fromEntries(rules.map((rule) => [eslintRuleId(rule), ['error', ...(selection?.options ?? [])]])),
     },
   ];
-  return { config, monitor, rules, notMeasured: plugins.filter((p) => p.recommended.size === 0).map((p) => p.short) };
+  return { config, monitor, rules, notMeasured: plugins.filter((p) => names(p).length === 0).map((p) => p.short) };
 }
 
 export async function loadPrecisionRules(repoRoot: string): Promise<PrecisionRules> {
   return precisionRules(await Promise.all(pluginNames(repoRoot).map(loadPlugin)));
 }
 
+/** A rule or its options that cannot be linted with, told in one line. */
+export class RuleSelectionError extends Error {}
+
+/** The config of a few rules. Checks their names and options first, so a mistake is told before thousands of files are linted. */
+export async function loadSelectedRules(repoRoot: string, selection: RuleSelection): Promise<PrecisionRules> {
+  const known = pluginNames(repoRoot);
+  const shorts = [...new Set(selection.rules.map((rule) => rule.split('/')[0] ?? ''))];
+  const unknown = shorts.filter((short) => !known.includes(short));
+  if (unknown.length > 0) throw new RuleSelectionError(`no plugin called ${unknown.join(', ')}; rules are named <plugin>/<rule>, with a plugin of ${known.join(', ')}`);
+  const plugins = await Promise.all(shorts.map(loadPlugin));
+  const missing = selection.rules.filter((rule) => !plugins.some((p) => rule.startsWith(`${p.short}/`) && Object.hasOwn(p.plugin.rules, rule.slice(p.short.length + 1))));
+  if (missing.length > 0) throw new RuleSelectionError(`no rule called ${missing.join(', ')} in the built plugins; run \`bun run build\` after adding one`);
+  const rules = precisionRules(plugins, selection);
+  try {
+    new Linter().verify('', rules.config, { filename: 'options.ts' });
+  } catch (error) {
+    throw new RuleSelectionError(error instanceof Error ? error.message : String(error), { cause: error });
+  }
+  return rules;
+}

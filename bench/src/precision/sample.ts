@@ -6,7 +6,7 @@
  * full; past that, a cap per project keeps one codebase's habits from being
  * the whole sample.
  */
-import type { Location, PrecisionBaseline } from './baseline';
+import type { Location, ProjectBaseline } from './baseline';
 import { pathClass, printable, sourceLines } from './files';
 import type { PrecisionProject } from './manifest';
 
@@ -39,8 +39,8 @@ export function sampleRule(findings: readonly Location[]): Location[] {
  * The manifest's project, or null when it pins another commit than the record
  * was made at. Recorded lines point into the recorded commit only.
  */
-export function projectAsRecorded(repo: string, projects: readonly PrecisionProject[], baseline: PrecisionBaseline): PrecisionProject | null {
-  const commit = baseline.projects[repo]?.commit;
+export function projectAsRecorded(repo: string, projects: readonly PrecisionProject[], record: { readonly projects: Readonly<Record<string, Pick<ProjectBaseline, 'commit'>>> }): PrecisionProject | null {
+  const commit = record.projects[repo]?.commit;
   return projects.find((p) => p.repo === repo && p.commit === commit) ?? null;
 }
 

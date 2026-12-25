@@ -431,10 +431,36 @@ the same PR: always for an improvement, `--allow-regressions` plus a reason in t
 deliberate trade, and `--allow-removals` to delete a case a rule handles. A false-negative or false-positive fix is best proven by adding the case to the
 corpus first. The case format is in [`bench/README.md`](bench/README.md).
 
-A change to any rule in a plugin's `recommended` preset can also change what the rule reports on real projects. Run
-`bun run bench:precision --update` (it needs Docker) and commit `bench/precision/baseline.json` and `findings.json`:
-their diff lists every place that newly reports or went quiet. Only a nightly job checks them, so a forgotten update
-fails there and not on the PR.
+### Try a rule on real code before you choose its preset
+
+Tests hold the shapes you thought of. Most false alarms come from shapes nobody thought of, and most of those can be
+settled from the linted file alone, so look at real code early. The order for a new rule, or one that reports more:
+
+1. **Write the rule**, with its tests and its doc.
+2. **Try it with the fast check**, which needs no Docker:
+
+   ```sh
+   bun run build
+   bun run bench:precision rule react/no-prop-drilling         # seconds: only files where the rule has a known finding
+   bun run bench:precision rule react/no-prop-drilling --all   # about a minute: every file, so new findings show too
+   ```
+
+   It lints the open-source projects the bench pins and prints which judged findings stayed or went quiet, the new ones with
+   their line, and the precision. Read the new ones, fix the rule, and repeat. Run `--all` before you trust a result.
+3. **Have what it reports judged.** `bun run bench:precision sample --rule <plugin>/<rule>` prints the findings that need
+   a verdict, for a rule in no preset after a check with `--all`. For a rule already in `recommended` it reads the record,
+   so run `bench:precision --update` first. Verdicts go to `bench/precision/triage.json`; who
+   judges and how is in [`bench/README.md`](bench/README.md#precision-run).
+4. **Then decide on the preset.** A rule under 80% precision does not go into `recommended` (counted from 10 decided
+   findings, or from three false alarms). It ships in `strict` where the plugin has one, or opt-in. A rule that joins
+   needs ten judged findings, or all that `sample` offers when those are fewer.
+
+After any change to what a `recommended` rule reports, run `bun run bench:precision --update` (this one needs Docker)
+and commit `bench/precision/baseline.json` and `findings.json`: their diff lists every place that newly reports or went
+quiet. The `bench precision` workflow checks them on every pull request that touches rule code, the shared utils, a
+preset, the bench's code, the record or `bun.lock`, and lists on its summary page what came and went, with every verdict
+that was removed or changed. It fails on a stale record, a lost true finding
+and a `recommended` rule under 80%. It also runs nightly.
 
 The Benchmark page shows that record with the verdicts in `bench/precision/triage.json`: findings and precision per rule
 on real projects. Agents write the verdicts, and `bun run bench:precision sample` lists what is still to be judged.

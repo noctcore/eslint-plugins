@@ -338,16 +338,48 @@ its false alarms can be counted.
 ```sh
 bun run build
 bun run bench:precision               # fetch, lint in a container, write out/precision/report.md and report.json
-bun run bench:precision --check       # what the nightly job runs: exit 1 on a regression or a stale record
+bun run bench:precision rule react/no-prop-drilling [--all]   # the fast check of one or a few rules, without Docker
+bun run bench:precision --check       # what the workflow runs: exit 1 on a regression or a stale record
 bun run bench:precision --update      # rewrite precision/baseline.json and precision/findings.json
 bun run bench:precision fetch         # only fetch the pinned projects into out/precision-cache/
 bun run bench:precision sample        # findings of each rule that still need a verdict
 bun run bench:precision sample --rule contracts/no-error-stringify --limit 5 [--context 20] [--json]
 ```
 
-Docker must be running. No pull request check runs this: after a change to a rule in `recommended`, run
-`bun run bench:precision --update` and commit both files, or the nightly job fails on the stale record. The same goes
+Docker must be running, except for `rule`, `fetch` and `sample`. After a change to a rule in `recommended`, run
+`bun run bench:precision --update` and commit both files, or `--check` fails on the stale record. The same goes
 for a commit moved in the manifest: until then `sample` refuses the project, because recorded lines are of the old commit.
+
+The `bench precision` workflow runs `--check` nightly and on pull requests that touch rule code, the shared utils, a
+preset, the bench's code, the record or `bun.lock` (a new parser or ESLint can change findings too). On a pull request it
+passes the folder with `findings.json` and `triage.json` of the branch it merges into as `--base <folder>`. The run's
+summary page then opens with what came and went since, per rule and by verdict, and lists every verdict that was removed or
+changed, because that moves the precision too.
+
+**The order for a rule**: write it, try it with the fast check, judge or have judged what it reports, then decide on the
+preset. A rule under the floor (see Precision below) does not belong in `recommended`, and `--check` fails while one is there.
+A rule already in `recommended` that reports more is recorded before its new findings are judged, because `sample` reads the
+record: read them in the fast check, run `--update`, judge, and run `--update` again for the new precision. The first one
+refuses more than five new findings; pass `--allow-regressions` once you have read them, and say so in the pull request.
+
+**The fast check** (`rule <plugin>/<rule>[,...]`) lints with the named rules only, in a preset or not, from the built
+`dist/`. It reads the same files with the same parser and the same keys as the full run, and prints per rule which findings
+stayed, went quiet or are new, by verdict, and the precision.
+
+- By default it lints only the files where the record or a verdict names a finding of the rule: seconds, but a new
+  finding in another file does not show. A rule neither says anything about is linted on every file.
+- `--all` lints every file, about a minute, with up to four processes. Do this before you trust a result.
+- `--options '[{"maxForwarded":5}]'` passes options, for one rule at a time: the JSON array that follows the severity in a config.
+- It compares with the committed record. A rule the record does not hold is compared with its judged findings, without
+  those in a file that `paths` or `exclude` in the manifest leave out by now: such a verdict can stay in `triage.json`.
+- It writes no record. All it found is in `out/precision/rule.json`, and after `--all` without options
+  `sample --rule` takes what is still to be judged from there, for a rule that is in no preset yet.
+- It exits 1 when a rule threw, a file does not parse that the record does not list as such at this commit, a file with a
+  finding it compares with is not among the project's files, `--all` finds fewer files in a project than the record counts
+  at this commit, no file was linted at all, or a project could not be fetched. So after you exclude a file, run
+  `--update --allow-regressions` before you check again, and name the exclusion in the pull request: fewer files at the
+  same commit, and any true finding in the file, count as regressions. It never exits 1 for what a rule reports. Files
+  that do not parse are not in the number it says it linted.
 
 **The projects** (`precision/manifest.json`) are pinned by commit: `repo`, `commit`, `license`, `ecosystems`, the
 `paths` to lint, optionally `exclude`, and a `note`. No code is stored here. A licence must be on the allowlist in
@@ -370,6 +402,16 @@ folder. The lint step runs in the replay's container (no network, read-only moun
 files get their real names back in an in-memory folder, one project at a time, because some rules read a helper or a
 `package.json` beside the linted file. ESLint reads the code as text, with its inline config ignored. Nothing fetched is
 installed, imported or run.
+
+The fast check lints on your machine, without that container. It parses the same text with the same rules, and no rule
+imports or runs a file of the linted project; some read a `package.json` or a helper beside the linted file. It unpacks the
+projects it needs into a new folder in the system's temporary folder, outside the repository, with their `.ts`, `.js` and
+`package.json` files only, and removes that folder at the end, also when it is stopped (when everything runs in one process,
+as with a few files, Ctrl-C or a `kill` waits for the linting). What you give up is the second wall: a file made to exploit
+the parser, or a rule that read or wrote where it should not, would act with your rights and your network. The projects are
+well known and pinned by commit, and that is the reason to accept it. So it is a tool for your own rules on these projects:
+do not add a project you do not trust and check it this way, and check someone else's rule only after reading its code.
+The record is always written by the container.
 
 **Findings** are identified by a hash of the project, the rule, the path, the trimmed text of the reported line, the
 column within it, and which of the file's equal lines it is and of how many. All of it is read from the file and none
@@ -413,8 +455,8 @@ most five per project, production code first, in the order of the key hashes. So
 sit in few projects gets fewer than 30: one project's habits should not decide for the rule.
 
 **Precision** is true findings over true findings and false alarms, with the debatable ones beside it, and only means
-something next to the number decided. A rule gets an issue below 80% with at least 10 decided, or, with fewer, below 80%
-with at least three false alarms.
+something next to the number decided. A rule is under the floor when it is below 80% with at
+least 10 decided, or, with fewer, below 80% with at least three false alarms.
 
 **It flatters the projects a rule was tuned on.** When 23 rules were changed while reading their findings on 21 of these
 projects, their precision there went from 40% (215 of 536 decided findings) to 72% (215 of 299). On eight projects
@@ -431,8 +473,11 @@ as thin there.
 
 - a rule that throws (it goes quiet for that file, the other rules carry on, and the crash is reported by name);
 - a file that stopped parsing;
-- a finding judged `true` that is gone, or one judged `false-alarm` that had gone and came back;
+- a finding judged `true` that is gone, or one judged `false-alarm` that a rule in the record reports again;
 - a rule that gains more than five findings nobody has judged, on code it read before;
+- a rule in a `recommended` preset that is under the floor, whether or not anything changed;
+- a rule that joins a `recommended` preset with findings before ten of them are judged, or its whole sample when that is
+  smaller;
 - a project that is no longer in the manifest, or lints fewer files at the same commit;
 - a verdict whose project, rule or path is not that of its finding, or whose line is not, at the commit it was judged at;
 - a project that was fetched but has no lint result;

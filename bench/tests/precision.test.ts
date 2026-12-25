@@ -1,60 +1,22 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { gzipSync } from 'node:zlib';
 
-import type { Rule } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
 import { offlineContainerArgs } from '../src/container';
 import { buildRecord, locations, serialize, type Location, type PrecisionBaseline, type PrecisionRecord, type RecordedFindings } from '../src/precision/baseline';
-import { fetchProject } from '../src/precision/fetch';
+import { changedRules, changedVerdicts } from '../src/precision/changes';
 import { findingKeys, lintProject, type Finding, type ProjectResult } from '../src/precision/lint';
 import { readPrecisionManifest, type PrecisionProject } from '../src/precision/manifest';
 import { comparePrecision, judgePrecision, type PrecisionComparison } from '../src/precision/ratchet';
 import { renderPrecisionMarkdown } from '../src/precision/report';
 import { loadPrecisionRules, pluginNames, precisionRules } from '../src/precision/rules';
 import { excerpt, PER_PROJECT, projectAsRecorded, SAMPLE_SIZE, sampleRule } from '../src/precision/sample';
-import { countVerdicts, needsIssue, parseTriage, readTriage, settle, TriageError, type TriageEntry, type Verdict } from '../src/precision/triage';
-import type { LoadedPlugin } from '../src/score';
-import { archive, SHA, TOP } from './tar-fixture';
+import { countVerdicts, needsIssue, parseTriage, readTriage, settle, TriageError, type TriageEntry, type Verdict, type VerdictCounts } from '../src/precision/triage';
+import { cached, DEMO, entry, location, pluginOf, projectNamed, reportIdentifiers, scratch } from './precision-helpers';
+import { SHA } from './tar-fixture';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..');
-
-function projectNamed(repo: string, commit = SHA): PrecisionProject {
-  return { repo, commit, license: 'MIT', ecosystems: ['express'], paths: ['src'], exclude: [], note: 'A demo.' };
-}
-
-const DEMO = projectNamed('owner/demo');
-
-/** Puts files in a fresh cache through the real fetch. */
-async function cached(files: Record<string, string>): Promise<string> {
-  const root = mkdtempSync(join(tmpdir(), 'noctcore-precision-'));
-  const bytes = gzipSync(archive(Object.entries(files).map(([path, content]) => ({ name: `${TOP}/${path}`, content }))));
-  expect(await fetchProject(DEMO, root, { fetcher: () => Promise.resolve(new Response(Uint8Array.from(bytes))) })).toBeNull();
-  return root;
-}
-
-function scratch(): string {
-  return mkdtempSync(join(tmpdir(), 'noctcore-precision-work-'));
-}
-
-/** A plugin of throwaway rules, all in its `recommended` preset. */
-function pluginOf(rules: Record<string, Rule.RuleModule['create']>): LoadedPlugin {
-  return {
-    short: 'demo',
-    packageName: 'demo',
-    namespace: 'noctcore-demo',
-    plugin: { rules: Object.fromEntries(Object.entries(rules).map(([name, create]) => [name, { meta: { schema: [] }, create }])) as LoadedPlugin['plugin']['rules'], configs: {} },
-    recommended: new Set(Object.keys(rules)),
-  };
-}
-
-const reportIdentifiers: Rule.RuleModule['create'] = (context) => ({
-  Identifier(node) {
-    context.report({ node, message: 'an identifier' });
-  },
-});
 
 describe('linting a project', () => {
   it('records a throw in create and in a visitor, and keeps the other rules on the file', async () => {
@@ -186,11 +148,6 @@ describe('finding keys', () => {
   });
 });
 
-function location(n: number, project = 'owner/demo', path = 'src/a.ts'): Location {
-  // Spread the keys, so their order is not the order they were made in.
-  return { key: ((n * 2654435761) >>> 0).toString(16).padStart(16, '0'), project, rule: 'demo/x', path, line: n + 1 };
-}
-
 describe('sampling', () => {
   it('judges a rule with few findings in full, production code first', () => {
     const findings = Array.from({ length: SAMPLE_SIZE }, (_, i) => location(i, 'owner/demo', i % 2 === 0 ? 'test/a.ts' : 'src/a.ts'));
@@ -225,10 +182,6 @@ describe('sampling', () => {
     expect(excerpt('one\ntwo\u001b[2J\nthree\u202e\tx\nfour', 2, 1)).toBe('  1 | one\n> 2 | two?[2J\n  3 | three?\tx');
   });
 });
-
-function entry(l: Location, judged: TriageEntry['judged'], overrides: Record<string, unknown> = {}): TriageEntry {
-  return { ...l, commit: SHA, verdict: settle(judged), reason: 'Read the code.', reviewer: 'agent', judged, ...overrides } as TriageEntry;
-}
 
 describe('triage', () => {
   const problems = (...entries: unknown[]): readonly string[] => {
@@ -312,6 +265,13 @@ describe('the ratchet', () => {
   const before: Run = { results: [result('owner/demo', base), result('owner/other', others)] };
   const now = (at: readonly Location[], overrides: Partial<ProjectResult> = {}): Run => ({ results: [result('owner/demo', at, overrides), result('owner/other', others)] });
 
+  const noisy = [...base, ...others].map((l) => entry(l, ['false-alarm', 'false-alarm']));
+  /** `demo/new` joins with `findings` findings in one project, `judged` of them judged true. */
+  const joining = (judged: number, findings = 17): PrecisionComparison => {
+    const found = Array.from({ length: findings }, (_, i) => ({ ...location(20 + i), rule: 'demo/new' }));
+    return compare(before, { ...now([...base, ...found]), rules: ['demo/new', 'demo/x'], triage: found.slice(0, judged).map((l) => entry(l, ['true', 'true'])) });
+  };
+
   it('passes an identical run', () => {
     const comparison = compare(before, now(base));
     expect(comparison).toMatchObject({ blockers: [], gained: [], lost: [], upToDate: true });
@@ -343,12 +303,25 @@ describe('the ratchet', () => {
     ['a project linted at another commit', () => compare(before, now(base, { commit: 'b'.repeat(40) })), 'owner/demo was fetched but has no lint result'],
     ['a verdict that names another place', () => compare(before, { ...now(base), triage: [entry(location(1), ['true', 'true'], { path: 'src/b.ts' })] }), 'but the finding is'],
     ['a verdict that names another line of the same commit', () => compare(before, { ...now(base), triage: [entry(location(1), ['true', 'true'], { line: 999 })] }), 'src/a.ts:999, but the finding is demo/x at owner/demo/src/a.ts:2'],
+    ['a rule under the floor, though nothing changed', () => compare({ ...before, triage: noisy }, { ...now(base), triage: noisy }), 'demo/x is in `recommended` with a precision of 0% (0 of 3 decided findings are true)'],
+    ['a rule that joins with a finding nobody judged', () => compare(before, { ...now([...base, { ...location(9), rule: 'demo/new' }]), rules: ['demo/new', 'demo/x'] }), 'demo/new joined `recommended` with 0 of its 1 findings judged, and needs 1'],
+    ['a rule that joins with too few verdicts', () => joining(9), 'demo/new joined `recommended` with 9 of its 17 findings judged, and needs 10'],
   ])('blocks %s, unless it is recorded on purpose', (_name, comparison, blocker) => {
     const compared = comparison();
     expect(compared.blockers).toEqual([expect.stringContaining(blocker)]);
     expect(judgePrecision(compared, CHECK).ok).toBe(false);
     expect(judgePrecision(compared, UPDATE)).toMatchObject({ ok: false, write: false });
     expect(judgePrecision(compared, { ...UPDATE, allowRegressions: true })).toMatchObject({ ok: true, write: true });
+  });
+
+  it('lets a rule join once ten of its findings are judged, and does not count the others as gained', () => {
+    expect(joining(10).blockers).toEqual([]);
+  });
+
+  it('asks a joining rule for no more verdicts than its sample has', () => {
+    const findings = SAMPLE_SIZE + 1;
+    expect(joining(PER_PROJECT - 1, findings).blockers).toEqual([expect.stringContaining(`and needs ${PER_PROJECT}`)]);
+    expect(joining(PER_PROJECT, findings).blockers).toEqual([]);
   });
 
   it('vouches for nothing when no project was linted and none failed to fetch', () => {
@@ -405,7 +378,13 @@ describe('the ratchet', () => {
     const moved = { projects: [projectNamed('owner/demo', 'b'.repeat(40)), OTHER], results: [result('owner/demo', many, { commit: 'b'.repeat(40) }), result('owner/other', others)] };
     expect(compare(before, moved).blockers).toEqual([]);
     const joined = many.map((l) => ({ ...l, rule: 'demo/new' }));
-    expect(compare(before, { ...now([...base, ...joined]), rules: ['demo/new', 'demo/x'] }).blockers).toEqual([]);
+    // A false alarm judged before the rule joined has not come back; the floor decides about it.
+    const judge = (alarms: number): TriageEntry[] => joined.map((l, i) => (i < alarms ? entry(l, ['false-alarm', 'false-alarm']) : entry(l, ['true', 'true'])));
+    const join = (alarms: number): readonly string[] => compare(before, { ...now([...base, ...joined]), rules: ['demo/new', 'demo/x'], triage: judge(alarms) }).blockers;
+    expect(join(1)).toEqual([]);
+    expect(join(3)).toEqual([expect.stringContaining('demo/new is in `recommended` with a precision of 50%')]);
+    // One without a finding has nothing to judge.
+    expect(compare(before, { ...now(base), rules: ['demo/new', 'demo/x'] }).blockers).toEqual([]);
     expect(compare(null, now(many)).blockers).toEqual([]);
   });
 
@@ -425,6 +404,40 @@ describe('the ratchet', () => {
     });
     expect(baseline.rules['demo/silent']).toMatchObject({ findings: 0, precision: null });
     expect(locations(findings).map((l) => l.key).sort()).toEqual([...base, support, ...others].map((l) => l.key).sort());
+  });
+
+  it('lists the verdicts that were removed or changed since the base branch, and no new one', () => {
+    const [removed, turned, kept] = [...base, ...others] as [Location, Location, Location];
+    const was = [entry(removed, ['false-alarm', 'false-alarm']), entry(turned, ['false-alarm', 'false-alarm']), entry(kept, ['true', 'true'])];
+    const triage = [entry(turned, ['true', 'true']), entry(kept, ['true', 'true']), entry(location(9), ['true', 'true'])];
+    const run = { ...now(base), triage };
+    const { baseline, findings } = record(run, null);
+    const markdown = renderPrecisionMarkdown({
+      baseline, projects: [DEMO, OTHER], results: run.results, milliseconds: {}, triage, comparison: compare(run, run), changes: changedRules(findings, findings), verdictChanges: changedVerdicts(was, triage),
+    });
+    expect(markdown).toContain('No rule reports anything more or less.\n\n## Verdicts removed or changed since the base branch (2)');
+    expect(markdown).toContain('- false-alarm, now removed: `demo/x` at owner/demo/src/a.ts:2');
+    expect(markdown).toContain('- false-alarm, now true: `demo/x` at owner/demo/src/a.ts:3');
+  });
+
+  it('shows what came and went since the base branch, by verdict', () => {
+    const lost = base[1] as Location;
+    const fresh = location(9);
+    const left = { ...location(5), rule: 'demo/left' };
+    const triage = [entry(base[0] as Location, ['true', 'true']), entry(lost, ['false-alarm', 'false-alarm'])];
+    const run = now([base[0] as Location, fresh]);
+    const from = record({ results: [result('owner/demo', [...base, left]), result('owner/other', others)], rules: ['demo/left', 'demo/x'] }, null);
+    const to = record({ ...run, triage }, null);
+    const render = (changes: ReturnType<typeof changedRules> | null): string =>
+      renderPrecisionMarkdown({ baseline: to.baseline, projects: [DEMO, OTHER], results: run.results, milliseconds: {}, triage, comparison: compare(run, { ...run, triage }), changes });
+    const markdown = render(changedRules(from.findings, to.findings));
+    expect(markdown).toContain('| `demo/x` | 3 | 3 | 1 (1 false-alarm) | 1 (1 not judged) | 50% | 100% |');
+    expect(markdown).toContain('| `demo/left` (left `recommended`) | 1 | 0 | 1 (1 not judged) | 0 | - | - |');
+    expect(markdown).toContain('- not judged: `demo/x` at owner/demo/src/a.ts:10');
+    expect(markdown).toContain('- false-alarm: `demo/x` at owner/demo/src/a.ts:3');
+    expect(render(changedRules(to.findings, to.findings))).toContain('No rule reports anything more or less.');
+    expect(markdown).not.toContain('Verdicts removed');
+    expect(render(null)).not.toContain('Changes since the base branch');
   });
 
   it('renders one row per rule with findings, with no raw markup from a project', () => {
@@ -451,6 +464,18 @@ describe('the committed record', () => {
     expect(all).toHaveLength(baseline.totals.findings);
     expect(new Set(all.map((l) => l.key)).size).toBe(all.length);
     expect(readFileSync(join(REPO_ROOT, 'bench', 'precision', 'findings.json'), 'utf8')).toBe(serialize(findings));
+  });
+});
+
+describe('the committed record and the floor', () => {
+  const { rules } = JSON.parse(readFileSync(join(REPO_ROOT, 'bench', 'precision', 'baseline.json'), 'utf8')) as PrecisionBaseline;
+
+  it('has no rule under the floor', () => {
+    expect(Object.keys(rules).filter((rule) => needsIssue(rules[rule] as VerdictCounts))).toEqual([]);
+  });
+
+  it('has a verdict for every rule with findings', () => {
+    expect(Object.entries(rules).filter(([, r]) => r.findings > 0 && r.decided + r.debatable === 0).map(([rule]) => rule)).toEqual([]);
   });
 });
 

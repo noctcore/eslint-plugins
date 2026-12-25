@@ -6,22 +6,38 @@ name: bench precision
 # committed record (bench/precision/baseline.json and findings.json). The tables
 # land on the run's summary page and as the `bench-precision` artifact.
 #
-# Nightly and on demand only: it depends on fetching third-party archives, so it
-# is never a pull request check. Nothing fetched is installed, imported or run.
+# Nightly, on demand, and on pull requests that can change what a rule reports.
+# There the summary also lists what came and went since the branch it merges into.
+# It fetches third-party archives, so a pull request can fail on a download that
+# did not answer: read the reason before the code. Nothing fetched is installed,
+# imported or run.
+#
+# `pull_request`, never `pull_request_target`: a fork's code runs here, with a
+# read-only token, without secrets, and with a cache that main never reads.
 #
 # Every action is pinned to a full commit SHA with its version beside it.
 on:
   schedule:
     - cron: '47 3 * * *'
   workflow_dispatch: {}
+  pull_request:
+    paths:
+      - 'packages/eslint-plugin-*/src/**'
+      - 'packages/eslint-utils/src/**'
+      - 'bench/precision/**'
+      - 'bench/src/**'
+      # A new parser, TypeScript or ESLint can change what is reported without a line of ours changing.
+      - 'bun.lock'
+      - '.github/workflows/bench-precision.yml'
 
 permissions:
   contents: read
 
-# One run at a time; a newer run waits rather than cancelling one part way.
+# One run at a time per branch or pull request. A newer run waits, except on a pull
+# request, where a new push makes the older result useless.
 concurrency:
   group: bench-precision-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   precision:
@@ -32,6 +48,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request is checked out merged; its first parent is the branch it merges into.
+          fetch-depth: 2
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
@@ -47,9 +65,16 @@ jobs:
       # Fetch on the runner, then `docker run --network none --read-only` with the
       # repository and the fetched files mounted read-only (bench/src/precision/cli.ts).
       # Fails on a rule crash, a new parse failure, a lost true finding, a rule that
-      # gains more than five findings nobody has judged, more than one project not
-      # fetched, or a record that is out of date.
-      - run: bun run bench:precision --check
+      # gains more than five findings nobody has judged, a rule under the precision
+      # that `recommended` asks for, more than one project not fetched, or a record
+      # that is out of date.
+      - if: github.event_name != 'pull_request'
+        run: bun run bench:precision --check
+      - if: github.event_name == 'pull_request'
+        run: |
+          mkdir "$RUNNER_TEMP/base"
+          for file in findings triage; do git show "HEAD^1:bench/precision/$file.json" > "$RUNNER_TEMP/base/$file.json"; done
+          bun run bench:precision --check --base "$RUNNER_TEMP/base"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

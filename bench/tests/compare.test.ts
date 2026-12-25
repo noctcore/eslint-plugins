@@ -383,12 +383,15 @@ describe('what a report was made from', () => {
     ]);
   });
 
-  it('names a case, a test, an advisory and an answer key that were not fetched, once each', () => {
+  it('names a case, a test and an advisory that were not fetched, once each', () => {
     expect(missingWithout(/test_00001|CWE-918\/a\.js$|\/before\//u).map((line) => line.replace(/^.*: /u, ''))).toEqual([
       ...Array.from({ length: 2 }, () => 'its case is left out'),
       'its marked lines are left out',
       ...(manifest.entries[0]?.files ?? []).map(() => 'its advisory is left out'),
     ]);
+  });
+
+  it('names an answer key that was not fetched, once', () => {
     expect(missingWithout(/answer key/u)).toEqual([`benchproctor/${js.path}: its answer key was not fetched, so all its cases are left out`]);
   });
 
