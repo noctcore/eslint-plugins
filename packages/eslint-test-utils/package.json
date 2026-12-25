@@ -17,9 +17,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@typescript-eslint/parser": "^8.74.0",
-    "@typescript-eslint/rule-tester": "^8.74.0",
-    "eslint": "^10.15.0",
+    "@typescript-eslint/parser": "^8.76.0",
+    "@typescript-eslint/rule-tester": "^8.76.0",
+    "eslint": "^10.17.0",
     "eslint-v9": "npm:eslint@9.0.0"
   },
   "peerDependencies": {
