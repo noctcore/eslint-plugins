@@ -1,5 +1,13 @@
 # @noctcore/eslint-plugin-nestjs
 
+## 0.4.3
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-25](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-25).
+
+### Patch Changes
+
+- Rules no longer crash on classes in plain JavaScript files. ([#505](https://github.com/noctcore/eslint-plugins/pull/505))
+
 ## 0.4.2
 
 Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).

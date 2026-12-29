@@ -1,5 +1,33 @@
 # @noctcore/eslint-plugin-react
 
+## 1.4.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-25](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-25).
+
+### Minor Changes
+
+- `context-value-must-be-memoized` moves from `recommended` to `strict` and is quiet when nothing under the provider comes from outside. ([#513](https://github.com/noctcore/eslint-plugins/pull/513), [docs](https://noctcore.github.io/eslint-plugins/rules/react/context-value-must-be-memoized/))
+
+  **Behaviour change:** `recommended` no longer turns the rule on. To keep it, add `'noctcore-react/context-value-must-be-memoized': 'error'` to your config, or spread `configs.strict`. The rule also stays quiet when everything under the provider is created in the same render and the component names neither `children` nor `React.Children`, and skips test files through the new `allowIn` option (`allowIn: []` checks them again). It moved because one file cannot show how often the parents render a provider.
+
+- `props-must-be-visual` reads the declared type and whole words of a name, so flags, callbacks, record ids and server arguments are no longer taken for identity or secrets. ([#513](https://github.com/noctcore/eslint-plugins/pull/513), [docs](https://noctcore.github.io/eslint-plugins/rules/react/props-must-be-visual/))
+
+  **Behaviour change:** a secret name (`token`, `jwt`, `secret`, `apiKey`, `credential`) now reports only when the member is typed `string`, `number`, `unknown` or `any`, or has no type, so a secret wrapped in a named or inline type goes quiet. A secret name ending in `Id` or `Ids` (`credentialId`) is the id of a record and is quiet too; a `denyPropNames` pattern of your own that matches it reports it again. Identity names and custom `denyPropNames` patterns stay quiet on booleans, functions, React node, element and component types, other `*Props` types and indexed access. No option restores the other old reports. A `denyPropNames` pattern of your own that matches a built-in secret name brings its named and object types back; one spelled exactly like a default pattern does not, so write `^credentials$`, not `credential`. `recommended` users see no new errors.
+
+- `no-unguarded-web-storage` moves from `recommended` to `strict`, allows mock folders, and reports only storage writes in Electron code. ([#513](https://github.com/noctcore/eslint-plugins/pull/513), [docs](https://noctcore.github.io/eslint-plugins/rules/react/no-unguarded-web-storage/))
+
+  **Behaviour change:** `recommended` no longer turns the rule on. To keep it, add `'noctcore-react/no-unguarded-web-storage': 'error'` to your config, or spread `configs.strict`. `**/testing/mocks/**` and `**/__mocks__/**` join the default `allowIn`. In a file that loads `electron`, or whose nearest `package.json` depends on it, reads, `removeItem` and `clear` are no longer reported, because the user cannot switch storage off in an Electron window. Writes still report. To get the old reports back, set `detectElectron: false`, and set `allowIn` to your own list of test globs. A project that already sets `allowIn` does not get the new mock globs. It moved because the files often do not say where the code runs.
+
+### Patch Changes
+
+- `require-effect-cancellation` accepts a token check that drops a stale result. ([#513](https://github.com/noctcore/eslint-plugins/pull/513), [docs](https://noctcore.github.io/eslint-plugins/rules/react/require-effect-cancellation/))
+
+  **Behaviour change:** an effect is no longer reported when every late state update is behind a check of a `useRef` counter (`const ticket = ++latest.current`) with no `await` between the check and the update, or is an updater that keeps the previous state unless a member of it equals a `const` bound before the async step. The counter has to be bumped by every run of the effect, before any early return. Such a check does not stop an update after unmount, and updates made by a function declared outside the effect are not checked. No option restores the old reports. An update in the effect body itself, or before the first `await` of a function called on the spot, is not late. Late updates in effects with `[]` and no such check are still reported.
+
+- `no-prop-drilling` no longer counts a prop that a second child also needs, or props that configure a `*Provider`. ([#513](https://github.com/noctcore/eslint-plugins/pull/513), [docs](https://noctcore.github.io/eslint-plugins/rules/react/no-prop-drilling/))
+
+  **Behaviour change:** a prop now counts only when all of its reads go to one child name, and a child whose name ends in `Provider` is not reported. No option restores the old reports. Projects see no new errors.
+
 ## 1.3.1
 
 Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).

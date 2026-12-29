@@ -1,5 +1,57 @@
 # @noctcore/eslint-plugin-security
 
+## 1.4.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-25](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-25).
+
+### Minor Changes
+
+- `no-user-controlled-fetch-url` leaves `recommended`, and by default reports only URLs that request data can be seen to reach. ([#509](https://github.com/noctcore/eslint-plugins/pull/509), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-fetch-url/))
+
+  **Behaviour change:** the rule is no longer on in `recommended`, because most of its reports on real projects were false alarms. Turn it back on with `'noctcore-security/no-user-controlled-fetch-url': 'error'`.
+
+  **Action needed:** enable the rule yourself if you rely on it, with `strict` in a library, a proxy or a server whose URLs come from its callers. The default does not see a URL whose request is in another file, and published SSRF bugs in libraries often look like that.
+
+- `no-shell-interpolation` leaves `recommended`: turn it on where code starts programs with values from outside. ([#516](https://github.com/noctcore/eslint-plugins/pull/516), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-shell-interpolation/))
+
+  **Behaviour change:** `recommended` no longer checks shell commands. With the rule on, a value in such a cmdlet's single quotes now reports when its regex admits a typographic single quote (U+2018, U+2019, U+201A or U+201B), also when the regex refuses a leading `-`.
+
+  **Action needed:** to keep the check, add `'noctcore-security/no-shell-interpolation': 'error'` to the `rules` of your config.
+
+- `no-user-controlled-redirect` leaves `recommended`, and by default reports only targets that request data can be seen to reach. ([#509](https://github.com/noctcore/eslint-plugins/pull/509), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-redirect/))
+
+  **Behaviour change:** the rule is no longer on in `recommended`, because most of its reports on real projects were false alarms. Turn it back on with `'noctcore-security/no-user-controlled-redirect': 'error'`.
+
+### Patch Changes
+
+- Safe `dangerouslySetInnerHTML` markup is no longer trusted once its element is written through or handed to unknown code. ([#502](https://github.com/noctcore/eslint-plugins/pull/502), [docs](https://noctcore.github.io/eslint-plugins/rules/security/require-sanitized-html/))
+
+  **Behaviour change:** `require-sanitized-html` (opt-in) and `no-unescaped-html-response` report markup they trusted before when the JSX element it is rendered on is the initial value of a variable (`const el = <div ... />`) and the file does one of two things with that variable, or with a `const` taken from it (`const p = el.props`, `const { props } = el`, `const e2 = el`). It writes the props, the markup object or its `__html` (`el.props.dangerouslySetInnerHTML.__html = raw`, `delete`, a destructuring target, `Object.assign(el.props, x)`, `Object.defineProperty`, `Reflect.set`). Or it hands the element, its props or its markup object straight to a function or constructor the rule cannot read (`patch(el)`, `new Layout(el)`), a callback received as a parameter or a prop included (`onBuild(el)`).
+
+  **Action needed:** build the element in the call or where it is rendered, or pass it to a component as a child or a prop.
+
+- `no-unescaped-html-response` reports more `.length` and `.size` reads of request data, and accepts `const { length } = rows` over the result of a call. ([#498](https://github.com/noctcore/eslint-plugins/pull/498), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-unescaped-html-response/))
+
+  **Behaviour change:** `x.length` and `x.size` written into HTML are newly reported when `x` is a name a `const` takes from the request (`const { body } = req`, then `body.size`), `||`, `??`, `&&` or `?:` with request data as a possible value (`(req.query || rows).length`), `JSON.parse` of request data (`JSON.parse(req.body.raw).length`), or `ctx.request.body` or a member of it. A sender can put a string under either name. This also reports code that is safe because the value is a real list, string or file: `const { file } = req` then `file.size`, `const { files } = req` then `files.length`, `(req.query.tags || []).length`, `const { headers } = req` then `headers.accept.length`, and a value the code checked first (`Array.isArray(items) ? items.length : 0` after `const { body: { items } } = req`, or `(Array.isArray(req.query.tags) ? req.query.tags : []).length`). Write `Number(items.length)` there. The rule is opt-in, so `recommended` is unchanged.
+
+- `no-shell-interpolation` keeps checking a helper declared in the file when its name is also in `extraCallees`. ([#463](https://github.com/noctcore/eslint-plugins/pull/463), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-shell-interpolation/))
+
+  **Behaviour change:** with a helper's name in `extraCallees`, a call that passes built text to that helper after its first argument is reported when the helper hands that parameter on. A helper that hands it to a shell (`powerShell(opts, `gci ${dir}`)` into `execSync(cmd, opts)`) already reports without the option, unless it is named `exec`, `execSync`, `spawn`, `spawnSync`, `execFile` or `execFileSync`, because without the option such a call is read as that function. A helper named `exec` or `execSync` is then newly reported too, and one named `spawn`, `spawnSync`, `execFile` or `execFileSync` only when the command comes after its second argument. A helper that passes it to a call matched by an `extraCallees` name (`util.powerShell(cmd)`, or a harmless `db.run(sql)` when `run` is listed) reports too, although it is silent without the option. A project with no `extraCallees` sees nothing new.
+
+- Rules no longer crash on classes in plain JavaScript files. ([#505](https://github.com/noctcore/eslint-plugins/pull/505))
+
+- A check on a raw request value stops counting once the value is handed to other code before the sink. ([#499](https://github.com/noctcore/eslint-plugins/pull/499), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-redirect/))
+
+  **Behaviour change:** `no-user-controlled-redirect`, `no-user-controlled-fetch-url`, `no-shell-interpolation`, `require-path-containment` and `no-unescaped-html-response` report a value they trusted before when three things hold. The value is a `const` taken as it is from the query, the body or the cookies of a request (`const next = req.query.next`, `const { next } = await request.json()`), which may be an array. A regex, `includes(String(next))` or host check approved it. Then a call received it before the sink: straight (`mutate(next)`), spread, in a literal argument, or through a `const` object or array that holds it (`box.v.push('//evil')`). When the sink is in a callback, a call written below the callback counts too.
+
+  **Action needed:** test the type in the check (`typeof next !== 'string' || !RE.test(next)`) or convert the value first (`String(req.query.next)`). Either one makes it a string, which no call can change. Write the test on the name itself, in the condition: a `const isText = typeof next === 'string'` tested later does not count, and neither does a loose `next == '/home'`, which an array can pass.
+
+- `no-user-controlled-redirect` no longer crashes on two constants that are declared from each other. ([#509](https://github.com/noctcore/eslint-plugins/pull/509), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-redirect/))
+
+- Templates that repeat each other many times no longer crash or stall the URL, shell and HTML rules. ([#510](https://github.com/noctcore/eslint-plugins/pull/510), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-fetch-url/))
+
+  **Behaviour change:** a value built from more than 5,000 pieces, or a command that reads more than about 32,000 characters from several constants, can be reported even when all of it is fixed text. A piece is a value or a constant, counted each time it is read; the text around it does not count, and a command counts only its runtime values. Ordinary code stays far below that: the largest value in 21 open source projects has 22 pieces.
+
 ## 1.3.1
 
 Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).

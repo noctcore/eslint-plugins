@@ -1,5 +1,23 @@
 # @noctcore/eslint-plugin-observability
 
+## 1.3.0
+
+Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-25](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-25).
+
+### Minor Changes
+
+- `no-sensitive-fields-in-logs` leaves `recommended`, and skips fixed values, metadata reads and token ids. ([#515](https://github.com/noctcore/eslint-plugins/pull/515), [docs](https://noctcore.github.io/eslint-plugins/rules/observability/no-sensitive-fields-in-logs/))
+
+  **Behaviour change:** `recommended` no longer checks log calls for sensitive names. With the rule on, a credential typed into the log call, the length of a secret and a token id used as the credential are no longer reported, and no option brings those three back, `denyNames` included.
+
+  **Action needed:** to keep the check, add `'noctcore-observability/no-sensitive-fields-in-logs': 'error'` to your config.
+
+- `structured-log-arguments` leaves `recommended`: enable it where your logger takes a context object. ([#515](https://github.com/noctcore/eslint-plugins/pull/515), [docs](https://noctcore.github.io/eslint-plugins/rules/observability/structured-log-arguments/))
+
+  **Behaviour change:** `recommended` no longer reports a template literal with values in a log message.
+
+  **Action needed:** to keep the check, add `'noctcore-observability/structured-log-arguments': 'error'` to your config. Set `loggers` (default `console`, `logger`, `log`) to the logger names that take a context object, for example `['error', { loggers: ['logger', 'log'] }]`.
+
 ## 1.2.1
 
 Release notes for the publish run with this version, with every package it published and the full text of each entry: [2026-12-19](https://github.com/noctcore/eslint-plugins/releases/tag/2026-12-19).

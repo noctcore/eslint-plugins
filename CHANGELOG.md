@@ -4,6 +4,354 @@
 
 Each package has its own version. Each section is one publish run, named by its date, with every package and version it published. The same notes are on the [docs site](https://noctcore.github.io/eslint-plugins/changelog/) and in the GitHub release of each run.
 
+## 2026-12-25
+
+Published `@noctcore/eslint-plugin-async-safety` 1.0.4, `@noctcore/eslint-plugin-code-quality` 1.2.0, `@noctcore/eslint-plugin-contracts` 1.4.0, `@noctcore/eslint-plugin-nestjs` 0.4.3, `@noctcore/eslint-plugin-observability` 1.3.0, `@noctcore/eslint-plugin-prisma` 1.3.0, `@noctcore/eslint-plugin-react` 1.4.0 and `@noctcore/eslint-plugin-security` 1.4.0.
+
+### Behaviour changes and actions needed
+
+- `@noctcore/eslint-plugin-async-safety`: `forward-abort-signal` accepts a signal that is checked between awaited steps, and reads the signal of an object parameter. ([#512](https://github.com/noctcore/eslint-plugins/pull/512), [docs](https://noctcore.github.io/eslint-plugins/rules/async-safety/forward-abort-signal/))
+
+  **Behaviour change:** a function that checks `signal.aborted` or calls `signal.throwIfAborted()` after an await, inside a loop that awaits, in a `finally` after one, or in a local function called at such a place is no longer reported, unless it calls `fetch`. A check in a `catch` handler counts the awaits of its own `try` block only when the function awaits again after the check, not counting a `finally` block. A parameter is a signal only when its type is `AbortSignal` (alone, in a union or an intersection), so an object or callback type that merely mentions `AbortSignal` no longer counts. For an inline object type with an `AbortSignal` property, the rule now follows that property: `query.signal` handed on (passed, stored or returned) is forwarding, while testing or reading it is not. Signals inside an array or a wrapper type such as `Readonly<{ ... }>`, and annotations of another type syntax (Flow), are no longer read. Some code is newly reported, where a test used to count as forwarding: a function that only tests its object parameter (`if (!options) return`, `options ? options.id : 1`) without handing its signal on, and one that only checks `signal!.aborted` before its first await.
+
+  <details><summary>Details</summary>
+
+  No option brings the old reports back.
+
+  </details>
+
+- `@noctcore/eslint-plugin-code-quality`: `no-conditional-expect` moved from `recommended` to `strict`, and reports only an `expect` in a `catch` clause by default. ([#507](https://github.com/noctcore/eslint-plugins/pull/507), [docs](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-conditional-expect/))
+
+  **Behaviour change:** `recommended` and the `tests` preset no longer report it; spread `strict`, or set `'noctcore-code-quality/no-conditional-expect': 'error'`, to keep it; with the `tests` preset, add it to the entry that has its `files`: `{ ...codeQuality.configs.tests, rules: { ...codeQuality.configs.tests.rules, 'noctcore-code-quality/no-conditional-expect': 'error' } }`. Where the rule is on, an `expect` in an `if`, a `switch` case, a ternary or a `&&` / `||` / `??` branch is no longer reported. Most such branches cannot skip a check: they narrow a type after its condition was asserted, assert on both arms or filter a table on purpose. A branch behind a value nothing asserted can, and it is quiet too. A `catch` is quiet as well when it cannot be skipped: its `try` runs straight to a `throw`, a certain failure such as `expect.unreachable()` or a last assertion (an awaited one for `.resolves`, `.rejects`, `.eventually` or a chai-as-promised ending such as `.rejectedWith`), and the `catch` compares something of the caught error with a value or requires your own error class. To report all of these again: `'noctcore-code-quality/no-conditional-expect': ['error', { checkBranches: true }]`.
+
+- `@noctcore/eslint-plugin-react`: `context-value-must-be-memoized` moves from `recommended` to `strict` and is quiet when nothing under the provider comes from outside. ([#513](https://github.com/noctcore/eslint-plugins/pull/513), [docs](https://noctcore.github.io/eslint-plugins/rules/react/context-value-must-be-memoized/))
+
+  **Behaviour change:** `recommended` no longer turns the rule on. To keep it, add `'noctcore-react/context-value-must-be-memoized': 'error'` to your config, or spread `configs.strict`. The rule also stays quiet when everything under the provider is created in the same render and the component names neither `children` nor `React.Children`, and skips test files through the new `allowIn` option (`allowIn: []` checks them again). It moved because one file cannot show how often the parents render a provider.
+
+- `@noctcore/eslint-plugin-react`: `require-effect-cancellation` accepts a token check that drops a stale result. ([#513](https://github.com/noctcore/eslint-plugins/pull/513), [docs](https://noctcore.github.io/eslint-plugins/rules/react/require-effect-cancellation/))
+
+  **Behaviour change:** an effect is no longer reported when every late state update is behind a check of a `useRef` counter (`const ticket = ++latest.current`) with no `await` between the check and the update, or is an updater that keeps the previous state unless a member of it equals a `const` bound before the async step. The counter has to be bumped by every run of the effect, before any early return. Such a check does not stop an update after unmount, and updates made by a function declared outside the effect are not checked. No option restores the old reports. An update in the effect body itself, or before the first `await` of a function called on the spot, is not late. Late updates in effects with `[]` and no such check are still reported.
+
+- `@noctcore/eslint-plugin-security`: Safe `dangerouslySetInnerHTML` markup is no longer trusted once its element is written through or handed to unknown code. ([#502](https://github.com/noctcore/eslint-plugins/pull/502), [docs](https://noctcore.github.io/eslint-plugins/rules/security/require-sanitized-html/))
+
+  **Behaviour change:** `require-sanitized-html` (opt-in) and `no-unescaped-html-response` report markup they trusted before when the JSX element it is rendered on is the initial value of a variable (`const el = <div ... />`) and the file does one of two things with that variable, or with a `const` taken from it (`const p = el.props`, `const { props } = el`, `const e2 = el`). It writes the props, the markup object or its `__html` (`el.props.dangerouslySetInnerHTML.__html = raw`, `delete`, a destructuring target, `Object.assign(el.props, x)`, `Object.defineProperty`, `Reflect.set`). Or it hands the element, its props or its markup object straight to a function or constructor the rule cannot read (`patch(el)`, `new Layout(el)`), a callback received as a parameter or a prop included (`onBuild(el)`).
+
+  **Action needed:** build the element in the call or where it is rendered, or pass it to a component as a child or a prop.
+
+  <details><summary>Details</summary>
+
+  Ordinary safe code newly reports: any call outside the list below that receives such an element directly, such as `cache.set(id, el)`, the `resolve(el)` of a promise, `expect(el)`, `new ImageResponse(el)`, a method, of an object of the same file too (`this.wrap(el)`), the `dispatch(el)` of a reducer, an imported helper that only reads it, built-ins such as `Object.entries(el.props)`, `Object.is(el, previous)`, `list.includes(el)` and `structuredClone(el.props)`, a React module received from `import('react-dom/server').then(...)` or `Promise.all([import('react'), ...])` or assigned to its variable later (`S ??= await import('react-dom/server')`), a function of the file called through `wrap.call(null, el)`, `wrap.bind(null, el)` or a copy (`const w = wrap`), the setter of a `useState`, or the function of a `useCallback`, whose hook was renamed another way than in an `import` or a `const` `require` (`const { useState: useS } = React`), a prop picked by a key that is not written as a name, string or number in the brackets, which may be the markup (`log(el.props[name])`, `el.props[KEY] = 1` with a `const KEY`, a template literal), and `Object.assign(el.props, { className })`. An element without `dangerouslySetInnerHTML` never reports.
+
+  The answer stays the same for an element that is returned, exported, rendered, passed as a child or a prop, compared with an operator, or put in an array or object literal, for an element that is assigned to its variable later, chosen by a condition or held by a `var` declared more than once, for reads and writes of other props by name (`el.props.children`, `el.key`), and for these calls: functions of `react`, `react-dom`, `preact` and `preact-render-to-string` loaded with `import`, `require` or `await import(...)` into a `const`, or a `let` or `var` that is declared once and not assigned again, the setter of a `useState` (the hook called by its own name, or renamed in an `import` or a `const` `require`), anything named `render`, `rerender`, `hydrate`, `renderToString` or `renderToStaticMarkup`, `push` and `unshift`, `console` methods, `JSON.stringify` without a replacer, `Object.keys`, `Object.freeze`, `Object.isFrozen`, `Object.getOwnPropertyNames`, `Object.hasOwn`, `Array.isArray`, `String`, `Boolean` and the other conversion functions of the language, `Object.assign({}, el.props)`, and a function or class written in the same file with its body (`useCallback((node) => ...)` included), called by its own name, when that name is neither assigned again nor also declared as something else.
+
+  </details>
+
+- `@noctcore/eslint-plugin-contracts`: `no-direct-process-env` allows system variables, writes and `delete`s, a child process `env`, and files named `config`, `configs`, `env` or `environment`. ([#508](https://github.com/noctcore/eslint-plugins/pull/508), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/no-direct-process-env/))
+
+  **Behaviour change:** reading `HOME`, `PATH`, `SHELL`, `APPDATA`, an `XDG_` name and the other system variables by name is quiet, and so is `process.env` handed to a function of the same file that reads only those. `delete process.env.X`, an assignment to it, and an `if` test whose body deletes that key are quiet. `**/{config,configs,env,environment}.{ts,js,mjs,cjs,mts,cts}` joined the default `allowIn`. `process.env` passed as the `env` of a call's options, alone or spread into it, is quiet. `systemVariables: []` reports the system variables again, and passing your own `allowIn` leaves those files out. Writes, deletes and a child process `env` have no option.
+
+  <details><summary>Details</summary>
+
+  The new `systemVariables` option replaces the default list of names. `NODE_ENV` is never treated as a system variable.
+
+  </details>
+
+- `@noctcore/eslint-plugin-contracts`: `require-error-cause` moved from `recommended` to `strict`, and accepts a caught error handed on another way or listed in an `AggregateError`. ([#508](https://github.com/noctcore/eslint-plugins/pull/508), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/require-error-cause/))
+
+  **Behaviour change:** `recommended` no longer reports a thrown error that drops the caught one, because one file cannot tell a lost error from a failure restated on purpose. Spread `strict`, or set `'noctcore-contracts/require-error-cause': 'error'`, to keep it.
+
+  <details><summary>Details</summary>
+
+  Where the rule is on, `new StorageError({ err })`, `new ConflictError(err)` and `new AggregateError([err], 'x')` are no longer reported. The rule cannot see into your class, so list one that drops the value in `autofixConstructors` to require `cause` again. Built-in errors and `err.message` are judged as before.
+
+  </details>
+
+- `@noctcore/eslint-plugin-code-quality`: `fake-timers-must-be-restored` now reports a fake clock only when a later test of the file could inherit it. ([#507](https://github.com/noctcore/eslint-plugins/pull/507), [docs](https://noctcore.github.io/eslint-plugins/rules/code-quality/fake-timers-must-be-restored/))
+
+  **Behaviour change:** a clock faked for the whole file, or in a `describe` hook or a test that no test on the real clock follows, is no longer reported. In a loop or a `.each` suite every test of the repeated block counts as later. A file with no test, or whose test order cannot be read (concurrent and shuffled tests included), is judged as before. If your runner shuffles tests or shares globals between files, keep the old check with `'noctcore-code-quality/fake-timers-must-be-restored': ['error', { requireRestore: true }]`.
+
+- `@noctcore/eslint-plugin-contracts`: `fetch-must-check-ok` accepts a body read on the failure path or with its own fallback, and `expect(res.status).toBe(200)` as a status check. ([#508](https://github.com/noctcore/eslint-plugins/pull/508), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/fetch-must-check-ok/))
+
+  **Behaviour change:** a `.json()` call where the check has shown the response is bad is no longer reported when that path ends in `throw` or a bare `return` and returns no value. A status test shows that only when no success is on its other side: `===` or `!==` with 200, or a split at 300 or above. A parsed error body that is returned, yielded or carried out by a `break` or `continue` is not accepted by this. Neither is an error body read of a response that is assigned more than once, or checked through an alias such as `const ok = res.ok`. There is no option to report the allowed reads again.
+
+  <details><summary>Details</summary>
+
+  A `.json()` call with a fallback of its own is no longer reported either when the status is asked for on its way in the same function: it stands in a branch of an `if` that tells failed responses from good ones, or of an `if` for named status codes, or such a failure `if` stands before it or is the very next statement. A ternary, and a check the code may not reach, do not count. A fallback is an inline `.catch` handler that gives back a value, or a `try` around that statement alone whose `catch` and `finally` do not leave. The check does not have to guard the body, so a check that only logs, and an error body stored and returned later, are no longer reported.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: `no-user-controlled-fetch-url` leaves `recommended`, and by default reports only URLs that request data can be seen to reach. ([#509](https://github.com/noctcore/eslint-plugins/pull/509), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-fetch-url/))
+
+  **Behaviour change:** the rule is no longer on in `recommended`, because most of its reports on real projects were false alarms. Turn it back on with `'noctcore-security/no-user-controlled-fetch-url': 'error'`.
+
+  **Action needed:** enable the rule yourself if you rely on it, with `strict` in a library, a proxy or a server whose URLs come from its callers. The default does not see a URL whose request is in another file, and published SSRF bugs in libraries often look like that.
+
+  <details><summary>Details</summary>
+
+  Once enabled, a URL that arrives as a function parameter, a call result, a class field or another value of unknown origin is no longer reported by default. The default reports data of the incoming request (Express, Node `http`, Koa, Hono, Nest, SvelteKit, Next, Lambda) that reaches the part of the URL that picks the host, followed through the variables of a function and one step into a function of the same file called by its name, a method of the same class called on `this`, or a method called on a name declared with the class as its type (the name is matched over the whole file). Set the new option `strict: true` to report everything the rule cannot prove fixed, as before: `'noctcore-security/no-user-controlled-fetch-url': ['error', { strict: true }]`.
+
+  At both levels, a value fixed outside a request now counts as an origin once `/`, `?` or `#` closes it, or as the whole URL: an import or a `require`, `process.env`, `import.meta.env`, the page's own `location`, and a class field that only its declaration or the constructor fills (not `this.state`). A value with a fallback (`process.env.API_URL || other`) is still reported by `strict`. A field that the file writes anywhere else is not trusted, and neither is any field or built URL when the file writes a URL host field or a member whose name cannot be read. A service worker that sends on the request it answers is not reported.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: `no-shell-interpolation` leaves `recommended`: turn it on where code starts programs with values from outside. ([#516](https://github.com/noctcore/eslint-plugins/pull/516), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-shell-interpolation/))
+
+  **Behaviour change:** `recommended` no longer checks shell commands. With the rule on, a value in such a cmdlet's single quotes now reports when its regex admits a typographic single quote (U+2018, U+2019, U+201A or U+201B), also when the regex refuses a leading `-`.
+
+  **Action needed:** to keep the check, add `'noctcore-security/no-shell-interpolation': 'error'` to the `rules` of your config.
+
+  <details><summary>Details</summary>
+
+  The rule often cannot see where a value comes from. On real projects close to half of its reports with a clear answer were on commands that were safe, such as test helpers and commands built from fixed names. It did find real problems too, so keep it on for code that starts programs with values from users, files or the network.
+
+  It also no longer reports helpers called only with fixed text, or checked values quoted for a PowerShell cmdlet.
+
+  A parameter counts as fixed text when its helper is not exported, every use of the helper's name is a direct call, and every call passes fixed text at that position: `has('docker')` for a helper that runs `${tool} --version`. An export, an alias, a callback use or one call with a runtime value keeps the report.
+
+  A value checked with an anchored regex stays checked through `.replace()` or `.replaceAll()` when the search text is a literal the regex cannot admit, such as a quote. In the `-Command` argument of `powershell` or `pwsh`, when the function called comes from `child_process` and the call has no options or writes them as a plain object literal without a shell, a checked value may start with `-` when it fills the single quotes after a parameter of a `Get`, `Test`, `Stop` or `Restart` cmdlet, as in `Get-Service -Name '${name}'`. Its regex must not admit a typographic single quote, which PowerShell reads as the end of the text, and the command must not come from a variable that is written again.
+
+  </details>
+
+- `@noctcore/eslint-plugin-code-quality`: `no-focused-tests` no longer reports a `fit` or `fdescribe` that is a function of your own. ([#518](https://github.com/noctcore/eslint-plugins/pull/518), [docs](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-focused-tests/))
+
+  **Behaviour change:** a focused test called through a module of your own that re-exports `fit` or `fdescribe`, through the result of a call that hands a runner's `fit` on under another name, through a wrapper of your own named `it`, `test`, `describe` or `fit`, or through a `fit` received as a parameter, is missed, and no option brings it back.
+
+  <details><summary>Details</summary>
+
+  The call is reported when the name can be a runner's: a global, an import from a runner, or a value only read from somewhere else. A function the file writes, a parameter, a variable never written again that holds the result of an ordinary call and an import from another module are quiet. `.only` on an `it`, `test` or `describe` that is a function or class of the file is quiet too.
+
+  </details>
+
+- `@noctcore/eslint-plugin-code-quality`: `no-historical-comments` stays quiet when a comment describes the running program or the status of something deprecated. ([#514](https://github.com/noctcore/eslint-plugins/pull/514))
+
+  **Behaviour change:** a history note written in one of these shapes is no longer reported, and no option brings it back.
+
+  <details><summary>Details</summary>
+
+  "No longer applies" and similar verbs are reported only beside a code change such as a refactor. "We no longer" and "no longer needed" are quiet after a condition such as "if the input changed", and "where it used to be" is read as a position. "Kept for backwards compatibility" is quiet in a sentence that says "deprecated". A comment about an old value the code still handles is still reported.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: `no-unescaped-html-response` reports more `.length` and `.size` reads of request data, and accepts `const { length } = rows` over the result of a call. ([#498](https://github.com/noctcore/eslint-plugins/pull/498), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-unescaped-html-response/))
+
+  **Behaviour change:** `x.length` and `x.size` written into HTML are newly reported when `x` is a name a `const` takes from the request (`const { body } = req`, then `body.size`), `||`, `??`, `&&` or `?:` with request data as a possible value (`(req.query || rows).length`), `JSON.parse` of request data (`JSON.parse(req.body.raw).length`), or `ctx.request.body` or a member of it. A sender can put a string under either name. This also reports code that is safe because the value is a real list, string or file: `const { file } = req` then `file.size`, `const { files } = req` then `files.length`, `(req.query.tags || []).length`, `const { headers } = req` then `headers.accept.length`, and a value the code checked first (`Array.isArray(items) ? items.length : 0` after `const { body: { items } } = req`, or `(Array.isArray(req.query.tags) ? req.query.tags : []).length`). Write `Number(items.length)` there. The rule is opt-in, so `recommended` is unchanged.
+
+  <details><summary>Details</summary>
+
+  `const { length } = rows`, with `length` as the only key, is no longer reported when `rows` is the result of a function outside the file that is given no request object, and the file uses the object that function belongs to only for that call, such as `await db.all()` or `await searchProducts(String(req.query.q))`. A second writing of `db` or `all` in the file, also as a member (`container.db`), a private field (`this.#db`) or within a string, or a computed key anywhere in the file (`MAP[char]`) keeps the report. So does a module imported whole under a name its path does not give it (`import db from './database'`), and another module path that ends in the name of the called object or function (`'./jobs/queue'` beside `import { queue } from './jobs'`). So does a list method whose callback is not an arrow function of at most two parameters, an optional read of the result (`rows?.map(...)`), or a member of it given type arguments without a call (`(rows.map<Row>)(...)`). A count from an injected service (`const { length } = await this.search.find(q)`) keeps it too: read `rows.length` or write `Number(length)`. The rule doc lists what is accepted. A destructured `size`, and `length` beside other keys, are judged as before.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: `no-shell-interpolation` keeps checking a helper declared in the file when its name is also in `extraCallees`. ([#463](https://github.com/noctcore/eslint-plugins/pull/463), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-shell-interpolation/))
+
+  **Behaviour change:** with a helper's name in `extraCallees`, a call that passes built text to that helper after its first argument is reported when the helper hands that parameter on. A helper that hands it to a shell (`powerShell(opts, `gci ${dir}`)` into `execSync(cmd, opts)`) already reports without the option, unless it is named `exec`, `execSync`, `spawn`, `spawnSync`, `execFile` or `execFileSync`, because without the option such a call is read as that function. A helper named `exec` or `execSync` is then newly reported too, and one named `spawn`, `spawnSync`, `execFile` or `execFileSync` only when the command comes after its second argument. A helper that passes it to a call matched by an `extraCallees` name (`util.powerShell(cmd)`, or a harmless `db.run(sql)` when `run` is listed) reports too, although it is silent without the option. A project with no `extraCallees` sees nothing new.
+
+  <details><summary>Details</summary>
+
+  The rule doc now has a section on runners in another module: which names `extraCallees` matches and which shapes it does not cover.
+
+  </details>
+
+- `@noctcore/eslint-plugin-contracts`: `money-must-be-decimal` moved from `recommended` to `strict`, and skips whole-number fields and totals that are not money. ([#508](https://github.com/noctcore/eslint-plugins/pull/508), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/money-must-be-decimal/))
+
+  **Behaviour change:** `recommended` no longer reports money typed as `number`, because nothing in one file tells an amount in whole cents from a decimal amount. Spread `strict`, or set `'noctcore-contracts/money-must-be-decimal': 'error'`, to keep it.
+
+  <details><summary>Details</summary>
+
+  Where the rule is on, it now skips `z.number().int()`, `@IsInt()`, the names `amount_paid`, `amount_total`, `amount_off` and `unit_amount`, totals of usage, height, time, conflicts, count or size, and a `total` with no clearly money field beside it. Setting `minorUnitPatterns` replaces the default names.
+
+  </details>
+
+- `@noctcore/eslint-plugin-code-quality`: `no-narration-comments` moved from `recommended` to `strict`, and skips a step comment with a reason, a premise or a sentence carried on. ([#514](https://github.com/noctcore/eslint-plugins/pull/514))
+
+  **Behaviour change:** `recommended` no longer reports it. Spread `strict`, or set `'noctcore-code-quality/no-narration-comments': 'error'`, to keep it.
+
+  <details><summary>Details</summary>
+
+  A first sentence with `because`, `since`, `to avoid` or `what makes` is not reported, nor is "let's imagine", "let's say", "let's assume", "let's suppose" or "let's pretend", nor a line comment that carries on a sentence from the line above.
+
+  Where the rule is on, the comments above are no longer reported, and no option brings those reports back.
+
+  </details>
+
+- `@noctcore/eslint-plugin-prisma`: `no-raw-sql-outside-allowlist` leaves `recommended` and no longer reports a raw method that a test only uses as a mock. ([#511](https://github.com/noctcore/eslint-plugins/pull/511), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/no-raw-sql-outside-allowlist/))
+
+  **Behaviour change:** `recommended` no longer checks raw SQL, including the `*Unsafe` methods, which did catch a real problem.
+
+  **Action needed:** to keep the check, add `'noctcore-prisma/no-raw-sql-outside-allowlist': 'error'` to your config.
+
+  <details><summary>Details</summary>
+
+  Which files may run raw SQL is a decision of the project (`allowIn`), and an `*Unsafe` call whose text is fixed or set by the operator is reported like a dangerous one, so too few reports on open-source projects were problems. Quiet now: `.mock` and `.mockXxx` on a raw method, and `expect`, `vi.mocked` and `jest.mocked` around it, unless the result of `vi.mocked` or `jest.mocked` is called, tagged or run through `call`, `apply` or `bind`.
+
+  </details>
+
+- `@noctcore/eslint-plugin-prisma`: `no-request-body-in-write` no longer checks a file that imports from `msw`, `msw/*` or `@mswjs/data`. ([#511](https://github.com/noctcore/eslint-plugins/pull/511), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/no-request-body-in-write/))
+
+  **Behaviour change:** a file that imports one of these modules and also writes through a real Prisma client is no longer checked.
+
+  <details><summary>Details</summary>
+
+  Writes in such mock request handlers go to an in-memory store, not to Prisma.
+
+  </details>
+
+- `@noctcore/eslint-plugin-prisma`: `prisma-write-in-transaction` leaves `recommended`, and no longer reports writes that are already atomic or that cannot both run. ([#511](https://github.com/noctcore/eslint-plugins/pull/511), [docs](https://noctcore.github.io/eslint-plugins/rules/prisma/prisma-write-in-transaction/))
+
+  **Behaviour change:** `recommended` no longer checks for writes outside a transaction. The name `tx` alone does not make a parameter a transaction client. Test files and `test`, `tests`, `testing`, `__tests__` and `__mocks__` folders are no longer checked, looking only at the path below the working directory; set `allowIn: []` to check them again.
+
+  **Action needed:** to keep the check, add `'noctcore-prisma/prisma-write-in-transaction': 'error'` to your config.
+
+  <details><summary>Details</summary>
+
+  On open-source projects too few of its reports were problems: writes that are independent or safe to repeat read the same as writes that must commit together. It now also skips test code by default.
+
+  It accepts a function or array passed to `<prisma-like>.transaction`, also through a local `transaction` binding, writes that are all on a parameter that holds a transaction client, and, outside loops, writes in opposite or returning branches and a `catch` write beside one that ends its `try` block (not a block that declares with `using` or `await using`). A client parameter is one typed `Prisma.TransactionClient`, the first of a callback given to a call whose name ends in `transaction`, or one of a local helper that only ever receives a transaction client. A write through another client on the same path as a transaction client write is still reported. It reports the second write on a path, which can be a later line than before. New options: `transactionFunctions` for wrappers with other names, and `allowIn`.
+
+  </details>
+
+- `@noctcore/eslint-plugin-code-quality`: `no-process-exit` moved from `recommended` to `strict`, and allows exits in entry files, in load-time code and in `cli.*` files. ([#514](https://github.com/noctcore/eslint-plugins/pull/514))
+
+  **Behaviour change:** `recommended` no longer reports it. Spread `strict`, or set `'noctcore-code-quality/no-process-exit': 'error'`, to keep it.
+
+  <details><summary>Details</summary>
+
+  An entry file exports nothing, does not use the name `exports`, and has a shebang, a `process.on` or `process.once` registered on load, or a call on load of a function it declares. In other files an exit is allowed in top-level statements, in a top-level `async` IIFE and in a `.then` or `.catch` callback on a call or a dynamic import made on load. Exits in exported functions, class methods and factories are still reported.
+
+  Where the rule is on, a bare top-level `process.exit()` in a module with exports is quiet, and `**/cli.{ts,js,mjs,cjs,cts,mts}` joins the default `allowIn`. There is no option that reports load-time exits again. To check `cli` files, set `allowIn` to the defaults you want without that glob.
+
+  </details>
+
+- `@noctcore/eslint-plugin-react`: `no-prop-drilling` no longer counts a prop that a second child also needs, or props that configure a `*Provider`. ([#513](https://github.com/noctcore/eslint-plugins/pull/513), [docs](https://noctcore.github.io/eslint-plugins/rules/react/no-prop-drilling/))
+
+  **Behaviour change:** a prop now counts only when all of its reads go to one child name, and a child whose name ends in `Provider` is not reported. No option restores the old reports. Projects see no new errors.
+
+- `@noctcore/eslint-plugin-react`: `props-must-be-visual` reads the declared type and whole words of a name, so flags, callbacks, record ids and server arguments are no longer taken for identity or secrets. ([#513](https://github.com/noctcore/eslint-plugins/pull/513), [docs](https://noctcore.github.io/eslint-plugins/rules/react/props-must-be-visual/))
+
+  **Behaviour change:** a secret name (`token`, `jwt`, `secret`, `apiKey`, `credential`) now reports only when the member is typed `string`, `number`, `unknown` or `any`, or has no type, so a secret wrapped in a named or inline type goes quiet. A secret name ending in `Id` or `Ids` (`credentialId`) is the id of a record and is quiet too; a `denyPropNames` pattern of your own that matches it reports it again. Identity names and custom `denyPropNames` patterns stay quiet on booleans, functions, React node, element and component types, other `*Props` types and indexed access. No option restores the other old reports. A `denyPropNames` pattern of your own that matches a built-in secret name brings its named and object types back; one spelled exactly like a default pattern does not, so write `^credentials$`, not `credential`. `recommended` users see no new errors.
+
+  <details><summary>Details</summary>
+
+  It is also quiet on `captchaToken`, `recaptchaToken`, `turnstileToken` and `hcaptchaToken`, on a default name that stops inside a word (`currentUsername`), and in a `.ts`, `.mts` or `.cts` file that takes nothing from React and names no `React` or `JSX` type. To check the names again, add a pattern such as `^currentUsern` or `^captchaToken$` to `denyPropNames`, together with the defaults, because your list replaces them. An `npm:` specifier, a versioned URL and a `/// <reference>` are not read as taking from React. No option checks such a plain file; a types file for components is checked when it is `.tsx` or imports from React.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: A check on a raw request value stops counting once the value is handed to other code before the sink. ([#499](https://github.com/noctcore/eslint-plugins/pull/499), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-redirect/))
+
+  **Behaviour change:** `no-user-controlled-redirect`, `no-user-controlled-fetch-url`, `no-shell-interpolation`, `require-path-containment` and `no-unescaped-html-response` report a value they trusted before when three things hold. The value is a `const` taken as it is from the query, the body or the cookies of a request (`const next = req.query.next`, `const { next } = await request.json()`), which may be an array. A regex, `includes(String(next))` or host check approved it. Then a call received it before the sink: straight (`mutate(next)`), spread, in a literal argument, or through a `const` object or array that holds it (`box.v.push('//evil')`). When the sink is in a callback, a call written below the callback counts too.
+
+  **Action needed:** test the type in the check (`typeof next !== 'string' || !RE.test(next)`) or convert the value first (`String(req.query.next)`). Either one makes it a string, which no call can change. Write the test on the name itself, in the condition: a `const isText = typeof next === 'string'` tested later does not count, and neither does a loose `next == '/home'`, which an array can pass.
+
+  <details><summary>Details</summary>
+
+  Ordinary safe code newly reports: a logger (`logger.info(next)`), a query (`db.find({ next })`), a session or cookie call (`res.cookie('next', next)`), a second check from another module after the first (`!RE.test(next) || !isSafe(next)`), and any other call the rule cannot read, an imported `fetch(next)` (node-fetch, undici), `Array.from(next)`, `Object.prototype.hasOwnProperty.call(ROUTES, next)` (`Object.hasOwn` does not), a method or class of the same file and a function declaration with TypeScript overloads included. So does a `node:path` function reached another way: through a `var` or `let` binding (`var path = require('path')`), taken from `path` by another `const` (`const { join } = path`), an inline `require('path').join(...)`, `await import('node:path')`, or TypeScript's `import path = require('path')`. An earlier sink call with the same value counts too, such as a first `res.redirect(next)`, `execFile('ls', [next])` or `got(next)`. So does a call in a branch that leaves, unless the last statement of that branch is itself a `return`, `throw`, `break` or `continue`: a branch that ends in a `try` or an `if`/`else` whose arms all return still counts. A type assertion (`as string`) or an `Array.isArray(next)` test does not keep the check.
+
+  The answer stays the same for `console` methods, conversions such as `String(next)`, `Number(next)` or `encodeURIComponent(next)` and `fetch`, each written with the bare global name (`globalThis.fetch(next)`, `btoa(next)` and `escape(next)` count as other calls), functions called on an import of `node:path` or on a `const` bound to `require('path')` (`path.join`, `path.posix.join`, `join` from `import { join }` or `const { join } = require('path')`), literal regexes, a function declaration (without overloads) or `const` function of the same file called by its name, a value nested deeper in an argument or copied to another name first, route params and headers. It also stays the same for a call written inside another function or callback (`db.$transaction(async (tx) => tx.log.create({ next }))`, `items.forEach(() => save(next))`), unless the check or the sink is directly in that same function.
+
+  A callee named like a member every object has (`toString.call(next)`, `hasOwnProperty.call(TABLE, next)`) no longer makes these rules throw.
+
+  </details>
+
+- `@noctcore/eslint-plugin-code-quality`: `no-real-network-in-unit-tests` moved from `recommended` to `strict`, and skips a test file that imports from `msw` or starts its own server. ([#507](https://github.com/noctcore/eslint-plugins/pull/507), [docs](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-real-network-in-unit-tests/))
+
+  **Behaviour change:** `recommended` and the `tests` preset no longer report it; spread `strict`, or set `'noctcore-code-quality/no-real-network-in-unit-tests': 'error'`, to keep it; with the `tests` preset, add it to the entry that has its `files`: `{ ...codeQuality.configs.tests, rules: { ...codeQuality.configs.tests.rules, 'noctcore-code-quality/no-real-network-in-unit-tests': 'error' } }`. Where the rule is on, a real request in a file with an `msw` or `msw/*` import is missed, for example one MSW lets through because `onUnhandledRequest` is not `'error'`. In a file that calls `.listen()` with a written port or Node's `createServer`, a request to a host the rule cannot read is missed too, and no option brings that back; a URL whose text starts with a host other than this machine is still reported. To report the `msw` files again: `'noctcore-code-quality/no-real-network-in-unit-tests': ['error', { mockServerModules: [] }]`.
+
+- `@noctcore/eslint-plugin-security`: `no-user-controlled-redirect` leaves `recommended`, and by default reports only targets that request data can be seen to reach. ([#509](https://github.com/noctcore/eslint-plugins/pull/509), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-redirect/))
+
+  **Behaviour change:** the rule is no longer on in `recommended`, because most of its reports on real projects were false alarms. Turn it back on with `'noctcore-security/no-user-controlled-redirect': 'error'`.
+
+  <details><summary>Details</summary>
+
+  Once enabled, a redirect target that arrives as a function parameter, a call result, a class field or a stored value is no longer reported by default. Set the new option `strict: true` to report every target the rule cannot prove fixed, as before: `'noctcore-security/no-user-controlled-redirect': ['error', { strict: true }]`.
+
+  At both levels, a value fixed outside a request now counts as an origin once `/`, `?` or `#` closes it, or as the whole target: an import or a `require`, `process.env`, `import.meta.env`, the page's own `location`, and a class field that only its declaration or the constructor fills (not `this.state`). A value with a fallback (`process.env.API_URL || other`) is still reported by `strict`. A field that the file writes anywhere else is not trusted, and neither is any field or built URL when the file writes a URL host field or a member whose name cannot be read. A `Location` header is not reported when the literal status 201 is set in the same call chain or response init, since browsers do not follow it.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: Templates that repeat each other many times no longer crash or stall the URL, shell and HTML rules. ([#510](https://github.com/noctcore/eslint-plugins/pull/510), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-fetch-url/))
+
+  **Behaviour change:** a value built from more than 5,000 pieces, or a command that reads more than about 32,000 characters from several constants, can be reported even when all of it is fixed text. A piece is a value or a constant, counted each time it is read; the text around it does not count, and a command counts only its runtime values. Ordinary code stays far below that: the largest value in 21 open source projects has 22 pieces.
+
+  <details><summary>Details</summary>
+
+  A template that reads another one many times, which itself reads a third one many times, stands for a huge amount of text in a short file. `no-user-controlled-fetch-url` and `no-user-controlled-redirect` stopped the whole lint run with `Maximum call stack size exceeded`, `no-shell-interpolation` ran for minutes and `no-unescaped-html-response` took seconds. Each now reads a fixed number of pieces of one value and treats the rest as unknown, so a value that is only partly read is still reported unless something else proves it, such as a URL whose text before that point already fixes the origin (`https://api.example.com/`).
+
+  `no-shell-interpolation` also no longer crashes on a command that holds a string literal of several hundred thousand characters, or stalls on a `find` or package runner argument made of many values next to each other.
+
+  </details>
+
+- `@noctcore/eslint-plugin-contracts`: `schema-enum-field-consistency` moved from `recommended` to `strict`: it matches fields by name, which mixes up unrelated objects. ([#521](https://github.com/noctcore/eslint-plugins/pull/521), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/schema-enum-field-consistency/))
+
+  **Behaviour change:** `recommended` no longer reports a `z.string()` field that is an enum elsewhere in the module. Spread `configs.strict`, or set `'noctcore-contracts/schema-enum-field-consistency': 'error'`, to keep it.
+
+- `@noctcore/eslint-plugin-observability`: `no-sensitive-fields-in-logs` leaves `recommended`, and skips fixed values, metadata reads and token ids. ([#515](https://github.com/noctcore/eslint-plugins/pull/515), [docs](https://noctcore.github.io/eslint-plugins/rules/observability/no-sensitive-fields-in-logs/))
+
+  **Behaviour change:** `recommended` no longer checks log calls for sensitive names. With the rule on, a credential typed into the log call, the length of a secret and a token id used as the credential are no longer reported, and no option brings those three back, `denyNames` included.
+
+  **Action needed:** to keep the check, add `'noctcore-observability/no-sensitive-fields-in-logs': 'error'` to your config.
+
+  <details><summary>Details</summary>
+
+  The rule judges by names, and on open-source projects too many of its reports were on names that held a record id and not a credential.
+
+  These no longer report: `{ password: 'x' }`, `secret.length`, `accessToken.expires_at`, `tokenId` and `apiKeyId`. `secretId`, `cookieId` and `tokenKey` still report, and so do a method call such as `token.charAt(0)` and a mask that a later spread writes over (`{ password: '***', ...user }`).
+
+  </details>
+
+- `@noctcore/eslint-plugin-observability`: `structured-log-arguments` leaves `recommended`: enable it where your logger takes a context object. ([#515](https://github.com/noctcore/eslint-plugins/pull/515), [docs](https://noctcore.github.io/eslint-plugins/rules/observability/structured-log-arguments/))
+
+  **Behaviour change:** `recommended` no longer reports a template literal with values in a log message.
+
+  **Action needed:** to keep the check, add `'noctcore-observability/structured-log-arguments': 'error'` to your config. Set `loggers` (default `console`, `logger`, `log`) to the logger names that take a context object, for example `['error', { loggers: ['logger', 'log'] }]`.
+
+  <details><summary>Details</summary>
+
+  Whether a logger has a place for structured fields is a fact about the project that the rule cannot see, and on open-source projects too many of its reports were on loggers that take only a message.
+
+  </details>
+
+- `@noctcore/eslint-plugin-code-quality`: `no-vacuous-expect` moved from `recommended` to `strict`, and skips a sole truthy check and a backed `typeof` check. ([#507](https://github.com/noctcore/eslint-plugins/pull/507), [docs](https://noctcore.github.io/eslint-plugins/rules/code-quality/no-vacuous-expect/))
+
+  **Behaviour change:** `recommended` and `tests` no longer report it. Spread `strict`, or set `'noctcore-code-quality/no-vacuous-expect': 'error'`, to keep it.
+
+  <details><summary>Details</summary>
+
+  Where the rule is on, it no longer reports a sole `toBeTruthy` or `toBeFalsy`: `weakMatchers` now defaults to `['toBeDefined', 'not.toBeUndefined']`, and `expect(typeof x)` is quiet when the same test pins `x` with another assertion. To report both again: `'noctcore-code-quality/no-vacuous-expect': ['error', { weakMatchers: ['toBeDefined', 'toBeTruthy', 'toBeFalsy', 'not.toBeUndefined'], strictTypeof: true }]`.
+
+  </details>
+
+- `@noctcore/eslint-plugin-react`: `no-unguarded-web-storage` moves from `recommended` to `strict`, allows mock folders, and reports only storage writes in Electron code. ([#513](https://github.com/noctcore/eslint-plugins/pull/513), [docs](https://noctcore.github.io/eslint-plugins/rules/react/no-unguarded-web-storage/))
+
+  **Behaviour change:** `recommended` no longer turns the rule on. To keep it, add `'noctcore-react/no-unguarded-web-storage': 'error'` to your config, or spread `configs.strict`. `**/testing/mocks/**` and `**/__mocks__/**` join the default `allowIn`. In a file that loads `electron`, or whose nearest `package.json` depends on it, reads, `removeItem` and `clear` are no longer reported, because the user cannot switch storage off in an Electron window. Writes still report. To get the old reports back, set `detectElectron: false`, and set `allowIn` to your own list of test globs. A project that already sets `allowIn` does not get the new mock globs. It moved because the files often do not say where the code runs.
+
+### Fixes
+
+- `@noctcore/eslint-plugin-code-quality`: `prefer-early-return` no longer crashes on a class method without a body. ([#505](https://github.com/noctcore/eslint-plugins/pull/505))
+
+  <details><summary>Details</summary>
+
+  With `@babel/eslint-parser` and TypeScript syntax, the rule threw on a method that is abstract, overloaded or in a `declare class`, which stopped the whole ESLint run. Files that ESLint could lint before give the same reports.
+
+  </details>
+
+- `@noctcore/eslint-plugin-contracts`: `no-error-stringify` no longer reports `toString()`, a template or `+ ''` on a parameter or never reassigned variable that `instanceof Error` has ruled out. ([#521](https://github.com/noctcore/eslint-plugins/pull/521), [docs](https://noctcore.github.io/eslint-plugins/rules/contracts/no-error-stringify/))
+
+- `@noctcore/eslint-plugin-nestjs`, `@noctcore/eslint-plugin-security`: Rules no longer crash on classes in plain JavaScript files. ([#505](https://github.com/noctcore/eslint-plugins/pull/505))
+
+  <details><summary>Details</summary>
+
+  With ESLint's default parser, `security/no-unescaped-html-response` threw on any class method that returns a value, `security/no-user-controlled-redirect` on a class between two assignments of a redirect builder (`let builder = res.redirect()`), and `nestjs/worker-extends-job-host` on any class. That stopped the whole ESLint run. With a parser that sets `decorators` only where one is written, such as `@babel/eslint-parser`, `security/no-shell-interpolation` could throw as well. With Babel's TypeScript syntax, `security/server-action-through-client` threw on a class method without a body (abstract, overloaded or in a `declare class`). Files that ESLint could lint before give the same reports.
+
+  </details>
+
+- `@noctcore/eslint-plugin-security`: `no-user-controlled-redirect` no longer crashes on two constants that are declared from each other. ([#509](https://github.com/noctcore/eslint-plugins/pull/509), [docs](https://noctcore.github.io/eslint-plugins/rules/security/no-user-controlled-redirect/))
+
+  <details><summary>Details</summary>
+
+  `const b = c; const c = b; res.redirect(b);` stopped ESLint with "Maximum call stack size exceeded". Now `strict: true` reports it, and the default, which looks for request data, does not.
+
+  </details>
+
 ## 2026-12-19
 
 Published `@noctcore/eslint-plugin-architecture` 1.1.4, `@noctcore/eslint-plugin-async-safety` 1.0.3, `@noctcore/eslint-plugin-code-quality` 1.1.1, `@noctcore/eslint-plugin-contracts` 1.3.0, `@noctcore/eslint-plugin-dates` 0.2.0, `@noctcore/eslint-plugin-electron` 0.2.2, `@noctcore/eslint-plugin-llm` 0.1.6, `@noctcore/eslint-plugin-monorepo` 1.0.3, `@noctcore/eslint-plugin-nestjs` 0.4.2, `@noctcore/eslint-plugin-observability` 1.2.1, `@noctcore/eslint-plugin-prisma` 1.2.0, `@noctcore/eslint-plugin-query` 0.4.1, `@noctcore/eslint-plugin-react` 1.3.1, `@noctcore/eslint-plugin-rsc` 0.1.6, `@noctcore/eslint-plugin-security` 1.3.1, `@noctcore/eslint-plugin-three` 0.1.2, `@noctcore/eslint-utils` 0.4.0 and `@noctcore/lint-meta-rules` 1.5.0.
